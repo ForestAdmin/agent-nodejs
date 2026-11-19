@@ -103,7 +103,7 @@ export default function declareListRelatedTool(mcpServer: McpServer, ctx: ToolCo
     {
       annotations: { readOnlyHint: true },
       title: 'List records from a relation',
-      ...recordsToolConfig(LIST_RELATED_DESCRIPTION, ctx.apps),
+      ...recordsToolConfig(LIST_RELATED_DESCRIPTION, ctx.recordsView),
       inputSchema: listArgumentShape,
     },
     async (options: HasManyArgument, extra) => {
@@ -122,7 +122,7 @@ export default function declareListRelatedTool(mcpServer: McpServer, ctx: ToolCo
           ? await relation.listAndCount(options as SelectOptions)
           : { records: await relation.list(options as SelectOptions) };
 
-        return { content: recordsResultContent(response, ctx.apps) };
+        return { content: recordsResultContent(response, ctx.recordsView) };
       } catch (error) {
         throw await toToolError(error, {
           logger,

@@ -1,4 +1,3 @@
-import type { McpApps } from './apps/records-view';
 import type { ResolvedFileUploads } from './file-uploads/types';
 import type { ForestServerClient } from './http-client';
 import type { InProcessAgentDispatcher } from './in-process-agent-dispatcher';
@@ -11,5 +10,5 @@ export interface ToolContext {
   agentDispatcher?: InProcessAgentDispatcher;
   fileUploads?: ResolvedFileUploads;
   enabledTools?: ReadonlySet<string>;
-  apps?: McpApps;
+  recordsView?: boolean;
 }
