@@ -1,3 +1,4 @@
+import type { UploadOrigins } from './apps/upload-origins';
 import type { ResolvedFileUploads } from './file-uploads/types';
 import type { ForestServerClient } from './http-client';
 import type { InProcessAgentDispatcher } from './in-process-agent-dispatcher';
@@ -11,4 +12,5 @@ export interface ToolContext {
   fileUploads?: ResolvedFileUploads;
   enabledTools?: ReadonlySet<string>;
   recordsView?: boolean;
+  uploadOrigins?: UploadOrigins;
 }
