@@ -756,22 +756,34 @@ describe('RelationCollectionDecorator', () => {
         expect(records).toStrictEqual([]);
       });
 
-      test('should keep every record when no related record holds the field', async () => {
-        (passports.list as jest.Mock).mockResolvedValue([]);
+      test.each([
+        ['alone', new ConditionTreeLeaf('passport:note', 'Missing')],
+        [
+          'beside another condition in an or',
+          new ConditionTreeBranch('Or', [
+            new ConditionTreeLeaf('personId', 'Equal', 201),
+            new ConditionTreeLeaf('passport:note', 'Missing'),
+          ]),
+        ],
+      ])(
+        'should keep every record when no related record holds the field, %s',
+        async (_, conditionTree) => {
+          (passports.list as jest.Mock).mockResolvedValue([]);
+          const caller = factories.caller.build();
 
-        const records = await newPersons.list(
-          factories.caller.build(),
-          new Filter({ conditionTree: new ConditionTreeLeaf('passport:note', 'Missing') }),
-          new Projection('personId'),
-        );
+          const records = await newPersons.list(
+            caller,
+            new Filter({ conditionTree }),
+            new Projection('personId'),
+          );
 
-        expect(persons.list).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ conditionTree: new ConditionTreeBranch('And', []) }),
-          expect.anything(),
-        );
-        expect(records).toStrictEqual([{ personId: 201 }, { personId: 202 }, { personId: 203 }]);
-      });
+          const [listCaller, listFilter, listProjection] = (persons.list as jest.Mock).mock.calls[0];
+          expect(listCaller).toBe(caller);
+          expect(listFilter.conditionTree).toBeNull();
+          expect(listProjection).toEqual(new Projection('personId'));
+          expect(records).toStrictEqual([{ personId: 201 }, { personId: 202 }, { personId: 203 }]);
+        },
+      );
 
       test('should filter by native relation behind an emulated one', async () => {
         const records = await newPersons.list(

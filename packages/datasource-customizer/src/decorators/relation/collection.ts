@@ -24,6 +24,25 @@ import {
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
+/**
+ * Removes the empty `And` branches a rewrite leaves where every record matches: an `And` keeps its
+ * other conditions, an `Or` matches every record. Datasources render an empty branch unevenly, and
+ * Sequelize drops one from an `Or`.
+ */
+function dropMatchAll(tree: ConditionTree): ConditionTree {
+  if (!(tree instanceof ConditionTreeBranch)) return tree;
+
+  const conditions = tree.conditions.map(dropMatchAll);
+  if (tree.aggregator === 'Or') {
+    return conditions.includes(null) ? null : new ConditionTreeBranch('Or', conditions);
+  }
+
+  const kept = conditions.filter(Boolean);
+  if (!kept.length) return null;
+
+  return kept.length === 1 ? kept[0] : new ConditionTreeBranch('And', kept);
+}
+
 export default class RelationCollectionDecorator extends CollectionDecorator {
   override readonly dataSource: DataSourceDecorator<RelationCollectionDecorator>;
   protected relations: Record<string, RelationSchema> = {};
@@ -88,9 +107,8 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
     filter: PaginatedFilter,
   ): Promise<PaginatedFilter> {
     return filter?.override({
-      conditionTree: await filter.conditionTree?.replaceLeafsAsync(
-        leaf => this.rewriteLeaf(caller, leaf),
-        this,
+      conditionTree: dropMatchAll(
+        await filter.conditionTree?.replaceLeafsAsync(leaf => this.rewriteLeaf(caller, leaf), this),
       ),
 
       // Replace sort in emulated relations to
@@ -308,8 +326,8 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
         ]);
         const excluded = [...new Set([...present, ...empty])];
 
-        // No related record holds the field: every record matches. An empty `NotIn` would reach an
-        // emulated `NotIn` as an empty `And`, which the toolkit turns into no tree at all.
+        // No related record holds the field: every record matches, which `dropMatchAll` resolves.
+        // An empty `NotIn` would reach an emulated `NotIn` as no tree at all.
         if (!excluded.length) return new ConditionTreeBranch('And', []);
 
         return new ConditionTreeLeaf(schema.originKeyTarget, 'NotIn', excluded);

@@ -377,7 +377,7 @@ export default class ChartRoute extends CollectionRoute {
         previousPeriodTimezone,
       ).conditionTree;
       filter = filter.override({
-        conditionTree: ConditionTreeFactory.intersect(queryScopes.restrict(previousTree), scope),
+        conditionTree: ContextFilterFactory.restrictTree(previousTree, scope, queryScopes),
       });
     }
 

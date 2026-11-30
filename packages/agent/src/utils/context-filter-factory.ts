@@ -45,14 +45,23 @@ export default class ContextFilterFactory {
       segment: QueryStringParser.parseSegment(collection, context),
       liveQuerySegment: QueryStringParser.parseLiveQuerySegment(context),
       searchExtended: QueryStringParser.parseSearchExtended(context),
-      // The caller's own scope is intersected as written: it decides which rows exist for them.
-      conditionTree: ConditionTreeFactory.intersect(
-        relationScopes ? relationScopes.restrict(tree) : tree,
-        scope,
-      ),
+      conditionTree: ContextFilterFactory.restrictTree(tree, scope, relationScopes),
       searchExcludedCollections: relationScopes?.searchExcludedCollections,
       ...partialFilter,
     });
+  }
+
+  /** The tree a caller may query: restricted through scoped relations, then their own scope. */
+  static restrictTree(
+    tree: ConditionTree,
+    scope: ConditionTree,
+    relationScopes?: RelationScopes,
+  ): ConditionTree {
+    // The caller's own scope is intersected as written: it decides which rows exist for them.
+    return ConditionTreeFactory.intersect(
+      relationScopes ? relationScopes.restrict(tree) : tree,
+      scope,
+    );
   }
 
   private static withPrimaryKeyTiebreaker(collection: Collection, sort: Sort): Sort {
