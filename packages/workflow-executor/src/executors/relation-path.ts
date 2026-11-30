@@ -43,6 +43,24 @@ function findToOneRelation(
   return field as FieldSchema & { relatedCollectionName: string };
 }
 
+async function canRead(
+  agent: AgentWithLog,
+  record: RecordRef,
+  schema: CollectionSchema,
+): Promise<boolean> {
+  try {
+    await agent.getRecord({
+      collection: record.collectionName,
+      id: record.recordId,
+      fields: [schema.primaryKeyFields[0]],
+    });
+
+    return true;
+  } catch (error) {
+    return !isAccessDenied(error);
+  }
+}
+
 // Each hop reads only the next link's id, and the target alone is read in full at the end, so a
 // path of n relations costs n + 1 agent calls. Every read goes through the by-id route, which
 // applies the caller's scope: a record on the path the caller cannot see answers 404.
@@ -77,9 +95,14 @@ export default async function followRelationPath(
       });
     } catch (error) {
       // The agent refuses a projection on the collection it ends on (`customer:id` needs read on
-      // customers), and the hop's own collection was already read by the hop before it.
+      // customers), and the hop's own collection was already read by the hop before it. Only the
+      // root's collection was never read, so on the first hop the refusal can be about either.
       if (isAccessDenied(error)) {
-        return { status: 'forbidden', collectionDisplayName: relatedSchema.collectionDisplayName };
+        // eslint-disable-next-line no-await-in-loop
+        const isRootRefused = current === root && !(await canRead(agent, root, currentSchema));
+        const deniedSchema = isRootRefused ? currentSchema : relatedSchema;
+
+        return { status: 'forbidden', collectionDisplayName: deniedSchema.collectionDisplayName };
       }
 
       // The root is the step's own source, so losing it stays an error; a record further down the

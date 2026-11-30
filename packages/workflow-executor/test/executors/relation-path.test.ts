@@ -364,6 +364,47 @@ describe('a record step whose source is reached through to-one relations', () =>
       });
     });
 
+    describe('on the first hop, where the root collection was never read', () => {
+      const firstHopRefused = {
+        'claims/3/customer': new AgentPortError('getRelatedRecordId', { status: 403 }),
+      };
+
+      it('names the root collection when its record is refused too', async () => {
+        const agentPort = makeAgentPort(
+          firstHopRefused,
+          new AgentPortError('getRecord', { status: 403 }),
+        );
+        const context = makeContext(
+          readStep({ selectedRecordStepId: WORKFLOW_START_STEP_ID, relationPath: ['customer'] }),
+          { agentPort },
+        );
+
+        const result = await new ReadRecordStepExecutor(context).execute();
+
+        expect(result.stepOutcome.error).toBe(
+          'Couldn\'t run "Read address": the user running this workflow can\'t access Claims.',
+        );
+        expect(agentPort.getRecord.mock.calls[0][0]).toEqual({
+          collection: 'claims',
+          id: [3],
+          fields: ['id'],
+        });
+      });
+
+      it('names the collection the hop leads to when the root record is readable', async () => {
+        const context = makeContext(
+          readStep({ selectedRecordStepId: WORKFLOW_START_STEP_ID, relationPath: ['customer'] }),
+          { agentPort: makeAgentPort(firstHopRefused) },
+        );
+
+        const result = await new ReadRecordStepExecutor(context).execute();
+
+        expect(result.stepOutcome.error).toBe(
+          'Couldn\'t run "Read address": the user running this workflow can\'t access Customers.',
+        );
+      });
+    });
+
     it('reports a refused activity log as an audit log failure, not as a refused collection', async () => {
       const context = makeContext(
         readStep({
