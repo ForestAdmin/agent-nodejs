@@ -606,7 +606,15 @@ describe('readEnvConfig', () => {
       },
     );
 
-    expect(() => readEnvConfig(env, args)).toThrow(failure);
+    let thrown: unknown;
+
+    try {
+      readEnvConfig(env, args);
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBe(failure);
   });
 
   it('throws on invalid AI_PROVIDER', () => {

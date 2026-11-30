@@ -498,6 +498,30 @@ describe("createAiRoutesMiddleware with the customer's model", () => {
     });
   });
 
+  describe('when the conversation has another accepted shape', () => {
+    it.each([
+      ['no system message', [{ role: 'user', content: 'question' }]],
+      [
+        'an assistant turn',
+        [
+          { role: 'system', content: 'be brief' },
+          { role: 'user', content: 'question' },
+          { role: 'assistant', content: 'answer' },
+          { role: 'user', content: 'follow-up' },
+        ],
+      ],
+    ])('should answer 200 to a conversation with %s', async (_label, messages) => {
+      const { app, invoke } = makeCustomerApp();
+
+      const response = await request(app.callback()).post(AI_QUERY_ROUTE).send({ messages });
+
+      expect(response.status).toBe(200);
+      expect(invoke.mock.calls[0][0].map((m: { content: string }) => m.content)).toEqual(
+        messages.map(({ content }) => content),
+      );
+    });
+  });
+
   describe('when the request is not one the model path serves', () => {
     it('should refuse tools with 400, since the model is called without them', async () => {
       const { app, invoke } = makeCustomerApp();
@@ -539,6 +563,17 @@ describe("createAiRoutesMiddleware with the customer's model", () => {
       const response = await request(app.callback()).post(AI_QUERY_ROUTE).send(BODY);
 
       expect(response.status).toBe(403);
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it('should answer 401 session_expired when the sealed Forest server access expired', async () => {
+      const expired = jsonwebtoken.sign({ scope: 'saas' }, 'irrelevant', { expiresIn: '-1s' });
+      const { app, invoke } = makeCustomerApp(undefined, { saasAccessToken: expired });
+
+      const response = await request(app.callback()).post(AI_QUERY_ROUTE).send(BODY);
+
+      expect(response.status).toBe(401);
+      expect(response.body.error.type).toBe('session_expired');
       expect(invoke).not.toHaveBeenCalled();
     });
   });
