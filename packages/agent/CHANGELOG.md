@@ -1,3 +1,19 @@
+# @forestadmin/agent [1.118.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.1...@forestadmin/agent@1.118.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.48.0
+* **@forestadmin/workflow-executor:** upgraded to 1.45.0
+
 ## @forestadmin/agent [1.117.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.0...@forestadmin/agent@1.117.1) (2026-11-26)
 
 
