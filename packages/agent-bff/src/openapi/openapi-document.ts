@@ -4,6 +4,11 @@ import type { OpenAPIObject } from 'openapi3-ts/oas31';
 
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi';
 
+import {
+  ActionFormResponseSchema,
+  ActionRequestSchema,
+  ActionResultSchema,
+} from './action-schemas';
 import ComponentPool from './component-pool';
 import {
   DATA_ERRORS,
@@ -13,9 +18,6 @@ import {
   registerErrorResponses,
 } from './openapi-errors';
 import {
-  ActionFormResponseSchema,
-  ActionRequestSchema,
-  ActionResultSchema,
   AiQueryRequestSchema,
   ContextResponseSchema,
   CountRequestSchema,
