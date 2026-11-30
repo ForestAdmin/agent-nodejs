@@ -95,22 +95,20 @@ export default class ChartRoute extends CollectionRoute {
     context: Context,
   ): Promise<{ countCurrent: number; countPrevious?: number }> {
     const caller = QueryStringParser.parseCaller(context);
-    const currentFilter = await this.getFilter(context);
     const result = {
-      countCurrent: await this.computeValue(context, currentFilter),
+      countCurrent: await this.computeValue(context, await this.getFilter(context)),
       countPrevious: undefined,
     };
 
-    const isAndAggregator =
-      (currentFilter.conditionTree as ConditionTreeBranch)?.aggregator === 'And';
-    const withCountPrevious = currentFilter.conditionTree?.someLeaf(
-      leaf => leaf.useIntervalOperator,
-    );
+    // Decided on the chart's own filter: the scopes added to it are never shifted in time.
+    const chartTree = QueryStringParser.parseConditionTree(this.collection, context);
+    const isAndAggregator = (chartTree as ConditionTreeBranch)?.aggregator === 'And';
+    const withCountPrevious = chartTree?.someLeaf(leaf => leaf.useIntervalOperator);
 
     if (withCountPrevious && !isAndAggregator) {
       result.countPrevious = await this.computeValue(
         context,
-        FilterFactory.getPreviousPeriodFilter(currentFilter, caller.timezone),
+        await this.getFilter(context, caller.timezone),
       );
     }
 
@@ -349,7 +347,8 @@ export default class ChartRoute extends CollectionRoute {
     });
   }
 
-  private async getFilter(context: Context): Promise<Filter> {
+  /** With `previousPeriodTimezone`, the chart's own filter is shifted to the previous period. */
+  private async getFilter(context: Context, previousPeriodTimezone?: string): Promise<Filter> {
     await this.services.authorization.assertCanExecuteLiveQuerySegment(
       context,
       this.collection.name,
@@ -361,13 +360,26 @@ export default class ChartRoute extends CollectionRoute {
       this.collection,
       ['filter', 'search'],
     );
-    const filter = ContextFilterFactory.build(
+    let filter = ContextFilterFactory.build(
       this.collection,
       context,
       scope,
       undefined,
       queryScopes,
     );
+
+    if (previousPeriodTimezone) {
+      const chartFilter = filter.override({
+        conditionTree: QueryStringParser.parseConditionTree(this.collection, context),
+      });
+      const previousTree = FilterFactory.getPreviousPeriodFilter(
+        chartFilter,
+        previousPeriodTimezone,
+      ).conditionTree;
+      filter = filter.override({
+        conditionTree: ConditionTreeFactory.intersect(queryScopes.restrict(previousTree), scope),
+      });
+    }
 
     // Rows are grouped and totalled on related records in scope or absent, as lists serve them.
     // A leaderboard names fields of another collection, scoped by `intersectScopes`.

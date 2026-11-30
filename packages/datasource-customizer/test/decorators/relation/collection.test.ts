@@ -7,6 +7,7 @@ import type {
 
 import {
   Aggregation,
+  ConditionTreeBranch,
   ConditionTreeLeaf,
   DataSourceDecorator,
   Filter,
@@ -738,17 +739,38 @@ describe('RelationCollectionDecorator', () => {
       });
 
       test('should list the missing related fields when the related field cannot tell present ones', async () => {
-        await newPersons.list(
-          factories.caller.build(),
+        const caller = factories.caller.build();
+
+        const records = await newPersons.list(
+          caller,
           new Filter({ conditionTree: new ConditionTreeLeaf('passport:ownerId', 'Missing') }),
           new Projection('personId'),
         );
 
-        const operators = (passports.list as jest.Mock).mock.calls.map(
-          ([, filter]) => filter.conditionTree?.operator,
+        expect(passports.list).toHaveBeenCalledTimes(1);
+        expect(passports.list).toHaveBeenCalledWith(
+          caller,
+          new Filter({ conditionTree: new ConditionTreeLeaf('ownerId', 'Missing') }),
+          new Projection('ownerId', 'passportId'),
         );
-        expect(operators).toContain('Missing');
-        expect(operators).not.toContain('Present');
+        expect(records).toStrictEqual([]);
+      });
+
+      test('should keep every record when no related record holds the field', async () => {
+        (passports.list as jest.Mock).mockResolvedValue([]);
+
+        const records = await newPersons.list(
+          factories.caller.build(),
+          new Filter({ conditionTree: new ConditionTreeLeaf('passport:note', 'Missing') }),
+          new Projection('personId'),
+        );
+
+        expect(persons.list).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ conditionTree: new ConditionTreeBranch('And', []) }),
+          expect.anything(),
+        );
+        expect(records).toStrictEqual([{ personId: 201 }, { personId: 202 }, { personId: 203 }]);
       });
 
       test('should filter by native relation behind an emulated one', async () => {

@@ -16,6 +16,7 @@ import type {
 import {
   CollectionDecorator,
   CollectionUtils,
+  ConditionTreeBranch,
   ConditionTreeLeaf,
   Filter,
   Projection,
@@ -305,10 +306,13 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
           keysOf(unnested.override({ operator: 'Present' })),
           isString ? keysOf(unnested.override({ operator: 'Equal', value: '' })) : [],
         ]);
+        const excluded = [...new Set([...present, ...empty])];
 
-        return new ConditionTreeLeaf(schema.originKeyTarget, 'NotIn', [
-          ...new Set([...present, ...empty]),
-        ]);
+        // No related record holds the field: every record matches. An empty `NotIn` would reach an
+        // emulated `NotIn` as an empty `And`, which the toolkit turns into no tree at all.
+        if (!excluded.length) return new ConditionTreeBranch('And', []);
+
+        return new ConditionTreeLeaf(schema.originKeyTarget, 'NotIn', excluded);
       }
 
       return new ConditionTreeLeaf(schema.originKeyTarget, 'In', await keysOf(unnested));

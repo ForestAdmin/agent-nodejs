@@ -50,6 +50,10 @@ describe('scopes on related collections', () => {
           fields: {
             id: factories.columnSchema.numericPrimaryKey().build(),
             iban: factories.columnSchema.build({ columnType: 'String', filterOperators }),
+            openedAt: factories.columnSchema.build({
+              columnType: 'Date',
+              filterOperators: new Set<Operator>(['Today', 'Yesterday']),
+            }),
             organizationId: factories.columnSchema.build({ columnType: 'Number' }),
             organization: factories.manyToOneSchema.build({
               foreignCollection: 'organizations',
@@ -138,14 +142,17 @@ describe('scopes on related collections', () => {
     memberships: { field: 'status', operator: 'equal', value: 'active' },
   };
 
-  const buildServices = ({ flagged = true } = {}) => {
+  const buildServices = ({ flagged = true as boolean | string[] } = {}) => {
     const forestAdminClient = factories.forestAdminClient.build();
 
     (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
     (forestAdminClient.getScope as jest.Mock).mockImplementation(
       async ({ collectionName }) => scopes[collectionName] ?? null,
     );
-    (forestAdminClient.scopeAppliesToRelatedRecords as jest.Mock).mockResolvedValue(flagged);
+    (forestAdminClient.scopeAppliesToRelatedRecords as jest.Mock).mockImplementation(
+      async ({ collectionName }) =>
+        Array.isArray(flagged) ? flagged.includes(collectionName) : flagged,
+    );
 
     const services = factories.forestAdminHttpDriverServices.build();
     services.authorization = new AuthorizationService(forestAdminClient);
@@ -614,6 +621,45 @@ describe('scopes on related collections', () => {
       expect(excludedFrom(list.mock.calls[0][1]) ?? []).toEqual([]);
     });
 
+    it('should leave out of the search only the collections whose scope is flagged', async () => {
+      const dataSource = buildDataSource();
+      const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
+      dataSource.getCollection('cards').schema.searchable = true;
+
+      await new List(
+        buildServices({ flagged: ['memberships'] }),
+        options,
+        dataSource,
+        'cards',
+      ).handleList(buildContext({ query: { search: 'FR76' } }, projectionHeader));
+
+      expect(excludedFrom(list.mock.calls[0][1])).toEqual(['memberships']);
+    });
+
+    it('should restrict only the related condition of an Or mixing it with an own field', async () => {
+      const filters = JSON.stringify({
+        aggregator: 'or',
+        conditions: [
+          { field: 'account:iban', operator: 'equal', value: 'FR76' },
+          { field: 'accountId', operator: 'equal', value: 20 },
+        ],
+      });
+
+      expect(await listedTree({ filters })).toEqual({
+        aggregator: 'Or',
+        conditions: [
+          {
+            aggregator: 'And',
+            conditions: [
+              { field: 'account:iban', operator: 'Equal', value: 'FR76' },
+              inScopeOrNoAccount,
+            ],
+          },
+          { field: 'accountId', operator: 'Equal', value: 20 },
+        ],
+      });
+    });
+
     it('should leave out of a pie chart the cards whose account is hidden', async () => {
       const dataSource = buildDataSource();
       const services = buildServices();
@@ -660,6 +706,38 @@ describe('scopes on related collections', () => {
 
       expect(execute).toHaveBeenCalledTimes(1);
       expect(holdsRestriction(execute.mock.calls[0][3].conditionTree.toPlainObject())).toBe(true);
+    });
+
+    it('should tell the search of a bulk action which scoped collections to leave out', async () => {
+      const dataSource = buildDataSource();
+      dataSource.getCollection('cards').schema.actions = {
+        Freeze: { scope: 'Bulk', staticForm: true },
+      };
+      const cardsCollection = dataSource.getCollection('cards');
+      cardsCollection.schema.searchable = true;
+      jest.spyOn(cardsCollection, 'getForm').mockResolvedValue([]);
+      const execute = jest
+        .spyOn(cardsCollection, 'execute')
+        .mockResolvedValue({ type: 'Error', message: 'the result does not matter' });
+      const route = new ActionRoute(buildServices(), options, dataSource, 'cards', 'Freeze');
+      // @ts-expect-error: the permission service is private to the route
+      const { actionAuthorizationService } = route;
+      jest.spyOn(actionAuthorizationService, 'assertCanTriggerCustomAction').mockResolvedValue();
+      const body = {
+        data: {
+          attributes: {
+            values: {},
+            all_records: true,
+            all_records_ids_excluded: [],
+            all_records_subset_query: { search: 'FR76' },
+          },
+        },
+      };
+
+      // @ts-expect-error: the handler is registered on the router by setupRoutes
+      await route.handleExecute(buildContext({}, {}, body));
+
+      expect([...excludedFrom(execute.mock.calls[0][3])].sort()).toEqual(allScoped);
     });
 
     it('should leave out of a value chart the cards whose account is hidden', async () => {
@@ -722,6 +800,30 @@ describe('scopes on related collections', () => {
       expect(tree.aggregator === 'And' ? tree.conditions : [tree]).toContainEqual(
         inScopeOrNoAccount,
       );
+    });
+
+    it('should count the previous period of a value chart filtered through a scoped relation', async () => {
+      const dataSource = buildDataSource();
+      const services = buildServices();
+      const body = {
+        type: 'Value',
+        aggregator: 'Count',
+        filter: JSON.stringify({ field: 'account:openedAt', operator: 'today' }),
+      };
+      (services.chartHandler.getChartWithContextInjected as jest.Mock).mockResolvedValue(body);
+      const aggregate = jest
+        .spyOn(dataSource.getCollection('cards'), 'aggregate')
+        .mockResolvedValue([{ value: 1, group: {} }]);
+
+      await new Chart(services, options, dataSource, 'cards').handleChart(
+        buildContext({}, {}, body),
+      );
+
+      expect(aggregate).toHaveBeenCalledTimes(2);
+      expect(aggregate.mock.calls[1][1].conditionTree.toPlainObject()).toEqual({
+        aggregator: 'And',
+        conditions: [{ field: 'account:openedAt', operator: 'Yesterday' }, inScopeOrNoAccount],
+      });
     });
 
     it("should restrict a chart's own filter through a scoped relation", async () => {
@@ -823,6 +925,83 @@ describe('scopes on related collections', () => {
       );
 
       expect([...excludedFrom(remove.mock.calls[0][1])].sort()).toEqual(allScoped);
+    });
+
+    it('should tell the search of a related list which scoped collections to leave out', async () => {
+      const dataSource = buildDataSource();
+      const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
+      dataSource.getCollection('cards').schema.searchable = true;
+
+      await new ListRelated(
+        buildServices(),
+        options,
+        dataSource,
+        'holders',
+        'cards',
+      ).handleListRelated(
+        buildContext({ params: { parentId: '100' }, query: { search: 'FR76' } }, projectionHeader),
+      );
+
+      expect([...excludedFrom(list.mock.calls[0][1])].sort()).toEqual(allScoped);
+    });
+
+    it('should tell the search of a related count which scoped collections to leave out', async () => {
+      const dataSource = buildDataSource();
+      const aggregate = jest
+        .spyOn(dataSource.getCollection('cards'), 'aggregate')
+        .mockResolvedValue([]);
+      dataSource.getCollection('cards').schema.searchable = true;
+
+      await new CountRelated(
+        buildServices(),
+        options,
+        dataSource,
+        'holders',
+        'cards',
+      ).handleCountRelated(buildContext({ params: { parentId: '100' }, query: { search: 'FR76' } }));
+
+      expect([...excludedFrom(aggregate.mock.calls[0][1])].sort()).toEqual(allScoped);
+    });
+
+    it('should tell the search of a related export which scoped collections to leave out', async () => {
+      const dataSource = buildDataSource();
+      const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
+      dataSource.getCollection('cards').schema.searchable = true;
+      const context = buildContext({
+        params: { parentId: '100' },
+        query: { ...exportQuery, search: 'FR76' },
+      });
+
+      await new CsvRelated(
+        buildServices(),
+        options,
+        dataSource,
+        'holders',
+        'cards',
+      ).handleRelatedCsv(context);
+      await readCsv(context.response.body as Readable);
+
+      expect([...excludedFrom(list.mock.calls[0][1])].sort()).toEqual(allScoped);
+    });
+
+    it('should export only the related cards whose account is in scope or absent', async () => {
+      const dataSource = buildDataSource();
+      const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
+      const context = buildContext({
+        params: { parentId: '100' },
+        query: { ...exportQuery, ...filterOn('account:iban') },
+      });
+
+      await new CsvRelated(
+        buildServices(),
+        options,
+        dataSource,
+        'holders',
+        'cards',
+      ).handleRelatedCsv(context);
+      await readCsv(context.response.body as Readable);
+
+      expect(holdsRestriction(list.mock.calls[0][1].conditionTree.toPlainObject())).toBe(true);
     });
 
     it('should list only the related cards whose account is in scope or absent', async () => {

@@ -50,14 +50,16 @@ export default class DeleteRoute extends CollectionRoute {
       this.collection,
       ['filter', 'search'],
     );
-    const filter = ContextFilterFactory.build(this.collection, context, null, {
-      searchExcludedCollections: queryScopes.searchExcludedCollections,
-      conditionTree: ConditionTreeFactory.intersect(
-        queryScopes.restrict(QueryStringParser.parseConditionTree(this.collection, context)),
+    const filter = ContextFilterFactory.build(
+      this.collection,
+      context,
+      ConditionTreeFactory.intersect(
         await this.services.authorization.getScope(this.collection, context),
         selectedIds,
       ),
-    });
+      undefined,
+      queryScopes,
+    );
 
     await this.collection.delete(caller, filter);
   }

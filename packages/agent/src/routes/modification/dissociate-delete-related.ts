@@ -127,14 +127,16 @@ export default class DissociateDeleteRelatedRoute extends RelationRoute {
       ['filter', 'search'],
     );
 
-    return ContextFilterFactory.build(this.foreignCollection, context, null, {
-      searchExcludedCollections: queryScopes.searchExcludedCollections,
-      conditionTree: ConditionTreeFactory.intersect(
+    return ContextFilterFactory.build(
+      this.foreignCollection,
+      context,
+      ConditionTreeFactory.intersect(
         await this.services.authorization.getScope(this.foreignCollection, context),
-        queryScopes.restrict(QueryStringParser.parseConditionTree(this.foreignCollection, context)),
         selectedIds,
       ),
-    });
+      undefined,
+      queryScopes,
+    );
   }
 
   /** Wrapper around the util to simplify the call */
