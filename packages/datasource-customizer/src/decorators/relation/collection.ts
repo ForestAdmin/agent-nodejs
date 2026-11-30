@@ -33,6 +33,7 @@ function dropMatchAll(tree: ConditionTree): ConditionTree {
   if (!(tree instanceof ConditionTreeBranch)) return tree;
 
   const conditions = tree.conditions.map(dropMatchAll);
+
   if (tree.aggregator === 'Or') {
     return conditions.includes(null) ? null : new ConditionTreeBranch('Or', conditions);
   }

@@ -777,7 +777,8 @@ describe('RelationCollectionDecorator', () => {
             new Projection('personId'),
           );
 
-          const [listCaller, listFilter, listProjection] = (persons.list as jest.Mock).mock.calls[0];
+          const [listCaller, listFilter, listProjection] = (persons.list as jest.Mock).mock
+            .calls[0];
           expect(listCaller).toBe(caller);
           expect(listFilter.conditionTree).toBeNull();
           expect(listProjection).toEqual(new Projection('personId'));

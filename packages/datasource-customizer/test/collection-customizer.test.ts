@@ -733,17 +733,10 @@ describe('Builder > Collection', () => {
       expect(self.schema.fields.myBookAuthor).toBeDefined();
       expect(self).toEqual(customizer);
     });
+
     describe('when a list is filtered on a missing one to one field', () => {
       const listMissingNote = async (passportRecords: Record<string, unknown>[]) => {
         const personRecords = [{ personId: 1 }, { personId: 2 }];
-        const listFrom = records =>
-          jest.fn().mockImplementation(async (_, filter, projection) => {
-            const matching = filter?.conditionTree
-              ? filter.conditionTree.apply(records, persons, 'Europe/Paris')
-              : records;
-
-            return projection.apply(matching);
-          });
         const passports = factories.collection.build({
           name: 'passports',
           schema: factories.collectionSchema.build({
@@ -777,10 +770,18 @@ describe('Builder > Collection', () => {
             },
           }),
         });
-        persons.list = listFrom(personRecords);
+        persons.list = jest.fn().mockImplementation(async (_, filter, projection) => {
+          const matching = filter?.conditionTree
+            ? filter.conditionTree.apply(personRecords, persons, 'Europe/Paris')
+            : personRecords;
+
+          return projection.apply(matching);
+        });
 
         const dsc = new DataSourceCustomizer();
-        dsc.addDataSource(async () => factories.dataSource.buildWithCollections([passports, persons]));
+        dsc.addDataSource(async () =>
+          factories.dataSource.buildWithCollections([passports, persons]),
+        );
         dsc.customizeCollection('persons', collection =>
           collection.addOneToOneRelation('passport', 'passports', { originKey: 'ownerId' }),
         );
