@@ -1,8 +1,8 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
+import { ActionApprovalRequestedSchema } from './action-schemas';
 import {
-  ActionApprovalRequestedSchema,
   ErrorResponseSchema,
   MessagelessErrorResponseSchema,
   OpenapiDisabledErrorResponseSchema,
