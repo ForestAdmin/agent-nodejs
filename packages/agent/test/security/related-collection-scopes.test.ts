@@ -958,7 +958,9 @@ describe('scopes on related collections', () => {
         dataSource,
         'holders',
         'cards',
-      ).handleCountRelated(buildContext({ params: { parentId: '100' }, query: { search: 'FR76' } }));
+      ).handleCountRelated(
+        buildContext({ params: { parentId: '100' }, query: { search: 'FR76' } }),
+      );
 
       expect([...excludedFrom(aggregate.mock.calls[0][1])].sort()).toEqual(allScoped);
     });
