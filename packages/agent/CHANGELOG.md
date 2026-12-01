@@ -1,3 +1,47 @@
+# @forestadmin/agent [1.118.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.1...@forestadmin/agent@1.118.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.48.0
+* **@forestadmin/workflow-executor:** upgraded to 1.45.0
+
+## @forestadmin/agent [1.117.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.0...@forestadmin/agent@1.117.1) (2026-11-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.31.0
+
+# @forestadmin/agent [1.117.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.116.2...@forestadmin/agent@1.117.0) (2026-11-26)
+
+
+### Features
+
+* **agent:** apply a related collection's scope only when the server flags it ([#2107](https://github.com/ForestAdmin/agent-nodejs/issues/2107)) ([3474dcb](https://github.com/ForestAdmin/agent-nodejs/commit/3474dcbdb0478565f78f78bbc82a624ec0f654a7))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.49.0
+* **@forestadmin/mcp-server:** upgraded to 1.30.1
+* **@forestadmin/agent-bff:** upgraded to 1.47.1
+* **@forestadmin/workflow-executor:** upgraded to 1.44.3
+
 ## @forestadmin/agent [1.116.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.116.1...@forestadmin/agent@1.116.2) (2026-11-26)
 
 

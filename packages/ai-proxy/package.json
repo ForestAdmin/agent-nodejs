@@ -1,6 +1,6 @@
 {
   "name": "@forestadmin/ai-proxy",
-  "version": "1.17.2",
+  "version": "1.18.0",
   "main": "dist/index.js",
   "license": "Apache-2.0",
   "publishConfig": {
