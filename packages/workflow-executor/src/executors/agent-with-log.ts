@@ -7,7 +7,9 @@ import type {
   GetActionFormQuery,
   GetRecordQuery,
   GetRelatedDataQuery,
+  GetRelatedRecordIdQuery,
   GetSingleRelatedDataQuery,
+  Id,
   ResolvePolymorphicTypeQuery,
   UpdateRecordQuery,
 } from '../ports/agent-port';
@@ -60,6 +62,15 @@ export default class AgentWithLog {
     const relationDisplayName = await this.relationDisplayName(query.collection, query.relation);
 
     return this.agentPort.getSingleRelatedData(query, this.user, {
+      activityLogger: this.activityLogger,
+      relationDisplayName,
+    });
+  }
+
+  async getRelatedRecordId(query: GetRelatedRecordIdQuery): Promise<Id[] | null> {
+    const relationDisplayName = await this.relationDisplayName(query.collection, query.relation);
+
+    return this.agentPort.getRelatedRecordId(query, this.user, {
       activityLogger: this.activityLogger,
       relationDisplayName,
     });
