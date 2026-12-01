@@ -1,8 +1,9 @@
 import { DataTypes, Sequelize } from 'sequelize';
 
 import { sequelizeAttributes } from './data-model';
+import { exampleDatabase } from './sql-options';
 
-const connectionString = 'postgres://example:password@localhost:5442/example';
+const connectionString = `postgres://example:password@localhost:5442/${exampleDatabase()}`;
 const sequelizePostgres = new Sequelize(connectionString, { logging: false });
 
 const MODEL_OPTIONS = { underscored: true, timestamps: false };

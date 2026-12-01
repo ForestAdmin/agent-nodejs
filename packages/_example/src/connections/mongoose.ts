@@ -1,8 +1,12 @@
 import mongoose from 'mongoose';
 
 import { demoFields, mongooseDefinition } from './data-model';
+import { exampleDatabase } from './sql-options';
 
-export const connectionString = 'mongodb://root:password@localhost:27027';
+// Unset, mongo's default database, where the data has always been.
+export const connectionString = process.env.EXAMPLE_DATABASE
+  ? `mongodb://root:password@localhost:27027/${exampleDatabase()}?authSource=admin`
+  : 'mongodb://root:password@localhost:27027';
 const connection = mongoose.createConnection(connectionString);
 
 export const DOCUMENT_CHECK_FIELDS = {

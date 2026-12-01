@@ -1,4 +1,4 @@
-import { isLightMode, sqlOptions, sqlUri } from '../../src/connections/sql-options';
+import { exampleDatabase, isLightMode, sqlOptions, sqlUri } from '../../src/connections/sql-options';
 
 describe('sql connection options', () => {
   it('runs in light mode unless EXAMPLE_LIGHT is false, like docker compose up', () => {
@@ -53,6 +53,35 @@ describe('sql connection options', () => {
       host: 'localhost',
       port: 5442,
       database: 'example_mariadb',
+    });
+  });
+
+  describe('with EXAMPLE_DATABASE', () => {
+    const { EXAMPLE_DATABASE } = process.env;
+
+    afterEach(() => {
+      if (EXAMPLE_DATABASE === undefined) delete process.env.EXAMPLE_DATABASE;
+      else process.env.EXAMPLE_DATABASE = EXAMPLE_DATABASE;
+    });
+
+    it('names the example database example when unset or empty', () => {
+      expect(exampleDatabase(undefined)).toBe('example');
+      expect(exampleDatabase('')).toBe('example');
+      expect(exampleDatabase('example_mine')).toBe('example_mine');
+    });
+
+    it('puts the light-mode engines beside it', () => {
+      process.env.EXAMPLE_DATABASE = 'example_mine';
+
+      expect(sqlUri('mysql', true)).toBe(
+        'postgres://example:password@localhost:5442/example_mine_mysql',
+      );
+    });
+
+    it('leaves the full mode containers on their own database', () => {
+      process.env.EXAMPLE_DATABASE = 'example_mine';
+
+      expect(sqlUri('mysql', false)).toBe('mysql://example:password@localhost:3306/example');
     });
   });
 });

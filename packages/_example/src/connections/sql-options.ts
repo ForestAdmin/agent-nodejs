@@ -38,6 +38,13 @@ const FULL_MODE_OPTIONS: Record<SqlEngine, SqlOptions> = {
   },
 };
 
+// The database the example's shared Postgres and MongoDB containers hold its data in. Its light-mode
+// SQL engines live beside it as <name>_<engine>. Setting EXAMPLE_DATABASE gives a checkout data of
+// its own, so `yarn db:seed`, which drops and refills them, leaves other checkouts' data alone.
+export function exampleDatabase(name = process.env.EXAMPLE_DATABASE): string {
+  return name || 'example';
+}
+
 export function isLightMode(exampleLight: string | undefined): boolean {
   return exampleLight !== 'false';
 }
@@ -54,7 +61,7 @@ export function sqlOptions(
     password: 'password',
     host: 'localhost',
     port: 5442,
-    database: `example_${engine}`,
+    database: `${exampleDatabase()}_${engine}`,
   };
 }
 
