@@ -1,6 +1,24 @@
-import { exampleDatabase, isLightMode, sqlOptions, sqlUri } from '../../src/connections/sql-options';
+import {
+  exampleDatabase,
+  isLightMode,
+  mongoUri,
+  postgresUri,
+  sqlOptions,
+  sqlUri,
+} from '../../src/connections/sql-options';
 
 describe('sql connection options', () => {
+  // sql-options loads .env, where a developer may set EXAMPLE_DATABASE: every test starts without it.
+  const { EXAMPLE_DATABASE } = process.env;
+
+  beforeEach(() => {
+    delete process.env.EXAMPLE_DATABASE;
+  });
+
+  afterAll(() => {
+    if (EXAMPLE_DATABASE !== undefined) process.env.EXAMPLE_DATABASE = EXAMPLE_DATABASE;
+  });
+
   it('runs in light mode unless EXAMPLE_LIGHT is false, like docker compose up', () => {
     expect(isLightMode(undefined)).toBe(true);
     expect(isLightMode('true')).toBe(true);
@@ -57,13 +75,6 @@ describe('sql connection options', () => {
   });
 
   describe('with EXAMPLE_DATABASE', () => {
-    const { EXAMPLE_DATABASE } = process.env;
-
-    afterEach(() => {
-      if (EXAMPLE_DATABASE === undefined) delete process.env.EXAMPLE_DATABASE;
-      else process.env.EXAMPLE_DATABASE = EXAMPLE_DATABASE;
-    });
-
     it('names the example database example when unset or empty', () => {
       expect(exampleDatabase(undefined)).toBe('example');
       expect(exampleDatabase('')).toBe('example');
@@ -82,6 +93,20 @@ describe('sql connection options', () => {
       process.env.EXAMPLE_DATABASE = 'example_mine';
 
       expect(sqlUri('mysql', false)).toBe('mysql://example:password@localhost:3306/example');
+    });
+
+    it('points postgres and mongo at the named database', () => {
+      process.env.EXAMPLE_DATABASE = 'example_mine';
+
+      expect(postgresUri()).toBe('postgres://example:password@localhost:5442/example_mine');
+      expect(mongoUri()).toBe(
+        'mongodb://root:password@localhost:27027/example_mine?authSource=admin',
+      );
+    });
+
+    it('keeps postgres on example and mongo on its default database when unset', () => {
+      expect(postgresUri()).toBe('postgres://example:password@localhost:5442/example');
+      expect(mongoUri()).toBe('mongodb://root:password@localhost:27027');
     });
   });
 });

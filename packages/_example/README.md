@@ -73,7 +73,8 @@ This package serves as an example agent for Forest Admin. Its purpose is to demo
     done
     ```
 
-   MongoDB creates its database on first write.
+   MongoDB creates its database on first write. In full mode the MySQL, MariaDB and MSSQL
+   containers are still shared and keep their `example` database.
 
    The data is the back office of a bank, built by `@forestadmin/datasource-demo-bank`: generated
    from a fixed seed but dated back from the hour you seed, so ids and volumes shift a little from
