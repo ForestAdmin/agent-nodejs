@@ -467,40 +467,23 @@ export default class UpdateRecordStepExecutor extends RecordStepExecutor<UpdateR
     // - fieldName only     → field is pinned; the AI resolves just the value from the prompt.
     // - neither            → the AI picks both field and value.
     const recordedField = preRecordedArgs?.fieldName;
-    let field: FieldSchema;
-    let value: unknown;
+    let fieldWithValue: FieldWithValue;
 
     if (recordedField !== undefined) {
-      const pinnedField = this.findFieldByTechnicalName(schema, recordedField);
+      const field = this.findPinnedWritableField(schema, recordedField);
 
-      if (!pinnedField) {
-        throw new PinnedArgNotFoundError('field', recordedField, schema.collectionName);
-      }
-
-      if (pinnedField.isRelationship) {
-        throw new RelationshipFieldNotUpdatableError(
-          pinnedField.displayName,
-          schema.collectionName,
-        );
-      }
-
-      field = pinnedField;
-      value =
+      fieldWithValue =
         preRecordedArgs?.value !== undefined
-          ? coerceFieldValue(field, preRecordedArgs.value, schema.collectionName, {
-              strict: true,
-              toError: (name, reason) => new InvalidPreRecordedValueError(name, reason),
-            })
-          : await this.selectValueForField(schema, field, step.prompt);
+          ? this.toPinnedFieldWithValue(schema, field, preRecordedArgs.value)
+          : {
+              displayName: field.displayName,
+              name: field.fieldName,
+              value: await this.selectValueForField(schema, field, step.prompt),
+            };
     } else {
-      ({ field, value } = await this.selectFieldAndValue(schema, step.prompt));
+      const { field, value } = await this.selectFieldAndValue(schema, step.prompt);
+      fieldWithValue = { displayName: field.displayName, name: field.fieldName, value };
     }
-
-    const fieldWithValue: FieldWithValue = {
-      displayName: field.displayName,
-      name: field.fieldName,
-      value,
-    };
 
     // Branch B -- fully automated execution
     if (step.executionType === StepExecutionMode.FullyAutomated) {
