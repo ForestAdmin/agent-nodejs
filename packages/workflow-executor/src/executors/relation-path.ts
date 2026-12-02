@@ -1,14 +1,19 @@
 import type AgentWithLog from './agent-with-log';
 import type { Id } from '../ports/agent-port';
 import type SchemaResolver from '../schema-resolver';
-import type { CollectionSchema, FieldSchema, RecordRef } from '../types/validated/collection';
+import type {
+  CollectionSchema,
+  FieldSchema,
+  RecordData,
+  RecordRef,
+} from '../types/validated/collection';
 
 import { AgentPortError, InvalidPreRecordedArgsError, RecordNotFoundError } from '../errors';
 
 export type RelationPathHop = { relationDisplayName: string; collectionDisplayName: string };
 
 export type RelationPathResolution =
-  | { status: 'found'; record: RecordRef }
+  | { status: 'found'; record: RecordRef; values: Record<string, unknown> }
   | { status: 'empty'; hops: RelationPathHop[] }
   | { status: 'forbidden'; collectionDisplayName: string };
 
@@ -63,6 +68,7 @@ export default async function followRelationPath(
   { agent, schemaResolver }: { agent: AgentWithLog; schemaResolver: SchemaResolver },
   root: RecordRef,
   relationPath: readonly string[],
+  targetFields?: readonly string[],
 ): Promise<RelationPathResolution> {
   const hops: RelationPathHop[] = [];
   let current = root;
@@ -118,11 +124,18 @@ export default async function followRelationPath(
     currentSchema = relatedSchema;
   }
 
+  // The agent refuses the whole read on a field the collection no longer has, or on a relation;
+  // dropped here, each such field reads as missing instead of failing the fields beside it.
+  const readableFields = (targetFields ?? []).filter(name =>
+    currentSchema.fields.some(field => field.fieldName === name && !field.isRelationship),
+  );
+  let target: RecordData;
+
   try {
-    await agent.getRecord({
+    target = await agent.getRecord({
       collection: current.collectionName,
       id: current.recordId,
-      fields: [currentSchema.primaryKeyFields[0]],
+      fields: readableFields.length ? readableFields : [currentSchema.primaryKeyFields[0]],
     });
   } catch (error) {
     if (isAccessDenied(error)) {
@@ -134,5 +147,5 @@ export default async function followRelationPath(
     throw error;
   }
 
-  return { status: 'found', record: current };
+  return { status: 'found', record: current, values: target.values };
 }
