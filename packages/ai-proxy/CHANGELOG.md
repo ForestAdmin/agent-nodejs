@@ -1,3 +1,10 @@
+# @forestadmin/ai-proxy [1.18.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/ai-proxy@1.17.2...@forestadmin/ai-proxy@1.18.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
 ## @forestadmin/ai-proxy [1.17.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/ai-proxy@1.17.1...@forestadmin/ai-proxy@1.17.2) (2026-11-24)
 
 

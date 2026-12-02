@@ -1,6 +1,6 @@
 {
   "name": "@forestadmin/workflow-executor",
-  "version": "1.44.3",
+  "version": "1.46.0",
   "main": "dist/index.js",
   "bin": {
     "forest-workflow-executor": "dist/cli.js"
@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@forestadmin/agent-client": "1.21.1",
-    "@forestadmin/ai-proxy": "1.17.2",
+    "@forestadmin/ai-proxy": "1.18.0",
     "@forestadmin/forestadmin-client": "1.49.0",
     "@koa/bodyparser": "^6.1.0",
     "@koa/router": "^15.6.0",

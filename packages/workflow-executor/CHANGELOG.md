@@ -1,3 +1,25 @@
+# @forestadmin/workflow-executor [1.46.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.45.0...@forestadmin/workflow-executor@1.46.0) (2026-12-02)
+
+
+### Features
+
+* **workflow-executor:** update several fields in one Update Data step ([#2115](https://github.com/ForestAdmin/agent-nodejs/issues/2115)) ([9141926](https://github.com/ForestAdmin/agent-nodejs/commit/9141926e2ec040b6dbd2946bedc631a3f9dd94a9))
+
+# @forestadmin/workflow-executor [1.45.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.44.3...@forestadmin/workflow-executor@1.45.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.18.0
+
 ## @forestadmin/workflow-executor [1.44.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.44.2...@forestadmin/workflow-executor@1.44.3) (2026-11-26)
 
 

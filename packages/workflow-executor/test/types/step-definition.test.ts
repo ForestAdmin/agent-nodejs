@@ -506,6 +506,40 @@ describe('LoadRelatedRecordStepDefinitionSchema executionType', () => {
   });
 });
 
+describe('UpdateRecordStepDefinitionSchema multi-field preRecordedArgs', () => {
+  const base = { type: StepType.UpdateRecord as const };
+
+  it('keeps fieldNames and values as given', () => {
+    const parsed = UpdateRecordStepDefinitionSchema.parse({
+      ...base,
+      preRecordedArgs: { fieldNames: ['status', 'age'], values: { status: 'active', age: null } },
+    });
+
+    expect(parsed.preRecordedArgs).toEqual({
+      fieldNames: ['status', 'age'],
+      values: { status: 'active', age: null },
+    });
+  });
+
+  it('rejects an empty fieldNames list', () => {
+    const result = UpdateRecordStepDefinitionSchema.safeParse({
+      ...base,
+      preRecordedArgs: { fieldNames: [], values: {} },
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an empty field name', () => {
+    const result = UpdateRecordStepDefinitionSchema.safeParse({
+      ...base,
+      preRecordedArgs: { fieldNames: ['status', ''], values: { status: 'active' } },
+    });
+
+    expect(result.success).toBe(false);
+  });
+});
+
 describe('GuidanceStepDefinitionSchema executionType', () => {
   const base = { type: StepType.Guidance as const };
 
