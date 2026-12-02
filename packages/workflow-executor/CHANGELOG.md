@@ -1,3 +1,10 @@
+# @forestadmin/workflow-executor [1.46.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.45.0...@forestadmin/workflow-executor@1.46.0) (2026-12-02)
+
+
+### Features
+
+* **workflow-executor:** update several fields in one Update Data step ([#2115](https://github.com/ForestAdmin/agent-nodejs/issues/2115)) ([9141926](https://github.com/ForestAdmin/agent-nodejs/commit/9141926e2ec040b6dbd2946bedc631a3f9dd94a9))
+
 # @forestadmin/workflow-executor [1.45.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.44.3...@forestadmin/workflow-executor@1.45.0) (2026-11-30)
 
 
