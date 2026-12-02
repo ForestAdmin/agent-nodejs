@@ -1,7 +1,7 @@
 import type { AgentPort } from '../../src/ports/agent-port';
 import type { RunStore } from '../../src/ports/run-store';
 import type { WorkflowPort } from '../../src/ports/workflow-port';
-import type { ExecutionContext } from '../../src/types/execution-context';
+import type { CallScope, ExecutionContext } from '../../src/types/execution-context';
 import type { StepExecutionData } from '../../src/types/step-execution-data';
 import type { CollectionSchema, RecordRef } from '../../src/types/validated/collection';
 import type { Step } from '../../src/types/validated/execution';
@@ -159,7 +159,13 @@ function makeContext(
     agentPort = makeAgentPort(),
     runStore = makeRunStore(),
     previousSteps = [],
-  }: { agentPort?: AgentPort; runStore?: RunStore; previousSteps?: Step[] } = {},
+    callScope,
+  }: {
+    agentPort?: AgentPort;
+    runStore?: RunStore;
+    previousSteps?: Step[];
+    callScope?: CallScope;
+  } = {},
 ): ExecutionContext<ConditionStepDefinition> {
   const schemaResolver = new SchemaResolver(new SchemaCache(), makeWorkflowPort(), 'run-1', 1);
   const user = {
@@ -187,6 +193,7 @@ function makeContext(
     user,
     schemaResolver,
     previousSteps,
+    ...(callScope && { callScope }),
     timezone: 'UTC',
     logger: jest.fn(),
     activityLog,
@@ -291,6 +298,52 @@ describe('a decision on a record reached through to-one relations', () => {
       expect(agentPort.getRelatedRecordId).toHaveBeenCalledTimes(2);
       expect(agentPort.getRecord).toHaveBeenCalledTimes(1);
       expect(agentPort.getRecord.mock.calls[0][0].fields).toEqual(['city', 'zip']);
+    });
+
+    it('still routes on a field the record has when another option compares one it no longer has', async () => {
+      const agentPort = makeAgentPort();
+      const runStore = makeRunStore();
+      const context = makeContext(
+        makeStep([
+          option('In Rhône', recordCondition({ fieldName: 'region', value: 'Rhône' })),
+          option('In Lyon', recordCondition()),
+        ]),
+        { agentPort, runStore },
+      );
+
+      const outcome = await run(context);
+
+      expect(outcome).toMatchObject({ status: 'success', selectedOption: 'In Lyon' });
+      expect(agentPort.getRecord.mock.calls[0][0].fields).toEqual(['city']);
+      expect(savedEvaluations(runStore)[0]).toEqual({
+        option: 'In Rhône',
+        outcome: 'not-matched',
+        conditions: [{ index: 0, met: null, reason: 'field-not-loaded' }],
+      });
+    });
+
+    it('counts a condition comparing a relation as not met without asking the agent for it', async () => {
+      const agentPort = makeAgentPort();
+      const runStore = makeRunStore();
+      const context = makeContext(
+        makeStep([
+          option(
+            'Has customer',
+            recordCondition({ relationPath: undefined, fieldName: 'customer' }),
+          ),
+        ]),
+        { agentPort, runStore },
+      );
+
+      const outcome = await run(context);
+
+      expect(outcome.selectedOption).toBe('Other');
+      expect(agentPort.getRecord.mock.calls[0][0].fields).toEqual(['id']);
+      expect(savedEvaluations(runStore)).toEqual([
+        expect.objectContaining({
+          conditions: [{ index: 0, met: null, reason: 'field-not-loaded' }],
+        }),
+      ]);
     });
 
     it('reads nothing for an option past the one that matched', async () => {
@@ -538,6 +591,60 @@ describe('a decision on a record reached through to-one relations', () => {
 
         expect(outcome.status).toBe('error');
       });
+    });
+  });
+
+  describe('from the starting record of a call pinned to a Load Related Record step', () => {
+    const callScope: CallScope = {
+      selectedRecordStepId: 'load-1',
+      pinnedFrameStepIndexes: [1],
+      calledWorkflowCollectionName: 'claims',
+      isPinned: true,
+    };
+
+    it('counts the condition as not met when the pinned step loaded no record', async () => {
+      const runStore = makeRunStore([loadExecution({ skipped: true })]);
+      const context = makeContext(makeStep([option('In Lyon', recordCondition())]), {
+        previousSteps: [loadStep()],
+        runStore,
+        callScope,
+      });
+
+      const outcome = await run(context);
+
+      expect(outcome).toMatchObject({ status: 'success', selectedOption: 'Other' });
+      expect(savedEvaluations(runStore)).toEqual([
+        expect.objectContaining({
+          conditions: [{ index: 0, met: null, reason: 'record-not-found' }],
+        }),
+      ]);
+    });
+
+    it('follows the path from the record the pinned step loaded', async () => {
+      const agentPort = makeAgentPort();
+      const context = makeContext(makeStep([option('In Lyon', recordCondition())]), {
+        agentPort,
+        previousSteps: [loadStep()],
+        runStore: makeRunStore([loadExecution({ relation, record: { ...ROOT, stepIndex: 1 } })]),
+        callScope,
+      });
+
+      const outcome = await run(context);
+
+      expect(outcome.selectedOption).toBe('In Lyon');
+      expect(agentPort.getRelatedRecordId).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops the step when the pinned record is not of the called workflow collection', async () => {
+      const context = makeContext(makeStep([option('In Lyon', recordCondition())]), {
+        previousSteps: [loadStep()],
+        runStore: makeRunStore([loadExecution({ relation, record: customer('12') })]),
+        callScope,
+      });
+
+      const outcome = await run(context);
+
+      expect(outcome.status).toBe('error');
     });
   });
 

@@ -124,13 +124,18 @@ export default async function followRelationPath(
     currentSchema = relatedSchema;
   }
 
+  // The agent refuses the whole read on a field the collection no longer has, or on a relation;
+  // dropped here, each such field reads as missing instead of failing the fields beside it.
+  const readableFields = (targetFields ?? []).filter(name =>
+    currentSchema.fields.some(field => field.fieldName === name && !field.isRelationship),
+  );
   let target: RecordData;
 
   try {
     target = await agent.getRecord({
       collection: current.collectionName,
       id: current.recordId,
-      fields: targetFields?.length ? [...targetFields] : [currentSchema.primaryKeyFields[0]],
+      fields: readableFields.length ? readableFields : [currentSchema.primaryKeyFields[0]],
     });
   } catch (error) {
     if (isAccessDenied(error)) {

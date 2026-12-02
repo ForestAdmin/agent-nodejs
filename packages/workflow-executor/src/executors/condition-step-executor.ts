@@ -26,6 +26,7 @@ import {
   MissingConditionQuantifierError,
   PerRecordSubWorkflowEndConditionError,
   RecordNotFoundError,
+  SourceRecordMissingError,
   StepStateError,
 } from '../errors';
 import BaseStepExecutor, { findLatestStepInFrame } from './base-step-executor';
@@ -640,9 +641,12 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     stepExecutions: StepExecutionData[],
   ): Promise<RecordSourceRead> {
     if (sourceStepId === WORKFLOW_START_STEP_ID) {
-      const root = await resolveWorkflowStartRecordRef(this.context);
+      const root = await this.resolveWorkflowStartRoot();
 
-      return { kind: 'single', values: await this.readAlongPath(root, relationPath, fields) };
+      return {
+        kind: 'single',
+        values: root ? await this.readAlongPath(root, relationPath, fields) : null,
+      };
     }
 
     // Inside a call, only this call's own steps: another call of the workflow repeats the id.
@@ -676,6 +680,22 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     }
 
     return { kind: 'per-record', records };
+  }
+
+  // A call pinned to a Load step that loaded nothing gives no record, as that step named directly
+  // does; what the Sub-workflow step got wrong still fails, since the call's pin is its to fix.
+  private async resolveWorkflowStartRoot(): Promise<RecordRef | undefined> {
+    try {
+      return await resolveWorkflowStartRecordRef(this.context);
+    } catch (error) {
+      const isEmptySource =
+        error instanceof SourceRecordMissingError &&
+        (error.errorKind === 'empty-source' || error.errorKind === 'operator');
+
+      if (isEmptySource) return undefined;
+
+      throw error;
+    }
   }
 
   // Undefined for a step that loaded one record. A record is named as the steps running once per
