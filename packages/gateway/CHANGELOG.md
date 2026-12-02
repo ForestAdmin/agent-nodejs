@@ -1,3 +1,28 @@
+# @forestadmin/gateway [1.3.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.2.11...@forestadmin/gateway@1.3.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.48.0
+
+## @forestadmin/gateway [1.2.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.2.10...@forestadmin/gateway@1.2.11) (2026-11-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.31.0
+
 ## @forestadmin/gateway [1.2.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.2.9...@forestadmin/gateway@1.2.10) (2026-11-26)
 
 

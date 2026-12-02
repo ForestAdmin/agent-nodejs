@@ -96,6 +96,8 @@
     "**/pacote/**/minimatch": "^11.0.1",
     "**/typedoc/minimatch": "^11.0.1",
     "**/nx/brace-expansion": "^5.0.12",
+    "**/nx/minimatch": "^11.0.1",
+    "**/@nx/devkit/minimatch": "^11.0.1",
     "**/lerna/nx": "^22.7.10",
     "**/@langchain/mcp-adapters/@modelcontextprotocol/sdk": "^1.31.0",
     "**/@modelcontextprotocol/sdk/@hono/node-server": "^2.1.3",

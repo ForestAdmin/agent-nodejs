@@ -86,6 +86,8 @@ interface ServerWorkflowTaskUpdateData extends ServerWorkflowTaskBase {
     relationPath?: string[];
     fieldName?: string;
     value?: unknown;
+    fieldNames?: string[];
+    values?: Record<string, unknown>;
   };
 }
 
