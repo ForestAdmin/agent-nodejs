@@ -32,7 +32,7 @@ describe('scopes on related collections', () => {
           fields: {
             id: factories.columnSchema.numericPrimaryKey().build(),
             accountId: factories.columnSchema.build({ columnType: 'Number', filterOperators }),
-            holderId: factories.columnSchema.build({ columnType: 'Number' }),
+            holderId: factories.columnSchema.build({ columnType: 'Number', filterOperators }),
             account: factories.manyToOneSchema.build({
               foreignCollection: 'accounts',
               foreignKey: 'accountId',
@@ -54,7 +54,7 @@ describe('scopes on related collections', () => {
               columnType: 'Date',
               filterOperators: new Set<Operator>(['Today', 'Yesterday']),
             }),
-            organizationId: factories.columnSchema.build({ columnType: 'Number' }),
+            organizationId: factories.columnSchema.build({ columnType: 'Number', filterOperators }),
             organization: factories.manyToOneSchema.build({
               foreignCollection: 'organizations',
               foreignKey: 'organizationId',
@@ -337,6 +337,25 @@ describe('scopes on related collections', () => {
       );
     });
 
+    it('should match the related cards on their holder as written', async () => {
+      const dataSource = buildDataSource();
+      const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
+
+      await new ListRelated(
+        buildServices(),
+        options,
+        dataSource,
+        'holders',
+        'cards',
+      ).handleListRelated(buildContext({ params: { parentId: '100' } }, projectionHeader));
+
+      expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual({
+        field: 'holderId',
+        operator: 'Equal',
+        value: 100,
+      });
+    });
+
     it('should leave the out-of-scope cells empty in a related export', async () => {
       const dataSource = buildDataSource();
       const context = buildContext({ params: { parentId: '100' }, query: exportQuery });
@@ -446,8 +465,19 @@ describe('scopes on related collections', () => {
         { field: 'accountId', operator: 'Missing' },
       ],
     };
+    const organizationInScopeOrAbsent = {
+      aggregator: 'Or',
+      conditions: [
+        { field: 'account:organization:name', operator: 'Equal', value: 'OwnOrg' },
+        { field: 'accountId', operator: 'Missing' },
+        { field: 'account:organizationId', operator: 'Missing' },
+      ],
+    };
 
-    const listedTree = async (query: Record<string, unknown>, flagged = true) => {
+    const listedTree = async (
+      query: Record<string, unknown>,
+      flagged: boolean | string[] = true,
+    ) => {
       const dataSource = buildDataSource();
       const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
 
@@ -518,10 +548,35 @@ describe('scopes on related collections', () => {
     });
 
     it('should leave a condition on the card itself unchanged', async () => {
-      expect(await listedTree(filterOn('accountId', 20))).toEqual({
-        field: 'accountId',
+      expect(await listedTree(filterOn('id', 2))).toEqual({
+        field: 'id',
         operator: 'Equal',
-        value: 20,
+        value: 2,
+      });
+    });
+
+    it('should read the foreign key of a scoped relation as the relation is served', async () => {
+      expect(await listedTree(filterOn('accountId', 20))).toEqual({
+        aggregator: 'And',
+        conditions: [{ field: 'accountId', operator: 'Equal', value: 20 }, inScopeOrNoAccount],
+      });
+    });
+
+    it('should read a foreign key on a related record as its relation is served', async () => {
+      expect(await listedTree(filterOn('account:organizationId', 5), ['organizations'])).toEqual({
+        aggregator: 'And',
+        conditions: [
+          { field: 'account:organizationId', operator: 'Equal', value: 5 },
+          organizationInScopeOrAbsent,
+        ],
+      });
+    });
+
+    it('should leave the foreign key of a relation whose scope is not flagged unchanged', async () => {
+      expect(await listedTree(filterOn('holderId', 300), ['accounts'])).toEqual({
+        field: 'holderId',
+        operator: 'Equal',
+        value: 300,
       });
     });
 
@@ -577,6 +632,17 @@ describe('scopes on related collections', () => {
       await expect(
         new List(buildServices(), options, dataSource, 'cards').handleList(
           buildContext({ query: { sort: 'account.iban' } }, projectionHeader),
+        ),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('should refuse a sort on the foreign key of a scoped relation', async () => {
+      const dataSource = buildDataSource();
+      jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
+
+      await expect(
+        new List(buildServices(), options, dataSource, 'cards').handleList(
+          buildContext({ query: { sort: 'accountId' } }, projectionHeader),
         ),
       ).rejects.toThrow(ForbiddenError);
     });
@@ -641,7 +707,7 @@ describe('scopes on related collections', () => {
         aggregator: 'or',
         conditions: [
           { field: 'account:iban', operator: 'equal', value: 'FR76' },
-          { field: 'accountId', operator: 'equal', value: 20 },
+          { field: 'id', operator: 'equal', value: 2 },
         ],
       });
 
@@ -655,7 +721,7 @@ describe('scopes on related collections', () => {
               inScopeOrNoAccount,
             ],
           },
-          { field: 'accountId', operator: 'Equal', value: 20 },
+          { field: 'id', operator: 'Equal', value: 2 },
         ],
       });
     });
@@ -675,6 +741,29 @@ describe('scopes on related collections', () => {
 
       expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(inScopeOrNoAccount);
     });
+
+    it.each([
+      { type: 'Pie', aggregator: 'Count', groupByFieldName: 'accountId' },
+      { type: 'Value', aggregator: 'Sum', aggregateFieldName: 'accountId' },
+    ])(
+      'should leave out of a $type chart on the foreign key the cards whose account is hidden',
+      async body => {
+        const dataSource = buildDataSource();
+        const services = buildServices();
+        (services.chartHandler.getChartWithContextInjected as jest.Mock).mockResolvedValue(body);
+        const aggregate = jest
+          .spyOn(dataSource.getCollection('cards'), 'aggregate')
+          .mockResolvedValue([]);
+
+        await new Chart(services, options, dataSource, 'cards').handleChart(
+          buildContext({}, {}, body),
+        );
+
+        expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(
+          inScopeOrNoAccount,
+        );
+      },
+    );
 
     it('should run a bulk action only on the cards whose account is in scope or absent', async () => {
       const dataSource = buildDataSource();
@@ -757,7 +846,11 @@ describe('scopes on related collections', () => {
         buildContext({}, {}, body),
       );
 
-      expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(inScopeOrNoAccount);
+      // The organization key is read as the organization is served, on top of the account.
+      expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual({
+        aggregator: 'And',
+        conditions: [inScopeOrNoAccount, organizationInScopeOrAbsent],
+      });
     });
 
     it.each([

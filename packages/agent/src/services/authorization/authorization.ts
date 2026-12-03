@@ -29,7 +29,7 @@ import { HttpCode } from '../../types';
 import ConditionTreeParser from '../../utils/condition-tree-parser';
 import FieldPathUtils from '../../utils/field-path';
 import QueryStringParser from '../../utils/query-string';
-import RelationScopes from '../../utils/relation-scopes';
+import RelationScopes, { readsThrough } from '../../utils/relation-scopes';
 
 type FieldUsage = { action: string; path: string; collectionName: string };
 
@@ -332,13 +332,20 @@ export default class AuthorizationService {
     );
   }
 
-  /** The caller's scope on each collection the projection reaches through a to-one relation. */
+  /**
+   * The caller's scope on each collection the projection reaches through a to-one relation.
+   * With `readsForeignKeys`, a many-to-one's foreign key reaches its relation too, for a query that
+   * reads the key as the relation is served rather than outputs it.
+   */
   public async getRelationScopes(
     context: Context,
     collection: Collection,
     projection: Projection,
+    readsForeignKeys = false,
   ): Promise<RelationScopes> {
-    return new RelationScopes(await this.collectRelationScopes(context, collection, projection));
+    return new RelationScopes(
+      await this.collectRelationScopes(context, collection, projection, readsForeignKeys),
+    );
   }
 
   /**
@@ -359,11 +366,10 @@ export default class AuthorizationService {
       context,
       collection,
       new Projection(...(tree?.projection ?? []), ...sort.map(({ field }) => field)),
+      true,
     );
 
-    const hidden = sort.find(({ field }) =>
-      scopes.some(({ path }) => field.startsWith(`${path}:`)),
-    );
+    const hidden = sort.find(({ field }) => scopes.some(scope => readsThrough(scope, field)));
 
     if (hidden) {
       throw new ForbiddenError(
@@ -410,16 +416,32 @@ export default class AuthorizationService {
     context: Context,
     collection: Collection,
     projection: Projection,
+    readsForeignKeys: boolean,
     prefix?: string,
     ancestorAbsent?: ConditionTree,
   ): Promise<RelationScope[]> {
+    const { relations } = projection;
+
+    // A foreign key holds the key of its related record, so it is read as that relation is.
+    if (readsForeignKeys) {
+      Object.entries(collection.schema.fields).forEach(([name, field]) => {
+        if (field.type === 'ManyToOne' && projection.columns.includes(field.foreignKey)) {
+          relations[name] ??= new Projection();
+        }
+      });
+    }
+
     const scopes = await Promise.all(
-      Object.entries(projection.relations).map(async ([name, subProjection]) => {
+      Object.entries(relations).map(async ([name, subProjection]) => {
         const relation = SchemaUtils.getRelation(collection.schema, name, collection.name);
         const foreignCollection = collection.dataSource.getCollection(
           (relation as ManyToOneSchema | OneToOneSchema).foreignCollection,
         );
         const path = prefix ? `${prefix}:${name}` : name;
+        const foreignKey =
+          relation.type === 'ManyToOne'
+            ? `${prefix ? `${prefix}:` : ''}${relation.foreignKey}`
+            : undefined;
 
         // A missing foreign key, rather than a missing related key, so a relation the customizer
         // emulates still matches rows with no related record. A record is also absent when a
@@ -427,10 +449,7 @@ export default class AuthorizationService {
         const absent = ConditionTreeFactory.union(
           ancestorAbsent,
           relation.type === 'ManyToOne'
-            ? new ConditionTreeLeaf(
-                prefix ? `${prefix}:${relation.foreignKey}` : relation.foreignKey,
-                'Missing',
-              )
+            ? new ConditionTreeLeaf(foreignKey, 'Missing')
             : new ConditionTreeLeaf(
                 `${path}:${SchemaUtils.getPrimaryKeys(foreignCollection.schema)[0]}`,
                 'Missing',
@@ -438,10 +457,19 @@ export default class AuthorizationService {
         );
         const [scope, nested] = await Promise.all([
           this.getScopeForRelatedRecords(foreignCollection, context),
-          this.collectRelationScopes(context, foreignCollection, subProjection, path, absent),
+          this.collectRelationScopes(
+            context,
+            foreignCollection,
+            subProjection,
+            readsForeignKeys,
+            path,
+            absent,
+          ),
         ]);
 
-        return scope ? [{ path, collection: foreignCollection, scope, absent }, ...nested] : nested;
+        return scope
+          ? [{ path, foreignKey, collection: foreignCollection, scope, absent }, ...nested]
+          : nested;
       }),
     );
 

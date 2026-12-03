@@ -12,13 +12,22 @@ import {
   RecordUtils,
 } from '@forestadmin/datasource-toolkit';
 
-/** `absent` matches the rows that have no related record at `path`. */
+/**
+ * `absent` matches the rows that have no related record at `path`. `foreignKey` is the column
+ * holding that record's key, on a many-to-one only.
+ */
 export type RelationScope = {
   path: string;
+  foreignKey?: string;
   collection: Collection;
   scope: ConditionTree;
   absent: ConditionTree;
 };
+
+/** Whether a field reads the related record at the scope's path: a field of it, or its key. */
+export function readsThrough({ path, foreignKey }: RelationScope, field: string): boolean {
+  return field === foreignKey || field.startsWith(`${path}:`);
+}
 
 /**
  * The scope of a collection reached through a to-one relation empties the related record rather
@@ -44,7 +53,7 @@ export default class RelationScopes {
     if (!tree || !this.scopes.length) return tree;
 
     return tree.replaceLeafs(leaf => {
-      const crossed = this.scopes.filter(({ path }) => leaf.field.startsWith(`${path}:`));
+      const crossed = this.scopes.filter(scope => readsThrough(scope, leaf.field));
 
       return crossed.length
         ? ConditionTreeFactory.intersect(leaf, ...crossed.map(RelationScopes.inScopeOrAbsent))

@@ -1259,5 +1259,57 @@ describe('getSearchedFields', () => {
         expect(reached).toHaveBeenCalledWith(...expected);
       },
     );
+
+    describe('on the foreign key of a many-to-one', () => {
+      const uuid = '2d162303-78bf-599e-b197-93590ac3d315';
+      const keyColumn = () =>
+        factories.columnSchema.build({ columnType: 'Uuid', filterOperators: new Set(['Equal']) });
+      const buildCardsWithKeys = () =>
+        buildCollection(
+          {
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              holderId: keyColumn(),
+              holder: factories.manyToOneSchema.build({
+                foreignCollection: 'holders',
+                foreignKey: 'holderId',
+              }),
+            },
+          },
+          [
+            factories.collection.build({
+              name: 'holders',
+              schema: factories.collectionSchema.build({
+                fields: {
+                  regionId: keyColumn(),
+                  region: factories.manyToOneSchema.build({
+                    foreignCollection: 'regions',
+                    foreignKey: 'regionId',
+                  }),
+                },
+              }),
+            }),
+            factories.collection.build({ name: 'regions' }),
+          ],
+        );
+
+      test('a key pointing to a left-out collection is not searched', async () => {
+        const filter = await buildCardsWithKeys().refineFilter(caller, searching(uuid));
+
+        expect(filter.conditionTree.projection).toEqual(['id']);
+      });
+
+      test('a key on a related record pointing to a left-out collection is not searched', async () => {
+        const filter = await buildCardsWithKeys().refineFilter(caller, searching(uuid, ['regions']));
+
+        expect(filter.conditionTree.projection).toEqual(['id', 'holderId']);
+      });
+
+      test('a key pointing to a collection kept in the search is still searched', async () => {
+        const filter = await buildCardsWithKeys().refineFilter(caller, searching(uuid, []));
+
+        expect(filter.conditionTree.projection).toEqual(['id', 'holderId', 'holder:regionId']);
+      });
+    });
   });
 });
