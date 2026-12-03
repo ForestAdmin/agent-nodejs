@@ -1,3 +1,15 @@
+## @forestadmin/datasource-demo-fintech [1.0.18](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-demo-fintech@1.0.17...@forestadmin/datasource-demo-fintech@1.0.18) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-sql:** upgraded to 1.18.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
 ## @forestadmin/datasource-demo-fintech [1.0.17](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-demo-fintech@1.0.16...@forestadmin/datasource-demo-fintech@1.0.17) (2026-11-24)
 
 
