@@ -150,7 +150,8 @@ describe('action', () => {
     it('should return the field', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
 
       const jsonField = action.getField('Metadata');
       expect(jsonField.getTypeName()).toBe('Json');
@@ -164,7 +165,8 @@ describe('action', () => {
     it('should set the fields', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
 
       await action.setFields({
         Metadata: { key: 'value' },
@@ -194,7 +196,8 @@ describe('action', () => {
     it('should return all fields', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
 
       const fields = action.getFields();
 

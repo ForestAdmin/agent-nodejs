@@ -72,6 +72,38 @@ describe('agent call errors', () => {
   });
 });
 
+describe('the agent error of an HTTP answer', () => {
+  it('should read the first JSON:API error as the agent sent it', () => {
+    const error = new AgentHttpError(422, {
+      errors: [
+        {
+          name: 'ValidationError',
+          detail: ' bad amount ',
+          status: '422',
+          data: { field: 'amount' },
+        },
+        { name: 'Ignored' },
+      ],
+    });
+
+    expect(error.agentError).toEqual({
+      name: 'ValidationError',
+      detail: ' bad amount ',
+      status: '422',
+      data: { field: 'amount' },
+    });
+  });
+
+  it.each([
+    ['a flat body', { error: 'bad' }],
+    ['a text body', '<html>502</html>'],
+    ['no body', undefined],
+    ['an errors field that is not a list', { errors: 'bad' }],
+  ])('should give no agent error for %s', (_, body) => {
+    expect(new AgentHttpError(400, body).agentError).toBeUndefined();
+  });
+});
+
 describe('may have run', () => {
   it.each([
     ['a timeout', new AgentTimeoutError('Timeout', 10), true],

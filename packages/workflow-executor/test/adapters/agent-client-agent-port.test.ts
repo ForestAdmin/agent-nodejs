@@ -100,36 +100,43 @@ function createMockClient() {
     getOne: jest.fn(),
     update: jest.fn(),
     relation: jest.fn().mockReturnValue(mockRelation),
-    action: jest.fn().mockResolvedValue(mockAction),
-    executeAction: jest.fn(),
+    action: jest.fn(),
   };
-  mockCollection.executeAction.mockImplementation(
+  const mockLoad = jest.fn().mockResolvedValue(mockAction);
+  const mockExecute = jest.fn(
     async (
-      name: string,
+      _name: string,
+      _context: unknown,
       {
         fill,
         approvalRequestMessage,
-        recordIds,
-      }: ExecuteActionOptions & { fill?: (action: typeof mockAction) => Promise<void> },
+      }: ExecuteActionOptions & { fill?: (action: typeof mockAction) => Promise<void> } = {},
     ) => {
-      const action = await mockCollection.action(name, { recordIds });
+      const action = await mockLoad();
       if (fill) await fill(action);
 
       return action.execute({ approvalRequestMessage });
     },
   );
+  mockCollection.action.mockImplementation((name: string, context: unknown) => ({
+    load: mockLoad,
+    execute: (options: unknown, activityLog: unknown) =>
+      (mockExecute as jest.Mock)(name, context, options, activityLog),
+  }));
 
   const client = {
     collection: jest.fn().mockReturnValue(mockCollection),
   };
 
-  return { client, mockCollection, mockRelation, mockAction };
+  return { client, mockCollection, mockRelation, mockAction, mockLoad, mockExecute };
 }
 
 describe('AgentClientAgentPort', () => {
   let mockCollection: ReturnType<typeof createMockClient>['mockCollection'];
   let mockRelation: ReturnType<typeof createMockClient>['mockRelation'];
   let mockAction: ReturnType<typeof createMockClient>['mockAction'];
+  let mockLoad: ReturnType<typeof createMockClient>['mockLoad'];
+  let mockExecute: ReturnType<typeof createMockClient>['mockExecute'];
   let mockClient: ReturnType<typeof createMockClient>['client'];
   let user: StepUser;
   let port: AgentClientAgentPort;
@@ -138,7 +145,14 @@ describe('AgentClientAgentPort', () => {
     jest.clearAllMocks();
 
     const mocks = createMockClient();
-    ({ mockCollection, mockRelation, mockAction, client: mockClient } = mocks);
+    ({
+      mockCollection,
+      mockRelation,
+      mockAction,
+      mockLoad,
+      mockExecute,
+      client: mockClient,
+    } = mocks);
     mockedCreateRemoteAgentClient.mockReturnValue(mocks.client as any);
 
     const schemaCache = new SchemaCache();
@@ -1286,12 +1300,14 @@ describe('AgentClientAgentPort', () => {
         user,
       );
 
-      expect(mockCollection.executeAction).toHaveBeenCalledWith(
+      expect(mockExecute).toHaveBeenCalledWith(
         'sendEmail',
+        { recordIds: [[1]] },
         expect.objectContaining({
           approvalRequestMessage: 'AI reasoning',
           skipApprovalRequest: true,
         }),
+        expect.anything(),
       );
     });
 
@@ -1338,9 +1354,7 @@ describe('AgentClientAgentPort', () => {
     it('reports a form agent-client refuses to execute as a form validation error', async () => {
       const { ActionValuesNotExecutableError: ClientActionValuesNotExecutableError } =
         jest.requireActual('@forestadmin/agent-client');
-      mockCollection.executeAction.mockRejectedValueOnce(
-        new ClientActionValuesNotExecutableError(['reason'], []),
-      );
+      mockExecute.mockRejectedValueOnce(new ClientActionValuesNotExecutableError(['reason'], []));
 
       const error = await port
         .executeAction({ collection: 'users', action: 'refund', id: [1] }, user)
@@ -1354,9 +1368,7 @@ describe('AgentClientAgentPort', () => {
       const { ActionOutcomeUnknownError: ClientActionOutcomeUnknownError, AgentTimeoutError } =
         jest.requireActual('@forestadmin/agent-client');
       const noAnswer = new AgentTimeoutError('Timeout of 30000ms exceeded', 30_000);
-      mockCollection.executeAction.mockRejectedValueOnce(
-        new ClientActionOutcomeUnknownError(noAnswer),
-      );
+      mockExecute.mockRejectedValueOnce(new ClientActionOutcomeUnknownError(noAnswer));
 
       const error = await port
         .executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user)
@@ -1593,7 +1605,7 @@ describe('AgentClientAgentPort', () => {
     }
 
     it("keeps the agent's response in the error when the form fails to load", async () => {
-      mockCollection.action.mockRejectedValue(
+      mockLoad.mockRejectedValue(
         new AgentHttpError(500, { error: 'hook must return an array of fields' }),
       );
 
@@ -1785,9 +1797,11 @@ describe('AgentClientAgentPort', () => {
         onLogged,
       });
 
-      expect(mockCollection.executeAction).toHaveBeenCalledWith(
+      expect(mockExecute).toHaveBeenCalledWith(
         'sendEmail',
-        expect.objectContaining({ activityLog: expect.objectContaining({ onLogged }) }),
+        { recordIds: [[1]] },
+        expect.anything(),
+        { onLogged },
       );
     });
 

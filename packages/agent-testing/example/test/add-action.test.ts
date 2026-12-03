@@ -146,23 +146,21 @@ describe('addAction', () => {
 
   describe('when the rating is > 4', () => {
     it('should add a comment, rating and metadata', async () => {
-      const action = await testableAgent
+      await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordIds: [restaurantId] });
-      expect(action.doesFieldExist('Put a comment')).toEqual(false);
+        .action('Leave a review', { recordIds: [restaurantId] })
+        .execute({
+          fill: async action => {
+            expect(action.doesFieldExist('Put a comment')).toEqual(false);
 
-      const fieldRating = action.getFieldNumber('rating');
-      await fieldRating.fill(5);
+            await action.getFieldNumber('rating').fill(5);
 
-      expect(action.doesFieldExist('Put a comment')).toEqual(true);
+            expect(action.doesFieldExist('Put a comment')).toEqual(true);
 
-      const commentField = action.getFieldString('Put a comment');
-      await commentField.fill('A very nice restaurant');
-
-      const metadataField = action.getFieldJson('Metadata');
-      await metadataField.fill({ key: 'value' });
-
-      await action.execute();
+            await action.getFieldString('Put a comment').fill('A very nice restaurant');
+            await action.getFieldJson('Metadata').fill({ key: 'value' });
+          },
+        });
 
       // fetch the restaurant to check the rating and comment
       const [restaurant] = await testableAgent
@@ -179,7 +177,8 @@ describe('addAction', () => {
     it('should select the recommend option yes by default', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
       const recommendField = action.getRadioGroupField('Would you recommend us?');
 
       expect(recommendField.getValue()).toEqual('yes');
@@ -192,7 +191,8 @@ describe('addAction', () => {
     it('should check the different choices', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
       const likeField = action.getCheckboxGroupField('Why do you like us?');
 
       expect(likeField.getValue()).toBeUndefined();
@@ -209,7 +209,8 @@ describe('addAction', () => {
   it('should handle defaultValue with handler', async () => {
     const action = await testableAgent
       .collection('restaurants')
-      .action('Leave a review', { recordId: restaurantId });
+      .action('Leave a review', { recordId: restaurantId })
+      .load();
     const currentIdField = action.getFieldNumber('Current id');
 
     expect(currentIdField.getValue()).toBe(restaurantId);
@@ -218,7 +219,8 @@ describe('addAction', () => {
   it('check layout on page 0', async () => {
     const action = await testableAgent
       .collection('restaurants')
-      .action('Leave a review', { recordId: restaurantId });
+      .action('Leave a review', { recordId: restaurantId })
+      .load();
 
     expect(action.getLayout().page(0).element(0).isSeparator()).toBe(true);
     expect(action.getLayout().page(0).element(2).isHTMLBlock()).toBe(true);
@@ -231,7 +233,8 @@ describe('addAction', () => {
   it('check layout on page 1', async () => {
     const action = await testableAgent
       .collection('restaurants')
-      .action('Leave a review', { recordId: restaurantId });
+      .action('Leave a review', { recordId: restaurantId })
+      .load();
 
     expect(action.getLayout().page(1).element(0).isSeparator()).toBe(true);
     expect(action.getLayout().page(1).element(1).isHTMLBlock()).toBe(true);
@@ -249,7 +252,8 @@ describe('addAction', () => {
   it('should check value on EnumField', async () => {
     const action = await testableAgent
       .collection('restaurants')
-      .action('Leave a review', { recordId: restaurantId });
+      .action('Leave a review', { recordId: restaurantId })
+      .load();
 
     await action.getEnumField('enum').select('opt1');
     expect(action.getEnumField('enum').getValue()).toBe('opt1');
@@ -258,7 +262,8 @@ describe('addAction', () => {
   it('the rating field should be required', async () => {
     const action = await testableAgent
       .collection('restaurants')
-      .action('Leave a review', { recordId: restaurantId });
+      .action('Leave a review', { recordId: restaurantId })
+      .load();
 
     expect(action.getFieldNumber('rating').isRequired()).toBe(true);
   });
@@ -266,7 +271,8 @@ describe('addAction', () => {
   it('should check the JsonField', async () => {
     const action = await testableAgent
       .collection('restaurants')
-      .action('Leave a review', { recordId: restaurantId });
+      .action('Leave a review', { recordId: restaurantId })
+      .load();
 
     const jsonField = action.getFieldJson('Metadata');
     await jsonField.fill({ key: 'value' });

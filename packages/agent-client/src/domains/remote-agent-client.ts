@@ -43,6 +43,7 @@ export default class RemoteAgentClient<
   readonly schema?: AgentSchema;
   protected createApprovalRequest?: CreateApprovalRequest;
   protected activityLogger?: ActivityLogger;
+  protected actionTimeoutMs?: number;
 
   private overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
 
@@ -53,6 +54,7 @@ export default class RemoteAgentClient<
     overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
     createApprovalRequest?: CreateApprovalRequest;
     activityLogger?: ActivityLogger;
+    actionTimeoutMs?: number;
   }) {
     super();
     if (!params) return;
@@ -62,6 +64,7 @@ export default class RemoteAgentClient<
     this.overridePermissions = params.overridePermissions;
     this.createApprovalRequest = params.createApprovalRequest;
     this.activityLogger = params.activityLogger;
+    this.actionTimeoutMs = params.actionTimeoutMs;
   }
 
   async overrideCollectionPermission(
@@ -102,6 +105,7 @@ export default class RemoteAgentClient<
       actionEndpoints: this.actionEndpoints,
       createApprovalRequest: this.createApprovalRequest,
       activityLogger: this.activityLogger,
+      actionTimeoutMs: this.actionTimeoutMs,
     });
   }
 }

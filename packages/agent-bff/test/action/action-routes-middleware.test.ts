@@ -879,15 +879,15 @@ describe('action execute', () => {
   });
 
   it('bounds the execute call with the configured action timeout', async () => {
-    const execute = jest.fn(async () => ({ success: 'Done' }));
-    const form = makeAction({ execute });
-    const app = buildApp(storeOf(readModel), clientOf(form), { actionTimeoutMs: 30_000 });
+    const client = clientOf(makeAction({ execute: jest.fn(async () => ({ success: 'Done' })) }));
+    const createClient = jest.fn(() => client);
+    const app = buildApp(storeOf(readModel), client, { actionTimeoutMs: 30_000, createClient });
 
     await request(app.callback())
       .post('/agent/v1/users/actions/approve/execute')
       .send({ recordIds: ['42'] });
 
-    expect(execute).toHaveBeenCalledWith({ maxTimeAllowed: 30_000 });
+    expect(createClient).toHaveBeenCalledWith(expect.objectContaining({ actionTimeoutMs: 30_000 }));
   });
 
   describe('when the agent does not answer the execute in time', () => {

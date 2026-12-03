@@ -20,7 +20,7 @@ async function formWith(fields: Record<string, unknown>[], values: Record<string
       },
     } as never,
   });
-  const action = await collection.action('act');
+  const action = await collection.action('act').load();
   await action.setFields(values);
 
   return action;

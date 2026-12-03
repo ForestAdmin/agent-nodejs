@@ -82,6 +82,7 @@ export function createRemoteAgentClient(params: {
   schema?: readonly SchemaCollection[];
   token?: AgentToken;
   timeoutMs?: number;
+  actionTimeoutMs?: number;
   /** Default timezone sent on every agent request. Defaults to `Europe/Paris`. */
   timezone?: string;
   /**
@@ -98,6 +99,7 @@ export function createRemoteAgentClient(params: {
     httpRequester: requesterOf(params),
     overridePermissions: params.overridePermissions,
     activityLogger,
+    actionTimeoutMs: params.actionTimeoutMs,
     createApprovalRequest: forestServer
       ? makeCreateApprovalRequest({
           forestServerUrl: forestServer.serverUrl,
@@ -118,7 +120,7 @@ export type {
   AgentDispatchRequest,
   AgentDispatchResponse,
 } from './in-process-http-requester';
-export type { AgentFailureKind } from './errors';
+export type { AgentErrorPayload, AgentFailureKind } from './errors';
 export type { RelationTarget } from './schema/relation-target';
 export type {
   AgentSchema,
@@ -141,8 +143,7 @@ export type {
   ActionFormFieldDescription,
   AllowedValue,
 } from './action-fields/form-description';
-export type { default as Action } from './domains/action';
-export type { ExecuteActionOptions } from './domains/collection';
+export type { ActionForm, ActionHandle, ExecuteActionOptions } from './domains/collection';
 export { isApprovalRequested } from './approval-requested';
 export type { ApprovalRequestedResult } from './approval-requested';
 export type { ActivityLogCallOptions } from './activity-log';

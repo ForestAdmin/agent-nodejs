@@ -1,4 +1,8 @@
-import type { Action, AgentActionClient } from '../../src/action/agent-action-client';
+import type {
+  Action,
+  AgentActionClient,
+  AgentActionClientOptions,
+} from '../../src/action/agent-action-client';
 import type { Logger } from '../../src/ports/logger-port';
 import type ReadModelStore from '../../src/read-model/read-model-store';
 
@@ -116,9 +120,9 @@ export function clientOf(
 ): AgentActionClient & { loadAction: jest.Mock } {
   return {
     loadAction,
-    executeAction: async ({ onLogged, fill, maxTimeAllowed, ...params }) => {
+    executeAction: async ({ onLogged, fill, ...params }) => {
       await onLogged();
-      const loaded: Action = await loadAction(params);
+      const loaded: Action & { execute: () => Promise<unknown> } = await loadAction(params);
       await fill(loaded);
       const { requiredFields, invalidValues } = loaded.describeForm();
 
@@ -127,7 +131,7 @@ export function clientOf(
       }
 
       try {
-        return await loaded.execute(maxTimeAllowed === undefined ? undefined : { maxTimeAllowed });
+        return await loaded.execute();
       } catch (error) {
         if (error instanceof AgentCallError && error.mayHaveRun) {
           throw new ActionOutcomeUnknownError(error);
@@ -147,11 +151,13 @@ export function buildApp(
     logger = noopLogger,
     timezone = TIMEZONE,
     actionTimeoutMs,
+    createClient = () => client,
   }: {
     agentToken?: string | null;
     logger?: Logger;
     timezone?: string;
     actionTimeoutMs?: number;
+    createClient?: (options: AgentActionClientOptions) => AgentActionClient;
   } = {},
 ) {
   const app = new Koa();
@@ -171,7 +177,7 @@ export function buildApp(
       store,
       transport: createHttpTransport({ agentUrl: 'https://agent.example.com' }),
       logger,
-      createClient: () => client,
+      createClient,
       actionTimeoutMs,
     }),
   );

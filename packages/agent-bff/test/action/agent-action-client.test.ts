@@ -25,7 +25,7 @@ describe('createAgentActionClient', () => {
 
   it('loads the action via createRemoteAgentClient().collection(name).action(name, { recordIds, timezone })', async () => {
     const loadedAction = { tag: 'action' };
-    const actionFn = jest.fn(async () => loadedAction);
+    const actionFn = jest.fn(() => ({ load: async () => loadedAction }));
     const collectionFn = jest.fn(() => ({ action: actionFn }));
     createRemoteAgentClientMock.mockReturnValue({ collection: collectionFn });
 
@@ -73,8 +73,11 @@ describe('createAgentActionClient', () => {
   });
 
   it('executes through agent-client with the activity logger, the approval message and the timeout', async () => {
-    const executeAction = jest.fn(async () => ({ success: 'done' }));
-    createRemoteAgentClientMock.mockReturnValue({ collection: jest.fn(() => ({ executeAction })) });
+    const execute = jest.fn(async () => ({ success: 'done' }));
+    const actionFn = jest.fn(() => ({ execute }));
+    createRemoteAgentClientMock.mockReturnValue({
+      collection: jest.fn(() => ({ action: actionFn })),
+    });
     const activityLogger = createActivityLogger({
       serverUrl: 'https://api.forestadmin.com',
       serverToken: 'st',
@@ -89,28 +92,22 @@ describe('createAgentActionClient', () => {
       token: 'jwt-token',
       schema: [],
       activityLogger,
+      actionTimeoutMs: 30_000,
     }).executeAction({
       collection: 'users',
       actionName: 'approve',
       recordIds: ['1'],
       timezone: 'UTC',
       approvalRequestMessage: 'why',
-      maxTimeAllowed: 30_000,
       onLogged,
       fill,
     });
 
     expect(createRemoteAgentClientMock).toHaveBeenCalledWith(
-      expect.objectContaining({ activityLogger }),
+      expect.objectContaining({ activityLogger, actionTimeoutMs: 30_000 }),
     );
-    expect(executeAction).toHaveBeenCalledWith('approve', {
-      recordIds: ['1'],
-      timezone: 'UTC',
-      approvalRequestMessage: 'why',
-      maxTimeAllowed: 30_000,
-      fill,
-      activityLog: { onLogged },
-    });
+    expect(actionFn).toHaveBeenCalledWith('approve', { recordIds: ['1'], timezone: 'UTC' });
+    expect(execute).toHaveBeenCalledWith({ approvalRequestMessage: 'why', fill }, { onLogged });
   });
 
   it('executes the action in the timezone of the request', async () => {

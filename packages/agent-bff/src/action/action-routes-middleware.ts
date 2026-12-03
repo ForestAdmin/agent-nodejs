@@ -111,7 +111,7 @@ export interface ActionRoutesMiddlewareOptions {
   logger: Logger;
   forestServerUrl: string;
   createClient?: (options: AgentActionClientOptions) => AgentActionClient;
-  /** Bounds the execute call alone; the transport's own timeout applies when omitted. */
+  /** Bounds the execute call alone; agent-client allows it 30 s when omitted. */
   actionTimeoutMs?: number;
 }
 
@@ -197,7 +197,6 @@ interface ExecuteHandlerArgs {
   refusal?: () => never;
   values: Record<string, unknown>;
   logger: Logger;
-  actionTimeoutMs?: number;
 }
 
 async function handleExecute({
@@ -207,14 +206,12 @@ async function handleExecute({
   refusal,
   values,
   logger,
-  actionTimeoutMs,
 }: ExecuteHandlerArgs): Promise<void> {
   let raw: unknown;
 
   try {
     raw = await client.executeAction({
       ...params,
-      maxTimeAllowed: actionTimeoutMs,
       onLogged: async () => refusal?.(),
       fill: action => fillValues(action, values, logger),
     });
@@ -305,6 +302,7 @@ export default function createActionRoutesMiddleware({
       schema: readModel.getSchema(),
       activityLogger:
         verb === EXECUTE_VERB ? activityLoggerOf(ctx, forestServerUrl, logger) : undefined,
+      actionTimeoutMs,
     });
 
     const params = { collection, actionName, recordIds, timezone: ctx.state.timezone as string };
@@ -331,7 +329,6 @@ export default function createActionRoutesMiddleware({
       refusal: allowed ? undefined : refuseUnknownAction,
       values,
       logger,
-      actionTimeoutMs,
     });
   };
 }

@@ -55,14 +55,16 @@ describe('getActionForm serves the description of the action', () => {
     (buildClientWithActions as jest.Mock).mockResolvedValue({
       rpcClient: {
         collection: jest.fn().mockReturnValue({
-          action: jest.fn().mockResolvedValue({
-            getFields: jest.fn().mockReturnValue([]),
-            tryToSetFields: jest.fn().mockResolvedValue([]),
-            describeForm: jest.fn().mockReturnValue({
-              fields: [],
-              requiredFields: [],
-              invalidValues: [],
-              canExecute: true,
+          action: jest.fn().mockReturnValue({
+            load: jest.fn().mockResolvedValue({
+              getFields: jest.fn().mockReturnValue([]),
+              tryToSetFields: jest.fn().mockResolvedValue([]),
+              describeForm: jest.fn().mockReturnValue({
+                fields: [],
+                requiredFields: [],
+                invalidValues: [],
+                canExecute: true,
+              }),
             }),
           }),
         }),

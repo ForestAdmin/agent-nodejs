@@ -253,12 +253,73 @@ describe('createRemoteAgentClient', () => {
       });
 
       await client.collection('users').count();
-      await client.collection('users').executeAction('Ban', { recordIds: ['1'] });
+      await client
+        .collection('users')
+        .action('Ban', { recordIds: ['1'] })
+        .execute();
 
       expect(requests.map(({ path, timeoutMs }) => ({ path, timeoutMs }))).toEqual([
         { path: '/forest/users/count', timeoutMs: 2500 },
         { path: '/forest/_actions/users/0/ban', timeoutMs: 30_000 },
       ]);
+    });
+
+    it('should bound an execute with the action timeout the client is given', async () => {
+      const { dispatcher, requests } = answeringDispatcher();
+      const client = createRemoteAgentClient({
+        agent: { dispatcher },
+        actionTimeoutMs: 45_000,
+        schema: [
+          {
+            name: 'users',
+            actions: [
+              {
+                id: 'users-ban',
+                name: 'Ban',
+                endpoint: '/forest/_actions/users/0/ban',
+                hooks: { load: false, change: [] },
+                fields: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      await client
+        .collection('users')
+        .action('Ban', { recordIds: ['1'] })
+        .execute();
+
+      expect(requests.map(({ timeoutMs }) => timeoutMs)).toEqual([45_000]);
+    });
+
+    it('should type a loaded form without execute', async () => {
+      const { dispatcher } = answeringDispatcher();
+      const client = createRemoteAgentClient({
+        agent: { dispatcher },
+        schema: [
+          {
+            name: 'users',
+            actions: [
+              {
+                id: 'users-ban',
+                name: 'Ban',
+                endpoint: '/forest/_actions/users/0/ban',
+                hooks: { load: false, change: [] },
+                fields: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const form = await client.collection('users').action('Ban').load();
+
+      // @ts-expect-error an action runs through its handle, under its activity log entry
+      const executeTheForm = () => form.execute();
+
+      expect(executeTheForm).toBeInstanceOf(Function);
+      expect(form.getFields()).toEqual([]);
     });
   });
 

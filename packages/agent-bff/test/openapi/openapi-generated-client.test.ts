@@ -128,7 +128,7 @@ const dataClient: AgentReads = {
   countRelationRaw: async () => ({ count: 1 }),
 };
 
-function makeAction(): Action {
+function makeAction(): Action & { execute: () => Promise<unknown> } {
   const reader = {
     getFields: () => [
       {

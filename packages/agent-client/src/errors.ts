@@ -9,6 +9,14 @@ const OVERLOADED_STATUSES: ReadonlySet<number> = new Set([408, 429]);
 const isRetryable = (kind: AgentFailureKind): boolean =>
   kind === 'unreachable' || kind === 'timeout' || kind === 'overloaded';
 
+export interface AgentErrorPayload {
+  name?: string;
+  detail?: string;
+  message?: string;
+  status?: number | string;
+  data?: unknown;
+}
+
 type ErrorBody = {
   errors?: { detail?: unknown; message?: unknown; title?: unknown }[];
   error?: unknown;
@@ -85,6 +93,14 @@ export default class AgentHttpError extends AgentCallError {
 
   get agentMessage(): string | undefined {
     return this.httpStatus !== undefined && this.status < 500 ? this.detail : undefined;
+  }
+
+  get agentError(): AgentErrorPayload | undefined {
+    if (typeof this.body !== 'object' || this.body === null) return undefined;
+
+    const { errors } = this.body as { errors?: unknown };
+
+    return Array.isArray(errors) ? (errors[0] as AgentErrorPayload) : undefined;
   }
 }
 

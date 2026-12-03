@@ -84,9 +84,9 @@ export type ActionExecuteOptions = {
   // Posted as a comment on the approval request when the action is approval-gated.
   approvalRequestMessage?: string;
   skipApprovalRequest?: boolean;
-  // Bounds the execute request only, in ms; the requester's default applies when omitted.
-  maxTimeAllowed?: number;
 };
+
+type ActionSendOptions = ActionExecuteOptions & { maxTimeAllowed?: number };
 
 export type ActionExecuteResult = { success: string; html?: string } | ApprovalRequestedResult;
 
@@ -142,7 +142,7 @@ export default class Action {
     this.timezone = timezone;
   }
 
-  async execute(options: ActionExecuteOptions = {}): Promise<ActionExecuteResult> {
+  async execute(options: ActionSendOptions = {}): Promise<ActionExecuteResult> {
     const { signedApprovalRequest, approvalRequestMessage, skipApprovalRequest, maxTimeAllowed } =
       options;
     const requestBody = {

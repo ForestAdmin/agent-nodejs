@@ -34,11 +34,19 @@ import {
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
 
-export type ExecuteActionOptions = BaseActionContext &
-  ActionExecuteOptions & {
-    fill?: (action: Action) => Promise<void>;
-    activityLog?: ActivityLogCallOptions;
-  };
+export type ActionForm = Omit<Action, 'execute'>;
+
+export type ExecuteActionOptions = ActionExecuteOptions & {
+  fill?: (form: ActionForm) => Promise<void>;
+};
+
+export interface ActionHandle {
+  load(): Promise<ActionForm>;
+  execute(
+    options?: ExecuteActionOptions,
+    activityLog?: ActivityLogCallOptions,
+  ): Promise<ActionExecuteResult>;
+}
 
 const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
 
@@ -66,6 +74,7 @@ export default class Collection extends CollectionChart {
   protected readonly actionEndpoints?: ActionEndpointsByCollection;
   protected readonly createApprovalRequest?: CreateApprovalRequest;
   protected readonly activityLogger?: ActivityLogger;
+  protected readonly actionTimeoutMs: number;
 
   constructor({
     name,
@@ -73,12 +82,14 @@ export default class Collection extends CollectionChart {
     actionEndpoints,
     createApprovalRequest,
     activityLogger,
+    actionTimeoutMs = DEFAULT_ACTION_TIMEOUT_MS,
   }: {
     name: string;
     httpRequester: HttpRequester;
     actionEndpoints?: ActionEndpointsByCollection;
     createApprovalRequest?: CreateApprovalRequest;
     activityLogger?: ActivityLogger;
+    actionTimeoutMs?: number;
   }) {
     super(name, httpRequester);
 
@@ -86,9 +97,18 @@ export default class Collection extends CollectionChart {
     this.actionEndpoints = actionEndpoints;
     this.createApprovalRequest = createApprovalRequest;
     this.activityLogger = activityLogger;
+    this.actionTimeoutMs = actionTimeoutMs;
   }
 
-  async action(actionName: string, actionContext?: BaseActionContext): Promise<Action> {
+  action(actionName: string, actionContext?: BaseActionContext): ActionHandle {
+    return {
+      load: () => this.loadAction(actionName, actionContext),
+      execute: (options, activityLog) =>
+        this.executeAction(actionName, actionContext, options, activityLog),
+    };
+  }
+
+  private async loadAction(actionName: string, actionContext?: BaseActionContext): Promise<Action> {
     const actionInfo = this.getActionInfo(this.actionEndpoints, this.name, actionName);
     const ids = serializeActionIds(actionContext);
 
@@ -122,20 +142,17 @@ export default class Collection extends CollectionChart {
     return action;
   }
 
-  async executeAction(
+  private async executeAction(
     actionName: string,
-    options: ExecuteActionOptions = {},
-  ): Promise<ActionExecuteResult> {
-    const {
+    context: BaseActionContext | undefined,
+    {
       fill,
-      activityLog,
       signedApprovalRequest,
       approvalRequestMessage,
       skipApprovalRequest,
-      maxTimeAllowed,
-      ...context
-    } = options;
-
+    }: ExecuteActionOptions = {},
+    activityLog?: ActivityLogCallOptions,
+  ): Promise<ActionExecuteResult> {
     const collectionName = this.name;
     const recordIds = serializeActionIds(context);
     let isExecuteSent = false;
@@ -154,7 +171,7 @@ export default class Collection extends CollectionChart {
           label: `triggered the action "${actionName}"`,
         },
         async () => {
-          const action = await this.action(actionName, context);
+          const action = await this.loadAction(actionName, context);
           if (fill) await fill(action);
           // The agent runs a signed approval request on its signed values, not on this form's.
           if (!signedApprovalRequest) assertActionValuesExecutable(action);
@@ -164,7 +181,7 @@ export default class Collection extends CollectionChart {
             signedApprovalRequest,
             approvalRequestMessage,
             skipApprovalRequest,
-            maxTimeAllowed: maxTimeAllowed ?? DEFAULT_ACTION_TIMEOUT_MS,
+            maxTimeAllowed: this.actionTimeoutMs,
           });
         },
         {
@@ -407,11 +424,17 @@ export default class Collection extends CollectionChart {
   }
 
   private getActionInfo(
-    actionEndpoints: ActionEndpointsByCollection,
+    actionEndpoints: ActionEndpointsByCollection | undefined,
     collectionName: string,
     actionName: string,
   ): Pick<ForestSchemaAction, 'id' | 'endpoint' | 'layout'> &
     Partial<Pick<ForestSchemaAction, 'hooks' | 'fields'>> {
+    if (!actionEndpoints) {
+      throw new Error(
+        `Action ${actionName} cannot run: the client was built without a schema, pass \`schema\` to createRemoteAgentClient`,
+      );
+    }
+
     const collection = actionEndpoints[collectionName];
     if (!collection) throw new Error(`Collection ${collectionName} not found in schema`);
 
