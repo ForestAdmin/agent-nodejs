@@ -1,3 +1,18 @@
+# @forestadmin/datasource-sequelize [1.16.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.15.1...@forestadmin/datasource-sequelize@1.16.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** apply related-record scopes to filters, sorts, searches and charts ([#2120](https://github.com/ForestAdmin/agent-nodejs/issues/2120)) ([9922b76](https://github.com/ForestAdmin/agent-nodejs/commit/9922b767e8ad01df4676d96185a2c5058afc8c25))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
 ## @forestadmin/datasource-sequelize [1.15.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.15.0...@forestadmin/datasource-sequelize@1.15.1) (2026-11-24)
 
 
