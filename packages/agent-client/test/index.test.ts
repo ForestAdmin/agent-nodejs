@@ -35,6 +35,16 @@ describe('createRemoteAgentClient', () => {
     expect(client).toBeInstanceOf(RemoteAgentClient);
   });
 
+  it.each([
+    ['no agent', {}],
+    ['the url outside `agent`, as before', { url: 'https://api.example.com' }],
+    ['an agent with neither url nor dispatcher', { agent: {} }],
+  ])('should refuse a client given %s', (_, params) => {
+    expect(() => createRemoteAgentClient(params as never)).toThrow(
+      'An agent client needs `agent: { url }` or `agent: { dispatcher }`',
+    );
+  });
+
   it('should create a client without token', () => {
     const client = createRemoteAgentClient({
       agent: { url: 'https://api.example.com' },

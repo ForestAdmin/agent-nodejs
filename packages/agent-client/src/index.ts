@@ -62,11 +62,15 @@ function requesterOf(params: {
 }): HttpRequester {
   const { agent, token, timeoutMs, timezone } = params;
 
-  if (agent.dispatcher) {
+  if (agent?.dispatcher) {
     return new InProcessHttpRequester(token, agent.dispatcher, {
       timezone,
       defaultTimeoutMs: timeoutMs,
     });
+  }
+
+  if (!agent?.url) {
+    throw new Error('An agent client needs `agent: { url }` or `agent: { dispatcher }`');
   }
 
   return new HttpRequester(token, { url: agent.url, timezone, defaultTimeoutMs: timeoutMs });
