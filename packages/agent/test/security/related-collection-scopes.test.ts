@@ -319,6 +319,7 @@ describe('scopes on related collections', () => {
     ) => {
       const dataSource = buildDataSource();
       const services = buildServices({ flagged });
+
       if (keyInId) {
         Object.assign(dataSource.getCollection('cards').schema.fields.accountId, {
           isPrimaryKey: true,
@@ -327,9 +328,7 @@ describe('scopes on related collections', () => {
 
       jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue(keyed);
 
-      await new List(services, options, dataSource, 'cards').handleList(
-        buildContext({}, headers),
-      );
+      await new List(services, options, dataSource, 'cards').handleList(buildContext({}, headers));
 
       return (services.serializer.serializeWithSearchMetadata as jest.Mock).mock.calls[0][1];
     };

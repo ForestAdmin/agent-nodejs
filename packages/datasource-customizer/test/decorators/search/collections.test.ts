@@ -1300,7 +1300,10 @@ describe('getSearchedFields', () => {
       });
 
       test('a key on a related record pointing to a left-out collection is not searched', async () => {
-        const filter = await buildCardsWithKeys().refineFilter(caller, searching(uuid, ['regions']));
+        const filter = await buildCardsWithKeys().refineFilter(
+          caller,
+          searching(uuid, ['regions']),
+        );
 
         expect(filter.conditionTree.projection).toEqual(['id', 'holderId']);
       });
