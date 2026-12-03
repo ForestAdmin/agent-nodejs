@@ -3,9 +3,8 @@ import type { HttpError } from '@forestadmin/forestadmin-client';
 
 import {
   ActionOutcomeUnknownError,
+  AgentCallError,
   AgentHttpError,
-  AgentTimeoutError,
-  AgentUnreachableError,
 } from '@forestadmin/agent-client';
 import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
@@ -36,18 +35,30 @@ const AGENT_TIMEOUT_MESSAGE = 'The agent did not answer in time.';
 const AGENT_UNREACHABLE_MESSAGE = 'The agent could not be reached.';
 
 // A failure without an HTTP answer names the host and port it tried; the model gets the kind only.
-function isUnanswered(error: unknown): error is AgentTimeoutError | AgentUnreachableError {
-  return error instanceof AgentTimeoutError || error instanceof AgentUnreachableError;
+function unansweredMessageOf(error: unknown): string | undefined {
+  if (!(error instanceof AgentCallError) || error instanceof ActionOutcomeUnknownError) {
+    return undefined;
+  }
+
+  if (error.httpStatus !== undefined) return undefined;
+
+  switch (error.kind) {
+    case 'timeout':
+      return AGENT_TIMEOUT_MESSAGE;
+    case 'unreachable':
+      return AGENT_UNREACHABLE_MESSAGE;
+    default:
+      return undefined;
+  }
 }
 
 function messageOf(error: unknown): string {
   if (error instanceof ActionOutcomeUnknownError) return error.message;
 
-  if (isUnanswered(error)) {
-    return error instanceof AgentTimeoutError ? AGENT_TIMEOUT_MESSAGE : AGENT_UNREACHABLE_MESSAGE;
-  }
-
-  return parseAgentError(error) || (error instanceof Error ? error.message : String(error));
+  return (
+    unansweredMessageOf(error) ??
+    (parseAgentError(error) || (error instanceof Error ? error.message : String(error)))
+  );
 }
 
 export type ErrorEnhancer = (parsedMessage: string, originalError: unknown) => Promise<string>;
@@ -69,7 +80,9 @@ export default async function toToolError(
 ): Promise<unknown> {
   if (error instanceof ActivityLogBlockedError) return blockedOperationError(error);
 
-  if (isUnanswered(error)) logger('Warn', `Agent call failed without an answer: ${error.message}`);
+  if (unansweredMessageOf(error)) {
+    logger('Warn', `Agent call failed without an answer: ${(error as Error).message}`);
+  }
 
   if (error instanceof AgentHttpError && error.status >= 500) {
     const detail = (error.detail ?? error.responseText)?.slice(0, LOGGED_DETAIL_MAX);

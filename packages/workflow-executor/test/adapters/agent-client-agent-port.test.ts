@@ -19,7 +19,7 @@ import { join } from 'path';
 import AgentClientAgentPort from '../../src/adapters/agent-client-agent-port';
 import {
   ActionFormValidationError,
-  ActionOutcomeUnknownError,
+  ActionMayHaveRunError,
   ActionRequiresApprovalError,
   ActivityLogCreationError,
   AgentPortError,
@@ -1329,10 +1329,9 @@ describe('AgentClientAgentPort', () => {
     });
 
     it('tells an action that got no answer may have run, without asking to try again', async () => {
-      const { ActionOutcomeUnknownError: ClientActionOutcomeUnknownError } = jest.requireActual(
-        '@forestadmin/agent-client',
-      );
-      const noAnswer = new Error('Timeout of 30000ms exceeded');
+      const { ActionOutcomeUnknownError: ClientActionOutcomeUnknownError, AgentTimeoutError } =
+        jest.requireActual('@forestadmin/agent-client');
+      const noAnswer = new AgentTimeoutError('Timeout of 30000ms exceeded', 30_000);
       mockCollection.executeAction.mockRejectedValueOnce(
         new ClientActionOutcomeUnknownError(noAnswer),
       );
@@ -1341,7 +1340,7 @@ describe('AgentClientAgentPort', () => {
         .executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user)
         .catch(caught => caught);
 
-      expect(error).toBeInstanceOf(ActionOutcomeUnknownError);
+      expect(error).toBeInstanceOf(ActionMayHaveRunError);
       expect(error.cause).toBe(noAnswer);
       expect(error.userMessage).toBe(
         'The action was sent but the agent gave no answer, so it may have run. Check whether it ' +

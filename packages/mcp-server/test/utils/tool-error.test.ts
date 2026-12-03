@@ -137,6 +137,11 @@ describe('toToolError', () => {
         new AgentTimeoutError('Timeout of 10000ms exceeded', 10_000),
         'The agent did not answer in time.',
       ],
+      [
+        'an answer without a valid HTTP status',
+        new AgentHttpError(0, undefined, 'socket hang up at 10.0.0.4:3310'),
+        'The agent could not be reached.',
+      ],
     ])('should name %s without its host', async (_label, cause, message) => {
       await expect(toToolError(cause, { logger })).resolves.toEqual(new Error(message));
     });

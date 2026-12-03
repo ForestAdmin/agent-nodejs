@@ -44,8 +44,9 @@ export function classifyAgentFailure(cause: unknown): {
   if (!(cause instanceof AgentCallError)) return { failure: 'failed' };
 
   const { kind, httpStatus } = cause;
+  const failure = kind === 'timeout' ? 'unreachable' : kind;
 
-  return { failure: kind, ...(httpStatus !== undefined && { httpStatus }) };
+  return { failure, ...(httpStatus !== undefined && { httpStatus }) };
 }
 
 export function segmentReadError(operation: string, cause: unknown): SegmentReadError {

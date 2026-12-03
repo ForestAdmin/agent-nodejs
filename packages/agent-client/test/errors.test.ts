@@ -1,5 +1,8 @@
-import mayHaveRun from '../src/agent-error';
-import AgentHttpError, { AgentTimeoutError, AgentUnreachableError } from '../src/errors';
+import AgentHttpError, {
+  ActionOutcomeUnknownError,
+  AgentTimeoutError,
+  AgentUnreachableError,
+} from '../src/errors';
 
 const answered = (status: number, body: unknown = {}) => new AgentHttpError(status, body, '');
 const unreachable = (code: string) =>
@@ -18,7 +21,7 @@ describe('agent call errors', () => {
     ['a 400', answered(400), 'failed', false, 400],
     ['a response without a status', answered(0), 'unreachable', true, undefined],
     ['a status past the HTTP range', answered(600), 'unreachable', true, undefined],
-    ['a timeout', new AgentTimeoutError('Timeout', 10), 'unreachable', true, undefined],
+    ['a timeout', new AgentTimeoutError('Timeout', 10), 'timeout', true, undefined],
     ['a refused connection', unreachable('ECONNREFUSED'), 'unreachable', true, undefined],
   ])('should classify %s', (_, error, kind, retryable, httpStatus) => {
     expect({ kind: error.kind, retryable: error.retryable, httpStatus: error.httpStatus }).toEqual({
@@ -69,7 +72,7 @@ describe('agent call errors', () => {
   });
 });
 
-describe('mayHaveRun', () => {
+describe('may have run', () => {
   it.each([
     ['a timeout', new AgentTimeoutError('Timeout', 10), true],
     ['a reset connection', unreachable('ECONNRESET'), true],
@@ -77,8 +80,21 @@ describe('mayHaveRun', () => {
     ['a 504', answered(504), true],
     ['a refused connection', unreachable('ECONNREFUSED'), false],
     ['a 503', answered(503), false],
-    ['an error of its own', new Error('secretOrPrivateKey must have a value'), false],
   ])('should tell whether %s may have run', (_, error, expected) => {
-    expect(mayHaveRun(error)).toBe(expected);
+    expect(error.mayHaveRun).toBe(expected);
+  });
+
+  it('should read an execute that got no answer as its cause did, and as one that may have run', () => {
+    const error = new ActionOutcomeUnknownError(answered(504));
+
+    expect({
+      kind: error.kind,
+      httpStatus: error.httpStatus,
+      mayHaveRun: error.mayHaveRun,
+    }).toEqual({
+      kind: 'unreachable',
+      httpStatus: 504,
+      mayHaveRun: true,
+    });
   });
 });

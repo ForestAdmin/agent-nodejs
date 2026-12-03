@@ -23,12 +23,12 @@ import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
 import { assertActionValuesExecutable } from '../action-fields/form-description';
 import runLogged from '../activity-log';
-import mayHaveRun from '../agent-error';
 import { isApprovalRequested } from '../approval-requested';
 import toCount from '../count-response';
 import {
   ActionOutcomeUnknownError,
   ActionRequiresApprovalError,
+  AgentCallError,
   ApprovalRequestCreationError,
 } from '../errors';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
@@ -140,7 +140,8 @@ export default class Collection extends CollectionChart {
     const recordIds = serializeActionIds(context);
     let isExecuteSent = false;
 
-    const isOutcomeUnknown = (error: unknown) => isExecuteSent && mayHaveRun(error);
+    const isOutcomeUnknown = (error: unknown): error is AgentCallError =>
+      isExecuteSent && error instanceof AgentCallError && error.mayHaveRun;
     let result: ActionExecuteResult;
 
     try {

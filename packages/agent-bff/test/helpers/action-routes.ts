@@ -5,9 +5,9 @@ import type ReadModelStore from '../../src/read-model/read-model-store';
 import {
   ActionOutcomeUnknownError,
   ActionValuesNotExecutableError,
+  AgentCallError,
 } from '@forestadmin/agent-client';
 import describeActionForm from '@forestadmin/agent-client/dist/action-fields/form-description';
-import mayHaveRun from '@forestadmin/agent-client/dist/agent-error';
 import { bodyParser } from '@koa/bodyparser';
 import Koa from 'koa';
 
@@ -129,7 +129,10 @@ export function clientOf(
       try {
         return await loaded.execute(maxTimeAllowed === undefined ? undefined : { maxTimeAllowed });
       } catch (error) {
-        if (mayHaveRun(error)) throw new ActionOutcomeUnknownError(error);
+        if (error instanceof AgentCallError && error.mayHaveRun) {
+          throw new ActionOutcomeUnknownError(error);
+        }
+
         throw error;
       }
     },

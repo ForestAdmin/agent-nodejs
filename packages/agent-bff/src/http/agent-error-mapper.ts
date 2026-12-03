@@ -1,8 +1,8 @@
 import type { Logger } from '../ports/logger-port';
 
 import {
+  AgentCallError,
   AgentHttpError,
-  AgentTimeoutError,
   InProcessStreamingUnsupportedError,
 } from '@forestadmin/agent-client';
 
@@ -167,7 +167,7 @@ function mapFlatBody(error: AgentHttpError, logger: Logger): BffHttpError {
 }
 
 function mapErrorWithoutHttpResponse(error: unknown, logger: Logger): BffHttpError {
-  if (error instanceof AgentTimeoutError) {
+  if (error instanceof AgentCallError && error.kind === 'timeout') {
     logger('Warn', 'Agent timeout mapped to agent_timeout', { cause: error.message });
 
     return new BffHttpError(504, TYPE_AGENT_TIMEOUT, DEFAULT_TIMEOUT_MESSAGE);

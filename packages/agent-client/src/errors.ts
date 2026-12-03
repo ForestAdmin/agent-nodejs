@@ -1,13 +1,13 @@
 /* eslint-disable max-classes-per-file */
 
-export type AgentFailureKind = 'forbidden' | 'unreachable' | 'overloaded' | 'failed';
+export type AgentFailureKind = 'forbidden' | 'unreachable' | 'timeout' | 'overloaded' | 'failed';
 
 const FORBIDDEN_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 const UNREACHABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 const OVERLOADED_STATUSES: ReadonlySet<number> = new Set([408, 429]);
 
 const isRetryable = (kind: AgentFailureKind): boolean =>
-  kind === 'unreachable' || kind === 'overloaded';
+  kind === 'unreachable' || kind === 'timeout' || kind === 'overloaded';
 
 type ErrorBody = {
   errors?: { detail?: unknown; message?: unknown; title?: unknown }[];
@@ -43,6 +43,15 @@ export abstract class AgentCallError extends Error {
   get httpStatus(): number | undefined {
     return undefined;
   }
+
+  /**
+   * The request may have reached the agent and run: a timeout, a connection reset once the request
+   * was sent, or a gateway's 502 or 504 in front of the agent, which the agent itself never answers.
+   * A refused connection or a 503 means the agent was never reached.
+   */
+  get mayHaveRun(): boolean {
+    return false;
+  }
 }
 
 // Typed transport error: status + parsed body (JSON:API `{ errors: [...] }` when available, else
@@ -55,6 +64,10 @@ export default class AgentHttpError extends AgentCallError {
 
   override get httpStatus(): number | undefined {
     return this.status >= 100 && this.status <= 599 ? this.status : undefined;
+  }
+
+  override get mayHaveRun(): boolean {
+    return this.status === 502 || this.status === 504;
   }
 
   get kind(): AgentFailureKind {
@@ -79,7 +92,11 @@ export default class AgentHttpError extends AgentCallError {
 export class AgentTimeoutError extends AgentCallError {
   readonly code = 'ECONNABORTED';
 
-  readonly kind = 'unreachable';
+  readonly kind = 'timeout';
+
+  override get mayHaveRun(): boolean {
+    return true;
+  }
 
   constructor(message: string, readonly timeoutMs?: number) {
     super(message);
@@ -97,6 +114,10 @@ export class AgentUnreachableError extends AgentCallError {
     this.name = 'AgentUnreachableError';
     this.code = cause.code;
   }
+
+  override get mayHaveRun(): boolean {
+    return this.code === 'ECONNRESET';
+  }
 }
 
 export class InProcessStreamingUnsupportedError extends Error {
@@ -106,13 +127,25 @@ export class InProcessStreamingUnsupportedError extends Error {
   }
 }
 
-export class ActionOutcomeUnknownError extends Error {
-  constructor(readonly cause: unknown) {
+export class ActionOutcomeUnknownError extends AgentCallError {
+  constructor(readonly cause: AgentCallError) {
     super(
       'The action was sent but the agent gave no answer, so it may have run. Check whether it ' +
         'did before running it again.',
     );
     this.name = 'ActionOutcomeUnknownError';
+  }
+
+  get kind(): AgentFailureKind {
+    return this.cause.kind;
+  }
+
+  override get httpStatus(): number | undefined {
+    return this.cause.httpStatus;
+  }
+
+  override get mayHaveRun(): boolean {
+    return true;
   }
 }
 

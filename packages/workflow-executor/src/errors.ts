@@ -267,7 +267,7 @@ export class ApprovalRequestCreationError extends WorkflowExecutorError {
   }
 }
 
-export class ActionOutcomeUnknownError extends WorkflowExecutorError {
+export class ActionMayHaveRunError extends WorkflowExecutorError {
   constructor(actionName: string, outcomeUnknown: { message: string; cause?: unknown }) {
     super(
       `Action "${actionName}" got no answer from the agent: it may have run`,

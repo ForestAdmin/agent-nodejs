@@ -25,9 +25,9 @@ import type {
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import {
+  ActionOutcomeUnknownError,
   AgentHttpError,
   ActionFormValidationError as ClientActionFormValidationError,
-  ActionOutcomeUnknownError as ClientActionOutcomeUnknownError,
   ActionRequiresApprovalError as ClientActionRequiresApprovalError,
   ApprovalRequestCreationError as ClientApprovalRequestCreationError,
   UnknownActionFieldError,
@@ -41,7 +41,7 @@ import { agentPortError, flattenAgentMessage } from './agent-errors';
 import { mintStepToken } from './step-user';
 import {
   ActionFormValidationError,
-  ActionOutcomeUnknownError,
+  ActionMayHaveRunError,
   ActionRequiresApprovalError,
   ActivityLogCreationError,
   AgentProbeError,
@@ -81,8 +81,8 @@ function mapActionExecutionError(action: string, cause: unknown): unknown {
     return new ApprovalRequestCreationError(action, cause);
   }
 
-  if (cause instanceof ClientActionOutcomeUnknownError) {
-    return new ActionOutcomeUnknownError(action, cause);
+  if (cause instanceof ActionOutcomeUnknownError) {
+    return new ActionMayHaveRunError(action, cause);
   }
 
   return cause;
