@@ -17,10 +17,8 @@ function refinementsOf(options?: SelectOptions): string {
 }
 
 export type RelationOptions = {
-  /** The collection the relation lists, when it is not named like the relation. */
   listedCollection?: string;
-  /** The name the activity log shows for the relation. */
-  displayName?: string;
+  activityLogLabel?: string;
 };
 
 export default class Relation {
@@ -30,7 +28,7 @@ export default class Relation {
   private readonly httpRequester: HttpRequester;
   private readonly activityLogger?: ActivityLogger;
   private readonly listedCollectionName: string;
-  private readonly displayName: string;
+  private readonly activityLogLabel?: string;
 
   constructor({
     name,
@@ -39,7 +37,7 @@ export default class Relation {
     httpRequester,
     activityLogger,
     listedCollection,
-    displayName,
+    activityLogLabel,
   }: {
     name: string;
     collectionName: string;
@@ -49,7 +47,7 @@ export default class Relation {
   } & RelationOptions) {
     this.name = name;
     this.listedCollectionName = listedCollection ?? name;
-    this.displayName = displayName ?? name;
+    this.activityLogLabel = activityLogLabel;
     this.collectionName = collectionName;
     this.httpRequester = httpRequester;
     this.parentId = serializeRecordId(parentId);
@@ -92,7 +90,7 @@ export default class Relation {
       action: 'listRelatedData',
       collectionName: this.collectionName,
       recordIds: [this.parentId],
-      label: `list relation "${this.displayName}"${refinementsOf(options)}`,
+      label: this.activityLogLabel ?? `list relation "${this.name}"${refinementsOf(options)}`,
     };
   }
 

@@ -322,10 +322,12 @@ describe('activity logging inside agent-client calls', () => {
       ]);
     });
 
-    it('should name the relation by the display name it is given', async () => {
+    it('should write the label it is given as is, refinements included', async () => {
       const { collection, entries } = setup();
 
-      await collection.relation('owner_id', 9, { displayName: 'Owner' }).list();
+      await collection
+        .relation('owner_id', 9, { activityLogLabel: 'list relation "Owner"' })
+        .list({ search: 'hello', filters: { field: 'title', operator: 'Present' } });
 
       expect(entries()).toEqual([
         expect.objectContaining({ action: 'listRelatedData', label: 'list relation "Owner"' }),

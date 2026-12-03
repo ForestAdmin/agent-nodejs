@@ -491,7 +491,7 @@ describe('AgentClientAgentPort', () => {
 
       expect(mockCollection.relation).toHaveBeenCalledWith('posts', [42], {
         listedCollection: 'posts',
-        displayName: undefined,
+        activityLogLabel: 'list relation "posts"',
       });
       expect(result).toEqual([
         { collectionName: 'posts', recordId: [10], values: { id: 10, title: 'Post A' } },
@@ -515,7 +515,29 @@ describe('AgentClientAgentPort', () => {
 
       expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
         listedCollection: 'posts',
-        displayName: undefined,
+        activityLogLabel: 'list relation "articles"',
+      });
+    });
+
+    it('labels a filtered relation list by its display name alone, as the step always did', async () => {
+      mockRelation.list.mockResolvedValue([]);
+
+      await port.getRelatedData(
+        {
+          collection: 'users',
+          id: [42],
+          relation: 'articles',
+          relatedSchema: postsSchema,
+          limit: null,
+          filters: { field: 'title', operator: 'Present' } as never,
+        },
+        user,
+        { activityLogger: {} as never, relationDisplayName: 'Articles' },
+      );
+
+      expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
+        listedCollection: 'posts',
+        activityLogLabel: 'list relation "Articles"',
       });
     });
 

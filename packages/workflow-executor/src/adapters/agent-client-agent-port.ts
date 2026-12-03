@@ -126,6 +126,10 @@ function isRejectedFormValue(cause: unknown): boolean {
 
 type SchemaEntries = [string, CollectionSchema][];
 
+function relationLabelOf(relation: string, audit?: AgentAudit): string {
+  return `list relation "${audit?.relationDisplayName ?? relation}"`;
+}
+
 function sameEntries(a: SchemaEntries, b: SchemaEntries): boolean {
   return (
     a.length === b.length && a.every(([name, schema], i) => b[i][0] === name && b[i][1] === schema)
@@ -240,7 +244,7 @@ export default class AgentClientAgentPort implements AgentPort {
         .collection(collection)
         .relation(relation, id, {
           listedCollection: relatedSchema.collectionName,
-          displayName: audit?.relationDisplayName,
+          activityLogLabel: relationLabelOf(relation, audit),
         })
         .list<Record<string, unknown>>(
           {
@@ -289,7 +293,7 @@ export default class AgentClientAgentPort implements AgentPort {
       action: 'listRelatedData' as const,
       collectionName: collection,
       recordIds: [serializeRecordId(id)],
-      label: `list relation "${audit?.relationDisplayName ?? relation}"`,
+      label: relationLabelOf(relation, audit),
     };
 
     const read = async () => {
