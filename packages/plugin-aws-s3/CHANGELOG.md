@@ -1,3 +1,14 @@
+## @forestadmin/plugin-aws-s3 [1.6.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.11...@forestadmin/plugin-aws-s3@1.6.12) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+
 ## @forestadmin/plugin-aws-s3 [1.6.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.10...@forestadmin/plugin-aws-s3@1.6.11) (2026-11-24)
 
 
