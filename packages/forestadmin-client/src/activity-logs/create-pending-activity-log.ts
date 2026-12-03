@@ -102,10 +102,10 @@ async function writeActivityLog(
     label: entry.label,
   };
 
-  if (context.collectionIdOf) {
+  if (context.collectionIdOf || entry.collectionId) {
     const collectionId =
       entry.collectionId ??
-      (entry.collectionName ? await context.collectionIdOf(entry.collectionName) : undefined);
+      (entry.collectionName ? await context.collectionIdOf?.(entry.collectionName) : undefined);
 
     return createWithRetry(context, () =>
       context.service.createActivityLog({

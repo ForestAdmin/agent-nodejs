@@ -297,6 +297,21 @@ describe('runWithActivityLog', () => {
         expect.objectContaining({ collectionName: 'step-collection-id' }),
       );
     });
+
+    it('should write the collection id the entry carries when the context has no resolver', async () => {
+      const service = fakeService();
+
+      await runWithActivityLog(
+        contextOf(service),
+        { ...WRITE, collectionId: 'step-collection-id' },
+        async () => 'done',
+      );
+
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({ collectionName: 'step-collection-id' }),
+      );
+    });
   });
 
   describe('when the collection id cannot be resolved', () => {
