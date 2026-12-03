@@ -1,15 +1,13 @@
-import type { ActivityLogOptions } from './activity-log/with-activity-log';
 import type { ActionEndpointsByCollection } from './domains/action';
 import type {
   CollectionPermissionsOverride,
   PermissionsOverride,
   SmartActionPermissionsOverride,
 } from './domains/remote-agent-client';
-import type { ForestServerConnection } from './forest-server';
 import type { AgentDispatcher } from './in-process-http-requester';
 import type { SchemaCollection } from './schema/agent-schema';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
-import { toActivityLogContext } from './activity-log/with-activity-log';
 import makeCreateApprovalRequest from './approval-request-creator';
 import RemoteAgentClient from './domains/remote-agent-client';
 import AgentHttpError, {
@@ -17,7 +15,6 @@ import AgentHttpError, {
   ActionOutcomeUnknownError,
   ActionRequiresApprovalError,
   ActionValuesNotExecutableError,
-  ActivityLogBlockedError,
   AgentCallError,
   AgentTimeoutError,
   AgentUnreachableError,
@@ -37,7 +34,6 @@ export {
   ActionFormValidationError,
   ActionOutcomeUnknownError,
   ActionValuesNotExecutableError,
-  ActivityLogBlockedError,
   AgentCallError,
   AgentTimeoutError,
   AgentUnreachableError,
@@ -78,35 +74,28 @@ export function createRemoteAgentClient(params: {
   url?: string;
   dispatcher?: AgentDispatcher;
   timeoutMs?: number;
-  /**
-   * Connection to the Forest Admin server. Provide it to enable server-side features that call the
-   * Forest server (e.g. creating approval requests); omit it for a client that only talks to the
-   * agent (e.g. tests). `serverUrl` is the Forest server, distinct from the agent `url` above.
-   */
-  forestServer?: ForestServerConnection;
   /** Default timezone sent on every agent request. Defaults to `Europe/Paris`. */
   timezone?: string;
-  activityLog?: ActivityLogOptions;
+  /**
+   * Logs each call to the Forest server it was built for, which approval requests are also filed
+   * with. Without it, nothing is logged and an action that needs an approval cannot request one.
+   */
+  activityLogger?: ActivityLogger;
 }) {
-  const { forestServer, activityLog } = params;
-
-  if (activityLog && !forestServer) {
-    throw new Error('An activity log needs the Forest server connection it is written to');
-  }
-
-  const httpRequester = requesterOf(params);
+  const { activityLogger } = params;
+  const forestServer = activityLogger?.forestServer;
 
   return new RemoteAgentClient({
     schema: params.schema && agentSchemaOf(params.schema),
-    httpRequester,
+    httpRequester: requesterOf(params),
     overridePermissions: params.overridePermissions,
-    activityLog: activityLog && toActivityLogContext({ forestServer, activityLog }),
+    activityLogger,
     createApprovalRequest: forestServer
       ? makeCreateApprovalRequest({
           forestServerUrl: forestServer.serverUrl,
           forestServerToken: forestServer.serverToken,
           renderingId: forestServer.renderingId,
-          source: activityLog?.source,
+          source: forestServer.source,
         })
       : undefined,
   });
@@ -148,17 +137,8 @@ export type {
 } from './action-fields/form-description';
 export type { default as Action } from './domains/action';
 export type { ExecuteActionOptions } from './domains/collection';
-export type { ActivityLogBlockedReason } from './errors';
 export { isApprovalRequested } from './approval-requested';
 export type { ApprovalRequestedResult } from './approval-requested';
-export { withActivityLog, drainActivityLogs } from './activity-log/with-activity-log';
-export type {
-  ActivityLogCallOptions,
-  ActivityLogConfig,
-  ActivityLogEntry,
-  ActivityLogLogger,
-  ActivityLogOptions,
-} from './activity-log/with-activity-log';
-export { ActivityLogSource } from './forest-server';
-export type { ForestServerConnection, ForestServerToken } from './forest-server';
+export type { ActivityLogCallOptions } from './activity-log';
+export type { RelationOptions } from './domains/relation';
 export type { File } from '@forestadmin/datasource-toolkit';

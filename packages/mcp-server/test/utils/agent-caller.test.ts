@@ -2,13 +2,19 @@ import type { ForestServerClient } from '../../src/http-client';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
-import { ActivityLogSource, createRemoteAgentClient } from '@forestadmin/agent-client';
+import { createRemoteAgentClient } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
 import buildClient, { buildClientWithActions } from '../../src/utils/agent-caller';
 import { fetchForestSchema } from '../../src/utils/schema-fetcher';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/schema-fetcher');
+jest.mock('@forestadmin/forestadmin-client', () => {
+  const actual = jest.requireActual('@forestadmin/forestadmin-client');
+
+  return { ...actual, createActivityLogger: jest.fn(actual.createActivityLogger) };
+});
 jest.mock('@forestadmin/agent-client', () => {
   const actual = jest.requireActual('@forestadmin/agent-client');
 
@@ -44,14 +50,16 @@ describe('activity logging', () => {
 
     buildClient(request, toolContext(forestServerClient));
 
+    expect(createActivityLogger).toHaveBeenLastCalledWith({
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'forest-token',
+      renderingId: '456',
+      source: ActivityLogSource.MCP,
+      logger,
+    });
     expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        forestServer: {
-          serverUrl: 'https://api.forestadmin.com',
-          serverToken: 'forest-token',
-          renderingId: '456',
-        },
-        activityLog: { source: ActivityLogSource.MCP, logger },
+        activityLogger: jest.mocked(createActivityLogger).mock.results.at(-1)?.value,
       }),
     );
   });
@@ -378,14 +386,13 @@ describe('buildClientWithActions', () => {
 
     await buildClientWithActions(request, { forestServerClient: mockForestServerClient, logger });
 
-    expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        forestServer: {
-          serverUrl: 'https://api.forestadmin.com',
-          serverToken: 'server-token',
-          renderingId: '456',
-        },
-      }),
+    expect(mockCreateRemoteAgentClient.mock.calls.at(-1)?.[0].activityLogger?.forestServer).toEqual(
+      {
+        serverUrl: 'https://api.forestadmin.com',
+        serverToken: 'server-token',
+        renderingId: '456',
+        source: ActivityLogSource.MCP,
+      },
     );
   });
 

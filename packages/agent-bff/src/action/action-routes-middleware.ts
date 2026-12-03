@@ -13,19 +13,19 @@ import {
   ActionFormValidationError,
   ActionOutcomeUnknownError,
   ActionValuesNotExecutableError,
-  ActivityLogBlockedError,
   ApprovalRequestCreationError,
   InvalidActionFileValueError,
   UnknownActionFieldError,
   isApprovalRequested,
 } from '@forestadmin/agent-client';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import { mapActionExecuteResult } from './action-execute-mapper';
 import { mapActionForm } from './action-form-mapper';
 import { actionValuesError, logEnumValuesWithoutOptions } from './action-values-validator';
 import defaultCreateAgentActionClient, { extractRawLayout } from './agent-action-client';
 import sanitizeActionHtml from './sanitize-action-html';
-import activityLogConfigOf from '../auth/activity-log-context';
+import activityLoggerOf from '../auth/activity-log-context';
 import { mapAgentError } from '../http/agent-error-mapper';
 import {
   callAgent,
@@ -215,7 +215,7 @@ async function handleExecute({
     raw = await client.executeAction({
       ...params,
       maxTimeAllowed: actionTimeoutMs,
-      beforeCall: async () => refusal?.(),
+      onLogged: async () => refusal?.(),
       fill: action => fillValues(action, values, logger),
     });
   } catch (error) {
@@ -303,8 +303,8 @@ export default function createActionRoutesMiddleware({
       transport,
       token,
       schema: readModel.getSchema(),
-      activityLog:
-        verb === EXECUTE_VERB ? activityLogConfigOf(ctx, forestServerUrl, logger) : undefined,
+      activityLogger:
+        verb === EXECUTE_VERB ? activityLoggerOf(ctx, forestServerUrl, logger) : undefined,
     });
 
     const params = { collection, actionName, recordIds, timezone: ctx.state.timezone as string };

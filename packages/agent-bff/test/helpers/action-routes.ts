@@ -116,8 +116,8 @@ export function clientOf(
 ): AgentActionClient & { loadAction: jest.Mock } {
   return {
     loadAction,
-    executeAction: async ({ beforeCall, fill, maxTimeAllowed, ...params }) => {
-      await beforeCall();
+    executeAction: async ({ onLogged, fill, maxTimeAllowed, ...params }) => {
+      await onLogged();
       const loaded: Action = await loadAction(params);
       await fill(loaded);
       const { requiredFields, invalidValues } = loaded.describeForm();

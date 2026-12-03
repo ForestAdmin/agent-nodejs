@@ -3,8 +3,8 @@ import type ReadModelStore from '../../src/read-model/read-model-store';
 import type { AgentReads } from '../helpers/data-routes';
 import type { Middleware } from 'koa';
 
-import { AgentHttpError, drainActivityLogs } from '@forestadmin/agent-client';
-import { ActivityLogsService, HttpError } from '@forestadmin/forestadmin-client';
+import { AgentHttpError } from '@forestadmin/agent-client';
+import { HttpError, drainActivityLogs } from '@forestadmin/forestadmin-client';
 import { bodyParser } from '@koa/bodyparser';
 import Koa from 'koa';
 import request from 'supertest';
@@ -22,16 +22,12 @@ import {
   forestServerTokenStep,
   oauthCredentials,
   sessionAccessToken,
+  useActivityLogsService,
 } from '../helpers/activity-log';
 import { transportOf } from '../helpers/data-routes';
 import { collection, column, relation } from '../read-model/fixtures';
 
 const FOREST_SERVER_URL = 'https://api.forestadmin.com';
-
-jest.mock('@forestadmin/forestadmin-client', () => ({
-  ...jest.requireActual('@forestadmin/forestadmin-client'),
-  ActivityLogsService: jest.fn(),
-}));
 
 const TIMEZONE = 'Europe/Paris';
 const OPERATORS = ['present', 'blank', 'equal', 'not_equal', 'in', 'like'];
@@ -74,7 +70,7 @@ function buildApp({
   saasAccessToken?: string;
   logger?: Logger;
 }): { app: Koa; activityLogs: { drain: typeof drainActivityLogs } } {
-  (ActivityLogsService as jest.Mock).mockImplementation(() => service);
+  useActivityLogsService(service);
   const app = new Koa();
   app.silent = true;
   app.use(createErrorMiddleware({ logger: noopLogger }));

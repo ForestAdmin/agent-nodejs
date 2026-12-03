@@ -2,16 +2,11 @@ import type { Logger } from '../server';
 import type { ToolContext } from '../tool-context';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import {
-  agentSchemaOf,
-  publishedRecordKeys,
-  toWireOperator,
-  withActivityLog,
-} from '@forestadmin/agent-client';
+import { agentSchemaOf, publishedRecordKeys, toWireOperator } from '@forestadmin/agent-client';
 import { z } from 'zod';
 
 import { operatorEnum } from '../schemas/filter';
-import buildClient, { activityLogConfigOf } from '../utils/agent-caller';
+import buildClient, { activityLoggerOf } from '../utils/agent-caller';
 import getAuthContext from '../utils/auth-context';
 import {
   collectionNotFoundError,
@@ -153,8 +148,7 @@ Check \`_meta\` for data availability context.`,
       const { rpcClient } = buildClient(extra, ctx);
 
       try {
-        return await withActivityLog(
-          activityLogConfigOf(extra, ctx),
+        return await activityLoggerOf(extra, ctx).run(
           { action: 'describeCollection', collectionName: options.collectionName },
           async () => {
             const schema = await fetchForestSchema(forestServerClient);

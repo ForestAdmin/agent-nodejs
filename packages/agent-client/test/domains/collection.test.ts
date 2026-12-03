@@ -27,7 +27,7 @@ describe('Collection', () => {
       query: jest.fn(),
       stream: jest.fn(),
     } as any;
-    collection = new Collection('users', httpRequester, actionEndpoints);
+    collection = new Collection({ name: 'users', httpRequester, actionEndpoints });
   });
 
   describe('list', () => {
@@ -365,7 +365,9 @@ describe('Collection', () => {
     it('should project a relation list on the listed collection it is given', async () => {
       httpRequester.query.mockResolvedValue([]);
 
-      await collection.relation('articles', 1, 'posts').list({ fields: ['title'] });
+      await collection
+        .relation('articles', 1, { listedCollection: 'posts' })
+        .list({ fields: ['title'] });
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
@@ -387,7 +389,11 @@ describe('Collection', () => {
 
   describe('action', () => {
     it('should throw error if collection not found in action endpoints', async () => {
-      const collectionWithoutActions = new Collection('unknown', httpRequester, {});
+      const collectionWithoutActions = new Collection({
+        name: 'unknown',
+        httpRequester,
+        actionEndpoints: {},
+      });
 
       await expect(collectionWithoutActions.action('test')).rejects.toThrow(
         'Collection unknown not found in schema',
@@ -406,11 +412,11 @@ describe('Collection', () => {
           noEndpointAction: { name: 'No Endpoint Action' },
         },
       } as any;
-      const collectionWithBadAction = new Collection(
-        'users',
+      const collectionWithBadAction = new Collection({
+        name: 'users',
         httpRequester,
-        endpointsWithNoEndpoint,
-      );
+        actionEndpoints: endpointsWithNoEndpoint,
+      });
 
       await expect(collectionWithBadAction.action('noEndpointAction')).rejects.toThrow(
         'Action noEndpointAction not found in collection users',

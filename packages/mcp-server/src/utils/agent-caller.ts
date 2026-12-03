@@ -1,10 +1,11 @@
 import type { ForestSchema } from './schema-fetcher';
 import type { ToolContext } from '../tool-context';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js';
 
-import { ActivityLogSource, createRemoteAgentClient } from '@forestadmin/agent-client';
+import { createRemoteAgentClient } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
 import getAuthContext from './auth-context';
 import { fetchForestSchema } from './schema-fetcher';
@@ -27,20 +28,19 @@ export type AuthData = {
   forestServerToken?: string;
 };
 
-export function activityLogConfigOf(
+export function activityLoggerOf(
   request: McpRequest,
   { forestServerClient, logger }: Pick<ToolContext, 'forestServerClient' | 'logger'>,
-): ActivityLogConfig {
+): ActivityLogger {
   const { forestServerToken, renderingId } = getAuthContext(request);
 
-  return {
-    forestServer: {
-      serverUrl: forestServerClient.forestServerUrl,
-      serverToken: forestServerToken,
-      renderingId,
-    },
-    activityLog: { source: ActivityLogSource.MCP, logger },
-  };
+  return createActivityLogger({
+    serverUrl: forestServerClient.forestServerUrl,
+    serverToken: forestServerToken,
+    renderingId,
+    source: ActivityLogSource.MCP,
+    logger,
+  });
 }
 
 function createClient(options: BuildClientOptions) {
@@ -53,7 +53,7 @@ function createClient(options: BuildClientOptions) {
     throw new Error('Authentication token is missing');
   }
 
-  const activityLogConfig = activityLogConfigOf(request, ctx);
+  const activityLogger = activityLoggerOf(request, ctx);
 
   if (!agentDispatcher && (!url || typeof url !== 'string')) {
     throw new Error('Environment API endpoint is missing or invalid');
@@ -64,7 +64,7 @@ function createClient(options: BuildClientOptions) {
     url: typeof url === 'string' ? url : undefined,
     dispatcher: agentDispatcher,
     schema: schema?.collections,
-    ...activityLogConfig,
+    activityLogger,
   });
 
   return {

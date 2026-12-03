@@ -1,4 +1,4 @@
-import type { ActivityLogLogger } from './types';
+import type { ActivityLogLogger } from './activity-logger-types';
 
 export const silentLogger: ActivityLogLogger = () => {};
 

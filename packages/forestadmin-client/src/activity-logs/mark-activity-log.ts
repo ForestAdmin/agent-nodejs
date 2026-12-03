@@ -1,9 +1,12 @@
-import type { ActivityLogContext, ActivityLogStatus, PendingActivityLog } from './types';
-
-import { HttpError } from '@forestadmin/forestadmin-client';
+import type {
+  ActivityLogContext,
+  ActivityLogStatus,
+  PendingActivityLog,
+} from './activity-logger-types';
 
 import processDrainer from './activity-log-drainer';
 import { describeCause, silentLogger, wait } from './shared';
+import { HttpError } from '../utils/errors';
 
 const SERVER_ERROR = 500;
 /** Not found: the document may not be visible yet. 0: unreachable. 408: timeout. 429: throttled. */

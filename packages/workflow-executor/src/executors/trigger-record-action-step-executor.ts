@@ -557,7 +557,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
           ...(this.approvals.refuses && { skipApprovalRequest: true }),
         },
         {
-          beforeCall: () =>
+          onLogged: () =>
             this.context.runStore.saveStepExecution(this.context.runId, {
               type: 'trigger-action',
               stepIndex: this.context.stepIndex,
@@ -631,7 +631,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     return this.approvals.executedResult();
   }
 
-  // Nothing ran, so the `executing` record beforeCall wrote must not make a re-dispatch read the
+  // Nothing ran, so the `executing` record onLogged wrote must not make a re-dispatch read the
   // step as interrupted. Failing to clear it must not hide the configuration error either.
   private async clearRefusedExecution(): Promise<void> {
     try {

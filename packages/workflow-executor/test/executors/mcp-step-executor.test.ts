@@ -4,12 +4,11 @@ import type { WorkflowPort } from '../../src/ports/workflow-port';
 import type { ExecutionContext } from '../../src/types/execution-context';
 import type { McpStepExecutionData } from '../../src/types/step-execution-data';
 import type { McpStepDefinition } from '../../src/types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
-import { drainActivityLogs } from '@forestadmin/agent-client';
 import { AIToolCredentialsRefusedError } from '@forestadmin/ai-proxy/src/errors';
 import RemoteTool from '@forestadmin/ai-proxy/src/remote-tool';
-import { ActivityLogsService } from '@forestadmin/forestadmin-client';
+import { drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import { OAuthReauthRequiredError, RunStorePortError, StepStateError } from '../../src/errors';
@@ -19,11 +18,7 @@ import SchemaCache from '../../src/schema-cache';
 import SchemaResolver from '../../src/schema-resolver';
 import InMemoryStore from '../../src/stores/in-memory-store';
 import { StepExecutionMode, StepType } from '../../src/types/validated/step-definition';
-
-jest.mock('@forestadmin/forestadmin-client', () => ({
-  ...jest.requireActual('@forestadmin/forestadmin-client'),
-  ActivityLogsService: jest.fn(),
-}));
+import useActivityLogsService from '../helpers/activity-logs-service';
 
 const auditService = {
   createActivityLog: jest.fn(),
@@ -37,7 +32,7 @@ beforeEach(() => {
     .mockResolvedValue({ id: 'log-1', attributes: { index: '0' } });
   auditService.createMcpActivityLog.mockReset();
   auditService.updateActivityLogStatus.mockReset().mockResolvedValue(undefined);
-  (ActivityLogsService as jest.Mock).mockImplementation(() => auditService);
+  useActivityLogsService(auditService);
 });
 
 // ---------------------------------------------------------------------------
@@ -176,7 +171,7 @@ function executedCall(name: string, input: Record<string, unknown>, result: unkn
 function makeContext(
   overrides: Partial<ExecutionContext<McpStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<McpStepDefinition> {
@@ -184,7 +179,7 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? makeMockWorkflowPort();
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext<McpStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<ExecutionContext<McpStepDefinition>, 'agent' | 'activityLogger'> = {
     runId,
     stepId: 'mcp-1',
     stepIndex: 0,
@@ -211,11 +206,11 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
@@ -229,7 +224,7 @@ function makeContext(
           } as unknown as AgentPort),
         schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }
@@ -1959,11 +1954,11 @@ describe('McpStepExecutor', () => {
         invoke,
       });
       const { model } = makeMockModel('send_notification', { message: 'Hello' });
-      const activityLog = activityLogContext();
+      const activityLogger = activityLogContext();
       auditService.createActivityLog.mockRejectedValue(new Error('down'));
       const context = makeContext({
         model,
-        activityLog,
+        activityLogger,
         stepDefinition: makeStep({ executionType: StepExecutionMode.FullyAutomated }),
       });
 
@@ -2204,7 +2199,7 @@ describe('McpStepExecutor — re-auth pause hardening', () => {
       // WHEN the step pauses for re-authentication.
       const result = await pauseFor(store).execute();
 
-      // THEN it pauses, and the 'executing' marker written by beforeCall must not survive — else
+      // THEN it pauses, and the 'executing' marker written by onLogged must not survive — else
       // a resume would read a stale marker.
       expect(result.stepOutcome.status).toBe('awaiting-input');
       const persisted = await store.getStepExecutions('run-1');

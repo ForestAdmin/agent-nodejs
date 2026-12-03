@@ -1,6 +1,7 @@
 import type { AgentDispatcher } from '@forestadmin/agent-client';
 
-import { ActivityLogSource, createRemoteAgentClient } from '@forestadmin/agent-client';
+import { createRemoteAgentClient } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
 import createAgentActionClient from '../../src/action/agent-action-client';
 import { createHttpTransport } from '../../src/agent/agent-transport';
@@ -71,21 +72,23 @@ describe('createAgentActionClient', () => {
     );
   });
 
-  it('executes through agent-client with the Forest server connection, the approval message and the timeout', async () => {
+  it('executes through agent-client with the activity logger, the approval message and the timeout', async () => {
     const executeAction = jest.fn(async () => ({ success: 'done' }));
     createRemoteAgentClientMock.mockReturnValue({ collection: jest.fn(() => ({ executeAction })) });
-    const activityLog = {
-      forestServer: { serverUrl: 'https://api.forestadmin.com', serverToken: 'st', renderingId: 1 },
-      activityLog: { source: ActivityLogSource.BFF },
-    };
-    const beforeCall = jest.fn();
+    const activityLogger = createActivityLogger({
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'st',
+      renderingId: 1,
+      source: ActivityLogSource.BFF,
+    });
+    const onLogged = jest.fn();
     const fill = jest.fn();
 
     await createAgentActionClient({
       transport: transportTo('https://agent.example.com'),
       token: 'jwt-token',
       schema: [],
-      activityLog,
+      activityLogger,
     }).executeAction({
       collection: 'users',
       actionName: 'approve',
@@ -93,18 +96,20 @@ describe('createAgentActionClient', () => {
       timezone: 'UTC',
       approvalRequestMessage: 'why',
       maxTimeAllowed: 30_000,
-      beforeCall,
+      onLogged,
       fill,
     });
 
-    expect(createRemoteAgentClientMock).toHaveBeenCalledWith(expect.objectContaining(activityLog));
+    expect(createRemoteAgentClientMock).toHaveBeenCalledWith(
+      expect.objectContaining({ activityLogger }),
+    );
     expect(executeAction).toHaveBeenCalledWith('approve', {
       recordIds: ['1'],
       timezone: 'UTC',
       approvalRequestMessage: 'why',
       maxTimeAllowed: 30_000,
       fill,
-      activityLog: { beforeCall },
+      activityLog: { onLogged },
     });
   });
 
@@ -138,7 +143,7 @@ describe('createAgentActionClient', () => {
       actionName: 'approve',
       recordIds: ['1'],
       timezone: 'America/New_York',
-      beforeCall: async () => undefined,
+      onLogged: async () => undefined,
       fill: async () => undefined,
     });
 

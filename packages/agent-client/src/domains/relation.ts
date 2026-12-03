@@ -1,12 +1,9 @@
-import type {
-  ActivityLogCallOptions,
-  ActivityLogContext,
-  DerivedActivityLogEntry,
-} from '../activity-log/with-activity-log';
+import type { ActivityLogCallOptions } from '../activity-log';
 import type HttpRequester from '../http-requester';
 import type { RecordId, SelectOptions } from '../types';
+import type { ActivityLogEntry, ActivityLogger } from '@forestadmin/forestadmin-client';
 
-import { runCall } from '../activity-log/with-activity-log';
+import runLogged from '../activity-log';
 import toCount from '../count-response';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
@@ -19,36 +16,55 @@ function refinementsOf(options?: SelectOptions): string {
   return refinements.length > 0 ? ` with ${refinements.join(' and ')}` : '';
 }
 
+export type RelationOptions = {
+  /** The collection the relation lists, when it is not named like the relation. */
+  listedCollection?: string;
+  /** The name the activity log shows for the relation. */
+  displayName?: string;
+};
+
 export default class Relation {
   private readonly name: string;
   private readonly collectionName: string;
   private readonly parentId: string;
   private readonly httpRequester: HttpRequester;
-  private readonly activityLog?: ActivityLogContext;
+  private readonly activityLogger?: ActivityLogger;
   private readonly listedCollectionName: string;
+  private readonly displayName: string;
 
-  constructor(
-    name: string,
-    collectionName: string,
-    parentId: RecordId,
-    httpRequester: HttpRequester,
-    activityLog?: ActivityLogContext,
-    listedCollectionName?: string,
-  ) {
+  constructor({
+    name,
+    collectionName,
+    parentId,
+    httpRequester,
+    activityLogger,
+    listedCollection,
+    displayName,
+  }: {
+    name: string;
+    collectionName: string;
+    parentId: RecordId;
+    httpRequester: HttpRequester;
+    activityLogger?: ActivityLogger;
+  } & RelationOptions) {
     this.name = name;
-    this.listedCollectionName = listedCollectionName ?? name;
+    this.listedCollectionName = listedCollection ?? name;
+    this.displayName = displayName ?? name;
     this.collectionName = collectionName;
     this.httpRequester = httpRequester;
     this.parentId = serializeRecordId(parentId);
-    this.activityLog = activityLog;
+    this.activityLogger = activityLogger;
   }
 
   list<Data = unknown>(
     options?: SelectOptions,
     activityLog?: ActivityLogCallOptions,
   ): Promise<Data[]> {
-    return runCall(this.activityLog, this.listEntryOf(options), activityLog, () =>
-      this.fetchList<Data>(options),
+    return runLogged(
+      this.activityLogger,
+      this.listEntryOf(options),
+      () => this.fetchList<Data>(options),
+      activityLog,
     );
   }
 
@@ -56,22 +72,27 @@ export default class Relation {
     options?: SelectOptions,
     activityLog?: ActivityLogCallOptions,
   ): Promise<{ records: Data[]; totalCount: number | null }> {
-    return runCall(this.activityLog, this.listEntryOf(options), activityLog, async () => {
-      const [records, totalCount] = await Promise.all([
-        this.fetchList<Data>(options),
-        this.count(options),
-      ]);
+    return runLogged(
+      this.activityLogger,
+      this.listEntryOf(options),
+      async () => {
+        const [records, totalCount] = await Promise.all([
+          this.fetchList<Data>(options),
+          this.count(options),
+        ]);
 
-      return { records, totalCount };
-    });
+        return { records, totalCount };
+      },
+      activityLog,
+    );
   }
 
-  private listEntryOf(options?: SelectOptions): DerivedActivityLogEntry {
+  private listEntryOf(options?: SelectOptions): ActivityLogEntry {
     return {
       action: 'listRelatedData',
       collectionName: this.collectionName,
       recordIds: [this.parentId],
-      label: `list relation "${this.name}"${refinementsOf(options)}`,
+      label: `list relation "${this.displayName}"${refinementsOf(options)}`,
     };
   }
 
@@ -97,21 +118,21 @@ export default class Relation {
   async associate(targetRecordId: RecordId, activityLog?: ActivityLogCallOptions): Promise<void> {
     const targetId = serializeRecordId(targetRecordId);
 
-    await runCall(
-      this.activityLog,
+    await runLogged(
+      this.activityLogger,
       {
         action: 'update',
         collectionName: this.collectionName,
         recordIds: [this.parentId],
         label: `associate "${this.name}" with record ${targetId}`,
       },
-      activityLog,
       () =>
         this.httpRequester.query({
           method: 'post',
           path: `/forest/${this.collectionName}/${this.parentId}/relationships/${this.name}`,
           body: { data: [{ id: targetId, type: this.name }] },
         }),
+      activityLog,
     );
   }
 
@@ -119,16 +140,16 @@ export default class Relation {
     targetRecordIds: RecordId[],
     activityLog?: ActivityLogCallOptions,
   ): Promise<void> {
-    await runCall(
-      this.activityLog,
+    await runLogged(
+      this.activityLogger,
       {
         action: 'update',
         collectionName: this.collectionName,
         recordIds: [this.parentId],
         label: `dissociate "${this.name}" from ${targetRecordIds.length} record(s)`,
       },
-      activityLog,
       () => this.sendDissociate(targetRecordIds),
+      activityLog,
     );
   }
 

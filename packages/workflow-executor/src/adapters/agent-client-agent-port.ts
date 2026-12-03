@@ -1,5 +1,4 @@
 import type {
-  ActionCaller,
   ActionForm,
   AgentAudit,
   AgentPort,
@@ -18,14 +17,12 @@ import type { StepUser } from '../types/execution-context';
 import type { RecordData } from '../types/validated/collection';
 import type {
   Action,
-  ActivityLogConfig,
   SchemaAction,
   SchemaCollectionWithActions,
   SelectOptions,
 } from '@forestadmin/agent-client';
 
 import {
-  ActivityLogBlockedError,
   AgentHttpError,
   ActionFormValidationError as ClientActionFormValidationError,
   ActionOutcomeUnknownError as ClientActionOutcomeUnknownError,
@@ -35,8 +32,8 @@ import {
   createRemoteAgentClient,
   isApprovalRequested,
   recordKey,
-  withActivityLog,
 } from '@forestadmin/agent-client';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import { agentPortError, flattenAgentMessage } from './agent-errors';
 import { mintStepToken } from './step-user';
@@ -129,18 +126,11 @@ export default class AgentClientAgentPort implements AgentPort {
   private readonly agentUrl: string;
   private readonly authSecret: string;
   private readonly schemaCache: SchemaCache;
-  private readonly forestServerUrl?: string;
 
-  constructor(params: {
-    agentUrl: string;
-    authSecret: string;
-    schemaCache: SchemaCache;
-    forestServerUrl?: string;
-  }) {
+  constructor(params: { agentUrl: string; authSecret: string; schemaCache: SchemaCache }) {
     this.agentUrl = params.agentUrl;
     this.authSecret = params.authSecret;
     this.schemaCache = params.schemaCache;
-    this.forestServerUrl = params.forestServerUrl;
   }
 
   async getRecord(
@@ -149,7 +139,7 @@ export default class AgentClientAgentPort implements AgentPort {
     audit?: AgentAudit,
   ): Promise<RecordData> {
     return this.callAgent('getRecord', async () => {
-      const client = this.createClient(user, undefined, audit?.context);
+      const client = this.createClient(user, audit);
       // Fetch by id through the agent's by-id route (like update/delete): the recordId is an
       // opaque ordered token and the agent — the only party that knows the primary key column
       // order — does the matching. No primaryKeyFields ordering assumption here.
@@ -161,7 +151,7 @@ export default class AgentClientAgentPort implements AgentPort {
           .getOne<Record<string, unknown>>(
             id,
             { ...(fields?.length && { fields }) },
-            { activityLog: audit?.call },
+            { activityLog: audit },
           );
       } catch (error) {
         if (error instanceof AgentHttpError && error.status === 404) {
@@ -190,10 +180,10 @@ export default class AgentClientAgentPort implements AgentPort {
     audit?: AgentAudit,
   ): Promise<RecordData> {
     return this.callAgent('updateRecord', async () => {
-      const client = this.createClient(user, undefined, audit?.context);
+      const client = this.createClient(user, audit);
       const updatedRecord = await client
         .collection(collection)
-        .update<Record<string, unknown>>(id, values, audit?.call);
+        .update<Record<string, unknown>>(id, values, audit);
 
       return {
         collectionName: collection,
@@ -209,17 +199,20 @@ export default class AgentClientAgentPort implements AgentPort {
     audit?: AgentAudit,
   ): Promise<RecordData[]> {
     return this.callAgent('getRelatedData', async () => {
-      const client = this.createClient(user, undefined, audit?.context);
+      const client = this.createClient(user, audit);
       const rows = await client
         .collection(collection)
-        .relation(relation, id, relatedSchema.collectionName)
+        .relation(relation, id, {
+          listedCollection: relatedSchema.collectionName,
+          displayName: audit?.relationDisplayName,
+        })
         .list<Record<string, unknown>>(
           {
             ...(limit !== null && { pagination: { size: limit, number: 1 } }),
             ...(fields?.length && { fields }),
             ...(filters !== undefined && { filters: filters as SelectOptions['filters'] }),
           },
-          audit?.call,
+          audit,
         );
 
       return rows.map(row => {
@@ -256,108 +249,110 @@ export default class AgentClientAgentPort implements AgentPort {
     user: StepUser,
     audit?: AgentAudit,
   ): Promise<RecordData | null> {
-    const entry = audit && {
+    const entry = {
       action: 'listRelatedData' as const,
       collectionName: collection,
       recordIds: [serializeRecordId(id)],
-      label: audit.call?.label,
+      label: `list relation "${audit?.relationDisplayName ?? relation}"`,
+    };
+
+    const read = async () => {
+      // The agent can't parse multiple sub-fields on one relation in a single projection
+      // (`fields[store]=id,name` is read as a single field name → ValidationError). The linkage
+      // `id` carries the (packed) related PK regardless of projection, so project at most ONE
+      // field: the requested reference field, else a single PK field just to pull the relation
+      // into the response.
+      const projectedField = fields?.[0] ?? relatedSchema.primaryKeyFields[0];
+
+      let body: RawRecordBody;
+
+      try {
+        body = await this.createClient(user)
+          .collection(collection)
+          .getOne<RawRecordBody>(
+            id,
+            { fields: [`${relation}@@@${projectedField}`] },
+            { skipDeserialization: true },
+          );
+      } catch (error) {
+        if (error instanceof AgentHttpError && error.status === 404) {
+          throw new RecordNotFoundError(collection, id);
+        }
+
+        throw error;
+      }
+
+      // Some agents answer a missing composite-key record with a 200 + empty body instead of 404,
+      // like getRecord above. Reading that as an unset relation would report "nothing to load" for
+      // a parent that was never read — the exact confusion this method exists to remove.
+      if (!body?.data) throw new RecordNotFoundError(collection, id);
+
+      const node = body.data;
+      // Raw keys are the agent's own field names, so no inflection to second-guess. A linkage
+      // covers the Rails `belongs_to` DSL, forest-express references and v2 agents; the attribute
+      // covers a forest-rails `field ... reference:`, whose value IS the related id.
+      // An empty string is the idiomatic Ruby answer for an unset association (`&.id.to_s`), and it
+      // would serialize to an id-less by-id URL, which agents route to the index action instead.
+      const linkageId = node.relationships?.[relation]?.data?.id;
+      const attribute = node.attributes?.[relation];
+
+      // A `field ... reference:` block that returns the record instead of its id serializes the
+      // whole record under the attribute — captured from forest-rails, not assumed — so the id sits
+      // one level in. Any other scalar IS the id.
+      const raw =
+        linkageId ??
+        (attribute && typeof attribute === 'object'
+          ? (attribute as { id?: unknown }).id
+          : attribute);
+
+      if (raw == null || raw === '') return null;
+
+      // Only a composite key is pipe-packed, so a single-key value is never split — a smart field's
+      // value is written by the client and splitting it would tear it in two. Such a value cannot
+      // hold a pipe either way: `serializeRecordId` refuses one rather than emit an id the agent
+      // would unpack into the wrong number of key parts. That surfaces as an AgentPortError naming
+      // the value, which is cryptic but loud; naming the relation too would need a domain error.
+      const recordId =
+        relatedSchema.primaryKeyFields.length > 1
+          ? deserializeRecordId(String(raw))
+          : [String(raw)];
+
+      // The target is read even when the caller projected nothing, on its first PK alone. Skipping
+      // the read to save the round trip also skipped the readability check below, so a relation
+      // whose collection happens to carry no reference field would load a record the caller cannot
+      // open, while the same relation with one reported no record — the outcome turning on a
+      // schema detail rather than on what the caller can see.
+      const projection = fields?.length ? fields : [relatedSchema.primaryKeyFields[0]];
+
+      try {
+        return await this.getRecord(
+          { collection: relatedSchema.collectionName, id: recordId, fields: projection },
+          user,
+        );
+      } catch (error) {
+        // A target the caller cannot read — scoped out, segmented out, or a dangling link — is not
+        // a broken run: the by-id route intersects the caller's scope while the relation projected
+        // on the parent does not, so a valid linkage to an invisible record is reachable. "No
+        // related record" is the true answer from this caller's vantage. The parent above is the
+        // opposite case: it is the step's own source record, so failing to read it stays an error.
+        if (error instanceof RecordNotFoundError) return null;
+
+        throw error;
+      }
     };
 
     return this.callAgent('getSingleRelatedData', () =>
-      withActivityLog(audit?.context, entry ?? null, async () => {
-        // The agent can't parse multiple sub-fields on one relation in a single projection
-        // (`fields[store]=id,name` is read as a single field name → ValidationError). The linkage
-        // `id` carries the (packed) related PK regardless of projection, so project at most ONE
-        // field: the requested reference field, else a single PK field just to pull the relation
-        // into the response.
-        const projectedField = fields?.[0] ?? relatedSchema.primaryKeyFields[0];
-
-        let body: RawRecordBody;
-
-        try {
-          body = await this.createClient(user)
-            .collection(collection)
-            .getOne<RawRecordBody>(
-              id,
-              { fields: [`${relation}@@@${projectedField}`] },
-              { skipDeserialization: true },
-            );
-        } catch (error) {
-          if (error instanceof AgentHttpError && error.status === 404) {
-            throw new RecordNotFoundError(collection, id);
-          }
-
-          throw error;
-        }
-
-        // Some agents answer a missing composite-key record with a 200 + empty body instead of 404,
-        // like getRecord above. Reading that as an unset relation would report "nothing to load" for
-        // a parent that was never read — the exact confusion this method exists to remove.
-        if (!body?.data) throw new RecordNotFoundError(collection, id);
-
-        const node = body.data;
-        // Raw keys are the agent's own field names, so no inflection to second-guess. A linkage
-        // covers the Rails `belongs_to` DSL, forest-express references and v2 agents; the attribute
-        // covers a forest-rails `field ... reference:`, whose value IS the related id.
-        // An empty string is the idiomatic Ruby answer for an unset association (`&.id.to_s`), and it
-        // would serialize to an id-less by-id URL, which agents route to the index action instead.
-        const linkageId = node.relationships?.[relation]?.data?.id;
-        const attribute = node.attributes?.[relation];
-
-        // A `field ... reference:` block that returns the record instead of its id serializes the
-        // whole record under the attribute — captured from forest-rails, not assumed — so the id sits
-        // one level in. Any other scalar IS the id.
-        const raw =
-          linkageId ??
-          (attribute && typeof attribute === 'object'
-            ? (attribute as { id?: unknown }).id
-            : attribute);
-
-        if (raw == null || raw === '') return null;
-
-        // Only a composite key is pipe-packed, so a single-key value is never split — a smart field's
-        // value is written by the client and splitting it would tear it in two. Such a value cannot
-        // hold a pipe either way: `serializeRecordId` refuses one rather than emit an id the agent
-        // would unpack into the wrong number of key parts. That surfaces as an AgentPortError naming
-        // the value, which is cryptic but loud; naming the relation too would need a domain error.
-        const recordId =
-          relatedSchema.primaryKeyFields.length > 1
-            ? deserializeRecordId(String(raw))
-            : [String(raw)];
-
-        // The target is read even when the caller projected nothing, on its first PK alone. Skipping
-        // the read to save the round trip also skipped the readability check below, so a relation
-        // whose collection happens to carry no reference field would load a record the caller cannot
-        // open, while the same relation with one reported no record — the outcome turning on a
-        // schema detail rather than on what the caller can see.
-        const projection = fields?.length ? fields : [relatedSchema.primaryKeyFields[0]];
-
-        try {
-          return await this.getRecord(
-            { collection: relatedSchema.collectionName, id: recordId, fields: projection },
-            user,
-          );
-        } catch (error) {
-          // A target the caller cannot read — scoped out, segmented out, or a dangling link — is not
-          // a broken run: the by-id route intersects the caller's scope while the relation projected
-          // on the parent does not, so a valid linkage to an invisible record is reachable. "No
-          // related record" is the true answer from this caller's vantage. The parent above is the
-          // opposite case: it is the step's own source record, so failing to read it stays an error.
-          if (error instanceof RecordNotFoundError) return null;
-
-          throw error;
-        }
-      }),
+      audit ? audit.activityLogger.run(entry, read) : read(),
     );
   }
 
   async executeAction(
     { collection, action, id, values, approvalMessage, skipApprovalRequest }: ExecuteActionQuery,
-    { user, forestServerToken }: ActionCaller,
+    user: StepUser,
     audit?: AgentAudit,
   ): Promise<ExecuteActionResult> {
     return this.callAgent('executeAction', async () => {
-      const client = this.createClient(user, forestServerToken, audit?.context);
+      const client = this.createClient(user, audit);
 
       const fill = async (act: Action) => {
         if (!values) return;
@@ -381,7 +376,7 @@ export default class AgentClientAgentPort implements AgentPort {
           approvalRequestMessage: approvalMessage,
           skipApprovalRequest,
           fill,
-          activityLog: audit?.call,
+          activityLog: audit,
         });
       } catch (cause) {
         throw mapActionExecutionError(action, cause);
@@ -453,25 +448,12 @@ export default class AgentClientAgentPort implements AgentPort {
     return mintStepToken(user, this.authSecret);
   }
 
-  private createClient(
-    user: StepUser,
-    forestServerToken?: string,
-    activityLog?: ActivityLogConfig,
-  ) {
+  private createClient(user: StepUser, audit?: AgentAudit) {
     return createRemoteAgentClient({
       url: this.agentUrl,
       token: this.mintToken(user),
       schema: this.actionSchemaOf(user.renderingId),
-      ...(this.forestServerUrl && forestServerToken
-        ? {
-            forestServer: {
-              serverUrl: this.forestServerUrl,
-              serverToken: forestServerToken,
-              renderingId: user.renderingId,
-            },
-          }
-        : {}),
-      ...activityLog,
+      activityLogger: audit?.activityLogger,
     });
   }
 

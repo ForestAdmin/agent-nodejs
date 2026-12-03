@@ -5,17 +5,21 @@ import Collection from '../../src/domains/collection';
 
 async function actionWithFields(fields: Record<string, unknown>[]) {
   const httpRequester = { query: jest.fn(), stream: jest.fn() } as unknown as HttpRequester;
-  const collection = new Collection('users', httpRequester, {
-    users: {
-      act: {
-        id: 'users-act',
-        name: 'act',
-        endpoint: '/forest/actions/act',
-        hooks: { load: false, change: [] },
-        fields,
+  const collection = new Collection({
+    name: 'users',
+    httpRequester,
+    actionEndpoints: {
+      users: {
+        act: {
+          id: 'users-act',
+          name: 'act',
+          endpoint: '/forest/actions/act',
+          hooks: { load: false, change: [] },
+          fields,
+        },
       },
-    },
-  } as never);
+    } as never,
+  });
 
   return collection.action('act');
 }

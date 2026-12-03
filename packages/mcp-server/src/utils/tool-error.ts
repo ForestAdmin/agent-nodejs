@@ -3,11 +3,11 @@ import type { HttpError } from '@forestadmin/forestadmin-client';
 
 import {
   ActionOutcomeUnknownError,
-  ActivityLogBlockedError,
   AgentHttpError,
   AgentTimeoutError,
   AgentUnreachableError,
 } from '@forestadmin/agent-client';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import parseAgentError from './error-parser';
 import { carriesTransportDetail } from './workflow-error';

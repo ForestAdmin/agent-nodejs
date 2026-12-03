@@ -5,17 +5,21 @@ import Collection from '../../src/domains/collection';
 
 async function formWith(fields: Record<string, unknown>[], values: Record<string, unknown> = {}) {
   const httpRequester = { query: jest.fn(), stream: jest.fn() } as unknown as HttpRequester;
-  const collection = new Collection('users', httpRequester, {
-    users: {
-      act: {
-        id: 'users-act',
-        name: 'act',
-        endpoint: '/forest/actions/act',
-        hooks: { load: false, change: [] },
-        fields: fields.map(field => ({ isRequired: false, isReadOnly: false, ...field })),
+  const collection = new Collection({
+    name: 'users',
+    httpRequester,
+    actionEndpoints: {
+      users: {
+        act: {
+          id: 'users-act',
+          name: 'act',
+          endpoint: '/forest/actions/act',
+          hooks: { load: false, change: [] },
+          fields: fields.map(field => ({ isRequired: false, isReadOnly: false, ...field })),
+        },
       },
-    },
-  } as never);
+    } as never,
+  });
   const action = await collection.action('act');
   await action.setFields(values);
 

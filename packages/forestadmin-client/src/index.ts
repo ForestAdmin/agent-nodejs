@@ -129,6 +129,26 @@ export { default as ServerUtils } from './utils/server';
 // export is necessary for the agent-generator package
 export { default as SchemaService, SchemaServiceOptions } from './schema';
 export { default as ActivityLogsService, ActivityLogsOptions } from './activity-logs';
+export {
+  default as createActivityLogger,
+  drainActivityLogs,
+} from './activity-logs/activity-logger';
+export {
+  default as ActivityLogBlockedError,
+  ActivityLogBlockedReason,
+} from './activity-logs/activity-log-blocked-error';
+export {
+  ActivityLogSource,
+  ActivityLogEntry,
+  ActivityLogLevel,
+  ActivityLogLogger,
+  ActivityLogRunOptions,
+  ActivityLogStatus,
+  ActivityLogger,
+  ActivityLoggerOptions,
+  ForestServerConnection,
+  ForestServerToken,
+} from './activity-logs/activity-logger-types';
 export { default as WorkflowsService, WorkflowsServiceOptions } from './workflows';
 export {
   GatewayApiKeyClient,

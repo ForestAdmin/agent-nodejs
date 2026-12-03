@@ -9,7 +9,7 @@ import type {
 import type { CollectionSchema, RecordRef } from '../../src/types/validated/collection';
 import type { Step } from '../../src/types/validated/execution';
 import type { TriggerActionStepDefinition } from '../../src/types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import {
@@ -48,7 +48,7 @@ function makeRecordRef(overrides: Partial<RecordRef> = {}): RecordRef {
 
 function rejectingAfterTheHook(error: unknown) {
   return async (_query: unknown, _caller: unknown, audit?: AgentAudit) => {
-    await audit?.call?.beforeCall?.();
+    await audit?.onLogged?.();
     throw error;
   };
 }
@@ -59,7 +59,7 @@ function makeMockAgentPort(): AgentPort {
     updateRecord: jest.fn(),
     getRelatedData: jest.fn(),
     executeAction: jest.fn(async (_query, _caller, audit?: AgentAudit) => {
-      await audit?.call?.beforeCall?.();
+      await audit?.onLogged?.();
 
       return { result: undefined };
     }),
@@ -78,7 +78,7 @@ function makeMockAgentPort(): AgentPort {
 // Like agent-client: files the approval request unless the query asks to skip it.
 function mockAgentFilingUnlessSkipped(agentPort: AgentPort): void {
   (agentPort.executeAction as jest.Mock).mockImplementation(async (query, _caller, audit) => {
-    await audit?.call?.beforeCall?.();
+    await audit?.onLogged?.();
 
     if (query.skipApprovalRequest) {
       throw new ActionRequiresApprovalError('send-welcome-email', [7]);
@@ -158,7 +158,7 @@ function makeMockModel(toolCallArgs?: Record<string, unknown>, toolName = 'selec
 function makeContext(
   overrides: Partial<ExecutionContext<TriggerActionStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<TriggerActionStepDefinition> {
@@ -166,7 +166,7 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? makeMockWorkflowPort();
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext<TriggerActionStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<ExecutionContext<TriggerActionStepDefinition>, 'agent' | 'activityLogger'> = {
     runId,
     stepId: 'trigger-1',
     stepIndex: 0,
@@ -196,18 +196,18 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
         schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }
@@ -259,7 +259,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
           approvalMessage: 'User requested welcome email',
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
@@ -424,7 +424,7 @@ describe('TriggerRecordActionStepExecutor', () => {
 
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.not.objectContaining({ skipApprovalRequest: expect.anything() }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       // Non-blocking: the run continues (success), not awaiting-input.
@@ -599,7 +599,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
         }),
         expect.anything(),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -676,7 +676,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ collection: 'orders', action: 'cancel-order', id: [99] }),
         expect.anything(),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
   });
@@ -1022,7 +1022,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(result.stepOutcome.status).toBe('success');
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'send-welcome-email', values: { amount: 50 } }),
-        { user: expect.anything(), forestServerToken: undefined },
+        expect.anything(),
         expect.anything(),
       );
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
@@ -1204,29 +1204,26 @@ describe('TriggerRecordActionStepExecutor', () => {
           values: { body: html, note: 'Refund approved' },
         },
         {
-          user: {
-            id: 1,
-            email: 'test@example.com',
-            firstName: 'Test',
-            lastName: 'User',
-            team: 'admin',
-            renderingId: 1,
-            role: 'admin',
-            permissionLevel: 'admin',
-            tags: {},
-          },
-          forestServerToken: undefined,
+          id: 1,
+          email: 'test@example.com',
+          firstName: 'Test',
+          lastName: 'User',
+          team: 'admin',
+          renderingId: 1,
+          role: 'admin',
+          permissionLevel: 'admin',
+          tags: {},
         },
         {
-          call: { beforeCall: expect.any(Function) },
-          context: {
-            activityLog: { source: 'WorkflowExecutor', collectionIdOf: expect.any(Function) },
+          onLogged: expect.any(Function),
+          activityLogger: expect.objectContaining({
             forestServer: {
               renderingId: 1,
               serverToken: 'forest-token',
               serverUrl: 'https://api.forestadmin.com',
+              source: 'WorkflowExecutor',
             },
-          },
+          }),
         },
       );
       const conversionLogs = logger.mock.calls.filter(
@@ -1604,7 +1601,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: aiValuesOutOfFormOrder,
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
         const submitted = (agentPort.executeAction as jest.Mock).mock.calls[0][0].values;
@@ -1711,7 +1708,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: { a: '1', x: '2', b: '3' },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
         const submitted = (agentPort.executeAction as jest.Mock).mock.calls[0][0].values;
@@ -1818,7 +1815,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               closing_reason_origin: 'internal_alert',
             },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -1879,7 +1876,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               closing_reason_details: 'suspicious_operations',
             },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -1936,7 +1933,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               advisor: 'jdoe',
             },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2134,7 +2131,7 @@ describe('TriggerRecordActionStepExecutor', () => {
 
         expect(agentPort.executeAction).toHaveBeenCalledWith(
           expect.objectContaining({ values: { title: 'x', tags: [] } }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2176,7 +2173,7 @@ describe('TriggerRecordActionStepExecutor', () => {
         );
         expect(agentPort.executeAction).toHaveBeenCalledWith(
           expect.objectContaining({ values: { amount: 12 } }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2263,7 +2260,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: { region: 'us', plan: 'us_basic', tax_id: 'US-123' },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2312,7 +2309,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: { tags: ['a', 'z'] },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2444,7 +2441,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       );
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ skipApprovalRequest: true }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(runStore.saveStepExecution).not.toHaveBeenCalledWith(
@@ -2484,7 +2481,7 @@ describe('TriggerRecordActionStepExecutor', () => {
 
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.not.objectContaining({ skipApprovalRequest: expect.anything() }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(result.stepOutcome).toEqual(
@@ -2740,7 +2737,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
           approvalMessage: 'User wants to archive',
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
     });
@@ -2776,7 +2773,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
           approvalMessage: 'fallback to technical name',
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
     });
@@ -3150,7 +3147,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(mockModel.bindTools).not.toHaveBeenCalled();
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'send-welcome-email' }),
-        { user: context.user, forestServerToken: undefined },
+        context.user,
         expect.anything(),
       );
       // Pre-recorded reference is the technical name; the persisted displayName is resolved
@@ -3325,7 +3322,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       // Triggers action A ('archive'), not action B ('send' / displayName 'archive').
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'archive' }),
-        { user: context.user, forestServerToken: undefined },
+        context.user,
         expect.anything(),
       );
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
@@ -3569,7 +3566,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           action: 'send-welcome-email',
           id: [42],
         }),
-        { user: context.user, forestServerToken: undefined },
+        context.user,
         expect.anything(),
       );
     });
@@ -3912,7 +3909,7 @@ describe('TriggerRecordActionStepExecutor', () => {
 
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.not.objectContaining({ skipApprovalRequest: expect.anything() }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(result.stepOutcome).toEqual({
@@ -4524,7 +4521,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           approvalMessage: 'User requested welcome email',
           skipApprovalRequest: true,
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(result.stepOutcome).toEqual(
@@ -4669,7 +4666,7 @@ describe('TriggerRecordActionStepExecutor inside a Sub-workflow call', () => {
         id: [99],
         approvalMessage: 'Send a welcome email to the customer',
       },
-      expect.objectContaining({ user: expect.objectContaining({ id: 1 }) }),
+      expect.objectContaining({ id: 1 }),
       expect.anything(),
     );
   });

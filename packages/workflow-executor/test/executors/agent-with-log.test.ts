@@ -63,7 +63,7 @@ function makeDeps(overrides: Partial<AgentWithLogDeps> = {}) {
     agentPort,
     schemaResolver,
     user: makeUser(),
-    activityLog: activityLogContext(),
+    activityLogger: activityLogContext(),
     ...overrides,
   };
 }
@@ -79,7 +79,7 @@ describe('AgentWithLog', () => {
       const result = await new AgentWithLog(deps).getRecord(query);
 
       expect(deps.agentPort.getRecord).toHaveBeenCalledWith(query, deps.user, {
-        context: deps.activityLog,
+        activityLogger: deps.activityLogger,
       });
       expect(result).toEqual({ collectionName: 'customers', recordId: [42], values: {} });
     });
@@ -97,8 +97,8 @@ describe('AgentWithLog', () => {
       await new AgentWithLog(deps).getRelatedData(query);
 
       expect(deps.agentPort.getRelatedData).toHaveBeenCalledWith(query, deps.user, {
-        context: deps.activityLog,
-        call: { label: 'list relation "Order"' },
+        activityLogger: deps.activityLogger,
+        relationDisplayName: 'Order',
       });
     });
 
@@ -109,8 +109,8 @@ describe('AgentWithLog', () => {
       await new AgentWithLog(deps).getSingleRelatedData(query);
 
       expect(deps.agentPort.getSingleRelatedData).toHaveBeenCalledWith(query, deps.user, {
-        context: deps.activityLog,
-        call: { label: 'list relation "Order"' },
+        activityLogger: deps.activityLogger,
+        relationDisplayName: 'Order',
       });
     });
 
@@ -121,8 +121,8 @@ describe('AgentWithLog', () => {
       await new AgentWithLog(deps).getSingleRelatedData(query);
 
       expect(deps.agentPort.getSingleRelatedData).toHaveBeenCalledWith(query, deps.user, {
-        context: deps.activityLog,
-        call: { label: 'list relation "invoice"' },
+        activityLogger: deps.activityLogger,
+        relationDisplayName: 'invoice',
       });
     });
   });
@@ -130,29 +130,28 @@ describe('AgentWithLog', () => {
   describe('write methods', () => {
     it("hands updateRecord the step's write-ahead marker", async () => {
       const deps = makeDeps();
-      const beforeCall = jest.fn().mockResolvedValue(undefined);
+      const onLogged = jest.fn().mockResolvedValue(undefined);
       const query = { collection: 'customers', id: [42], values: { status: 'active' } };
 
-      await new AgentWithLog(deps).updateRecord(query, { beforeCall });
+      await new AgentWithLog(deps).updateRecord(query, { onLogged });
 
       expect(deps.agentPort.updateRecord).toHaveBeenCalledWith(query, deps.user, {
-        context: deps.activityLog,
-        call: { beforeCall },
+        activityLogger: deps.activityLogger,
+        onLogged,
       });
     });
 
-    it('hands executeAction the marker and the forest server token', async () => {
-      const deps = makeDeps({ forestServerToken: 'forest-token' });
-      const beforeCall = jest.fn().mockResolvedValue(undefined);
+    it('hands executeAction the marker', async () => {
+      const deps = makeDeps();
+      const onLogged = jest.fn().mockResolvedValue(undefined);
       const query = { collection: 'customers', action: 'refund', id: [42] };
 
-      const result = await new AgentWithLog(deps).executeAction(query, { beforeCall });
+      const result = await new AgentWithLog(deps).executeAction(query, { onLogged });
 
-      expect(deps.agentPort.executeAction).toHaveBeenCalledWith(
-        query,
-        { user: deps.user, forestServerToken: 'forest-token' },
-        { context: deps.activityLog, call: { beforeCall } },
-      );
+      expect(deps.agentPort.executeAction).toHaveBeenCalledWith(query, deps.user, {
+        activityLogger: deps.activityLogger,
+        onLogged,
+      });
       expect(result).toEqual({ result: { ok: true } });
     });
   });

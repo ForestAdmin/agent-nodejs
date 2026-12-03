@@ -1,4 +1,4 @@
-import type { ActivityLogBlockedError } from '@forestadmin/agent-client';
+import type { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import { BffHttpError, isSerializableError } from './bff-http-error';
 

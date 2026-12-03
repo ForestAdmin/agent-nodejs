@@ -1,26 +1,33 @@
-import { ServerUtils } from '@forestadmin/forestadmin-client';
+import type { ActivityLoggerOptions } from '@forestadmin/forestadmin-client';
 
-import { drainActivityLogs, withActivityLog } from '../../src/activity-log/with-activity-log';
-import { ActivityLogSource } from '../../src/forest-server';
+import {
+  ActivityLogSource,
+  ServerUtils,
+  createActivityLogger,
+  drainActivityLogs,
+} from '@forestadmin/forestadmin-client';
+
 import { createRemoteAgentClient } from '../../src/index';
 
 const queryWithBearerToken = jest.spyOn(ServerUtils, 'queryWithBearerToken');
 const SERVER_URL = 'https://api.forestadmin.com';
 const ACTIVITY_LOG = { id: 'log-1', attributes: { index: 'idx' } };
 
-function clientWith(activityLog: Parameters<typeof createRemoteAgentClient>[0]['activityLog']) {
+function clientWith(
+  options: Pick<ActivityLoggerOptions, 'source'> & Partial<ActivityLoggerOptions>,
+) {
   return createRemoteAgentClient({
     dispatcher: { request: async () => ({ status: 200, body: [] }) },
-    forestServer: {
+    activityLogger: createActivityLogger({
       serverUrl: SERVER_URL,
       serverToken: async () => 'resolved-token',
       renderingId: 42,
-    },
-    activityLog,
+      ...options,
+    }),
   });
 }
 
-describe('activity log built from the Forest server connection', () => {
+describe('activity log of a client built with an activity logger', () => {
   afterAll(() => queryWithBearerToken.mockRestore());
 
   beforeEach(() => {
@@ -85,50 +92,5 @@ describe('activity log built from the Forest server connection', () => {
         },
       }),
     );
-  });
-
-  it('writes an entry around an operation that never reaches the agent', async () => {
-    const result = await withActivityLog(
-      {
-        forestServer: { serverUrl: SERVER_URL, serverToken: 'plain-token', renderingId: 42 },
-        activityLog: { source: ActivityLogSource.BFF },
-      },
-      { action: 'triggerWorkflow', collectionName: 'users', recordIds: ['1'] },
-      async () => 'started',
-    );
-
-    expect(result).toBe('started');
-    expect(queryWithBearerToken).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        path: '/api/activity-logs-requests/mcp',
-        bearerToken: 'plain-token',
-        headers: { 'Forest-Application-Source': 'BFF' },
-      }),
-    );
-  });
-
-  it('blocks a write whose server token cannot be resolved, with the resolution failure as cause', async () => {
-    const cause = new Error('session expired');
-    const operation = jest.fn();
-
-    const error = await withActivityLog(
-      {
-        forestServer: {
-          serverUrl: SERVER_URL,
-          serverToken: async () => {
-            throw cause;
-          },
-          renderingId: 42,
-        },
-        activityLog: { source: ActivityLogSource.BFF },
-      },
-      { action: 'update', collectionName: 'users' },
-      operation,
-    ).catch(e => e);
-
-    expect(error).toMatchObject({ name: 'ActivityLogBlockedError', reason: 'unavailable', cause });
-    expect(operation).not.toHaveBeenCalled();
-    expect(queryWithBearerToken).not.toHaveBeenCalled();
   });
 });

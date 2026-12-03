@@ -1,9 +1,8 @@
 import type { ActionEndpointsByCollection } from './action';
-import type { ActivityLogContext } from '../activity-log/with-activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
-import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
+import type { ActivityLogger, RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
 import Chart from './chart';
 import Collection from './collection';
@@ -43,7 +42,7 @@ export default class RemoteAgentClient<
   protected actionEndpoints?: ActionEndpointsByCollection;
   readonly schema?: AgentSchema;
   protected createApprovalRequest?: CreateApprovalRequest;
-  protected activityLog?: ActivityLogContext;
+  protected activityLogger?: ActivityLogger;
 
   private overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
 
@@ -53,7 +52,7 @@ export default class RemoteAgentClient<
     httpRequester: HttpRequester;
     overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
     createApprovalRequest?: CreateApprovalRequest;
-    activityLog?: ActivityLogContext;
+    activityLogger?: ActivityLogger;
   }) {
     super();
     if (!params) return;
@@ -62,7 +61,7 @@ export default class RemoteAgentClient<
     this.actionEndpoints = params.actionEndpoints ?? params.schema?.actionEndpoints;
     this.overridePermissions = params.overridePermissions;
     this.createApprovalRequest = params.createApprovalRequest;
-    this.activityLog = params.activityLog;
+    this.activityLogger = params.activityLogger;
   }
 
   async overrideCollectionPermission(
@@ -97,12 +96,12 @@ export default class RemoteAgentClient<
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {
-    return new Collection(
+    return new Collection({
       name,
-      this.httpRequester,
-      this.actionEndpoints,
-      this.createApprovalRequest,
-      this.activityLog,
-    );
+      httpRequester: this.httpRequester,
+      actionEndpoints: this.actionEndpoints,
+      createApprovalRequest: this.createApprovalRequest,
+      activityLogger: this.activityLogger,
+    });
   }
 }

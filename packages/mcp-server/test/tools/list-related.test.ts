@@ -253,7 +253,7 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('orders', 42, undefined);
+      expect(mockRelation).toHaveBeenCalledWith('orders', 42, { listedCollection: undefined });
     });
 
     it('lists the relation on the collection its schema field references', async () => {
@@ -278,7 +278,7 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('reports', 42, 'employees');
+      expect(mockRelation).toHaveBeenCalledWith('reports', 42, { listedCollection: 'employees' });
     });
 
     it('lists the relation under its own name when the schema cannot be fetched', async () => {
@@ -295,7 +295,7 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('reports', 42, undefined);
+      expect(mockRelation).toHaveBeenCalledWith('reports', 42, { listedCollection: undefined });
       expect(result).toEqual({
         content: [{ type: 'text', text: JSON.stringify({ records: [{ id: 1 }] }) }],
       });
@@ -315,7 +315,9 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('orders', 'uuid-123', undefined);
+      expect(mockRelation).toHaveBeenCalledWith('orders', 'uuid-123', {
+        listedCollection: undefined,
+      });
     });
 
     it('should return results as JSON text content with records wrapper', async () => {

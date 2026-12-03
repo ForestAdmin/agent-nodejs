@@ -1,10 +1,9 @@
 import type { AgentTransport } from '../agent/agent-transport';
+import type { ActionFormDescription, SchemaCollection } from '@forestadmin/agent-client';
 import type {
-  ActionFormDescription,
-  ActivityLogConfig,
-  SchemaCollection,
-} from '@forestadmin/agent-client';
-import type { ForestServerActionFormLayoutElement } from '@forestadmin/forestadmin-client';
+  ActivityLogger,
+  ForestServerActionFormLayoutElement,
+} from '@forestadmin/forestadmin-client';
 
 import { createRemoteAgentClient } from '@forestadmin/agent-client';
 
@@ -33,7 +32,7 @@ export interface LoadActionParams {
 export interface ExecuteActionParams extends LoadActionParams {
   approvalRequestMessage?: string;
   maxTimeAllowed?: number;
-  beforeCall: () => Promise<void>;
+  onLogged: () => Promise<void>;
   fill: (action: Action) => Promise<void>;
 }
 
@@ -46,7 +45,7 @@ export interface AgentActionClientOptions {
   transport: AgentTransport;
   token: string;
   schema: readonly SchemaCollection[];
-  activityLog?: ActivityLogConfig;
+  activityLogger?: ActivityLogger;
 }
 
 // The raw layout must be read AFTER tryToSetFields: a change hook rebuilds fields+layout in place.
@@ -69,13 +68,13 @@ export default function createAgentActionClient({
   transport,
   token,
   schema,
-  activityLog,
+  activityLogger,
 }: AgentActionClientOptions): AgentActionClient {
   const client = createRemoteAgentClient({
     ...transport,
     token,
     schema,
-    ...activityLog,
+    activityLogger,
   });
 
   return {
@@ -88,7 +87,7 @@ export default function createAgentActionClient({
       timezone,
       approvalRequestMessage,
       maxTimeAllowed,
-      beforeCall,
+      onLogged,
       fill,
     }) =>
       client.collection(collection).executeAction(actionName, {
@@ -97,7 +96,7 @@ export default function createAgentActionClient({
         approvalRequestMessage,
         maxTimeAllowed,
         fill,
-        activityLog: { beforeCall },
+        activityLog: { onLogged },
       }),
   };
 }

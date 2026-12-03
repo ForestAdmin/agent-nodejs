@@ -1,9 +1,9 @@
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 import nock from 'nock';
 
 import makeCreateApprovalRequest from '../src/approval-request-creator';
 import RemoteAgentClient from '../src/domains/remote-agent-client';
 import {
-  ActivityLogSource,
   type AgentDispatchRequest,
   type AgentDispatcher,
   createRemoteAgentClient,
@@ -89,34 +89,16 @@ describe('createRemoteAgentClient', () => {
     });
   });
 
-  it('wires createApprovalRequest from the forestServer fields when provided', () => {
+  it('files approval requests with the Forest server and source of its activity logger', () => {
     createRemoteAgentClient({
       url: 'https://api.example.com',
       token: 'test-token',
-      forestServer: {
+      activityLogger: createActivityLogger({
         serverUrl: 'https://api.forestadmin.com',
         serverToken: 'server-token',
         renderingId: 42,
-      },
-    });
-
-    expect(mockMakeCreateApprovalRequest).toHaveBeenCalledWith({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
-      renderingId: 42,
-    });
-  });
-
-  it('files approval requests under the source of the activity log', () => {
-    createRemoteAgentClient({
-      url: 'https://api.example.com',
-      token: 'test-token',
-      forestServer: {
-        serverUrl: 'https://api.forestadmin.com',
-        serverToken: 'server-token',
-        renderingId: 42,
-      },
-      activityLog: { source: ActivityLogSource.BFF },
+        source: ActivityLogSource.BFF,
+      }),
     });
 
     expect(mockMakeCreateApprovalRequest).toHaveBeenCalledWith({
@@ -127,17 +109,7 @@ describe('createRemoteAgentClient', () => {
     });
   });
 
-  it('refuses an activity log without the Forest server connection it is written to', () => {
-    expect(() =>
-      createRemoteAgentClient({
-        url: 'https://api.example.com',
-        token: 'test-token',
-        activityLog: { source: ActivityLogSource.MCP },
-      }),
-    ).toThrow('An activity log needs the Forest server connection it is written to');
-  });
-
-  it('does not wire createApprovalRequest when forestServer is omitted', () => {
+  it('files no approval request without an activity logger', () => {
     createRemoteAgentClient({ url: 'https://api.example.com', token: 'test-token' });
 
     expect(mockMakeCreateApprovalRequest).not.toHaveBeenCalled();

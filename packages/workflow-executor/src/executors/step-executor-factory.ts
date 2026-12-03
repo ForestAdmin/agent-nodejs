@@ -25,10 +25,9 @@ import type {
   TriggerActionStepDefinition,
   UpdateRecordStepDefinition,
 } from '../types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
 import type { ActivityLogWorkflow } from '@forestadmin/forestadmin-client';
 
-import { ActivityLogSource } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
 import {
   ApprovalOutcomesPerRecordError,
@@ -322,25 +321,21 @@ export default class StepExecutorFactory {
       step.runId,
       step.user.renderingId,
     );
-    const activityLog: ActivityLogConfig = {
-      forestServer: {
-        serverUrl: cfg.forestServerUrl,
-        serverToken: () => {
-          if (!forestServerToken) throw new Error('The run carries no Forest server token');
+    const activityLogger = createActivityLogger({
+      serverUrl: cfg.forestServerUrl,
+      serverToken: () => {
+        if (!forestServerToken) throw new Error('The run carries no Forest server token');
 
-          return forestServerToken;
-        },
-        renderingId: step.user.renderingId,
+        return forestServerToken;
       },
-      activityLog: {
-        source: ActivityLogSource.WorkflowExecutor,
-        logger: cfg.logger,
-        workflow: StepExecutorFactory.toActivityLogWorkflow(step),
-        collectionIdOf: async collectionName =>
-          (await schemaResolver.resolve(collectionName)).collectionId,
-        retryCreation: true,
-      },
-    };
+      renderingId: step.user.renderingId,
+      source: ActivityLogSource.WorkflowExecutor,
+      logger: cfg.logger,
+      workflow: StepExecutorFactory.toActivityLogWorkflow(step),
+      collectionIdOf: async collectionName =>
+        (await schemaResolver.resolve(collectionName)).collectionId,
+      retryCreation: true,
+    });
 
     return {
       runId: step.runId,
@@ -363,10 +358,9 @@ export default class StepExecutorFactory {
         agentPort: cfg.agentPort,
         schemaResolver,
         user: step.user,
-        activityLog,
-        forestServerToken,
+        activityLogger,
       }),
-      activityLog,
+      activityLogger,
       runStore: cfg.runStore,
       schemaResolver,
       logger: cfg.logger,

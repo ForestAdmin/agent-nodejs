@@ -2,17 +2,13 @@ import type { ForestServerClient } from '../../src/http-client';
 import type { InProcessAgentDispatcher } from '../../src/in-process-agent-dispatcher';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { drainActivityLogs } from '@forestadmin/agent-client';
-import { ActivityLogsService, ServerUtils } from '@forestadmin/forestadmin-client';
+import { ServerUtils, drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import declareExecuteActionTool from '../../src/tools/execute-action';
 import { fetchForestSchema } from '../../src/utils/schema-fetcher';
+import useActivityLogsService from '../helpers/activity-logs-service';
 
 jest.mock('../../src/utils/schema-fetcher');
-jest.mock('@forestadmin/forestadmin-client', () => ({
-  ...jest.requireActual('@forestadmin/forestadmin-client'),
-  ActivityLogsService: jest.fn(),
-}));
 
 const FOREST_SERVER_TOKEN = 'forest-server-token';
 const RENDERING_ID = 12;
@@ -30,7 +26,7 @@ describe('executeAction on an action that needs an approval', () => {
       })),
       updateActivityLogStatus: jest.fn(async () => undefined),
     };
-    (ActivityLogsService as jest.Mock).mockImplementation(() => service);
+    useActivityLogsService(service);
     forestServer.mockResolvedValue({ data: { id: 'req_42' } });
     jest.mocked(fetchForestSchema).mockResolvedValue({
       collections: [

@@ -1,4 +1,4 @@
-import { ActivityLogBlockedError } from '@forestadmin/agent-client';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import {
   actionNotAllowed,

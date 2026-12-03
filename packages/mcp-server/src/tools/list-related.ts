@@ -118,7 +118,9 @@ export default function declareListRelatedTool(mcpServer: McpServer, ctx: ToolCo
         );
         const relation = rpcClient
           .collection(options.collectionName)
-          .relation(options.relationName, options.parentRecordId, listedCollectionName);
+          .relation(options.relationName, options.parentRecordId, {
+            listedCollection: listedCollectionName,
+          });
 
         const response = options.enableCount
           ? await relation.listAndCount(options as SelectOptions)

@@ -14,20 +14,19 @@ import type {
 import type SchemaResolver from '../schema-resolver';
 import type { StepUser } from '../types/execution-context';
 import type { RecordData } from '../types/validated/collection';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
-type WriteOptions = { beforeCall: () => Promise<void> };
+type WriteOptions = { onLogged: () => Promise<void> };
 
 export interface AgentWithLogDeps {
   agentPort: AgentPort;
   schemaResolver: SchemaResolver;
   user: StepUser;
-  activityLog: ActivityLogConfig;
-  forestServerToken?: string;
+  activityLogger: ActivityLogger;
 }
 
-// Idempotency stays in the executors: write methods forward a `beforeCall` thunk (the executor's
-// write-ahead marker), which agent-client runs after the pending entry.
+// Idempotency stays in the executors: write methods forward an `onLogged` thunk (the executor's
+// write-ahead marker), which runs after the pending entry.
 export default class AgentWithLog {
   private readonly agentPort: AgentPort;
 
@@ -35,53 +34,49 @@ export default class AgentWithLog {
 
   private readonly user: StepUser;
 
-  private readonly activityLog: ActivityLogConfig;
-
-  private readonly forestServerToken?: string;
+  private readonly activityLogger: ActivityLogger;
 
   constructor(deps: AgentWithLogDeps) {
     this.agentPort = deps.agentPort;
     this.schemaResolver = deps.schemaResolver;
     this.user = deps.user;
-    this.activityLog = deps.activityLog;
-    this.forestServerToken = deps.forestServerToken;
+    this.activityLogger = deps.activityLogger;
   }
 
   getRecord(query: GetRecordQuery): Promise<RecordData> {
-    return this.agentPort.getRecord(query, this.user, { context: this.activityLog });
+    return this.agentPort.getRecord(query, this.user, { activityLogger: this.activityLogger });
   }
 
   async getRelatedData(query: GetRelatedDataQuery): Promise<RecordData[]> {
-    const label = await this.relationLabel(query.collection, query.relation);
+    const relationDisplayName = await this.relationDisplayName(query.collection, query.relation);
 
     return this.agentPort.getRelatedData(query, this.user, {
-      context: this.activityLog,
-      call: { label },
+      activityLogger: this.activityLogger,
+      relationDisplayName,
     });
   }
 
   async getSingleRelatedData(query: GetSingleRelatedDataQuery): Promise<RecordData | null> {
-    const label = await this.relationLabel(query.collection, query.relation);
+    const relationDisplayName = await this.relationDisplayName(query.collection, query.relation);
 
     return this.agentPort.getSingleRelatedData(query, this.user, {
-      context: this.activityLog,
-      call: { label },
+      activityLogger: this.activityLogger,
+      relationDisplayName,
     });
   }
 
   updateRecord(query: UpdateRecordQuery, opts: WriteOptions): Promise<RecordData> {
     return this.agentPort.updateRecord(query, this.user, {
-      context: this.activityLog,
-      call: { beforeCall: opts.beforeCall },
+      activityLogger: this.activityLogger,
+      onLogged: opts.onLogged,
     });
   }
 
   executeAction(query: ExecuteActionQuery, opts: WriteOptions): Promise<ExecuteActionResult> {
-    return this.agentPort.executeAction(
-      query,
-      { user: this.user, forestServerToken: this.forestServerToken },
-      { context: this.activityLog, call: { beforeCall: opts.beforeCall } },
-    );
+    return this.agentPort.executeAction(query, this.user, {
+      activityLogger: this.activityLogger,
+      onLogged: opts.onLogged,
+    });
   }
 
   // Unaudited passthrough: form-info is a read-only probe (does this action have a form?),
@@ -104,15 +99,15 @@ export default class AgentWithLog {
     return this.agentPort.resolvePolymorphicType(query, this.user);
   }
 
-  // ISO with the browser engine: `list relation "<displayName>"`. The query carries the technical
-  // relation name; resolve its displayName from the source schema, falling back to the technical
-  // name when the field is absent (resilient to orchestrator schema drift).
-  private async relationLabel(collection: string, relation: string): Promise<string> {
+  // ISO with the browser engine, whose log names a relation by its displayName. The query carries
+  // the technical relation name; resolve its displayName from the source schema, falling back to the
+  // technical name when the field is absent (resilient to orchestrator schema drift).
+  private async relationDisplayName(collection: string, relation: string): Promise<string> {
     const schema = await this.schemaResolver.resolve(collection);
-    const displayName =
-      schema.fields.filter(f => f.isRelationship).find(f => f.fieldName === relation)
-        ?.displayName ?? relation;
 
-    return `list relation "${displayName}"`;
+    return (
+      schema.fields.filter(f => f.isRelationship).find(f => f.fieldName === relation)
+        ?.displayName ?? relation
+    );
   }
 }

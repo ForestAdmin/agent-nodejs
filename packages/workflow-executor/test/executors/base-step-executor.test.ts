@@ -13,8 +13,8 @@ import type {
   ErrorKind,
   StepOutcome,
 } from '../../src/types/validated/step-outcome';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
 import type { BaseMessage, DynamicStructuredTool } from '@forestadmin/ai-proxy';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import { HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
 
@@ -126,7 +126,7 @@ function makeMockLogger(): Logger {
 function makeContext(
   overrides: Partial<ExecutionContext> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext {
@@ -134,7 +134,7 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? ({} as WorkflowPort);
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext, 'agent' | 'activityLog'> = {
+  const base: Omit<ExecutionContext, 'agent' | 'activityLogger'> = {
     runId,
     stepId: 'step-0',
     stepIndex: 0,
@@ -170,18 +170,18 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? ({} as AgentPort),
         schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }

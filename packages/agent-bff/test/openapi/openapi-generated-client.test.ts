@@ -168,8 +168,8 @@ function makeAction(): Action {
 
 const actionClient: AgentActionClient = {
   loadAction: async () => makeAction(),
-  executeAction: async ({ beforeCall, fill }) => {
-    await beforeCall();
+  executeAction: async ({ onLogged, fill }) => {
+    await onLogged();
     const loaded = makeAction();
     await fill(loaded);
 

@@ -5,7 +5,7 @@ import type { ExecutionContext } from '../../src/types/execution-context';
 import type { CollectionSchema, RecordRef } from '../../src/types/validated/collection';
 import type { CallScope, Step } from '../../src/types/validated/execution';
 import type { ReadRecordStepDefinition } from '../../src/types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import { AgentPortError, NoRecordsError, RecordNotFoundError } from '../../src/errors';
@@ -122,7 +122,7 @@ function makeMockModel(
 function makeContext(
   overrides: Partial<ExecutionContext<ReadRecordStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<ReadRecordStepDefinition> {
@@ -132,7 +132,7 @@ function makeContext(
   const schemaResolver =
     overrides.schemaResolver ?? new SchemaResolver(schemaCache, workflowPort, runId, 1);
 
-  const base: Omit<ExecutionContext<ReadRecordStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<ExecutionContext<ReadRecordStepDefinition>, 'agent' | 'activityLogger'> = {
     runId,
     stepId: 'read-1',
     stepIndex: 0,
@@ -159,18 +159,18 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
         schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }
@@ -591,7 +591,7 @@ describe('ReadRecordStepExecutor', () => {
       expect(agentPort.getRecord).toHaveBeenCalledWith(
         expect.objectContaining({ collection: 'orders', id: [99] }),
         expect.anything(),
-        { context: context.activityLog },
+        { activityLogger: context.activityLogger },
       );
     });
 

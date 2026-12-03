@@ -6,9 +6,8 @@ import {
   AGENT_DISPATCH_TIMEOUT_CODE,
   AgentHttpError,
   AgentTimeoutError,
-  drainActivityLogs,
 } from '@forestadmin/agent-client';
-import { ActivityLogsService, HttpError, ServerUtils } from '@forestadmin/forestadmin-client';
+import { HttpError, ServerUtils, drainActivityLogs } from '@forestadmin/forestadmin-client';
 import { bodyParser } from '@koa/bodyparser';
 import Koa from 'koa';
 import request from 'supertest';
@@ -26,14 +25,10 @@ import {
   forestServerTokenStep,
   oauthCredentials,
   sessionAccessToken,
+  useActivityLogsService,
 } from '../helpers/activity-log';
 
 const FOREST_SERVER_URL = 'https://api.forestadmin.com';
-
-jest.mock('@forestadmin/forestadmin-client', () => ({
-  ...jest.requireActual('@forestadmin/forestadmin-client'),
-  ActivityLogsService: jest.fn(),
-}));
 
 const noopLogger: Logger = () => undefined;
 
@@ -75,7 +70,7 @@ function buildApp({
   credentials?: Middleware;
   saasAccessToken?: string;
 }): Koa {
-  (ActivityLogsService as jest.Mock).mockImplementation(() => service);
+  useActivityLogsService(service);
   const app = new Koa();
   app.silent = true;
   app.use(createErrorMiddleware({ logger: noopLogger }));
@@ -173,8 +168,6 @@ describe('action routes activity log', () => {
         await next();
       };
 
-      (ActivityLogsService as jest.Mock).mockClear();
-
       const response = await request(
         buildApp({ service, credentials: withoutRendering }).callback(),
       )
@@ -182,7 +175,7 @@ describe('action routes activity log', () => {
         .send({ recordIds: ['42'] });
 
       expect(response.status).toBe(200);
-      expect(ActivityLogsService).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
 
     it('should mark the log completed once the action ran', async () => {

@@ -8,8 +8,7 @@ import type { Metrics } from './ports/metrics-port';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { Middleware } from 'koa';
 
-import { drainActivityLogs } from '@forestadmin/agent-client';
-import { normalizeDomainList } from '@forestadmin/forestadmin-client';
+import { drainActivityLogs, normalizeDomainList } from '@forestadmin/forestadmin-client';
 import { bodyParser } from '@koa/bodyparser';
 import Koa from 'koa';
 

@@ -1,4 +1,4 @@
-import type { ActivityLogSource, ForestServerToken } from './forest-server';
+import type { ActivityLogSource, ForestServerToken } from '@forestadmin/forestadmin-client';
 
 import { ServerUtils } from '@forestadmin/forestadmin-client';
 

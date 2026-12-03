@@ -1,12 +1,15 @@
 import {
   ActionOutcomeUnknownError,
   ActionValuesNotExecutableError,
-  ActivityLogBlockedError,
   AgentHttpError,
   AgentTimeoutError,
   AgentUnreachableError,
 } from '@forestadmin/agent-client';
-import { ForbiddenError, HttpError } from '@forestadmin/forestadmin-client';
+import {
+  ActivityLogBlockedError,
+  ForbiddenError,
+  HttpError,
+} from '@forestadmin/forestadmin-client';
 
 import toToolError, { AUDIT_UNAVAILABLE_MESSAGE } from '../../src/utils/tool-error';
 
