@@ -14,13 +14,12 @@ import {
 
 /**
  * `absent` matches the rows that have no related record at `path`. `foreignKey` is the column
- * holding that record's key, on a many-to-one only; `foreignKeyInId` when it is part of the
- * primary key of the record holding it.
+ * holding that record's key, on a many-to-one only, unless it is part of the primary key of the
+ * record holding it.
  */
 export type RelationScope = {
   path: string;
   foreignKey?: string;
-  foreignKeyInId?: boolean;
   collection: Collection;
   scope: ConditionTree;
   absent: ConditionTree;
@@ -91,12 +90,12 @@ export default class RelationScopes {
     const reprojected = projection.apply(records);
 
     reprojected.forEach((record, index) => {
-      this.scopes.forEach(({ path, foreignKey, foreignKeyInId }, scopeIndex) => {
+      this.scopes.forEach(({ path, foreignKey }, scopeIndex) => {
         if (!outOfScope[scopeIndex].has(index)) return;
 
         RelationScopes.clear(record, path);
         // The key goes with its record, unless it is part of an id, which must stay whole.
-        if (foreignKey && !foreignKeyInId) RelationScopes.clear(record, foreignKey);
+        if (foreignKey) RelationScopes.clear(record, foreignKey);
       });
     });
 

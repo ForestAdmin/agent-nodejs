@@ -647,6 +647,28 @@ describe('scopes on related collections', () => {
       });
     });
 
+    it('should leave a foreign key that is part of the primary key unchanged', async () => {
+      const dataSource = buildDataSource();
+      Object.assign(dataSource.getCollection('cards').schema.fields.accountId, {
+        isPrimaryKey: true,
+      });
+      const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
+
+      await new List(buildServices(), options, dataSource, 'cards').handleList(
+        buildContext(
+          { query: { ...filterOn('accountId', 20), sort: 'accountId' } },
+          projectionHeader,
+        ),
+      );
+
+      expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual({
+        field: 'accountId',
+        operator: 'Equal',
+        value: 20,
+      });
+      expect(list.mock.calls[0][1].sort[0]).toEqual({ field: 'accountId', ascending: true });
+    });
+
     it('should read a foreign key on a related record as its relation is served', async () => {
       expect(await listedTree(filterOn('account:organizationId', 5), ['organizations'])).toEqual({
         aggregator: 'And',

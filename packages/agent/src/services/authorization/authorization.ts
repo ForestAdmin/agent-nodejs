@@ -334,18 +334,15 @@ export default class AuthorizationService {
 
   /**
    * The caller's scope on each collection the projection reaches through a to-one relation, a
-   * many-to-one's foreign key included. A key that is part of the primary key reaches it only with
-   * `forQuery`: a query reads it as the relation is served, while an output keeps it in the id.
+   * many-to-one's foreign key included. A key that is part of the primary key identifies the
+   * record itself, so it is read and served as stored.
    */
   public async getRelationScopes(
     context: Context,
     collection: Collection,
     projection: Projection,
-    forQuery = false,
   ): Promise<RelationScopes> {
-    return new RelationScopes(
-      await this.collectRelationScopes(context, collection, projection, forQuery),
-    );
+    return new RelationScopes(await this.collectRelationScopes(context, collection, projection));
   }
 
   /**
@@ -366,7 +363,6 @@ export default class AuthorizationService {
       context,
       collection,
       new Projection(...(tree?.projection ?? []), ...sort.map(({ field }) => field)),
-      true,
     );
 
     const hidden = sort.find(({ field }) => scopes.some(scope => readsThrough(scope, field)));
@@ -416,7 +412,6 @@ export default class AuthorizationService {
     context: Context,
     collection: Collection,
     projection: Projection,
-    forQuery: boolean,
     prefix?: string,
     ancestorAbsent?: ConditionTree,
   ): Promise<RelationScope[]> {
@@ -427,7 +422,7 @@ export default class AuthorizationService {
       if (
         field.type === 'ManyToOne' &&
         projection.columns.includes(field.foreignKey) &&
-        (forQuery || !SchemaUtils.isPrimaryKey(collection.schema, field.foreignKey))
+        !SchemaUtils.isPrimaryKey(collection.schema, field.foreignKey)
       ) {
         relations[name] ??= new Projection();
       }
@@ -446,6 +441,7 @@ export default class AuthorizationService {
             : undefined;
         const keyField =
           relation.type === 'ManyToOne' ? collection.schema.fields[relation.foreignKey] : undefined;
+        const keyInId = keyField?.type === 'Column' && Boolean(keyField.isPrimaryKey);
 
         // A missing foreign key, rather than a missing related key, so a relation the customizer
         // emulates still matches rows with no related record. A record is also absent when a
@@ -461,22 +457,14 @@ export default class AuthorizationService {
         );
         const [scope, nested] = await Promise.all([
           this.getScopeForRelatedRecords(foreignCollection, context),
-          this.collectRelationScopes(
-            context,
-            foreignCollection,
-            subProjection,
-            forQuery,
-            path,
-            absent,
-          ),
+          this.collectRelationScopes(context, foreignCollection, subProjection, path, absent),
         ]);
 
         return scope
           ? [
               {
                 path,
-                foreignKey,
-                foreignKeyInId: keyField?.type === 'Column' && Boolean(keyField.isPrimaryKey),
+                foreignKey: keyInId ? undefined : foreignKey,
                 collection: foreignCollection,
                 scope,
                 absent,

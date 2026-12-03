@@ -389,7 +389,6 @@ export default class ChartRoute extends CollectionRoute {
           context,
           this.collection,
           new Projection(...chartFields),
-          true,
         )
       : null;
 
