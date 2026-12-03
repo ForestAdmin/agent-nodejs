@@ -1,8 +1,9 @@
 import mongoose from 'mongoose';
 
 import { demoFields, mongooseDefinition } from './data-model';
+import { mongoUri } from './sql-options';
 
-export const connectionString = 'mongodb://root:password@localhost:27027';
+export const connectionString = mongoUri();
 const connection = mongoose.createConnection(connectionString);
 
 export const DOCUMENT_CHECK_FIELDS = {

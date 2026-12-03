@@ -63,6 +63,19 @@ This package serves as an example agent for Forest Admin. Its purpose is to demo
     yarn db:seed
     ```
 
+   The seed drops and refills the databases it writes. Two checkouts on one machine share them, so
+   to give a checkout data of its own set `EXAMPLE_DATABASE` in its `.env` (for example
+   `example_mine`) and create its databases once before seeding:
+
+    ```bash
+    for db in example_mine example_mine_mysql example_mine_mariadb example_mine_mssql; do
+      docker compose exec postgres createdb -U example "$db"
+    done
+    ```
+
+   MongoDB creates its database on first write. In full mode the MySQL, MariaDB and MSSQL
+   containers are still shared and keep their `example` database.
+
    The data is the back office of a bank, built by `@forestadmin/datasource-demo-bank`: generated
    from a fixed seed but dated back from the hour you seed, so ids and volumes shift a little from
    one seed to the next. Run `yarn db:seed` again to bring the dates back to today. The tables are
