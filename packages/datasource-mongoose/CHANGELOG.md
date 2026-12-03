@@ -1,3 +1,13 @@
+## @forestadmin/datasource-mongoose [1.16.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.16.1...@forestadmin/datasource-mongoose@1.16.2) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
 ## @forestadmin/datasource-mongoose [1.16.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.16.0...@forestadmin/datasource-mongoose@1.16.1) (2026-11-24)
 
 
