@@ -47,16 +47,17 @@ interface AgentRequest {
 async function agentRequestOf(route: string, body: object): Promise<AgentRequest> {
   const received: AgentRequest[] = [];
   const transport: AgentTransport = {
-    url: 'https://agent.example.com',
-    dispatcher: {
-      request: async ({ method, path, query }) => {
-        received.push({
-          method,
-          path: decodeURIComponent(path),
-          query: JSON.parse(JSON.stringify(query)),
-        });
+    agent: {
+      dispatcher: {
+        request: async ({ method, path, query }) => {
+          received.push({
+            method,
+            path: decodeURIComponent(path),
+            query: JSON.parse(JSON.stringify(query)),
+          });
 
-        return { status: 200, body: path.endsWith('/count') ? { count: 0 } : [] };
+          return { status: 200, body: path.endsWith('/count') ? { count: 0 } : [] };
+        },
       },
     },
   };

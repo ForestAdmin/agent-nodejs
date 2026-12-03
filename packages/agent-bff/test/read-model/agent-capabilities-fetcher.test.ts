@@ -78,7 +78,7 @@ describe('createAgentCapabilitiesFetcher', () => {
     const result = await fetcher('users');
 
     expect(createRemoteAgentClientMock).toHaveBeenCalledWith({
-      url: 'https://agent',
+      agent: { url: 'https://agent' },
       timeoutMs: undefined,
       token: 'tok',
     });
@@ -144,7 +144,7 @@ describe('createAgentCapabilitiesFetcher', () => {
     })('users');
 
     expect(createRemoteAgentClientMock).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'https://agent', timeoutMs: 2500 }),
+      expect.objectContaining({ agent: { url: 'https://agent' }, timeoutMs: 2500 }),
     );
   });
 

@@ -17,7 +17,7 @@ function clientWith(
   options: Pick<ActivityLoggerOptions, 'source'> & Partial<ActivityLoggerOptions>,
 ) {
   return createRemoteAgentClient({
-    dispatcher: { request: async () => ({ status: 200, body: [] }) },
+    agent: { dispatcher: { request: async () => ({ status: 200, body: [] }) } },
     activityLogger: createActivityLogger({
       serverUrl: SERVER_URL,
       serverToken: async () => 'resolved-token',

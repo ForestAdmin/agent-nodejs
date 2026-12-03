@@ -38,22 +38,23 @@ function agentAnswering(answer: () => Promise<unknown> = async () => ({ success:
 
 function transportTo(agent: jest.Mock): AgentTransport {
   return {
-    url: 'https://agent.example.com',
-    dispatcher: {
-      request: async dispatched => {
-        try {
-          return { status: 200, body: await agent(dispatched) };
-        } catch (error) {
-          if (error instanceof AgentHttpError) {
-            return { status: error.status, body: error.body, text: error.responseText };
-          }
+    agent: {
+      dispatcher: {
+        request: async dispatched => {
+          try {
+            return { status: 200, body: await agent(dispatched) };
+          } catch (error) {
+            if (error instanceof AgentHttpError) {
+              return { status: error.status, body: error.body, text: error.responseText };
+            }
 
-          if (error instanceof AgentTimeoutError) {
-            throw Object.assign(new Error(error.message), { code: AGENT_DISPATCH_TIMEOUT_CODE });
-          }
+            if (error instanceof AgentTimeoutError) {
+              throw Object.assign(new Error(error.message), { code: AGENT_DISPATCH_TIMEOUT_CODE });
+            }
 
-          throw error;
-        }
+            throw error;
+          }
+        },
       },
     },
   };

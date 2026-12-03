@@ -50,30 +50,34 @@ export type {
 };
 export type { ApprovalRequestPayload, CreateApprovalRequest } from './approval-request-creator';
 
+/** Where the agent answers: over HTTP at `url`, or in the same process through `dispatcher`. */
+export type AgentConnection =
+  | { url: string; dispatcher?: never }
+  | { dispatcher: AgentDispatcher; url?: never };
+
 function requesterOf(params: {
+  agent: AgentConnection;
   token?: AgentToken;
-  url?: string;
-  dispatcher?: AgentDispatcher;
   timeoutMs?: number;
   timezone?: string;
 }): HttpRequester {
-  const { token, url, dispatcher, timeoutMs, timezone } = params;
+  const { agent, token, timeoutMs, timezone } = params;
 
-  if (dispatcher) {
-    return new InProcessHttpRequester(token, dispatcher, { timezone, defaultTimeoutMs: timeoutMs });
+  if (agent.dispatcher) {
+    return new InProcessHttpRequester(token, agent.dispatcher, {
+      timezone,
+      defaultTimeoutMs: timeoutMs,
+    });
   }
 
-  if (!url) throw new Error('An agent client needs the agent url or an in-process dispatcher');
-
-  return new HttpRequester(token, { url, timezone, defaultTimeoutMs: timeoutMs });
+  return new HttpRequester(token, { url: agent.url, timezone, defaultTimeoutMs: timeoutMs });
 }
 
 export function createRemoteAgentClient(params: {
+  agent: AgentConnection;
   overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
   schema?: readonly SchemaCollection[];
   token?: AgentToken;
-  url?: string;
-  dispatcher?: AgentDispatcher;
   timeoutMs?: number;
   /** Default timezone sent on every agent request. Defaults to `Europe/Paris`. */
   timezone?: string;
@@ -104,7 +108,7 @@ export function createRemoteAgentClient(params: {
 
 export { default as toAgentTokenClaims } from './agent-token-claims';
 export type { AgentTokenClaims, AgentTokenUser } from './agent-token-claims';
-export { AGENT_DISPATCH_TIMEOUT_CODE, IN_PROCESS_AGENT_URL } from './in-process-http-requester';
+export { AGENT_DISPATCH_TIMEOUT_CODE } from './in-process-http-requester';
 export { InProcessStreamingUnsupportedError } from './errors';
 export type {
   AgentDispatcher,

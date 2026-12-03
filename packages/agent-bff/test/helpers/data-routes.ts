@@ -28,7 +28,7 @@ const COLLECTION_PATH = /^\/forest\/([^/]+?)(\/count)?$/;
 export const AGENT_URL = 'https://agent.example.com';
 
 export function transportOf(reads: Partial<AgentReads>): AgentTransport & {
-  dispatcher: { request: jest.Mock };
+  agent: { dispatcher: { request: jest.Mock } };
 } {
   const read = async (path: string, agentQuery: AgentQuery) => {
     const relation = RELATION_PATH.exec(path);
@@ -56,5 +56,5 @@ export function transportOf(reads: Partial<AgentReads>): AgentTransport & {
     }
   });
 
-  return { url: AGENT_URL, dispatcher: { request } };
+  return { agent: { dispatcher: { request } } };
 }

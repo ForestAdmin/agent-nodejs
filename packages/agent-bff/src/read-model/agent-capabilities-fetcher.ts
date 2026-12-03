@@ -34,7 +34,7 @@ async function synthesizeForLegacyLiana(
 
   if (!meta.liana || !LEGACY_LIANAS.has(meta.liana)) {
     logger('Error', 'Agent serves no capabilities route, and its liana is not a legacy one', {
-      agentUrl: transport.url,
+      agentUrl: transport.agent.url ?? 'in-process',
       collection,
       liana: meta.liana ?? 'absent from the published schema',
       lianaVersion: meta.liana_version ?? 'unknown',
@@ -45,7 +45,7 @@ async function synthesizeForLegacyLiana(
   }
 
   logger('Warn', 'Legacy liana: synthesizing the capabilities from the apimap', {
-    agentUrl: transport.url,
+    agentUrl: transport.agent.url ?? 'in-process',
     collection,
     liana: meta.liana,
     lianaVersion: meta.liana_version ?? 'unknown',

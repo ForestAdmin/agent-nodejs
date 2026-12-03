@@ -224,7 +224,7 @@ describe('buildClient', () => {
       buildClient(request, { ...toolContext(), agentDispatcher });
 
       expect(mockCreateRemoteAgentClient).toHaveBeenCalledWith(
-        expect.objectContaining({ dispatcher: agentDispatcher }),
+        expect.objectContaining({ agent: { dispatcher: agentDispatcher } }),
       );
     });
 
@@ -255,7 +255,7 @@ describe('buildClient', () => {
       buildClient(request, { ...toolContext(), agentDispatcher });
 
       expect(mockCreateRemoteAgentClient).toHaveBeenCalledWith(
-        expect.objectContaining({ dispatcher: agentDispatcher, url: undefined }),
+        expect.objectContaining({ agent: { dispatcher: agentDispatcher } }),
       );
     });
   });
@@ -275,7 +275,7 @@ describe('buildClient', () => {
     buildClient(request, toolContext());
 
     expect(mockCreateRemoteAgentClient).toHaveBeenCalledWith(
-      expect.objectContaining({ dispatcher: undefined, url: 'http://localhost:3310' }),
+      expect.objectContaining({ agent: { url: 'http://localhost:3310' } }),
     );
   });
 });
@@ -432,7 +432,7 @@ describe('buildClientWithActions', () => {
     });
 
     expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
-      expect.objectContaining({ dispatcher: agentDispatcher }),
+      expect.objectContaining({ agent: { dispatcher: agentDispatcher } }),
     );
   });
 });

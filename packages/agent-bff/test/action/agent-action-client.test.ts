@@ -43,7 +43,7 @@ describe('createAgentActionClient', () => {
     });
 
     expect(createRemoteAgentClientMock).toHaveBeenCalledWith({
-      url: 'https://agent.example.com',
+      agent: { url: 'https://agent.example.com' },
       timeoutMs: undefined,
       token: 'jwt-token',
       schema,
@@ -68,7 +68,7 @@ describe('createAgentActionClient', () => {
     });
 
     expect(createRemoteAgentClientMock).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'https://agent', timeoutMs: 2500 }),
+      expect.objectContaining({ agent: { url: 'https://agent' }, timeoutMs: 2500 }),
     );
   });
 

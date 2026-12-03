@@ -1,12 +1,11 @@
-import type { AgentDispatcher } from '@forestadmin/agent-client';
+import type { AgentConnection } from '@forestadmin/agent-client';
 
 /**
  * How the BFF reaches the agent. Everything that talks to the agent takes one of these instead of a
  * URL, so the same routes serve a remote agent over HTTP and an agent embedded in the same process.
  */
 export interface AgentTransport {
-  url: string;
-  dispatcher?: AgentDispatcher;
+  agent: AgentConnection;
   timeoutMs?: number;
 }
 
@@ -16,5 +15,5 @@ export interface HttpTransportOptions {
 }
 
 export function createHttpTransport({ agentUrl, timeoutMs }: HttpTransportOptions): AgentTransport {
-  return { url: agentUrl, timeoutMs };
+  return { agent: { url: agentUrl }, timeoutMs };
 }

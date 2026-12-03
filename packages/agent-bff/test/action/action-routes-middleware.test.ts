@@ -62,7 +62,9 @@ describe('action routes middleware', () => {
       .send({ recordIds: ['42'], values: {} });
 
     expect(createClient).toHaveBeenCalledWith(
-      expect.objectContaining({ transport: expect.objectContaining({ url: expect.any(String) }) }),
+      expect.objectContaining({
+        transport: { agent: { url: 'https://agent.example.com' }, timeoutMs: 2500 },
+      }),
     );
   });
 

@@ -56,8 +56,9 @@ function collectionRunning(mockAction: jest.Mock) {
 
 function realClientFor(query: jest.Mock, fields: Record<string, unknown>[] = []) {
   return createRemoteAgentClient({
-    url: 'http://agent',
-    dispatcher: { request: async request => ({ status: 200, body: await query(request) }) },
+    agent: {
+      dispatcher: { request: async request => ({ status: 200, body: await query(request) }) },
+    },
     schema: [
       {
         name: 'users',

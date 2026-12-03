@@ -139,7 +139,7 @@ describe('data routes middleware', () => {
 
       await request(app.callback()).post('/agent/v1/users/list').send({});
 
-      expect(transport.dispatcher.request).toHaveBeenCalledWith(
+      expect(transport.agent.dispatcher.request).toHaveBeenCalledWith(
         expect.objectContaining({
           headers: expect.objectContaining({ Authorization: 'Bearer jwt-123' }),
         }),
@@ -176,7 +176,7 @@ describe('data routes middleware', () => {
         .send({});
 
       expect(
-        transport.dispatcher.request.mock.calls.map(([call]) => call.headers.Authorization),
+        transport.agent.dispatcher.request.mock.calls.map(([call]) => call.headers.Authorization),
       ).toEqual(['Bearer jwt-1', 'Bearer jwt-2']);
     });
   });

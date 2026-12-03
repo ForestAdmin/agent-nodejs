@@ -492,7 +492,7 @@ export default class AgentClientAgentPort implements AgentPort {
     if (held?.schema === schema) return held.client;
 
     const client = createRemoteAgentClient({
-      url: this.agentUrl,
+      agent: { url: this.agentUrl },
       token: () => this.mintToken(user),
       schema,
       activityLogger,

@@ -1,5 +1,6 @@
 import type { ForestSchema } from './schema-fetcher';
 import type { ToolContext } from '../tool-context';
+import type { AgentConnection } from '@forestadmin/agent-client';
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js';
@@ -43,6 +44,16 @@ export function activityLoggerOf(
   });
 }
 
+function agentConnectionOf(
+  dispatcher: ClientToolContext['agentDispatcher'],
+  url: unknown,
+): AgentConnection {
+  if (dispatcher) return { dispatcher };
+  if (url && typeof url === 'string') return { url };
+
+  throw new Error('Environment API endpoint is missing or invalid');
+}
+
 function createClient(options: BuildClientOptions) {
   const { request, ctx, schema } = options;
   const { agentDispatcher } = ctx;
@@ -54,15 +65,11 @@ function createClient(options: BuildClientOptions) {
   }
 
   const activityLogger = activityLoggerOf(request, ctx);
-
-  if (!agentDispatcher && (!url || typeof url !== 'string')) {
-    throw new Error('Environment API endpoint is missing or invalid');
-  }
+  const agent = agentConnectionOf(agentDispatcher, url);
 
   const rpcClient = createRemoteAgentClient({
+    agent,
     token,
-    url: typeof url === 'string' ? url : undefined,
-    dispatcher: agentDispatcher,
     schema: schema?.collections,
     activityLogger,
   });

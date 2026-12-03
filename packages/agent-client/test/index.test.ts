@@ -4,6 +4,7 @@ import nock from 'nock';
 import makeCreateApprovalRequest from '../src/approval-request-creator';
 import RemoteAgentClient from '../src/domains/remote-agent-client';
 import {
+  type AgentConnection,
   type AgentDispatchRequest,
   type AgentDispatcher,
   createRemoteAgentClient,
@@ -27,7 +28,7 @@ describe('createRemoteAgentClient', () => {
 
   it('should create a RemoteAgentClient instance', () => {
     const client = createRemoteAgentClient({
-      url: 'https://api.example.com',
+      agent: { url: 'https://api.example.com' },
       token: 'test-token',
     });
 
@@ -36,7 +37,7 @@ describe('createRemoteAgentClient', () => {
 
   it('should create a client without token', () => {
     const client = createRemoteAgentClient({
-      url: 'https://api.example.com',
+      agent: { url: 'https://api.example.com' },
     });
 
     expect(client).toBeInstanceOf(RemoteAgentClient);
@@ -44,7 +45,7 @@ describe('createRemoteAgentClient', () => {
 
   it('should expose the schema it was given', () => {
     const client = createRemoteAgentClient({
-      url: 'https://api.example.com',
+      agent: { url: 'https://api.example.com' },
       token: 'test-token',
       schema: [
         {
@@ -74,7 +75,7 @@ describe('createRemoteAgentClient', () => {
     const overridePermissions = jest.fn().mockResolvedValue(undefined);
 
     const client = createRemoteAgentClient({
-      url: 'https://api.example.com',
+      agent: { url: 'https://api.example.com' },
       token: 'test-token',
       overridePermissions,
     });
@@ -91,7 +92,7 @@ describe('createRemoteAgentClient', () => {
 
   it('files approval requests with the Forest server and source of its activity logger', () => {
     createRemoteAgentClient({
-      url: 'https://api.example.com',
+      agent: { url: 'https://api.example.com' },
       token: 'test-token',
       activityLogger: createActivityLogger({
         serverUrl: 'https://api.forestadmin.com',
@@ -110,7 +111,7 @@ describe('createRemoteAgentClient', () => {
   });
 
   it('files no approval request without an activity logger', () => {
-    createRemoteAgentClient({ url: 'https://api.example.com', token: 'test-token' });
+    createRemoteAgentClient({ agent: { url: 'https://api.example.com' }, token: 'test-token' });
 
     expect(mockMakeCreateApprovalRequest).not.toHaveBeenCalled();
   });
@@ -125,7 +126,10 @@ describe('createRemoteAgentClient', () => {
         return { count: 0 };
       });
 
-    const client = createRemoteAgentClient({ url: 'https://api.example.com', token: 'test-token' });
+    const client = createRemoteAgentClient({
+      agent: { url: 'https://api.example.com' },
+      token: 'test-token',
+    });
     await client.collection('users').count();
 
     scope.done();
@@ -145,7 +149,7 @@ describe('createRemoteAgentClient', () => {
       });
 
     const client = createRemoteAgentClient({
-      url: 'https://api.example.com',
+      agent: { url: 'https://api.example.com' },
       token: 'test-token',
       timezone: 'Asia/Tokyo',
     });
@@ -159,7 +163,7 @@ describe('createRemoteAgentClient', () => {
 
   it('should provide a working client that can access collections', () => {
     const client = createRemoteAgentClient({
-      url: 'https://api.example.com',
+      agent: { url: 'https://api.example.com' },
       token: 'test-token',
       schema: [
         {
@@ -204,7 +208,7 @@ describe('createRemoteAgentClient', () => {
     it('should reach the agent through the dispatcher, without an url', async () => {
       const { dispatcher, requests } = answeringDispatcher();
 
-      const client = createRemoteAgentClient({ token: 'test-token', dispatcher });
+      const client = createRemoteAgentClient({ token: 'test-token', agent: { dispatcher } });
 
       await expect(client.collection('users').count()).resolves.toBe(3);
       expect(requests).toEqual([
@@ -220,7 +224,7 @@ describe('createRemoteAgentClient', () => {
       const { dispatcher, requests } = answeringDispatcher();
       const client = createRemoteAgentClient({
         token: 'test-token',
-        dispatcher,
+        agent: { dispatcher },
         timeoutMs: 2500,
         schema: [
           {
@@ -248,9 +252,20 @@ describe('createRemoteAgentClient', () => {
     });
   });
 
-  it('should refuse a client with neither the agent url nor a dispatcher', () => {
-    expect(() => createRemoteAgentClient({ token: 'test-token' })).toThrow(
-      'An agent client needs the agent url or an in-process dispatcher',
-    );
+  it('should not compile a client built without its agent', () => {
+    // @ts-expect-error the agent connection is required
+    const withoutAgent = () => createRemoteAgentClient({ token: 'test-token' });
+
+    expect(withoutAgent).toBeInstanceOf(Function);
+  });
+
+  it('should not compile an agent given both a url and a dispatcher', () => {
+    const dispatcher: AgentDispatcher = { request: async () => ({ status: 200, body: {} }) };
+    const both = { url: 'https://api.example.com', dispatcher };
+
+    // @ts-expect-error an agent is reached one way
+    const connection: AgentConnection = { ...both } as const;
+
+    expect(connection).toBeDefined();
   });
 });
