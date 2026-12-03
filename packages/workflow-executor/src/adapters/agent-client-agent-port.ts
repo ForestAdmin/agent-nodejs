@@ -33,7 +33,7 @@ import {
   UnknownActionFieldError,
   createRemoteAgentClient,
   isApprovalRequested,
-  recordKey,
+  schemaHelpers,
 } from '@forestadmin/agent-client';
 import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
@@ -104,7 +104,7 @@ function restoreFieldNames(
   const camelToOriginal: Record<string, string> = {};
 
   for (const name of originalFieldNames) {
-    camelToOriginal[recordKey(name)] = name;
+    camelToOriginal[schemaHelpers.recordKey(name)] = name;
   }
 
   return Object.fromEntries(Object.entries(values).map(([k, v]) => [camelToOriginal[k] ?? k, v]));

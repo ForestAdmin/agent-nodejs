@@ -1,13 +1,13 @@
 import type { Operator } from '@forestadmin/datasource-toolkit';
 
-import { toWireOperator } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 import { allOperators } from '@forestadmin/datasource-toolkit';
 
-// `toWireOperator` is the one PascalCase -> snake_case mapping in the monorepo, and it is the same
+// `schemaHelpers.toWireOperator` is the one PascalCase -> snake_case mapping in the monorepo, and it is the same
 // spelling the agent's capabilities route emits, so the inverse map round-trips every operator the
 // agent can announce.
 const SNAKE_TO_PASCAL = new Map<string, Operator>(
-  allOperators.map(operator => [toWireOperator(operator), operator]),
+  allOperators.map(operator => [schemaHelpers.toWireOperator(operator), operator]),
 );
 
 /**

@@ -1,7 +1,7 @@
 import type { ActionEndpointsByCollection, AgentSchema } from '@forestadmin/agent-client';
 import type { ForestSchemaCollection, ForestSchemaField } from '@forestadmin/forestadmin-client';
 
-import { agentSchemaOf, groupByRecordKey, recordKey } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 
 export const RELATIONSHIP_TYPES = [
   'BelongsTo',
@@ -83,7 +83,7 @@ export default class ReadModel {
     this.schema = collections;
     this.actionEndpoints = Object.create(null);
     this.primaryKeys = new Map();
-    const schema = agentSchemaOf(collections);
+    const schema = schemaHelpers.agentSchemaOf(collections);
 
     for (const collection of collections) {
       const { actions } = schema.collection(collection.name);
@@ -150,14 +150,16 @@ export default class ReadModel {
     const fields = collection.fields ?? [];
     const ambiguous = new Set<string>();
 
-    groupByRecordKey(fields, field => field.field).forEach((group, key) => {
-      if (group.length > 1) ambiguous.add(key);
-    });
+    schemaHelpers
+      .groupByRecordKey(fields, field => field.field)
+      .forEach((group, key) => {
+        if (group.length > 1) ambiguous.add(key);
+      });
 
     for (const field of fields) {
       if (field.isPrimaryKey) {
         const key: PrimaryKeyField = { name: field.field, type: field.type };
-        if (ambiguous.has(recordKey(field.field))) key.ambiguousRecordKey = true;
+        if (ambiguous.has(schemaHelpers.recordKey(field.field))) key.ambiguousRecordKey = true;
 
         keys.push(key);
       }

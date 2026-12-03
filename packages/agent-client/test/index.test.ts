@@ -269,3 +269,25 @@ describe('createRemoteAgentClient', () => {
     expect(connection).toBeDefined();
   });
 });
+
+describe('public exports', () => {
+  it('keeps the schema helpers in one group, out of the top level', async () => {
+    const api = await import('../src/index');
+
+    expect(Object.keys(api.schemaHelpers).sort()).toEqual([
+      'agentSchemaOf',
+      'enumOptionsOf',
+      'groupByRecordKey',
+      'normalizeFieldType',
+      'primitiveShapeOf',
+      'publishedRecordKeys',
+      'recordKey',
+      'toWireOperator',
+    ]);
+    expect(api).not.toHaveProperty('toWireFilter');
+    expect(api).not.toHaveProperty('toWireOperator');
+    expect(api).not.toHaveProperty('recordKey');
+    expect(api).not.toHaveProperty('agentSchemaOf');
+    expect(api).not.toHaveProperty('normalizeFieldType');
+  });
+});

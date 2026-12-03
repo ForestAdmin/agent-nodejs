@@ -74,7 +74,7 @@ jest.mock('@forestadmin/agent-client', () => {
     createRemoteAgentClient: jest.fn(),
     toAgentTokenClaims: jest.requireActual('@forestadmin/agent-client').toAgentTokenClaims,
     isApprovalRequested: jest.requireActual('@forestadmin/agent-client').isApprovalRequested,
-    recordKey: jest.requireActual('@forestadmin/agent-client').recordKey,
+    schemaHelpers: jest.requireActual('@forestadmin/agent-client').schemaHelpers,
     serializeRecordId: jest.requireActual('@forestadmin/agent-client').serializeRecordId,
     deserializeRecordId: jest.requireActual('@forestadmin/agent-client').deserializeRecordId,
   };

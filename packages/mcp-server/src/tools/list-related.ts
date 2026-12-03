@@ -5,7 +5,7 @@ import type { ToolContext } from '../tool-context';
 import type { SelectOptions } from '@forestadmin/agent-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { agentSchemaOf } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 import { z } from 'zod';
 
 import { createListArgumentShape } from './list';
@@ -78,7 +78,8 @@ async function readListedCollectionName(
   logger: Logger,
 ): Promise<string | undefined> {
   try {
-    const target = agentSchemaOf((await fetchForestSchema(forestServerClient)).collections)
+    const target = schemaHelpers
+      .agentSchemaOf((await fetchForestSchema(forestServerClient)).collections)
       .collection(options.collectionName)
       .relation(options.relationName);
 

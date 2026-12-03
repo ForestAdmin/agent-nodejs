@@ -116,9 +116,7 @@ export type {
   AgentDispatchResponse,
 } from './in-process-http-requester';
 export type { AgentFailureKind } from './errors';
-export { default as toWireFilter, toWireOperator } from './filter-wire-format';
 export type { RelationTarget } from './schema/relation-target';
-export { default as agentSchemaOf } from './schema/agent-schema';
 export type {
   AgentSchema,
   AgentSchemaCollection,
@@ -128,13 +126,12 @@ export type {
 } from './schema/agent-schema';
 export type { SchemaAction, SchemaCollectionWithActions } from './schema/action-endpoints';
 export { default as serializeRecordId, deserializeRecordId } from './record-id';
-export { default as recordKey, groupByRecordKey, publishedRecordKeys } from './record-key';
+export * as schemaHelpers from './schema/helpers';
 export type { PublishedRecordKey } from './record-key';
 export type { AgentToken } from './http-requester';
 export type { RecordId, SelectOptions } from './types';
 export type { ActionExecuteResult } from './domains/action';
 export type { InvalidActionValue } from './action-fields/action-values-check';
-export { enumOptionsOf, normalizeFieldType, primitiveShapeOf } from './schema/field-type';
 export type { FieldType, PrimitiveShape } from './schema/field-type';
 export type {
   ActionFormDescription,
