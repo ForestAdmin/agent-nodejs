@@ -105,19 +105,17 @@ export default class Collection extends CollectionChart {
       actionId: actionInfo.id,
     });
 
-    const action = new Action(
-      this.name,
+    const action = new Action({
+      collectionName: this.name,
       actionName,
-      this.httpRequester,
-      actionInfo.endpoint,
+      httpRequester: this.httpRequester,
+      actionPath: actionInfo.endpoint,
       fieldsFormStates,
-      {
-        ids,
-        actionId: actionInfo.id,
-        createApprovalRequest: this.createApprovalRequest,
-        timezone: actionContext?.timezone,
-      },
-    );
+      ids,
+      actionId: actionInfo.id,
+      createApprovalRequest: this.createApprovalRequest,
+      timezone: actionContext?.timezone,
+    });
 
     await fieldsFormStates.loadInitialState();
 

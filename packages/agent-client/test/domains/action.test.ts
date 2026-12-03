@@ -30,14 +30,14 @@ describe('Action', () => {
       getLayout: jest.fn().mockReturnValue([]),
     } as any;
 
-    action = new Action(
-      'users',
-      'send-email',
+    action = new Action({
+      collectionName: 'users',
+      actionName: 'send-email',
       httpRequester,
-      '/forest/actions/send-email',
+      actionPath: '/forest/actions/send-email',
       fieldsFormStates,
-      { ids: ['1', '2'] },
-    );
+      ids: ['1', '2'],
+    });
   });
 
   describe('execute', () => {
@@ -83,14 +83,15 @@ describe('Action', () => {
     });
 
     it('should include smart_action_id when actionId is provided', async () => {
-      const actionWithId = new Action(
-        'users',
-        'send-email',
+      const actionWithId = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
         httpRequester,
-        '/forest/actions/send-email',
+        actionPath: '/forest/actions/send-email',
         fieldsFormStates,
-        { ids: ['1'], actionId: 'users-0-send-email' },
-      );
+        ids: ['1'],
+        actionId: 'users-0-send-email',
+      });
 
       httpRequester.query.mockResolvedValue({ success: 'Action executed' });
 
@@ -168,14 +169,15 @@ describe('Action', () => {
         },
       ] as any);
       const createApprovalRequest = jest.fn().mockResolvedValue(undefined);
-      const approvalAction = new Action(
-        'users',
-        'send-email',
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
         httpRequester,
-        '/forest/actions/send-email',
+        actionPath: '/forest/actions/send-email',
         fieldsFormStates,
-        { ids: ['1', '2'], createApprovalRequest },
-      );
+        ids: ['1', '2'],
+        createApprovalRequest,
+      });
       httpRequester.query.mockRejectedValue(
         new AgentHttpError(403, {
           errors: [
@@ -202,14 +204,15 @@ describe('Action', () => {
     it('forwards the approval message to the approval request creator', async () => {
       fieldsFormStates.getFields.mockReturnValue([] as any);
       const createApprovalRequest = jest.fn().mockResolvedValue(undefined);
-      const approvalAction = new Action(
-        'users',
-        'send-email',
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
         httpRequester,
-        '/forest/actions/send-email',
+        actionPath: '/forest/actions/send-email',
         fieldsFormStates,
-        { ids: ['1'], createApprovalRequest },
-      );
+        ids: ['1'],
+        createApprovalRequest,
+      });
       httpRequester.query.mockRejectedValue(
         new AgentHttpError(403, {
           errors: [{ name: 'CustomActionRequiresApprovalError', detail: 'Needs approval' }],
@@ -228,14 +231,15 @@ describe('Action', () => {
     it('includes the approval request id when the creator returns one', async () => {
       fieldsFormStates.getFields.mockReturnValue([] as any);
       const createApprovalRequest = jest.fn().mockResolvedValue({ id: 'req_42' });
-      const approvalAction = new Action(
-        'users',
-        'send-email',
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
         httpRequester,
-        '/forest/actions/send-email',
+        actionPath: '/forest/actions/send-email',
         fieldsFormStates,
-        { ids: ['1'], createApprovalRequest },
-      );
+        ids: ['1'],
+        createApprovalRequest,
+      });
       httpRequester.query.mockRejectedValue(
         new AgentHttpError(403, {
           errors: [{ name: 'CustomActionRequiresApprovalError', detail: 'Needs approval' }],
@@ -250,14 +254,15 @@ describe('Action', () => {
     it('throws ActionRequiresApprovalError without filing a request when asked to skip it', async () => {
       fieldsFormStates.getFields.mockReturnValue([] as any);
       const createApprovalRequest = jest.fn().mockResolvedValue({ id: 'req_42' });
-      const approvalAction = new Action(
-        'users',
-        'send-email',
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
         httpRequester,
-        '/forest/actions/send-email',
+        actionPath: '/forest/actions/send-email',
         fieldsFormStates,
-        { ids: ['1'], createApprovalRequest },
-      );
+        ids: ['1'],
+        createApprovalRequest,
+      });
       httpRequester.query.mockRejectedValue(
         new AgentHttpError(403, {
           errors: [
@@ -280,14 +285,15 @@ describe('Action', () => {
     it('throws ApprovalRequestCreationError when filing the approval request fails', async () => {
       fieldsFormStates.getFields.mockReturnValue([] as any);
       const createApprovalRequest = jest.fn().mockRejectedValue(new Error('forest server down'));
-      const approvalAction = new Action(
-        'users',
-        'send-email',
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
         httpRequester,
-        '/forest/actions/send-email',
+        actionPath: '/forest/actions/send-email',
         fieldsFormStates,
-        { ids: ['1'], createApprovalRequest },
-      );
+        ids: ['1'],
+        createApprovalRequest,
+      });
       httpRequester.query.mockRejectedValue(
         new AgentHttpError(403, {
           errors: [{ name: 'CustomActionRequiresApprovalError', detail: 'Needs approval' }],

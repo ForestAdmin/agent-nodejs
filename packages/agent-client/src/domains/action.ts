@@ -110,24 +110,27 @@ export default class Action {
   private readonly createApprovalRequest?: CreateApprovalRequest;
   private readonly timezone?: string;
 
-  constructor(
-    collectionName: string,
-    actionName: string,
-    httpRequester: HttpRequester,
-    actionPath: string,
-    fieldsFormStates: FieldFormStates,
-    {
-      ids,
-      actionId,
-      createApprovalRequest,
-      timezone,
-    }: {
-      ids?: (string | number)[];
-      actionId?: string;
-      createApprovalRequest?: CreateApprovalRequest;
-      timezone?: string;
-    } = {},
-  ) {
+  constructor({
+    collectionName,
+    actionName,
+    httpRequester,
+    actionPath,
+    fieldsFormStates,
+    ids,
+    actionId,
+    createApprovalRequest,
+    timezone,
+  }: {
+    collectionName: string;
+    actionName: string;
+    httpRequester: HttpRequester;
+    actionPath: string;
+    fieldsFormStates: FieldFormStates;
+    ids?: (string | number)[];
+    actionId?: string;
+    createApprovalRequest?: CreateApprovalRequest;
+    timezone?: string;
+  }) {
     this.collectionName = collectionName;
     this.actionName = actionName;
     this.httpRequester = httpRequester;
