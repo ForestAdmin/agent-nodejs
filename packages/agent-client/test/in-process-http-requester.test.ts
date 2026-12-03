@@ -68,6 +68,19 @@ describe('InProcessHttpRequester', () => {
     });
   });
 
+  it('should ask a token function for a fresh token on every request', async () => {
+    const dispatcher = dispatcherReturning({ status: 200, body: { data: [] } });
+    const tokens = ['first', 'second'];
+    const requester = new InProcessHttpRequester(() => tokens.shift() as string, dispatcher);
+
+    await requester.query({ method: 'get', path: '/forest/users' });
+    await requester.query({ method: 'get', path: '/forest/users' });
+
+    expect(dispatcher.request.mock.calls.map(([request]) => request.headers.Authorization)).toEqual(
+      ['Bearer first', 'Bearer second'],
+    );
+  });
+
   describe('when a path segment carries a character the HTTP path rewrites', () => {
     it.each([
       ['a space', '/forest/orders/A B'],

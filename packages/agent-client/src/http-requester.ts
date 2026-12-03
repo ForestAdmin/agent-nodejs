@@ -40,6 +40,9 @@ function parseJson(text: string | undefined): unknown {
   }
 }
 
+/** A function is called on every request, for a caller whose tokens expire before its client. */
+export type AgentToken = string | (() => string);
+
 export default class HttpRequester {
   protected readonly deserializer: Deserializer;
 
@@ -54,8 +57,12 @@ export default class HttpRequester {
     return `${this.options.url}${prefix}`;
   }
 
+  protected get bearerToken(): string {
+    return typeof this.token === 'function' ? this.token() : this.token;
+  }
+
   constructor(
-    private readonly token: string,
+    private readonly token: AgentToken,
     private readonly options: {
       prefix?: string;
       url: string;
@@ -110,7 +117,7 @@ export default class HttpRequester {
 
       const req = superagent[method](url)
         .timeout(maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000)
-        .set('Authorization', `Bearer ${this.token}`)
+        .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Content-Type', contentType ?? 'application/json')
         .set('Accept', contentType ?? 'application/json')
         .query({ timezone: this.timezone, ...query });
@@ -152,7 +159,7 @@ export default class HttpRequester {
       superagent
         .get(url)
         .timeout(maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000)
-        .set('Authorization', `Bearer ${this.token}`)
+        .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
 

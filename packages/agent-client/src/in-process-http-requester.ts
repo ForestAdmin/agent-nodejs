@@ -1,4 +1,6 @@
 import { AgentTimeoutError, InProcessStreamingUnsupportedError } from './errors';
+import type { AgentToken } from './http-requester';
+
 import HttpRequester from './http-requester';
 
 /** A sentinel that never reaches the network: `query` answers before any socket is opened. */
@@ -49,11 +51,11 @@ function isDispatchTimeout(error: unknown): error is Error {
  */
 export default class InProcessHttpRequester extends HttpRequester {
   constructor(
-    private readonly bearerToken: string,
+    token: AgentToken,
     private readonly dispatcher: AgentDispatcher,
     private readonly inProcessOptions: { timezone?: string; defaultTimeoutMs?: number } = {},
   ) {
-    super(bearerToken, { url: IN_PROCESS_AGENT_URL, timezone: inProcessOptions.timezone });
+    super(token, { url: IN_PROCESS_AGENT_URL, timezone: inProcessOptions.timezone });
   }
 
   override async stream(): Promise<void> {

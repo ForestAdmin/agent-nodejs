@@ -81,6 +81,20 @@ describe('HttpRequester', () => {
       mockSuperagent.delete = jest.fn().mockReturnValue(mockRequest);
     });
 
+    it('should ask a token function for a fresh token on every request', async () => {
+      mockRequest.then = jest.fn((onFulfilled: any) => Promise.resolve(onFulfilled({ body: {} })));
+      const tokens = ['first', 'second'];
+      const refreshing = new HttpRequester(() => tokens.shift() as string, {
+        url: 'https://api.example.com',
+      });
+
+      await refreshing.query({ method: 'get', path: '/forest/users' });
+      await refreshing.query({ method: 'get', path: '/forest/users' });
+
+      expect(mockRequest.set).toHaveBeenCalledWith('Authorization', 'Bearer first');
+      expect(mockRequest.set).toHaveBeenCalledWith('Authorization', 'Bearer second');
+    });
+
     it('should make a GET request with correct headers', async () => {
       const responseBody = { data: { id: '1', type: 'test', attributes: { name: 'Test' } } };
       // Make the mockRequest act as a thenable with the resolved body

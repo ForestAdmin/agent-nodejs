@@ -305,6 +305,81 @@ describe('AgentClientAgentPort', () => {
     });
   });
 
+  describe('client of a step', () => {
+    const activityLogger = { run: jest.fn((_entry, operation) => operation()) } as never;
+
+    it('builds one client for every logged call of the step', async () => {
+      mockCollection.getOne.mockResolvedValue({ id: 42 });
+
+      await port.getRecord({ collection: 'users', id: [42] }, user, { activityLogger });
+      await port.getRecord({ collection: 'users', id: [43] }, user, { activityLogger });
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledTimes(1);
+    });
+
+    it('builds one client for every unlogged call of the step user', async () => {
+      mockAction.getFields.mockReturnValue([]);
+
+      await port.getActionFormInfo({ collection: 'users', action: 'sendEmail', id: [1] }, user);
+      await port.getActionFormInfo({ collection: 'users', action: 'archive', id: [1] }, user);
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledTimes(1);
+    });
+
+    it('hands every client of a rendering the same schema, so agent-client derives it once', async () => {
+      mockCollection.getOne.mockResolvedValue({ id: 42 });
+
+      await port.getRecord({ collection: 'users', id: [42] }, user, { activityLogger });
+      await port.getRecord({ collection: 'users', id: [42] }, { ...user });
+
+      const [first, second] = mockedCreateRemoteAgentClient.mock.calls.map(
+        ([options]) => options.schema,
+      );
+      expect(second).toBe(first);
+    });
+
+    it('rebuilds the client once the step resolved a collection its schema lacked', async () => {
+      const schemaCache = new SchemaCache();
+      const stepPort = new AgentClientAgentPort({
+        agentUrl: 'http://localhost:3310',
+        authSecret: 'test-secret',
+        schemaCache,
+      });
+      mockAction.execute.mockResolvedValue({ success: 'done' });
+
+      await stepPort.getActionFormInfo({ collection: 'users', action: 'sendEmail', id: [1] }, user);
+      schemaCache.set(1, 'invoices', {
+        collectionName: 'invoices',
+        collectionId: 'col-invoices',
+        collectionDisplayName: 'Invoices',
+        primaryKeyFields: ['id'],
+        fields: [],
+        actions: [{ name: 'refund', displayName: 'Refund', endpoint: '/forest/actions/refund' }],
+      });
+      await stepPort.getActionFormInfo({ collection: 'invoices', action: 'refund', id: [1] }, user);
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledTimes(2);
+      expect(mockedCreateRemoteAgentClient.mock.calls[1][0].schema).toEqual([
+        expect.objectContaining({ name: 'invoices' }),
+      ]);
+    });
+
+    it('mints a token for each request, so a step outlasting one token keeps reaching the agent', async () => {
+      mockCollection.getOne.mockResolvedValue({ id: 42 });
+      await port.getRecord({ collection: 'users', id: [42] }, user, { activityLogger });
+      const { token } = mockedCreateRemoteAgentClient.mock.calls[0][0];
+      const now = jest.spyOn(Date, 'now');
+
+      now.mockReturnValue(1_000_000);
+      const first = (token as () => string)();
+      now.mockReturnValue(2_000_000);
+      const second = (token as () => string)();
+      now.mockRestore();
+
+      expect(second).not.toBe(first);
+    });
+  });
+
   describe('agent JWT', () => {
     it('signs both camelCase and snake_case identity claims for cross-runtime agents', async () => {
       mockCollection.getOne.mockResolvedValue({ id: 42 });
@@ -315,7 +390,10 @@ describe('AgentClientAgentPort', () => {
       );
 
       const { token } = mockedCreateRemoteAgentClient.mock.calls[0][0];
-      const payload = jsonwebtoken.verify(token, 'test-secret') as Record<string, unknown>;
+      const payload = jsonwebtoken.verify((token as () => string)(), 'test-secret') as Record<
+        string,
+        unknown
+      >;
 
       expect(payload).toMatchObject({
         firstName: 'Test',

@@ -14,13 +14,15 @@ import type {
 } from '../ports/agent-port';
 import type SchemaCache from '../schema-cache';
 import type { StepUser } from '../types/execution-context';
-import type { RecordData } from '../types/validated/collection';
+import type { CollectionSchema, RecordData } from '../types/validated/collection';
 import type {
   Action,
+  RemoteAgentClient,
   SchemaAction,
   SchemaCollectionWithActions,
   SelectOptions,
 } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import {
   AgentHttpError,
@@ -122,10 +124,44 @@ function isRejectedFormValue(cause: unknown): boolean {
   return cause instanceof AgentHttpError && FORM_VALIDATION_STATUSES.includes(cause.status);
 }
 
+type SchemaEntries = [string, CollectionSchema][];
+
+function sameEntries(a: SchemaEntries, b: SchemaEntries): boolean {
+  return (
+    a.length === b.length && a.every(([name, schema], i) => b[i][0] === name && b[i][1] === schema)
+  );
+}
+
+function actionSchemaOf(entries: SchemaEntries): SchemaCollectionWithActions[] {
+  // The executor's schema carries no action id, so the name stands in as smart_action_id.
+  return entries.map(([name, schema]) => ({
+    name,
+    actions: schema.actions.map(action => ({
+      id: action.name,
+      name: action.name,
+      endpoint: action.endpoint,
+      hooks: action.hooks as SchemaAction['hooks'],
+      fields: action.fields as SchemaAction['fields'],
+      layout: action.layout as SchemaAction['layout'],
+    })),
+  }));
+}
+
 export default class AgentClientAgentPort implements AgentPort {
   private readonly agentUrl: string;
   private readonly authSecret: string;
   private readonly schemaCache: SchemaCache;
+  private readonly schemas = new Map<
+    number,
+    { entries: SchemaEntries; schema: SchemaCollectionWithActions[] }
+  >();
+
+  // One client per step: keyed by the step's activity logger, or by its user for the calls that
+  // are not logged. agent-client derives its schema once per schema array, so the array is shared.
+  private readonly clients = new WeakMap<
+    ActivityLogger | StepUser,
+    { schema: SchemaCollectionWithActions[]; client: RemoteAgentClient }
+  >();
 
   constructor(params: { agentUrl: string; authSecret: string; schemaCache: SchemaCache }) {
     this.agentUrl = params.agentUrl;
@@ -448,13 +484,22 @@ export default class AgentClientAgentPort implements AgentPort {
     return mintStepToken(user, this.authSecret);
   }
 
-  private createClient(user: StepUser, audit?: AgentAudit) {
-    return createRemoteAgentClient({
+  private createClient(user: StepUser, audit?: AgentAudit): RemoteAgentClient {
+    const activityLogger = audit?.activityLogger;
+    const schema = this.actionSchemaOf(user.renderingId);
+    const held = this.clients.get(activityLogger ?? user);
+
+    if (held?.schema === schema) return held.client;
+
+    const client = createRemoteAgentClient({
       url: this.agentUrl,
-      token: this.mintToken(user),
-      schema: this.actionSchemaOf(user.renderingId),
-      activityLogger: audit?.activityLogger,
+      token: () => this.mintToken(user),
+      schema,
+      activityLogger,
     });
+    this.clients.set(activityLogger ?? user, { schema, client });
+
+    return client;
   }
 
   // Resolves a polymorphic relation's target from the raw JSON:API linkage. The deserializer drops
@@ -501,18 +546,17 @@ export default class AgentClientAgentPort implements AgentPort {
     }
   }
 
+  // Rebuilt only when the rendering's cached schemas changed, a collection resolved mid-step
+  // included: a client built on an older array would not know that collection's actions.
   private actionSchemaOf(renderingId: number): SchemaCollectionWithActions[] {
-    // The executor's schema carries no action id, so the name stands in as smart_action_id.
-    return [...this.schemaCache.entriesForRendering(renderingId)].map(([name, schema]) => ({
-      name,
-      actions: schema.actions.map(action => ({
-        id: action.name,
-        name: action.name,
-        endpoint: action.endpoint,
-        hooks: action.hooks as SchemaAction['hooks'],
-        fields: action.fields as SchemaAction['fields'],
-        layout: action.layout as SchemaAction['layout'],
-      })),
-    }));
+    const entries: SchemaEntries = [...this.schemaCache.entriesForRendering(renderingId)];
+    const held = this.schemas.get(renderingId);
+
+    if (held && sameEntries(held.entries, entries)) return held.schema;
+
+    const schema = actionSchemaOf(entries);
+    this.schemas.set(renderingId, { entries, schema });
+
+    return schema;
   }
 }

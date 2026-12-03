@@ -4,6 +4,7 @@ import type {
   PermissionsOverride,
   SmartActionPermissionsOverride,
 } from './domains/remote-agent-client';
+import type { AgentToken } from './http-requester';
 import type { AgentDispatcher } from './in-process-http-requester';
 import type { SchemaCollection } from './schema/agent-schema';
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
@@ -50,7 +51,7 @@ export type {
 export type { ApprovalRequestPayload, CreateApprovalRequest } from './approval-request-creator';
 
 function requesterOf(params: {
-  token?: string;
+  token?: AgentToken;
   url?: string;
   dispatcher?: AgentDispatcher;
   timeoutMs?: number;
@@ -70,7 +71,7 @@ function requesterOf(params: {
 export function createRemoteAgentClient(params: {
   overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
   schema?: readonly SchemaCollection[];
-  token?: string;
+  token?: AgentToken;
   url?: string;
   dispatcher?: AgentDispatcher;
   timeoutMs?: number;
@@ -125,6 +126,7 @@ export type { SchemaAction, SchemaCollectionWithActions } from './schema/action-
 export { default as serializeRecordId, deserializeRecordId } from './record-id';
 export { default as recordKey, groupByRecordKey, publishedRecordKeys } from './record-key';
 export type { PublishedRecordKey } from './record-key';
+export type { AgentToken } from './http-requester';
 export type { RecordId, SelectOptions } from './types';
 export type { ActionExecuteResult } from './domains/action';
 export type { InvalidActionValue } from './action-fields/action-values-check';
