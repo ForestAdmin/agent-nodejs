@@ -126,8 +126,9 @@ describe('scopes on related collections', () => {
       }),
     ]);
 
-    // The datasource answers which related records are in scope: accounts 10 and 30, holder 100.
-    const inScope = { accounts: [10, 30], holders: [100] };
+    // The datasource answers which related records are in scope: accounts 10 and 30, holder 100,
+    // organization 1.
+    const inScope = { accounts: [10, 30], holders: [100], organizations: [1] };
     Object.entries(inScope).forEach(([name, ids]) => {
       jest.spyOn(dataSource.getCollection(name), 'list').mockResolvedValue(ids.map(id => ({ id })));
     });
@@ -176,17 +177,17 @@ describe('scopes on related collections', () => {
   const cards = [
     {
       id: 1,
-      account: { id: 10, iban: 'FR76', organization: { name: 'OwnOrg' } },
+      account: { id: 10, iban: 'FR76', organization: { id: 1, name: 'OwnOrg' } },
       holder: { id: 100, nationalId: 'EU-1', region: 'EU' },
     },
     {
       id: 2,
-      account: { id: 20, iban: 'DE22', organization: { name: 'AnotherTenant' } },
+      account: { id: 20, iban: 'DE22', organization: { id: 2, name: 'AnotherTenant' } },
       holder: { id: 100, nationalId: 'EU-1', region: 'EU' },
     },
     {
       id: 3,
-      account: { id: 30, iban: 'FR14', organization: { name: 'OwnOrg' } },
+      account: { id: 30, iban: 'FR14', organization: { id: 1, name: 'OwnOrg' } },
       holder: { id: 300, nationalId: 'US-3', region: 'US' },
     },
     { id: 4, account: null, holder: { id: 100, nationalId: 'EU-1', region: 'EU' } },
@@ -305,6 +306,91 @@ describe('scopes on related collections', () => {
         dataSource.getCollection('cards'),
         expect.objectContaining({ id: 2, account: null }),
       );
+    });
+  });
+
+  describe('foreign keys served with the record', () => {
+    const keyed = cards.map(card => ({ ...card, accountId: card.account?.id ?? null }));
+    const keyHeader = { 'forest-projection': 'id,accountId' };
+
+    const listed = async (
+      headers: Record<string, string>,
+      { flagged = true as boolean | string[], keyInId = false } = {},
+    ) => {
+      const dataSource = buildDataSource();
+      const services = buildServices({ flagged });
+      if (keyInId) {
+        Object.assign(dataSource.getCollection('cards').schema.fields.accountId, {
+          isPrimaryKey: true,
+        });
+      }
+
+      jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue(keyed);
+
+      await new List(services, options, dataSource, 'cards').handleList(
+        buildContext({}, headers),
+      );
+
+      return (services.serializer.serializeWithSearchMetadata as jest.Mock).mock.calls[0][1];
+    };
+
+    it('should empty the key of an out-of-scope account and keep the others', async () => {
+      expect(await listed(keyHeader)).toEqual([
+        { id: 1, accountId: 10 },
+        { id: 2, accountId: null },
+        { id: 3, accountId: 30 },
+        { id: 4, accountId: null },
+      ]);
+    });
+
+    it('should serve the key of a card read by id the way its account is served', async () => {
+      const served = async (id: number) => {
+        const dataSource = buildDataSource();
+        const services = buildServices();
+        jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([keyed[id - 1]]);
+
+        await new Get(services, options, dataSource, 'cards').handleGet(
+          buildContext({ params: { id: String(id) } }, keyHeader),
+        );
+
+        return (services.serializer.serialize as jest.Mock).mock.calls[0][1];
+      };
+
+      expect(await served(1)).toEqual({ id: 1, accountId: 10 });
+      expect(await served(2)).toEqual({ id: 2, accountId: null });
+    });
+
+    it('should keep the key when the account scope is not flagged', async () => {
+      // With no scope to apply, the records are served as the datasource returned them.
+      const records = await listed(keyHeader, { flagged: ['holders'] });
+
+      expect(records.map(({ id, accountId }) => ({ id, accountId }))).toEqual([
+        { id: 1, accountId: 10 },
+        { id: 2, accountId: 20 },
+        { id: 3, accountId: 30 },
+        { id: 4, accountId: null },
+      ]);
+    });
+
+    it('should keep a key that is part of the primary key, and empty its account', async () => {
+      const records = await listed(
+        { 'forest-projection': 'id,accountId,account:iban' },
+        { keyInId: true },
+      );
+
+      expect(records[1]).toEqual({ id: 2, accountId: 20, account: null });
+    });
+
+    it('should leave the cell of an out-of-scope account key empty in an export', async () => {
+      const dataSource = buildDataSource();
+      const context = buildContext({
+        query: { header: 'Id,Account', 'fields[cards]': 'id,accountId' },
+      });
+      jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue(keyed.slice(0, 2));
+
+      await new Csv(buildServices(), options, dataSource, 'cards').handleCsv(context);
+
+      expect(await readCsv(context.response.body as Readable)).toEqual('Id,Account\n1,10\n2,\n');
     });
   });
 
