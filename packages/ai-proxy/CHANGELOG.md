@@ -1,3 +1,13 @@
+## @forestadmin/ai-proxy [1.18.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/ai-proxy@1.18.0...@forestadmin/ai-proxy@1.18.1) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
 # @forestadmin/ai-proxy [1.18.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/ai-proxy@1.17.2...@forestadmin/ai-proxy@1.18.0) (2026-11-30)
 
 
