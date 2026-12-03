@@ -147,6 +147,10 @@ export class ActionOutcomeUnknownError extends AgentCallError {
   override get mayHaveRun(): boolean {
     return true;
   }
+
+  override get retryable(): boolean {
+    return false;
+  }
 }
 
 // Semantic action errors: agent-client interprets the failure once so callers route on meaning, not

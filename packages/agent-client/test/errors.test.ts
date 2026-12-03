@@ -91,10 +91,12 @@ describe('may have run', () => {
       kind: error.kind,
       httpStatus: error.httpStatus,
       mayHaveRun: error.mayHaveRun,
+      retryable: error.retryable,
     }).toEqual({
       kind: 'unreachable',
       httpStatus: 504,
       mayHaveRun: true,
+      retryable: false,
     });
   });
 });
