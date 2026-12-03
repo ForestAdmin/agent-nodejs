@@ -256,6 +256,7 @@ describe('RelationScopes', () => {
       [
         ['NotEqual', 'FR76'],
         ['Missing', undefined],
+        ['LessThan', 'FR76'],
         ['Equal', null],
         ['In', ['FR76', null]],
       ].forEach(([operator, value]) => {
@@ -273,6 +274,10 @@ describe('RelationScopes', () => {
       expect(restricted('In', ['FR76'])).toEqual({
         aggregator: 'And',
         conditions: [{ field: 'account:iban', operator: 'In', value: ['FR76'] }, inScope],
+      });
+      expect(restricted('StartsWith', 'FR')).toEqual({
+        aggregator: 'And',
+        conditions: [{ field: 'account:iban', operator: 'StartsWith', value: 'FR' }, inScope],
       });
     });
 

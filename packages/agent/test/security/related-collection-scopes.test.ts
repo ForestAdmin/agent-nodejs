@@ -1021,7 +1021,7 @@ describe('scopes on related collections', () => {
       expect(aggregate).toHaveBeenCalledTimes(2);
       expect(aggregate.mock.calls[1][1].conditionTree.toPlainObject()).toEqual({
         aggregator: 'And',
-        conditions: [{ field: 'account:openedAt', operator: 'Yesterday' }, accountInScope],
+        conditions: [{ field: 'account:openedAt', operator: 'Yesterday' }, inScopeOrNoAccount],
       });
     });
 

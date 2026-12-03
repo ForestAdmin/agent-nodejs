@@ -14,15 +14,24 @@ import {
   RecordUtils,
 } from '@forestadmin/datasource-toolkit';
 
-/** The operators a missing value can meet, so a condition using one can match an absent record. */
-const OPERATORS_MATCHING_EMPTY: Operator[] = [
-  'Missing',
-  'Blank',
-  'NotEqual',
-  'NotIn',
-  'NotContains',
-  'NotIContains',
-  'IncludesNone',
+/**
+ * The operators no missing value meets, in a database or in memory, so a condition using one never
+ * matches an absent record. Comparisons are not among them: in memory, a missing value compares
+ * as zero.
+ */
+const OPERATORS_NEVER_MATCHING_EMPTY: Operator[] = [
+  'Present',
+  'Match',
+  'StartsWith',
+  'EndsWith',
+  'Contains',
+  'IStartsWith',
+  'IEndsWith',
+  'IContains',
+  'Like',
+  'ILike',
+  'LongerThan',
+  'ShorterThan',
 ];
 
 /**
@@ -62,7 +71,7 @@ export default class RelationScopes {
   /**
    * A condition on a field of a related record holds only where that record is in scope or
    * absent, so a query reads related records the way they are served. A condition no empty value
-   * meets already leaves out absent records, so it only needs the scope.
+   * can meet already leaves out absent records, so it only needs the scope.
    */
   restrict(tree: ConditionTree): ConditionTree {
     if (!tree || !this.scopes.length) return tree;
@@ -83,7 +92,7 @@ export default class RelationScopes {
     if (operator === 'Equal') return value === null || value === undefined;
     if (operator === 'In') return (value as unknown[])?.some(v => v === null || v === undefined);
 
-    return OPERATORS_MATCHING_EMPTY.includes(operator);
+    return !OPERATORS_NEVER_MATCHING_EMPTY.includes(operator);
   }
 
   /** The rows whose every scoped related record is in scope or absent. */
