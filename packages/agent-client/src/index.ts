@@ -50,7 +50,6 @@ export type {
 };
 export type { ApprovalRequestPayload, CreateApprovalRequest } from './approval-request-creator';
 
-/** Where the agent answers: over HTTP at `url`, or in the same process through `dispatcher`. */
 export type AgentConnection =
   | { url: string; dispatcher?: never }
   | { dispatcher: AgentDispatcher; url?: never };

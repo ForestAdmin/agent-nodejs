@@ -1,6 +1,6 @@
-import { AgentTimeoutError, InProcessStreamingUnsupportedError } from './errors';
 import type { AgentToken } from './http-requester';
 
+import { AgentTimeoutError, InProcessStreamingUnsupportedError } from './errors';
 import HttpRequester from './http-requester';
 
 /** A sentinel that never reaches the network: `query` answers before any socket is opened. */

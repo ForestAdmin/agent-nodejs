@@ -27,24 +27,24 @@ Depends on `@forestadmin/datasource-toolkit` (for `PlainFilter`/`PlainSortClause
 
 Every server-side package reaches an agent through this package only (see the root `CLAUDE.md`).
 
-- A new audit or approval rule goes here, in `activity-log/` or `approval-request-creator.ts`, never in a surface. `with-activity-log.ts` runs a call inside its entry and is the public face; `create-pending-activity-log.ts` opens the entry and decides what blocks a write; `mark-activity-log.ts` moves it to its final status.
-- The rules of an action call live here too, behind the business methods: `action.describeForm()` describes a form with its required fields left empty and its invalid values, `executeAction` refuses such a form before sending it, unless it carries a signed approval request the agent runs on its signed values, and throws `ActionOutcomeUnknownError` when the execute may have run, and a failed call's error carries its `kind`, `retryable`, `httpStatus` and `agentMessage`. A surface renders their result, never re-derives it.
-- A caller gives the client its agent (`url` or `dispatcher`), `timeoutMs` and `schema`; it never builds a requester or the action endpoints. It reads the schema through `client.schema`, or `agentSchemaOf(collections)` where it holds no client: `.collection(c).actions` and `.collection(c).relation(r)`.
+- Which entry an agent call writes, and the status it ends in, is decided here (`activity-log.ts` and the domain methods), never in a surface. Writing it belongs to the activity logger of `@forestadmin/forestadmin-client` (`createActivityLogger`), which this package is handed. An approval rule goes in `approval-request-creator.ts`.
+- The rules of an action call live here too, behind the business methods: `action.describeForm()` describes a form with its required fields left empty and its invalid values, `executeAction` refuses such a form before sending it, unless it carries a signed approval request the agent runs on its signed values, and throws `ActionOutcomeUnknownError` when the execute may have run, and a failed call's error (`AgentCallError`) carries its `kind`, `retryable`, `mayHaveRun` and `httpStatus`, and an `AgentHttpError` the agent's `agentMessage`. A surface renders their result, never re-derives it.
+- A caller gives the client its agent (`agent: { url }` or `agent: { dispatcher }`), `timeoutMs` and `schema`; it never builds a requester or the action endpoints. It reads the schema through `client.schema`, or `schemaHelpers.agentSchemaOf(collections)` where it holds no client: `.collection(c).actions` and `.collection(c).relation(r)`. The other `schemaHelpers` (record keys, column types, capability operators) serve the same callers that hold no client.
 - `serializeRecordId` stays exported: the workflow executor stores record ids in that format. `HttpRequester` and `RemoteAgentClient` stay exported for `agent-testing`, which drives a running agent over HTTP.
 - The API stays business-level. A caller passes filters, sort, pagination, fields, search and time zone through `SelectOptions`; only `QuerySerializer` knows the wire parameters.
-- Logging is off unless the caller enables it. `agent-testing` leaves it off.
+- Logging is off unless the caller hands an `activityLogger`. `agent-testing` leaves it off.
 
 ## Activity log
 
-- Turn it on: `createRemoteAgentClient({ forestServer, activityLog: { source: ActivityLogSource.X, logger } })`. `activityLog` without `forestServer` throws.
+- Turn it on: `createRemoteAgentClient({ activityLogger: createActivityLogger({ serverUrl, serverToken, renderingId, source: ActivityLogSource.X, logger }) })`, both from `@forestadmin/forestadmin-client`. Approval requests are filed with that logger's Forest server connection; without a logger an action that needs an approval cannot request one.
 - Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list` logs `listRelatedData` on the parent record, `create` / `update` / `delete` / `associate` / `dissociate` and `executeAction` log a write. `count` and `action()` (form loading) log nothing.
-- A method's last argument (`ActivityLogCallOptions`) renames the entry (`action`, `label`) or runs a `beforeCall` inside it.
+- A method's last argument (`ActivityLogCallOptions`) runs an `onLogged` once the entry exists, before the call. A relation list is labelled `list relation "<name>"` plus its search and filter, unless the caller gives its own `relation(name, parentId, { activityLogLabel })`.
 - Entries go to the Forest server by collection name, or by collection id and workflow run when `collectionIdOf` is set.
 - A write whose entry cannot be created throws `ActivityLogBlockedError` and does not run. A read runs and the failure is logged. A 401 or 403 from the audit store refuses both, unless `onExpiredCredential` is set, in which case a 401 lets a read run.
 - An action sent for approval: its entry is marked `canceled`, and once the approval request is filed one `createApproval` entry is written and marked `completed`. Failing to write it is logged and changes nothing for the caller.
 - An execute that got no answer (timeout, connection reset, gateway 502/504) throws `ActionOutcomeUnknownError` and leaves its entry `pending`: the action may have run. The execute is allowed 30 s unless the caller sets `maxTimeAllowed`.
-- A call that reaches no agent method logs through the exported `withActivityLog(config, entry, operation)`.
-- Status transitions are fire-and-forget: call `drainActivityLogs()` on shutdown and in tests.
+- A call that reaches no agent method is logged by the surface with `activityLogger.run(entry, operation)`.
+- Status transitions are fire-and-forget: call `drainActivityLogs()` from `@forestadmin/forestadmin-client` on shutdown and in tests.
 
 ## Commands
 
