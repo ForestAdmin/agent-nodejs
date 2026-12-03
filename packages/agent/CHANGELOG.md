@@ -1,3 +1,24 @@
+# @forestadmin/agent [1.119.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.118.1...@forestadmin/agent@1.119.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** apply related-record scopes to filters, sorts, searches and charts ([#2120](https://github.com/ForestAdmin/agent-nodejs/issues/2120)) ([9922b76](https://github.com/ForestAdmin/agent-nodejs/commit/9922b767e8ad01df4676d96185a2c5058afc8c25))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.49.1
+* **@forestadmin/mcp-server:** upgraded to 1.31.1
+* **@forestadmin/agent-bff:** upgraded to 1.48.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.2
+* **@forestadmin/workflow-executor:** upgraded to 1.46.1
+
 ## @forestadmin/agent [1.118.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.118.0...@forestadmin/agent@1.118.1) (2026-12-02)
 
 
