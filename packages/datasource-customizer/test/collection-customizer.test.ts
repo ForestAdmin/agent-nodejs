@@ -11,6 +11,7 @@ import type { ColumnSchema } from '@forestadmin/datasource-toolkit';
 
 import {
   ConditionTreeLeaf,
+  Filter,
   MissingFieldError,
   Projection,
   Sort,
@@ -731,6 +732,81 @@ describe('Builder > Collection', () => {
       });
       expect(self.schema.fields.myBookAuthor).toBeDefined();
       expect(self).toEqual(customizer);
+    });
+
+    describe('when a list is filtered on a missing one to one field', () => {
+      const listMissingNote = async (passportRecords: Record<string, unknown>[]) => {
+        const personRecords = [{ personId: 1 }, { personId: 2 }];
+        const passports = factories.collection.build({
+          name: 'passports',
+          schema: factories.collectionSchema.build({
+            fields: {
+              passportId: factories.columnSchema.numericPrimaryKey().build(),
+              ownerId: factories.columnSchema.build({
+                columnType: 'Number',
+                filterOperators: new Set(['Equal', 'In']),
+              }),
+              note: factories.columnSchema.build({
+                columnType: 'String',
+                filterOperators: new Set(['Equal', 'Present', 'Missing']),
+              }),
+            },
+          }),
+        });
+        passports.list = jest.fn().mockImplementation(async (_, filter, projection) => {
+          const matching = filter?.conditionTree
+            ? filter.conditionTree.apply(passportRecords, passports, 'Europe/Paris')
+            : passportRecords;
+
+          return projection.apply(matching);
+        });
+        const persons = factories.collection.build({
+          name: 'persons',
+          schema: factories.collectionSchema.build({
+            fields: {
+              personId: factories.columnSchema.numericPrimaryKey().build({
+                filterOperators: new Set(['Equal', 'NotEqual', 'In']),
+              }),
+            },
+          }),
+        });
+        persons.list = jest.fn().mockImplementation(async (_, filter, projection) => {
+          const matching = filter?.conditionTree
+            ? filter.conditionTree.apply(personRecords, persons, 'Europe/Paris')
+            : personRecords;
+
+          return projection.apply(matching);
+        });
+
+        const dsc = new DataSourceCustomizer();
+        dsc.addDataSource(async () =>
+          factories.dataSource.buildWithCollections([passports, persons]),
+        );
+        dsc.customizeCollection('persons', collection =>
+          collection.addOneToOneRelation('passport', 'passports', { originKey: 'ownerId' }),
+        );
+        const dataSource = await dsc.getDataSource(logger);
+
+        return dataSource
+          .getCollection('persons')
+          .list(
+            factories.caller.build(),
+            new Filter({ conditionTree: new ConditionTreeLeaf('passport:note', 'Missing') }),
+            new Projection('personId'),
+          );
+      };
+
+      it('should keep the persons whose passport holds no note', async () => {
+        const records = await listMissingNote([{ passportId: 10, ownerId: 1, note: 'kept' }]);
+
+        expect(records).toStrictEqual([{ personId: 2 }]);
+      });
+
+      it('should keep every person when no passport holds a note', async () => {
+        const records = await listMissingNote([]);
+
+        expect(records).toStrictEqual([{ personId: 1 }, { personId: 2 }]);
+      });
     });
   });
 

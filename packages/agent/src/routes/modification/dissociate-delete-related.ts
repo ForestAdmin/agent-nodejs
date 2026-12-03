@@ -121,13 +121,22 @@ export default class DissociateDeleteRelatedRoute extends RelationRoute {
       throw new ValidationError('Expected no empty id list');
     }
 
-    return ContextFilterFactory.build(this.foreignCollection, context, null, {
-      conditionTree: ConditionTreeFactory.intersect(
+    const queryScopes = await this.services.authorization.getQueryRelationScopes(
+      context,
+      this.foreignCollection,
+      ['filter', 'search'],
+    );
+
+    return ContextFilterFactory.build(
+      this.foreignCollection,
+      context,
+      ConditionTreeFactory.intersect(
         await this.services.authorization.getScope(this.foreignCollection, context),
-        QueryStringParser.parseConditionTree(this.foreignCollection, context),
         selectedIds,
       ),
-    });
+      undefined,
+      queryScopes,
+    );
   }
 
   /** Wrapper around the util to simplify the call */

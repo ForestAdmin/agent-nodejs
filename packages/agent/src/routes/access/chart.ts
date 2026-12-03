@@ -22,6 +22,7 @@ import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
   FilterFactory,
+  Projection,
   SchemaUtils,
   ValidationError,
 } from '@forestadmin/datasource-toolkit';
@@ -94,22 +95,20 @@ export default class ChartRoute extends CollectionRoute {
     context: Context,
   ): Promise<{ countCurrent: number; countPrevious?: number }> {
     const caller = QueryStringParser.parseCaller(context);
-    const currentFilter = await this.getFilter(context);
     const result = {
-      countCurrent: await this.computeValue(context, currentFilter),
+      countCurrent: await this.computeValue(context, await this.getFilter(context)),
       countPrevious: undefined,
     };
 
-    const isAndAggregator =
-      (currentFilter.conditionTree as ConditionTreeBranch)?.aggregator === 'And';
-    const withCountPrevious = currentFilter.conditionTree?.someLeaf(
-      leaf => leaf.useIntervalOperator,
-    );
+    // Decided on the chart's own filter: the scopes added to it are never shifted in time.
+    const chartTree = QueryStringParser.parseConditionTree(this.collection, context);
+    const isAndAggregator = (chartTree as ConditionTreeBranch)?.aggregator === 'And';
+    const withCountPrevious = chartTree?.someLeaf(leaf => leaf.useIntervalOperator);
 
     if (withCountPrevious && !isAndAggregator) {
       result.countPrevious = await this.computeValue(
         context,
-        FilterFactory.getPreviousPeriodFilter(currentFilter, caller.timezone),
+        await this.getFilter(context, caller.timezone),
       );
     }
 
@@ -348,14 +347,71 @@ export default class ChartRoute extends CollectionRoute {
     });
   }
 
-  private async getFilter(context: Context): Promise<Filter> {
+  /** With `previousPeriodTimezone`, the chart's own filter is shifted to the previous period. */
+  private async getFilter(context: Context, previousPeriodTimezone?: string): Promise<Filter> {
     await this.services.authorization.assertCanExecuteLiveQuerySegment(
       context,
       this.collection.name,
     );
 
     const scope = await this.services.authorization.getScope(this.collection, context);
+    const queryScopes = await this.services.authorization.getQueryRelationScopes(
+      context,
+      this.collection,
+      ['filter', 'search'],
+    );
+    let filter = ContextFilterFactory.build(
+      this.collection,
+      context,
+      scope,
+      undefined,
+      queryScopes,
+    );
 
-    return ContextFilterFactory.build(this.collection, context, scope);
+    if (previousPeriodTimezone) {
+      const chartFilter = filter.override({
+        conditionTree: QueryStringParser.parseConditionTree(this.collection, context),
+      });
+      const previousTree = FilterFactory.getPreviousPeriodFilter(
+        chartFilter,
+        previousPeriodTimezone,
+      ).conditionTree;
+      filter = filter.override({
+        conditionTree: ContextFilterFactory.restrictTree(previousTree, scope, queryScopes),
+      });
+    }
+
+    // Rows are grouped and totalled on related records in scope or absent, as lists serve them.
+    // A leaderboard names fields of another collection, scoped by `intersectScopes`.
+    const chartFields = ChartRoute.getRowFields(context.request.body as Chart);
+    const chartScopes = chartFields.length
+      ? await this.services.authorization.getRelationScopes(
+          context,
+          this.collection,
+          new Projection(...chartFields),
+        )
+      : null;
+
+    return filter.override({
+      conditionTree: ConditionTreeFactory.intersect(
+        filter.conditionTree,
+        chartScopes?.rowRestriction,
+      ),
+    });
+  }
+
+  /** The fields of the charted collection a chart groups or aggregates its rows on. */
+  private static getRowFields(chart: Chart): string[] {
+    if (chart.type === ChartType.Pie || chart.type === ChartType.Line) {
+      const { groupByFieldName, aggregateFieldName } = chart as PieChart | LineChart;
+
+      return [groupByFieldName, aggregateFieldName].filter(Boolean);
+    }
+
+    if (chart.type === ChartType.Value || chart.type === ChartType.Objective) {
+      return [(chart as ValueChart | ObjectiveChart).aggregateFieldName].filter(Boolean);
+    }
+
+    return [];
   }
 }

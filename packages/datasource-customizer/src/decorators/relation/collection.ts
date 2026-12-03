@@ -8,7 +8,6 @@ import type {
   ColumnSchema,
   ConditionTree,
   DataSourceDecorator,
-  PaginatedFilter,
   RecordData,
   RelationSchema,
 } from '@forestadmin/datasource-toolkit';
@@ -16,12 +15,41 @@ import type {
 import {
   CollectionDecorator,
   CollectionUtils,
+  ConditionTreeBranch,
   ConditionTreeLeaf,
   Filter,
+  Page,
+  PaginatedFilter,
   Projection,
   RecordUtils,
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
+
+/**
+ * The most related records a `Missing` condition on an emulated one-to-one lists to exclude. Past
+ * it, the condition is read from the related records holding no value, as it was before.
+ */
+const MAX_EXCLUDED_RECORDS = 10_000;
+
+/**
+ * Removes the empty `And` branches a rewrite leaves where every record matches: an `And` keeps its
+ * other conditions, an `Or` matches every record. Datasources render an empty branch unevenly, and
+ * Sequelize drops one from an `Or`.
+ */
+function dropMatchAll(tree: ConditionTree): ConditionTree {
+  if (!(tree instanceof ConditionTreeBranch)) return tree;
+
+  const conditions = tree.conditions.map(dropMatchAll);
+
+  if (tree.aggregator === 'Or') {
+    return conditions.includes(null) ? null : new ConditionTreeBranch('Or', conditions);
+  }
+
+  const kept = conditions.filter(Boolean);
+  if (!kept.length) return null;
+
+  return kept.length === 1 ? kept[0] : new ConditionTreeBranch('And', kept);
+}
 
 export default class RelationCollectionDecorator extends CollectionDecorator {
   override readonly dataSource: DataSourceDecorator<RelationCollectionDecorator>;
@@ -87,9 +115,8 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
     filter: PaginatedFilter,
   ): Promise<PaginatedFilter> {
     return filter?.override({
-      conditionTree: await filter.conditionTree?.replaceLeafsAsync(
-        leaf => this.rewriteLeaf(caller, leaf),
-        this,
+      conditionTree: dropMatchAll(
+        await filter.conditionTree?.replaceLeafsAsync(leaf => this.rewriteLeaf(caller, leaf), this),
       ),
 
       // Replace sort in emulated relations to
@@ -264,19 +291,67 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
     }
 
     if (schema.type === 'OneToOne') {
-      const records = await relation.list(
-        caller,
-        new Filter({ conditionTree: leaf.unnest() }),
-        new Projection(schema.originKey),
-      );
+      // Null when the related records listed run past `limit`.
+      const keysOf = async (conditionTree: ConditionTree, limit?: number) => {
+        const records = await relation.list(
+          caller,
+          limit
+            ? new PaginatedFilter({ conditionTree, page: new Page(0, limit + 1) })
+            : new Filter({ conditionTree }),
+          new Projection(schema.originKey),
+        );
 
-      return new ConditionTreeLeaf(schema.originKeyTarget, 'In', [
-        ...new Set(
-          records
-            .map(record => RecordUtils.getFieldValue(record, schema.originKey))
-            .filter(v => v !== null),
-        ),
-      ]);
+        if (limit && records.length > limit) return null;
+
+        return [
+          ...new Set(
+            records
+              .map(record => RecordUtils.getFieldValue(record, schema.originKey))
+              .filter(v => v !== null),
+          ),
+        ];
+      };
+
+      const targetSchema = CollectionUtils.getFieldSchema(
+        this.childCollection,
+        schema.originKeyTarget,
+      ) as ColumnSchema;
+      const unnested = leaf.unnest();
+
+      // A record with no related record has every related field missing: it is kept by excluding
+      // the records whose related field holds a value. `Present` leaves out empty strings, which
+      // hold a value all the same, so those are listed apart.
+      const fieldSchema =
+        leaf.operator === 'Missing'
+          ? (CollectionUtils.getFieldSchema(relation, unnested.field) as ColumnSchema)
+          : null;
+      const isString = fieldSchema?.columnType === 'String';
+      const canExclude =
+        fieldSchema &&
+        targetSchema.filterOperators?.has('NotIn') &&
+        fieldSchema.filterOperators?.has('Present') &&
+        (!isString || fieldSchema.filterOperators.has('Equal'));
+
+      if (canExclude) {
+        const [present, empty] = await Promise.all([
+          keysOf(unnested.override({ operator: 'Present' }), MAX_EXCLUDED_RECORDS),
+          isString
+            ? keysOf(unnested.override({ operator: 'Equal', value: '' }), MAX_EXCLUDED_RECORDS)
+            : [],
+        ]);
+
+        if (present && empty) {
+          const excluded = [...new Set([...present, ...empty])];
+
+          // No related record holds the field: every record matches, which `dropMatchAll`
+          // resolves. An empty `NotIn` would reach an emulated `NotIn` as no tree at all.
+          if (!excluded.length) return new ConditionTreeBranch('And', []);
+
+          return new ConditionTreeLeaf(schema.originKeyTarget, 'NotIn', excluded);
+        }
+      }
+
+      return new ConditionTreeLeaf(schema.originKeyTarget, 'In', await keysOf(unnested));
     }
 
     return result;

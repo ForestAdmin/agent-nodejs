@@ -52,11 +52,13 @@ describe('RelationScopes', () => {
     path: 'account',
     collection: accounts,
     scope: new ConditionTreeLeaf('organization:name', 'Equal', 'OwnOrg'),
+    absent: new ConditionTreeLeaf('accountId', 'Missing'),
   };
   const organizationScope = {
     path: 'account:organization',
     collection: organizations,
     scope: new ConditionTreeLeaf('tier', 'Equal', 'gold'),
+    absent: new ConditionTreeLeaf('account:organizationId', 'Missing'),
   };
 
   const caller = factories.caller.build();
@@ -142,6 +144,7 @@ describe('RelationScopes', () => {
           path: 'account',
           collection: accounts,
           scope: new ConditionTreeLeaf('openedAt', 'GreaterThan', '2024-01-01T00:00:00.000Z'),
+          absent: new ConditionTreeLeaf('accountId', 'Missing'),
         },
       ]);
 
@@ -204,7 +207,12 @@ describe('RelationScopes', () => {
       });
       jest.spyOn(slots, 'list').mockResolvedValue([{ shelf: 'a|b', position: 'c' }]);
       const relationScopes = new RelationScopes([
-        { path: 'slot', collection: slots, scope: new ConditionTreeLeaf('label', 'Equal', 'kept') },
+        {
+          path: 'slot',
+          collection: slots,
+          scope: new ConditionTreeLeaf('label', 'Equal', 'kept'),
+          absent: new ConditionTreeLeaf('slotId', 'Missing'),
+        },
       ]);
 
       const records = await relationScopes.redact(
@@ -226,6 +234,68 @@ describe('RelationScopes', () => {
       const records = [{ id: 1, account: { iban: 'FR76', extra: true } }];
 
       expect(await new RelationScopes().redact(records, projection, caller)).toBe(records);
+    });
+  });
+
+  describe('restrict', () => {
+    test('should leave the query unrestricted when no relation is scoped', () => {
+      const tree = new ConditionTreeLeaf('account:iban', 'Equal', 'FR76');
+
+      expect(new RelationScopes().restrict(tree)).toBe(tree);
+      expect(new RelationScopes().rowRestriction).toBeNull();
+    });
+
+    test('should keep absent related records only for a condition an empty value meets', () => {
+      const relationScopes = new RelationScopes([accountScope]);
+      const accountInScope = {
+        field: 'account:organization:name',
+        operator: 'Equal',
+        value: 'OwnOrg',
+      };
+      const restricted = (operator: string, value?: unknown) =>
+        relationScopes
+          .restrict(new ConditionTreeLeaf('account:iban', operator as never, value))
+          .toPlainObject();
+
+      [
+        ['NotEqual', 'FR76'],
+        ['Missing', undefined],
+        ['LessThan', 'FR76'],
+        ['Equal', null],
+        ['In', ['FR76', null]],
+      ].forEach(([operator, value]) => {
+        expect(restricted(operator as string, value)).toEqual({
+          aggregator: 'And',
+          conditions: [
+            { field: 'account:iban', operator, value },
+            {
+              aggregator: 'Or',
+              conditions: [accountInScope, { field: 'accountId', operator: 'Missing' }],
+            },
+          ],
+        });
+      });
+      expect(restricted('In', ['FR76'])).toEqual({
+        aggregator: 'And',
+        conditions: [{ field: 'account:iban', operator: 'In', value: ['FR76'] }, accountInScope],
+      });
+      expect(restricted('StartsWith', 'FR')).toEqual({
+        aggregator: 'And',
+        conditions: [
+          { field: 'account:iban', operator: 'StartsWith', value: 'FR' },
+          accountInScope,
+        ],
+      });
+    });
+
+    test('should restrict the rows to the related records in scope or absent', () => {
+      expect(new RelationScopes([accountScope]).rowRestriction.toPlainObject()).toEqual({
+        aggregator: 'Or',
+        conditions: [
+          { field: 'account:organization:name', operator: 'Equal', value: 'OwnOrg' },
+          { field: 'accountId', operator: 'Missing' },
+        ],
+      });
     });
   });
 });

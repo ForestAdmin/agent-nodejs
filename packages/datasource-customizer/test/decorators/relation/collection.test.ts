@@ -7,10 +7,12 @@ import type {
 
 import {
   Aggregation,
+  ConditionTreeBranch,
   ConditionTreeLeaf,
   DataSourceDecorator,
   Filter,
   MissingColumnError,
+  Page,
   PaginatedFilter,
   Projection,
   Sort,
@@ -36,6 +38,7 @@ describe('RelationCollectionDecorator', () => {
       {
         passportId: 101,
         issueDate: '2010-01-01',
+        note: '',
         ownerId: 202,
         pictureId: 301,
         picture: { pictureId: 301, filename: 'pic1.jpg' },
@@ -43,6 +46,7 @@ describe('RelationCollectionDecorator', () => {
       {
         passportId: 102,
         issueDate: '2017-01-01',
+        note: null,
         ownerId: 201,
         pictureId: 302,
         picture: { pictureId: 302, filename: 'pic2.jpg' },
@@ -88,6 +92,10 @@ describe('RelationCollectionDecorator', () => {
           fields: {
             passportId: factories.columnSchema.numericPrimaryKey().build(),
             issueDate: factories.columnSchema.build({ columnType: 'Dateonly' }),
+            note: factories.columnSchema.build({
+              columnType: 'String',
+              filterOperators: new Set(['Present', 'Equal', 'Missing']),
+            }),
             ownerId: factories.columnSchema.build({
               columnType: 'Number',
               filterOperators: new Set(['In']),
@@ -708,6 +716,106 @@ describe('RelationCollectionDecorator', () => {
 
         expect(records).toStrictEqual([{ personId: 201, name: 'Sharon J. Whalen' }]);
       });
+
+      test('should keep records with no related record when a one to one field is missing', async () => {
+        const records = await newPersons.list(
+          factories.caller.build(),
+          new Filter({
+            conditionTree: new ConditionTreeLeaf('passport:passportId', 'Missing'),
+          }),
+          new Projection('personId', 'name'),
+        );
+
+        expect(records).toStrictEqual([{ personId: 203, name: 'Joseph P. Rodriguez' }]);
+      });
+
+      test('should keep a missing one to one field apart from an empty one', async () => {
+        const records = await newPersons.list(
+          factories.caller.build(),
+          new Filter({ conditionTree: new ConditionTreeLeaf('passport:note', 'Missing') }),
+          new Projection('personId'),
+        );
+
+        expect(records).toStrictEqual([{ personId: 201 }, { personId: 203 }]);
+      });
+
+      test('should list the missing related fields when too many related records hold one', async () => {
+        const caller = factories.caller.build();
+        (passports.list as jest.Mock).mockResolvedValueOnce(
+          Array.from({ length: 10_001 }, (_, index) => ({ ownerId: index })),
+        );
+
+        await newPersons.list(
+          caller,
+          new Filter({ conditionTree: new ConditionTreeLeaf('passport:passportId', 'Missing') }),
+          new Projection('personId'),
+        );
+
+        expect(passports.list).toHaveBeenCalledTimes(2);
+        expect(passports.list).toHaveBeenNthCalledWith(
+          1,
+          caller,
+          new PaginatedFilter({
+            conditionTree: new ConditionTreeLeaf('passportId', 'Present'),
+            page: new Page(0, 10_001),
+          }),
+          expect.anything(),
+        );
+        expect(passports.list).toHaveBeenNthCalledWith(
+          2,
+          caller,
+          new Filter({ conditionTree: new ConditionTreeLeaf('passportId', 'Missing') }),
+          expect.anything(),
+        );
+      });
+
+      test('should list the missing related fields when the related field cannot tell present ones', async () => {
+        const caller = factories.caller.build();
+
+        const records = await newPersons.list(
+          caller,
+          new Filter({ conditionTree: new ConditionTreeLeaf('passport:ownerId', 'Missing') }),
+          new Projection('personId'),
+        );
+
+        expect(passports.list).toHaveBeenCalledTimes(1);
+        expect(passports.list).toHaveBeenCalledWith(
+          caller,
+          new Filter({ conditionTree: new ConditionTreeLeaf('ownerId', 'Missing') }),
+          new Projection('ownerId', 'passportId'),
+        );
+        expect(records).toStrictEqual([]);
+      });
+
+      test.each([
+        ['alone', new ConditionTreeLeaf('passport:note', 'Missing')],
+        [
+          'beside another condition in an or',
+          new ConditionTreeBranch('Or', [
+            new ConditionTreeLeaf('personId', 'Equal', 201),
+            new ConditionTreeLeaf('passport:note', 'Missing'),
+          ]),
+        ],
+      ])(
+        'should keep every record when no related record holds the field, %s',
+        async (_, conditionTree) => {
+          (passports.list as jest.Mock).mockResolvedValue([]);
+          const caller = factories.caller.build();
+
+          const records = await newPersons.list(
+            caller,
+            new Filter({ conditionTree }),
+            new Projection('personId'),
+          );
+
+          const [listCaller, listFilter, listProjection] = (persons.list as jest.Mock).mock
+            .calls[0];
+          expect(listCaller).toBe(caller);
+          expect(listFilter.conditionTree).toBeNull();
+          expect(listProjection).toEqual(new Projection('personId'));
+          expect(records).toStrictEqual([{ personId: 201 }, { personId: 202 }, { personId: 203 }]);
+        },
+      );
 
       test('should filter by native relation behind an emulated one', async () => {
         const records = await newPersons.list(
