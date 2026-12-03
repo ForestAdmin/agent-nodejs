@@ -543,6 +543,12 @@ describe('scopes on related collections', () => {
     const filterOn = (field: string, value: unknown = 'FR76') => ({
       filters: JSON.stringify({ field, operator: 'equal', value }),
     });
+    const missingIban = { filters: JSON.stringify({ field: 'account:iban', operator: 'missing' }) };
+    const accountInScope = {
+      field: 'account:organization:name',
+      operator: 'Equal',
+      value: 'OwnOrg',
+    };
     const inScopeOrNoAccount = {
       aggregator: 'Or',
       conditions: [
@@ -576,17 +582,27 @@ describe('scopes on related collections', () => {
     const excludedFrom = (filter: unknown) =>
       (filter as { searchExcludedCollections?: string[] }).searchExcludedCollections;
     const allScoped = ['accounts', 'holders', 'memberships', 'organizations'];
-    const holdsRestriction = (tree: unknown) =>
-      JSON.stringify(tree).includes('{"field":"accountId","operator":"Missing"}');
+    const missingIbanRestricted = {
+      aggregator: 'And',
+      conditions: [{ field: 'account:iban', operator: 'Missing' }, inScopeOrNoAccount],
+    };
+    const holderCardsRestricted = {
+      ...missingIbanRestricted,
+      conditions: [
+        ...missingIbanRestricted.conditions,
+        { field: 'holderId', operator: 'Equal', value: 100 },
+      ],
+    };
 
-    it('should match a card only when its account is in scope or absent', async () => {
+    it('should match a card only when its account is in scope', async () => {
       expect(await listedTree(filterOn('account:iban'))).toEqual({
         aggregator: 'And',
-        conditions: [
-          { field: 'account:iban', operator: 'Equal', value: 'FR76' },
-          inScopeOrNoAccount,
-        ],
+        conditions: [{ field: 'account:iban', operator: 'Equal', value: 'FR76' }, accountInScope],
       });
+    });
+
+    it('should also match a card with no account when an empty value meets the condition', async () => {
+      expect(await listedTree(missingIban)).toEqual(missingIbanRestricted);
     });
 
     it('should restrict a condition on each scoped relation it crosses', async () => {
@@ -595,20 +611,13 @@ describe('scopes on related collections', () => {
         aggregator: 'And',
         conditions: [
           { field: 'account:organization:name', operator: 'Equal', value: 'OwnOrg' },
-          inScopeOrNoAccount,
-          {
-            aggregator: 'Or',
-            conditions: [
-              { field: 'account:organization:name', operator: 'Equal', value: 'OwnOrg' },
-              { field: 'accountId', operator: 'Missing' },
-              { field: 'account:organizationId', operator: 'Missing' },
-            ],
-          },
+          accountInScope,
+          accountInScope,
         ],
       });
     });
 
-    it('should match a holder only when its one-to-one membership is in scope or absent', async () => {
+    it('should match a holder only when its one-to-one membership is in scope', async () => {
       const dataSource = buildDataSource();
       const list = jest.spyOn(dataSource.getCollection('holders'), 'list').mockResolvedValue([]);
 
@@ -620,13 +629,7 @@ describe('scopes on related collections', () => {
         aggregator: 'And',
         conditions: [
           { field: 'membership:status', operator: 'Equal', value: 'active' },
-          {
-            aggregator: 'Or',
-            conditions: [
-              { field: 'membership:status', operator: 'Equal', value: 'active' },
-              { field: 'membership:id', operator: 'Missing' },
-            ],
-          },
+          { field: 'membership:status', operator: 'Equal', value: 'active' },
           { field: 'region', operator: 'Equal', value: 'EU' },
         ],
       });
@@ -643,7 +646,7 @@ describe('scopes on related collections', () => {
     it('should read the foreign key of a scoped relation as the relation is served', async () => {
       expect(await listedTree(filterOn('accountId', 20))).toEqual({
         aggregator: 'And',
-        conditions: [{ field: 'accountId', operator: 'Equal', value: 20 }, inScopeOrNoAccount],
+        conditions: [{ field: 'accountId', operator: 'Equal', value: 20 }, accountInScope],
       });
     });
 
@@ -674,7 +677,7 @@ describe('scopes on related collections', () => {
         aggregator: 'And',
         conditions: [
           { field: 'account:organizationId', operator: 'Equal', value: 5 },
-          organizationInScopeOrAbsent,
+          accountInScope,
         ],
       });
     });
@@ -720,16 +723,12 @@ describe('scopes on related collections', () => {
         .mockResolvedValue([{ value: 1, group: {} }]);
 
       await new Count(buildServices(), options, dataSource, 'cards').handleCount(
-        buildContext({ query: filterOn('account:iban') }),
+        buildContext({ query: missingIban }),
       );
 
-      expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual({
-        aggregator: 'And',
-        conditions: [
-          { field: 'account:iban', operator: 'Equal', value: 'FR76' },
-          inScopeOrNoAccount,
-        ],
-      });
+      expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(
+        missingIbanRestricted,
+      );
     });
 
     it('should refuse a sort through a scoped relation', async () => {
@@ -825,7 +824,7 @@ describe('scopes on related collections', () => {
             aggregator: 'And',
             conditions: [
               { field: 'account:iban', operator: 'Equal', value: 'FR76' },
-              inScopeOrNoAccount,
+              accountInScope,
             ],
           },
           { field: 'id', operator: 'Equal', value: 2 },
@@ -892,7 +891,7 @@ describe('scopes on related collections', () => {
             values: {},
             all_records: true,
             all_records_ids_excluded: [],
-            all_records_subset_query: filterOn('account:iban'),
+            all_records_subset_query: missingIban,
           },
         },
       };
@@ -901,7 +900,7 @@ describe('scopes on related collections', () => {
       await route.handleExecute(buildContext({}, {}, body));
 
       expect(execute).toHaveBeenCalledTimes(1);
-      expect(holdsRestriction(execute.mock.calls[0][3].conditionTree.toPlainObject())).toBe(true);
+      expect(execute.mock.calls[0][3].conditionTree.toPlainObject()).toEqual(missingIbanRestricted);
     });
 
     it('should tell the search of a bulk action which scoped collections to leave out', async () => {
@@ -1022,7 +1021,7 @@ describe('scopes on related collections', () => {
       expect(aggregate).toHaveBeenCalledTimes(2);
       expect(aggregate.mock.calls[1][1].conditionTree.toPlainObject()).toEqual({
         aggregator: 'And',
-        conditions: [{ field: 'account:openedAt', operator: 'Yesterday' }, inScopeOrNoAccount],
+        conditions: [{ field: 'account:openedAt', operator: 'Yesterday' }, accountInScope],
       });
     });
 
@@ -1033,7 +1032,7 @@ describe('scopes on related collections', () => {
         type: 'Pie',
         aggregator: 'Count',
         groupByFieldName: 'id',
-        filter: JSON.stringify({ field: 'account:iban', operator: 'equal', value: 'FR76' }),
+        filter: JSON.stringify({ field: 'account:iban', operator: 'missing' }),
       };
       (services.chartHandler.getChartWithContextInjected as jest.Mock).mockResolvedValue(body);
       const aggregate = jest
@@ -1044,13 +1043,9 @@ describe('scopes on related collections', () => {
         buildContext({}, {}, body),
       );
 
-      expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual({
-        aggregator: 'And',
-        conditions: [
-          { field: 'account:iban', operator: 'Equal', value: 'FR76' },
-          inScopeOrNoAccount,
-        ],
-      });
+      expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(
+        missingIbanRestricted,
+      );
     });
 
     it('should tell the search of a count which scoped collections to leave out', async () => {
@@ -1191,7 +1186,7 @@ describe('scopes on related collections', () => {
       const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
       const context = buildContext({
         params: { parentId: '100' },
-        query: { ...exportQuery, ...filterOn('account:iban') },
+        query: { ...exportQuery, ...missingIban },
       });
 
       await new CsvRelated(
@@ -1203,7 +1198,7 @@ describe('scopes on related collections', () => {
       ).handleRelatedCsv(context);
       await readCsv(context.response.body as Readable);
 
-      expect(holdsRestriction(list.mock.calls[0][1].conditionTree.toPlainObject())).toBe(true);
+      expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(holderCardsRestricted);
     });
 
     it('should list only the related cards whose account is in scope or absent', async () => {
@@ -1217,13 +1212,10 @@ describe('scopes on related collections', () => {
         'holders',
         'cards',
       ).handleListRelated(
-        buildContext(
-          { params: { parentId: '100' }, query: filterOn('account:iban') },
-          projectionHeader,
-        ),
+        buildContext({ params: { parentId: '100' }, query: missingIban }, projectionHeader),
       );
 
-      expect(holdsRestriction(list.mock.calls[0][1].conditionTree.toPlainObject())).toBe(true);
+      expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(holderCardsRestricted);
     });
 
     it('should count only the related cards whose account is in scope or absent', async () => {
@@ -1238,22 +1230,22 @@ describe('scopes on related collections', () => {
         dataSource,
         'holders',
         'cards',
-      ).handleCountRelated(
-        buildContext({ params: { parentId: '100' }, query: filterOn('account:iban') }),
-      );
+      ).handleCountRelated(buildContext({ params: { parentId: '100' }, query: missingIban }));
 
-      expect(holdsRestriction(aggregate.mock.calls[0][1].conditionTree.toPlainObject())).toBe(true);
+      expect(aggregate.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(
+        holderCardsRestricted,
+      );
     });
 
     it('should export only the cards whose account is in scope or absent', async () => {
       const dataSource = buildDataSource();
       const list = jest.spyOn(dataSource.getCollection('cards'), 'list').mockResolvedValue([]);
-      const context = buildContext({ query: { ...exportQuery, ...filterOn('account:iban') } });
+      const context = buildContext({ query: { ...exportQuery, ...missingIban } });
 
       await new Csv(buildServices(), options, dataSource, 'cards').handleCsv(context);
       await readCsv(context.response.body as Readable);
 
-      expect(holdsRestriction(list.mock.calls[0][1].conditionTree.toPlainObject())).toBe(true);
+      expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(missingIbanRestricted);
     });
 
     it('should delete only the cards whose account is in scope or absent', async () => {
@@ -1264,7 +1256,7 @@ describe('scopes on related collections', () => {
           attributes: {
             all_records: true,
             all_records_ids_excluded: [],
-            all_records_subset_query: filterOn('account:iban'),
+            all_records_subset_query: missingIban,
           },
         },
       };
@@ -1273,7 +1265,7 @@ describe('scopes on related collections', () => {
         buildContext({}, {}, body),
       );
 
-      expect(holdsRestriction(remove.mock.calls[0][1].conditionTree.toPlainObject())).toBe(true);
+      expect(remove.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(missingIbanRestricted);
     });
 
     it('should delete only the related cards whose account is in scope or absent', async () => {
@@ -1284,7 +1276,7 @@ describe('scopes on related collections', () => {
           attributes: {
             all_records: true,
             all_records_ids_excluded: [],
-            all_records_subset_query: filterOn('account:iban'),
+            all_records_subset_query: missingIban,
           },
         },
       };
@@ -1299,7 +1291,7 @@ describe('scopes on related collections', () => {
         buildContext({ params: { parentId: '100' }, query: { delete: 'true' } }, {}, body),
       );
 
-      expect(holdsRestriction(remove.mock.calls[0][1].conditionTree.toPlainObject())).toBe(true);
+      expect(remove.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(holderCardsRestricted);
     });
   });
 });

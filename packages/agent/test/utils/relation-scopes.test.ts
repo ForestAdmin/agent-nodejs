@@ -245,6 +245,37 @@ describe('RelationScopes', () => {
       expect(new RelationScopes().rowRestriction).toBeNull();
     });
 
+    test('should keep absent related records only for a condition an empty value meets', () => {
+      const relationScopes = new RelationScopes([accountScope]);
+      const inScope = { field: 'account:organization:name', operator: 'Equal', value: 'OwnOrg' };
+      const restricted = (operator: string, value?: unknown) =>
+        relationScopes
+          .restrict(new ConditionTreeLeaf('account:iban', operator as never, value))
+          .toPlainObject();
+
+      [
+        ['NotEqual', 'FR76'],
+        ['Missing', undefined],
+        ['Equal', null],
+        ['In', ['FR76', null]],
+      ].forEach(([operator, value]) => {
+        expect(restricted(operator as string, value)).toEqual({
+          aggregator: 'And',
+          conditions: [
+            { field: 'account:iban', operator, value },
+            {
+              aggregator: 'Or',
+              conditions: [inScope, { field: 'accountId', operator: 'Missing' }],
+            },
+          ],
+        });
+      });
+      expect(restricted('In', ['FR76'])).toEqual({
+        aggregator: 'And',
+        conditions: [{ field: 'account:iban', operator: 'In', value: ['FR76'] }, inScope],
+      });
+    });
+
     test('should restrict the rows to the related records in scope or absent', () => {
       expect(new RelationScopes([accountScope]).rowRestriction.toPlainObject()).toEqual({
         aggregator: 'Or',

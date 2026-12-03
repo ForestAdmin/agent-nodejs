@@ -12,6 +12,7 @@ import {
   DataSourceDecorator,
   Filter,
   MissingColumnError,
+  Page,
   PaginatedFilter,
   Projection,
   Sort,
@@ -736,6 +737,36 @@ describe('RelationCollectionDecorator', () => {
         );
 
         expect(records).toStrictEqual([{ personId: 201 }, { personId: 203 }]);
+      });
+
+      test('should list the missing related fields when too many related records hold one', async () => {
+        const caller = factories.caller.build();
+        (passports.list as jest.Mock).mockResolvedValueOnce(
+          Array.from({ length: 10_001 }, (_, index) => ({ ownerId: index })),
+        );
+
+        await newPersons.list(
+          caller,
+          new Filter({ conditionTree: new ConditionTreeLeaf('passport:passportId', 'Missing') }),
+          new Projection('personId'),
+        );
+
+        expect(passports.list).toHaveBeenCalledTimes(2);
+        expect(passports.list).toHaveBeenNthCalledWith(
+          1,
+          caller,
+          new PaginatedFilter({
+            conditionTree: new ConditionTreeLeaf('passportId', 'Present'),
+            page: new Page(0, 10_001),
+          }),
+          expect.anything(),
+        );
+        expect(passports.list).toHaveBeenNthCalledWith(
+          2,
+          caller,
+          new Filter({ conditionTree: new ConditionTreeLeaf('passportId', 'Missing') }),
+          expect.anything(),
+        );
       });
 
       test('should list the missing related fields when the related field cannot tell present ones', async () => {

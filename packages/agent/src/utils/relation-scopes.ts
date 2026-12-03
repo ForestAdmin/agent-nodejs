@@ -2,6 +2,8 @@ import type {
   Caller,
   Collection,
   ConditionTree,
+  ConditionTreeLeaf,
+  Operator,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
@@ -11,6 +13,17 @@ import {
   Projection,
   RecordUtils,
 } from '@forestadmin/datasource-toolkit';
+
+/** The operators a missing value can meet, so a condition using one can match an absent record. */
+const OPERATORS_MATCHING_EMPTY: Operator[] = [
+  'Missing',
+  'Blank',
+  'NotEqual',
+  'NotIn',
+  'NotContains',
+  'NotIContains',
+  'IncludesNone',
+];
 
 /**
  * `absent` matches the rows that have no related record at `path`. `foreignKey` is the column
@@ -48,18 +61,29 @@ export default class RelationScopes {
 
   /**
    * A condition on a field of a related record holds only where that record is in scope or
-   * absent, so a query reads related records the way they are served.
+   * absent, so a query reads related records the way they are served. A condition no empty value
+   * meets already leaves out absent records, so it only needs the scope.
    */
   restrict(tree: ConditionTree): ConditionTree {
     if (!tree || !this.scopes.length) return tree;
 
     return tree.replaceLeafs(leaf => {
       const crossed = this.scopes.filter(scope => readsThrough(scope, leaf.field));
+      const restriction = RelationScopes.matchesEmpty(leaf)
+        ? RelationScopes.inScopeOrAbsent
+        : ({ path, scope }: RelationScope) => scope.nest(path);
 
       return crossed.length
-        ? ConditionTreeFactory.intersect(leaf, ...crossed.map(RelationScopes.inScopeOrAbsent))
+        ? ConditionTreeFactory.intersect(leaf, ...crossed.map(restriction))
         : leaf;
     });
+  }
+
+  private static matchesEmpty({ operator, value }: ConditionTreeLeaf): boolean {
+    if (operator === 'Equal') return value === null || value === undefined;
+    if (operator === 'In') return (value as unknown[])?.some(v => v === null || v === undefined);
+
+    return OPERATORS_MATCHING_EMPTY.includes(operator);
   }
 
   /** The rows whose every scoped related record is in scope or absent. */

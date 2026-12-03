@@ -8,7 +8,6 @@ import type {
   ColumnSchema,
   ConditionTree,
   DataSourceDecorator,
-  PaginatedFilter,
   RecordData,
   RelationSchema,
 } from '@forestadmin/datasource-toolkit';
@@ -19,10 +18,18 @@ import {
   ConditionTreeBranch,
   ConditionTreeLeaf,
   Filter,
+  Page,
+  PaginatedFilter,
   Projection,
   RecordUtils,
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
+
+/**
+ * The most related records a `Missing` condition on an emulated one-to-one lists to exclude. Past
+ * it, the condition is read from the related records holding no value, as it was before.
+ */
+const MAX_EXCLUDED_RECORDS = 10_000;
 
 /**
  * Removes the empty `And` branches a rewrite leaves where every record matches: an `And` keeps its
@@ -284,12 +291,17 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
     }
 
     if (schema.type === 'OneToOne') {
-      const keysOf = async (conditionTree: ConditionTree) => {
+      // Null when the related records listed run past `limit`.
+      const keysOf = async (conditionTree: ConditionTree, limit?: number) => {
         const records = await relation.list(
           caller,
-          new Filter({ conditionTree }),
+          limit
+            ? new PaginatedFilter({ conditionTree, page: new Page(0, limit + 1) })
+            : new Filter({ conditionTree }),
           new Projection(schema.originKey),
         );
+
+        if (limit && records.length > limit) return null;
 
         return [
           ...new Set(
@@ -322,16 +334,21 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
 
       if (canExclude) {
         const [present, empty] = await Promise.all([
-          keysOf(unnested.override({ operator: 'Present' })),
-          isString ? keysOf(unnested.override({ operator: 'Equal', value: '' })) : [],
+          keysOf(unnested.override({ operator: 'Present' }), MAX_EXCLUDED_RECORDS),
+          isString
+            ? keysOf(unnested.override({ operator: 'Equal', value: '' }), MAX_EXCLUDED_RECORDS)
+            : [],
         ]);
-        const excluded = [...new Set([...present, ...empty])];
 
-        // No related record holds the field: every record matches, which `dropMatchAll` resolves.
-        // An empty `NotIn` would reach an emulated `NotIn` as no tree at all.
-        if (!excluded.length) return new ConditionTreeBranch('And', []);
+        if (present && empty) {
+          const excluded = [...new Set([...present, ...empty])];
 
-        return new ConditionTreeLeaf(schema.originKeyTarget, 'NotIn', excluded);
+          // No related record holds the field: every record matches, which `dropMatchAll`
+          // resolves. An empty `NotIn` would reach an emulated `NotIn` as no tree at all.
+          if (!excluded.length) return new ConditionTreeBranch('And', []);
+
+          return new ConditionTreeLeaf(schema.originKeyTarget, 'NotIn', excluded);
+        }
       }
 
       return new ConditionTreeLeaf(schema.originKeyTarget, 'In', await keysOf(unnested));
