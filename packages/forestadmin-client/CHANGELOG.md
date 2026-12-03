@@ -1,3 +1,13 @@
+## @forestadmin/forestadmin-client [1.49.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.49.0...@forestadmin/forestadmin-client@1.49.1) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
 # @forestadmin/forestadmin-client [1.49.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.48.0...@forestadmin/forestadmin-client@1.49.0) (2026-11-26)
 
 
