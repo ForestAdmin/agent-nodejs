@@ -5,10 +5,15 @@ import type {
   ActionExecuteResult,
   BaseActionContext,
 } from './action';
-import type { ActivityLogCallOptions, ActivityLogContext } from '../activity-log/with-activity-log';
+import type { RelationOptions } from './relation';
+import type { ActivityLogCallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type HttpRequester from '../http-requester';
-import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
+import type {
+  ActivityLogStatus,
+  ActivityLogger,
+  ForestSchemaAction,
+} from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
@@ -16,27 +21,45 @@ import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
-import withActivityLogContext, {
-  logApprovalRequest,
-  runCall,
-} from '../activity-log/with-activity-log';
+import { assertActionValuesExecutable } from '../action-fields/form-description';
+import runLogged from '../activity-log';
 import { isApprovalRequested } from '../approval-requested';
 import toCount from '../count-response';
+import {
+  ActionOutcomeUnknownError,
+  ActionRequiresApprovalError,
+  AgentCallError,
+  ApprovalRequestCreationError,
+} from '../errors';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
 
-export type ExecuteActionOptions = BaseActionContext &
-  ActionExecuteOptions & {
-    fill?: (action: Action) => Promise<void>;
-    activityLog?: Pick<ActivityLogCallOptions, 'label' | 'beforeCall'> & {
-      isOutcomeUnknown?: (error: unknown) => boolean;
-    };
-  };
+export type ActionForm = Omit<Action, 'execute'>;
+
+export type ExecuteActionOptions = ActionExecuteOptions & {
+  fill?: (form: ActionForm) => Promise<void>;
+};
+
+export interface ActionHandle {
+  load(): Promise<ActionForm>;
+  execute(
+    options?: ExecuteActionOptions,
+    activityLog?: ActivityLogCallOptions,
+  ): Promise<ActionExecuteResult>;
+}
+
+const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
 
 function serializeActionIds(context?: BaseActionContext): string[] {
   return (context?.recordIds ?? [context?.recordId])
-    .filter((id): id is RecordId => Boolean(id))
+    .filter((id): id is RecordId => id !== undefined && id !== null && id !== '')
     .map(serializeRecordId);
+}
+
+function isApprovalOutcome(error: unknown): boolean {
+  return (
+    error instanceof ActionRequiresApprovalError || error instanceof ApprovalRequestCreationError
+  );
 }
 
 function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
@@ -50,24 +73,42 @@ export default class Collection extends CollectionChart {
   protected readonly name: string;
   protected readonly actionEndpoints?: ActionEndpointsByCollection;
   protected readonly createApprovalRequest?: CreateApprovalRequest;
-  protected readonly activityLog?: ActivityLogContext;
+  protected readonly activityLogger?: ActivityLogger;
+  protected readonly actionTimeoutMs: number;
 
-  constructor(
-    name: string,
-    httpRequester: HttpRequester,
-    actionEndpoints: ActionEndpointsByCollection,
-    createApprovalRequest?: CreateApprovalRequest,
-    activityLog?: ActivityLogContext,
-  ) {
+  constructor({
+    name,
+    httpRequester,
+    actionEndpoints,
+    createApprovalRequest,
+    activityLogger,
+    actionTimeoutMs = DEFAULT_ACTION_TIMEOUT_MS,
+  }: {
+    name: string;
+    httpRequester: HttpRequester;
+    actionEndpoints?: ActionEndpointsByCollection;
+    createApprovalRequest?: CreateApprovalRequest;
+    activityLogger?: ActivityLogger;
+    actionTimeoutMs?: number;
+  }) {
     super(name, httpRequester);
 
     this.name = name;
     this.actionEndpoints = actionEndpoints;
     this.createApprovalRequest = createApprovalRequest;
-    this.activityLog = activityLog;
+    this.activityLogger = activityLogger;
+    this.actionTimeoutMs = actionTimeoutMs;
   }
 
-  async action(actionName: string, actionContext?: BaseActionContext): Promise<Action> {
+  action(actionName: string, actionContext?: BaseActionContext): ActionHandle {
+    return {
+      load: () => this.loadAction(actionName, actionContext),
+      execute: (options, activityLog) =>
+        this.executeAction(actionName, actionContext, options, activityLog),
+    };
+  }
+
+  private async loadAction(actionName: string, actionContext?: BaseActionContext): Promise<Action> {
     const actionInfo = this.getActionInfo(this.actionEndpoints, this.name, actionName);
     const ids = serializeActionIds(actionContext);
 
@@ -84,66 +125,86 @@ export default class Collection extends CollectionChart {
       actionId: actionInfo.id,
     });
 
-    const action = new Action(
-      this.name,
+    const action = new Action({
+      collectionName: this.name,
       actionName,
-      this.httpRequester,
-      actionInfo.endpoint,
+      httpRequester: this.httpRequester,
+      actionPath: actionInfo.endpoint,
       fieldsFormStates,
       ids,
-      actionInfo.id,
-      this.createApprovalRequest,
-    );
+      actionId: actionInfo.id,
+      createApprovalRequest: this.createApprovalRequest,
+      timezone: actionContext?.timezone,
+    });
 
     await fieldsFormStates.loadInitialState();
 
     return action;
   }
 
-  async executeAction(
+  private async executeAction(
     actionName: string,
-    options: ExecuteActionOptions = {},
-  ): Promise<ActionExecuteResult> {
-    const {
+    context: BaseActionContext | undefined,
+    {
       fill,
-      activityLog,
       signedApprovalRequest,
       approvalRequestMessage,
       skipApprovalRequest,
-      maxTimeAllowed,
-      ...context
-    } = options;
-
+    }: ExecuteActionOptions = {},
+    activityLog?: ActivityLogCallOptions,
+  ): Promise<ActionExecuteResult> {
     const collectionName = this.name;
     const recordIds = serializeActionIds(context);
     let isExecuteSent = false;
 
-    const result = await withActivityLogContext(
-      this.activityLog,
-      {
-        action: 'action',
-        collectionName,
-        recordIds,
-        label: activityLog?.label ?? `triggered the action "${actionName}"`,
-      },
-      async () => {
-        const action = await this.action(actionName, context);
-        if (fill) await fill(action);
-        isExecuteSent = true;
+    const isOutcomeUnknown = (error: unknown): error is AgentCallError =>
+      isExecuteSent && error instanceof AgentCallError && error.mayHaveRun;
+    let result: ActionExecuteResult;
 
-        return action.execute({
-          signedApprovalRequest,
-          approvalRequestMessage,
-          skipApprovalRequest,
-          maxTimeAllowed,
-        });
-      },
-      activityLog?.beforeCall,
-      error => isExecuteSent && Boolean(activityLog?.isOutcomeUnknown?.(error)),
-    );
+    try {
+      result = await runLogged(
+        this.activityLogger,
+        {
+          action: 'action',
+          collectionName,
+          recordIds,
+          label: `triggered the action "${actionName}"`,
+        },
+        async () => {
+          const action = await this.loadAction(actionName, context);
+          if (fill) await fill(action);
+          // The agent runs a signed approval request on its signed values, not on this form's.
+          if (!signedApprovalRequest) assertActionValuesExecutable(action);
+          isExecuteSent = true;
+
+          return action.execute({
+            signedApprovalRequest,
+            approvalRequestMessage,
+            skipApprovalRequest,
+            maxTimeAllowed: this.actionTimeoutMs,
+          });
+        },
+        {
+          onLogged: activityLog?.onLogged,
+          outcome: {
+            ofResult: (executed): ActivityLogStatus =>
+              isApprovalRequested(executed) ? 'canceled' : 'completed',
+            ofError: error => {
+              if (isOutcomeUnknown(error)) return 'pending';
+
+              return isApprovalOutcome(error) ? 'canceled' : 'failed';
+            },
+          },
+        },
+      );
+    } catch (error) {
+      if (isOutcomeUnknown(error)) throw new ActionOutcomeUnknownError(error);
+      throw error;
+    }
 
     if (isApprovalRequested(result)) {
-      logApprovalRequest(this.activityLog, {
+      this.activityLogger?.record({
+        action: 'createApproval',
         collectionName,
         recordIds,
         label: `requested an approval for the action "${actionName}"`,
@@ -162,15 +223,15 @@ export default class Collection extends CollectionChart {
     return new Segment(undefined, this.name, this.httpRequester, options);
   }
 
-  relation(name: string, parentId: RecordId, listedCollectionName?: string): Relation {
-    return new Relation(
+  relation(name: string, parentId: RecordId, options?: RelationOptions): Relation {
+    return new Relation({
+      ...options,
       name,
-      this.name,
+      collectionName: this.name,
       parentId,
-      this.httpRequester,
-      this.activityLog,
-      listedCollectionName,
-    );
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
+    });
   }
 
   async search<Data = unknown>(content: string): Promise<Data[]> {
@@ -181,11 +242,11 @@ export default class Collection extends CollectionChart {
     options?: SelectOptions,
     activityLog?: ActivityLogCallOptions,
   ): Promise<Data[]> {
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: listActionOf(options), collectionName: this.name },
-      activityLog,
       () => this.fetchList<Data>(options),
+      activityLog,
     );
   }
 
@@ -193,10 +254,9 @@ export default class Collection extends CollectionChart {
     options?: SelectOptions,
     activityLog?: ActivityLogCallOptions,
   ): Promise<{ records: Data[]; totalCount: number | null }> {
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: listActionOf(options), collectionName: this.name },
-      activityLog,
       async () => {
         const [records, totalCount] = await Promise.all([
           this.fetchList<Data>(options),
@@ -205,6 +265,7 @@ export default class Collection extends CollectionChart {
 
         return { records, totalCount };
       },
+      activityLog,
     );
   }
 
@@ -244,9 +305,7 @@ export default class Collection extends CollectionChart {
   async capabilities(activityLog?: ActivityLogCallOptions): Promise<{
     fields: { name: string; type: string; operators: string[] }[];
   }> {
-    return runCall(this.activityLog, { collectionName: this.name }, activityLog, () =>
-      this.fetchCapabilities(),
-    );
+    return runLogged(this.activityLogger, null, () => this.fetchCapabilities(), activityLog);
   }
 
   private async fetchCapabilities(): Promise<{
@@ -287,16 +346,16 @@ export default class Collection extends CollectionChart {
       },
     };
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'delete', collectionName: this.name, recordIds: serializedIds, label: 'deleted' },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'delete',
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
+      activityLog,
     );
   }
 
@@ -306,16 +365,16 @@ export default class Collection extends CollectionChart {
   ): Promise<Data> {
     const requestBody = { data: { attributes, type: this.name } };
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'create', collectionName: this.name, label: 'created' },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'post',
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
+      activityLog,
     );
   }
 
@@ -327,16 +386,16 @@ export default class Collection extends CollectionChart {
     const serializedId = serializeRecordId(id);
     const requestBody = { data: { attributes, type: this.name, id: serializedId } };
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'update', collectionName: this.name, recordIds: [serializedId], label: 'updated' },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'put',
           path: `/forest/${this.name}/${serializedId}`,
           body: requestBody,
         }),
+      activityLog,
     );
   }
 
@@ -350,10 +409,9 @@ export default class Collection extends CollectionChart {
   ): Promise<Data> {
     const serializedId = serializeRecordId(id);
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'index', collectionName: this.name, recordIds: [serializedId] },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'get',
@@ -361,15 +419,22 @@ export default class Collection extends CollectionChart {
           query: QuerySerializer.serialize(options, this.name),
           skipDeserialization,
         }),
+      activityLog,
     );
   }
 
   private getActionInfo(
-    actionEndpoints: ActionEndpointsByCollection,
+    actionEndpoints: ActionEndpointsByCollection | undefined,
     collectionName: string,
     actionName: string,
   ): Pick<ForestSchemaAction, 'id' | 'endpoint' | 'layout'> &
     Partial<Pick<ForestSchemaAction, 'hooks' | 'fields'>> {
+    if (!actionEndpoints) {
+      throw new Error(
+        `Action ${actionName} cannot run: the client was built without a schema, pass \`schema\` to createRemoteAgentClient`,
+      );
+    }
+
     const collection = actionEndpoints[collectionName];
     if (!collection) throw new Error(`Collection ${collectionName} not found in schema`);
 

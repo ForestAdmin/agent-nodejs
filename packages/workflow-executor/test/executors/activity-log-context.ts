@@ -1,17 +1,13 @@
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
-import { ActivityLogSource } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
-export default function activityLogContext(): ActivityLogConfig {
-  return {
-    forestServer: {
-      serverUrl: 'https://api.forestadmin.com',
-      serverToken: 'forest-token',
-      renderingId: 1,
-    },
-    activityLog: {
-      source: ActivityLogSource.WorkflowExecutor,
-      collectionIdOf: async collectionName => `${collectionName}-id`,
-    },
-  };
+export default function activityLogContext(): ActivityLogger {
+  return createActivityLogger({
+    serverUrl: 'https://api.forestadmin.com',
+    serverToken: 'forest-token',
+    renderingId: 1,
+    source: ActivityLogSource.WorkflowExecutor,
+    collectionIdOf: async collectionName => `${collectionName}-id`,
+  });
 }

@@ -1,9 +1,9 @@
-import { ServerUtils } from '@forestadmin/forestadmin-client';
+import { ActivityLogSource, ServerUtils } from '@forestadmin/forestadmin-client';
 
 import makeCreateApprovalRequest from '../src/approval-request-creator';
-import { ActivityLogSource } from '../src/forest-server';
 
 jest.mock('@forestadmin/forestadmin-client', () => ({
+  ...jest.requireActual('@forestadmin/forestadmin-client'),
   ServerUtils: { queryWithBearerToken: jest.fn() },
 }));
 

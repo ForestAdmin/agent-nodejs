@@ -1,8 +1,8 @@
 import type { ActionEndpointsByCollection } from './action';
-import type { ActivityLogContext } from '../activity-log/with-activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type HttpRequester from '../http-requester';
-import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
+import type { AgentSchema } from '../schema/agent-schema';
+import type { ActivityLogger, RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
 import Chart from './chart';
 import Collection from './collection';
@@ -40,25 +40,31 @@ export default class RemoteAgentClient<
   TypingsSchema extends Record<string, unknown> = Record<string, unknown>,
 > extends Chart {
   protected actionEndpoints?: ActionEndpointsByCollection;
+  readonly schema?: AgentSchema;
   protected createApprovalRequest?: CreateApprovalRequest;
-  protected activityLog?: ActivityLogContext;
+  protected activityLogger?: ActivityLogger;
+  protected actionTimeoutMs?: number;
 
   private overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
 
   constructor(params?: {
     actionEndpoints?: ActionEndpointsByCollection;
+    schema?: AgentSchema;
     httpRequester: HttpRequester;
     overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
     createApprovalRequest?: CreateApprovalRequest;
-    activityLog?: ActivityLogContext;
+    activityLogger?: ActivityLogger;
+    actionTimeoutMs?: number;
   }) {
     super();
     if (!params) return;
     this.httpRequester = params.httpRequester;
-    this.actionEndpoints = params.actionEndpoints;
+    this.schema = params.schema;
+    this.actionEndpoints = params.actionEndpoints ?? params.schema?.actionEndpoints;
     this.overridePermissions = params.overridePermissions;
     this.createApprovalRequest = params.createApprovalRequest;
-    this.activityLog = params.activityLog;
+    this.activityLogger = params.activityLogger;
+    this.actionTimeoutMs = params.actionTimeoutMs;
   }
 
   async overrideCollectionPermission(
@@ -93,12 +99,13 @@ export default class RemoteAgentClient<
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {
-    return new Collection(
+    return new Collection({
       name,
-      this.httpRequester,
-      this.actionEndpoints,
-      this.createApprovalRequest,
-      this.activityLog,
-    );
+      httpRequester: this.httpRequester,
+      actionEndpoints: this.actionEndpoints,
+      createApprovalRequest: this.createApprovalRequest,
+      activityLogger: this.activityLogger,
+      actionTimeoutMs: this.actionTimeoutMs,
+    });
   }
 }

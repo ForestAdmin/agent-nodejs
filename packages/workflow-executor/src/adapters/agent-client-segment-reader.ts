@@ -148,7 +148,7 @@ export default class AgentClientSegmentReader implements SegmentReaderPort {
 
   private createClient(user: ListSegmentRecordIdsQuery['user'], timezone: string): AgentClient {
     return createRemoteAgentClient({
-      url: this.agentUrl,
+      agent: { url: this.agentUrl },
       token: mintStepToken(user, this.authSecret),
       // Left out, agent-client sends Europe/Paris, and every relative-date condition in the
       // segment would resolve against a day the project never asked for.

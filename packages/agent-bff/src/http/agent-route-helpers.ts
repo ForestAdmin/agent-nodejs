@@ -4,7 +4,7 @@ import type ReadModelStore from '../read-model/read-model-store';
 import type { SchemaSnapshot } from '../read-model/read-model-store';
 import type { Context } from 'koa';
 
-import { ActivityLogBlockedError } from '@forestadmin/agent-client';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import { mapAgentError } from './agent-error-mapper';
 import { unauthorized } from './bff-http-error';

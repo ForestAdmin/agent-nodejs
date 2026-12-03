@@ -1,7 +1,7 @@
 import type EphemeralStorage from '../src/file-uploads/ephemeral-storage';
 import type * as net from 'net';
 
-import { drainActivityLogs } from '@forestadmin/agent-client';
+import { drainActivityLogs } from '@forestadmin/forestadmin-client';
 import * as http from 'http';
 import jsonwebtoken from 'jsonwebtoken';
 import request from 'supertest';

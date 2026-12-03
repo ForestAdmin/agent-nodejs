@@ -268,7 +268,8 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     }
 
     // Full AI: submit if all required fields are filled, else fallback (pause) with what was filled.
-    if (!filledForm.canExecute) {
+    // A value still invalid goes to the execute, whose refusal pauses the step as backend-refused.
+    if (filledForm.requiredFields.length > 0) {
       this.context.logger('Info', 'Full AI left required fields empty', {
         ...this.logCtx,
         requiredFields: filledForm.requiredFields,
@@ -374,7 +375,9 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         // options a hook swapped); without that bound, such a hook would run the loop to the cap.
         const noLongerHeld =
           formField !== undefined &&
-          (isEmptyValue(formField.value) || !isAmongOptions(formField, formField.value));
+          (isEmptyValue(formField.value) ||
+            !isAmongOptions(formField, formField.value) ||
+            form.invalidValues.some(invalid => invalid.field === field));
         const reopened =
           filledByAi &&
           noLongerHeld &&
@@ -468,6 +471,9 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
           parts.push(`current: ${JSON.stringify(field.value)}`);
         }
 
+        const invalid = form.invalidValues.find(({ field: name }) => name === field.name);
+        if (invalid) parts.push(`invalid: expected ${invalid.expected}`);
+
         return parts.join(' — ');
       })
       .join('\n');
@@ -551,7 +557,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
           ...(this.approvals.refuses && { skipApprovalRequest: true }),
         },
         {
-          beforeCall: () =>
+          onLogged: () =>
             this.context.runStore.saveStepExecution(this.context.runId, {
               type: 'trigger-action',
               stepIndex: this.context.stepIndex,
@@ -625,7 +631,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     return this.approvals.executedResult();
   }
 
-  // Nothing ran, so the `executing` record beforeCall wrote must not make a re-dispatch read the
+  // Nothing ran, so the `executing` record onLogged wrote must not make a re-dispatch read the
   // step as interrupted. Failing to clear it must not hide the configuration error either.
   private async clearRefusedExecution(): Promise<void> {
     try {

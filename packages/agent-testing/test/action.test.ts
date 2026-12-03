@@ -1,7 +1,6 @@
 import type { TestableAgent } from '../src';
 import type { Agent } from '@forestadmin/agent';
 
-import { ActionFieldJson, ActionFieldStringList } from '@forestadmin/agent-client';
 import { buildSequelizeInstance, createSqlDataSource } from '@forestadmin/datasource-sql';
 import { DataTypes } from 'sequelize';
 
@@ -151,13 +150,14 @@ describe('action', () => {
     it('should return the field', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
 
       const jsonField = action.getField('Metadata');
-      expect(jsonField).toBeInstanceOf(ActionFieldJson);
+      expect(jsonField.getTypeName()).toBe('Json');
 
       const stringListField = action.getField('Why do you like us?');
-      expect(stringListField).toBeInstanceOf(ActionFieldStringList);
+      expect(stringListField.getTypeName()).toBe('StringList');
     });
   });
 
@@ -165,7 +165,8 @@ describe('action', () => {
     it('should set the fields', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
 
       await action.setFields({
         Metadata: { key: 'value' },
@@ -195,7 +196,8 @@ describe('action', () => {
     it('should return all fields', async () => {
       const action = await testableAgent
         .collection('restaurants')
-        .action('Leave a review', { recordId: restaurantId });
+        .action('Leave a review', { recordId: restaurantId })
+        .load();
 
       const fields = action.getFields();
 

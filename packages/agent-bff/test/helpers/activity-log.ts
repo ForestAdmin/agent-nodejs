@@ -1,6 +1,7 @@
 import type { Logger } from '../../src/ports/logger-port';
 import type { Middleware } from 'koa';
 
+import { ActivityLogsService } from '@forestadmin/forestadmin-client';
 import jsonwebtoken from 'jsonwebtoken';
 
 import createForestServerTokenMiddleware from '../../src/auth/forest-server-token-middleware';
@@ -37,6 +38,18 @@ export function fakeActivityLogsService(
     updateActivityLogStatus: jest.fn(async () => undefined),
     ...overrides,
   };
+}
+
+export function useActivityLogsService(service: FakeActivityLogsService): void {
+  jest
+    .spyOn(ActivityLogsService.prototype, 'createActivityLog')
+    .mockImplementation(params => service.createActivityLog(params));
+  jest
+    .spyOn(ActivityLogsService.prototype, 'createMcpActivityLog')
+    .mockImplementation(params => service.createMcpActivityLog(params));
+  jest
+    .spyOn(ActivityLogsService.prototype, 'updateActivityLogStatus')
+    .mockImplementation(params => service.updateActivityLogStatus(params));
 }
 
 export function sessionAccessToken(): string {

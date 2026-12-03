@@ -1,32 +1,20 @@
 import type { AgentTransport } from '../agent/agent-transport';
-import type { ActionEndpointsByCollection, ActivityLogConfig } from '@forestadmin/agent-client';
-import type { ForestServerActionFormLayoutElement } from '@forestadmin/forestadmin-client';
+import type { ActionFormDescription, SchemaCollection } from '@forestadmin/agent-client';
+import type {
+  ActivityLogger,
+  ForestServerActionFormLayoutElement,
+} from '@forestadmin/forestadmin-client';
 
 import { createRemoteAgentClient } from '@forestadmin/agent-client';
 
-export interface ActionFormField {
-  getName(): string;
-  /** A list type is the array the agent sent, `['String']`, not `'StringList'`. */
-  getType(): string | [string];
-  getReference(): string | null | undefined;
-  getValue(): unknown;
-  isRequired(): boolean | undefined;
-}
-
-// Structural subset of agent-client's `Action` the form endpoint consumes. Kept local so the BFF
-// does not depend on agent-client exporting the concrete `Action` type (see extractRawLayout).
 export interface ActionForm {
   tryToSetFields(values: Record<string, unknown>): Promise<string[]>;
-  getFields(): ActionFormField[];
-  getEnumField(name: string): { getOptions(): string[] | undefined };
+  describeForm(): ActionFormDescription;
   getLayout(): unknown;
 }
 
-// The form and execute endpoints load the same agent-client `Action` object; execute adds the
-// strict setFields + execute members on top of the form ones.
 export interface Action extends ActionForm {
   setFields(values: Record<string, unknown>): Promise<void>;
-  execute(options?: { maxTimeAllowed?: number }): Promise<unknown>;
 }
 
 export interface LoadActionParams {
@@ -38,9 +26,7 @@ export interface LoadActionParams {
 
 export interface ExecuteActionParams extends LoadActionParams {
   approvalRequestMessage?: string;
-  maxTimeAllowed?: number;
-  isOutcomeUnknown: (error: unknown) => boolean;
-  beforeCall: () => Promise<void>;
+  onLogged: () => Promise<void>;
   fill: (action: Action) => Promise<void>;
 }
 
@@ -52,8 +38,9 @@ export interface AgentActionClient {
 export interface AgentActionClientOptions {
   transport: AgentTransport;
   token: string;
-  actionEndpoints: ActionEndpointsByCollection;
-  activityLog?: ActivityLogConfig;
+  schema: readonly SchemaCollection[];
+  activityLogger?: ActivityLogger;
+  actionTimeoutMs?: number;
 }
 
 // The raw layout must be read AFTER tryToSetFields: a change hook rebuilds fields+layout in place.
@@ -75,38 +62,33 @@ export function extractRawLayout(action: ActionForm): ForestServerActionFormLayo
 export default function createAgentActionClient({
   transport,
   token,
-  actionEndpoints,
-  activityLog,
+  schema,
+  activityLogger,
+  actionTimeoutMs,
 }: AgentActionClientOptions): AgentActionClient {
   const client = createRemoteAgentClient({
-    url: transport.url,
+    ...transport,
     token,
-    actionEndpoints,
-    httpRequester: transport.createRequester(token),
-    ...activityLog,
+    schema,
+    activityLogger,
+    actionTimeoutMs,
   });
 
   return {
     loadAction: ({ collection, actionName, recordIds, timezone }) =>
-      client.collection(collection).action(actionName, { recordIds, timezone }),
+      client.collection(collection).action(actionName, { recordIds, timezone }).load(),
     executeAction: ({
       collection,
       actionName,
       recordIds,
       timezone,
       approvalRequestMessage,
-      maxTimeAllowed,
-      isOutcomeUnknown,
-      beforeCall,
+      onLogged,
       fill,
     }) =>
-      client.collection(collection).executeAction(actionName, {
-        recordIds,
-        timezone,
-        approvalRequestMessage,
-        maxTimeAllowed,
-        fill,
-        activityLog: { beforeCall, isOutcomeUnknown },
-      }),
+      client
+        .collection(collection)
+        .action(actionName, { recordIds, timezone })
+        .execute({ approvalRequestMessage, fill }, { onLogged }),
   };
 }

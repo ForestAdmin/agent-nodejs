@@ -15,7 +15,12 @@ describe('Relation', () => {
 
   describe('list', () => {
     it('should call httpRequester.query with correct relationship path', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       const expectedData = [{ id: 1, title: 'Post 1' }];
       httpRequester.query.mockResolvedValue(expectedData);
 
@@ -30,7 +35,12 @@ describe('Relation', () => {
     });
 
     it('should handle string parent id', async () => {
-      const relation = new Relation('posts', 'users', 'abc-123', httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 'abc-123',
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue([]);
 
       await relation.list();
@@ -43,7 +53,12 @@ describe('Relation', () => {
     });
 
     it('should pipe-encode composite parent id', async () => {
-      const relation = new Relation('posts', 'users', [1, 'abc'], httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: [1, 'abc'],
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue([]);
 
       await relation.list();
@@ -56,7 +71,12 @@ describe('Relation', () => {
     });
 
     it('should pass options to query serializer', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue([]);
 
       await relation.list({ search: 'title', pagination: { size: 5 } });
@@ -69,7 +89,13 @@ describe('Relation', () => {
     });
 
     it('should key the projection on the listed collection', async () => {
-      const relation = new Relation('articles', 'users', 1, httpRequester, undefined, 'posts');
+      const relation = new Relation({
+        name: 'articles',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+        listedCollection: 'posts',
+      });
       httpRequester.query.mockResolvedValue([]);
 
       await relation.list({ fields: ['id', 'title'] });
@@ -82,7 +108,12 @@ describe('Relation', () => {
     });
 
     it('should key the projection on the relation name when the listed collection is not given', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue([]);
 
       await relation.list({ fields: ['id'] });
@@ -93,7 +124,12 @@ describe('Relation', () => {
     });
 
     it('should send the time zone of the call', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue([]);
 
       await relation.list({ timezone: 'Asia/Tokyo' });
@@ -108,7 +144,12 @@ describe('Relation', () => {
         id: number;
         title: string;
       }
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       const expectedData: Post[] = [{ id: 1, title: 'Post 1' }];
       httpRequester.query.mockResolvedValue(expectedData);
 
@@ -120,7 +161,12 @@ describe('Relation', () => {
 
   describe('count', () => {
     it('should call httpRequester.query with correct relationship count path', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue({ count: 42 });
 
       const result = await relation.count();
@@ -135,7 +181,12 @@ describe('Relation', () => {
     });
 
     it('should handle string parent id for count', async () => {
-      const relation = new Relation('posts', 'users', 'abc-123', httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 'abc-123',
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue({ count: 10 });
 
       const result = await relation.count();
@@ -150,14 +201,24 @@ describe('Relation', () => {
     });
 
     it('should return null when the agent answers that count is deactivated', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue({ meta: { count: 'deactivated' } });
 
       await expect(relation.count()).resolves.toBeNull();
     });
 
     it('should read the raw count payload and send the time zone of the call', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue({ count: 5 });
 
       await relation.count({ timezone: 'Asia/Tokyo' });
@@ -171,7 +232,12 @@ describe('Relation', () => {
     });
 
     it('should pass options to query serializer for count', async () => {
-      const relation = new Relation('posts', 'users', 1, httpRequester);
+      const relation = new Relation({
+        name: 'posts',
+        collectionName: 'users',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue({ count: 5 });
 
       await relation.count({ search: 'draft' });
@@ -187,7 +253,12 @@ describe('Relation', () => {
 
   describe('associate', () => {
     it('should call httpRequester.query with POST method and correct body', async () => {
-      const relation = new Relation('tags', 'posts', 1, httpRequester);
+      const relation = new Relation({
+        name: 'tags',
+        collectionName: 'posts',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue(undefined);
 
       await relation.associate(42);
@@ -202,7 +273,12 @@ describe('Relation', () => {
     });
 
     it('should handle string target record id', async () => {
-      const relation = new Relation('tags', 'posts', 'abc', httpRequester);
+      const relation = new Relation({
+        name: 'tags',
+        collectionName: 'posts',
+        parentId: 'abc',
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue(undefined);
 
       await relation.associate('xyz-123');
@@ -217,7 +293,12 @@ describe('Relation', () => {
     });
 
     it('should pipe-encode composite target record id', async () => {
-      const relation = new Relation('tags', 'posts', [1, 'abc'], httpRequester);
+      const relation = new Relation({
+        name: 'tags',
+        collectionName: 'posts',
+        parentId: [1, 'abc'],
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue(undefined);
 
       await relation.associate([42, 'x']);
@@ -234,7 +315,12 @@ describe('Relation', () => {
 
   describe('dissociate', () => {
     it('should call httpRequester.query with DELETE method and correct body', async () => {
-      const relation = new Relation('tags', 'posts', 1, httpRequester);
+      const relation = new Relation({
+        name: 'tags',
+        collectionName: 'posts',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue(undefined);
 
       await relation.dissociate([42, 43]);
@@ -257,7 +343,12 @@ describe('Relation', () => {
     });
 
     it('should handle string target record ids', async () => {
-      const relation = new Relation('tags', 'posts', 'abc', httpRequester);
+      const relation = new Relation({
+        name: 'tags',
+        collectionName: 'posts',
+        parentId: 'abc',
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue(undefined);
 
       await relation.dissociate(['xyz', 'def']);
@@ -280,7 +371,12 @@ describe('Relation', () => {
     });
 
     it('should handle single record dissociation', async () => {
-      const relation = new Relation('tags', 'posts', 1, httpRequester);
+      const relation = new Relation({
+        name: 'tags',
+        collectionName: 'posts',
+        parentId: 1,
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue(undefined);
 
       await relation.dissociate([99]);
@@ -303,7 +399,12 @@ describe('Relation', () => {
     });
 
     it('should pipe-encode composite target record ids', async () => {
-      const relation = new Relation('tags', 'posts', [1, 'abc'], httpRequester);
+      const relation = new Relation({
+        name: 'tags',
+        collectionName: 'posts',
+        parentId: [1, 'abc'],
+        httpRequester,
+      });
       httpRequester.query.mockResolvedValue(undefined);
 
       await relation.dissociate([

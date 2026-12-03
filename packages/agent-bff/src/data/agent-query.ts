@@ -66,7 +66,7 @@ function assertNoStrayKey(node: Record<string, unknown>, allowed: string[]): voi
 // agent and comes back as a 503 agent_unavailable, where the caller can act on a 400.
 //
 // The comparison is case-insensitive although the document enumerates PascalCase only:
-// `toWireFilter` lowercases the aggregator on the way out, so `and` already reaches the agent as the
+// agent-client lowercases the aggregator on the way out, so `and` already reaches the agent as the
 // `and` it parses, and rejecting it here would break a caller nothing else refuses.
 function assertAggregator(node: Record<string, unknown>): void {
   const { aggregator } = node;

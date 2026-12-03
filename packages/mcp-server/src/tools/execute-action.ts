@@ -62,8 +62,8 @@ To fill a file field, never inline base64 file content. Call requestActionFileUp
       try {
         const result = await rpcClient
           .collection(options.collectionName)
-          .executeAction(options.actionName, {
-            recordIds,
+          .action(options.actionName, { recordIds })
+          .execute({
             approvalRequestMessage: options.reasoning,
             fill: async action => {
               if (!options.values) return;

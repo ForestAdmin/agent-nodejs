@@ -1,10 +1,7 @@
 import type { StepUser } from '../types/execution-context';
 import type { CollectionSchema, RecordData } from '../types/validated/collection';
-import type {
-  ActivityLogCallOptions,
-  ActivityLogConfig,
-  ApprovalRequestedResult,
-} from '@forestadmin/agent-client';
+import type { ApprovalRequestedResult } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 export type Id = string | number;
 
@@ -83,10 +80,12 @@ export type ActionFormField = {
 
 export type ActionForm = {
   fields: ActionFormField[];
-  // True when every required field has a value (the agent-client form state's completeness check).
+  // True when every required field has a value and every value fits its field.
   canExecute: boolean;
-  // Required fields still missing a value (empty when canExecute is true).
+  // Required fields still missing a value.
   requiredFields: string[];
+  // Values the execute would refuse, with what each field expects.
+  invalidValues: { field: string; expected: string }[];
   // Fields from `values` that no longer exist in the form (dropped by dynamic-form change hooks).
   skippedFields: string[];
 };
@@ -97,10 +96,11 @@ export type ResolvePolymorphicTypeQuery = { collection: string; id: Id[]; relati
 
 export type ExecuteActionResult = ApprovalRequestedResult | { result: unknown };
 
-export type AgentAudit = { context: ActivityLogConfig; call?: ActivityLogCallOptions };
-
-// Kept off StepUser: mintToken splats StepUser into the agent JWT, a token there would leak.
-export type ActionCaller = { user: StepUser; forestServerToken?: string };
+export type AgentAudit = {
+  activityLogger: ActivityLogger;
+  onLogged?: () => Promise<void>;
+  relationDisplayName?: string;
+};
 
 export interface AgentPort {
   getRecord(query: GetRecordQuery, user: StepUser, audit?: AgentAudit): Promise<RecordData>;
@@ -124,7 +124,7 @@ export interface AgentPort {
   ): Promise<{ type: string; id: string } | null>;
   executeAction(
     query: ExecuteActionQuery,
-    caller: ActionCaller,
+    user: StepUser,
     audit?: AgentAudit,
   ): Promise<ExecuteActionResult>;
   // Old Ruby agents with hooks.load=false return 404; agent-client falls back to the fields

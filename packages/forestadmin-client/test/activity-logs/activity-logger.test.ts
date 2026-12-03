@@ -1,20 +1,16 @@
 import type {
   ActivityLogContext,
   ActivityLogEntry,
-} from '../../src/activity-log/with-activity-log';
-import type { ActivityLogsServiceInterface } from '@forestadmin/forestadmin-client';
+} from '../../src/activity-logs/activity-logger-types';
+import type { ActivityLogsServiceInterface } from '../../src/types';
 
-import { HttpError, NotFoundError } from '@forestadmin/forestadmin-client';
-
-import withActivityLogContext, {
-  drainActivityLogs,
-  resolveEntry,
-} from '../../src/activity-log/with-activity-log';
+import ActivityLogBlockedError from '../../src/activity-logs/activity-log-blocked-error';
 import {
-  ActionRequiresApprovalError,
-  ActivityLogBlockedError,
-  ApprovalRequestCreationError,
-} from '../../src/errors';
+  drainActivityLogs,
+  recordActivityLog,
+  runWithActivityLog,
+} from '../../src/activity-logs/activity-logger';
+import { HttpError, NotFoundError } from '../../src/utils/errors';
 
 const ACTIVITY_LOG_ID = 'log-1';
 const ACTIVITY_LOG_INDEX = 'activity-logs-2024';
@@ -72,19 +68,21 @@ function statusesOf(service: FakeService): string[] {
   return service.updateActivityLogStatus.mock.calls.map(([params]) => params.status);
 }
 
-describe('withActivityLogContext', () => {
+describe('runWithActivityLog', () => {
   afterEach(async () => {
     await drainActivityLogs();
   });
 
-  describe('when no context is given', () => {
-    it('should run the operation and the hook without writing anything', async () => {
-      const beforeCall = jest.fn(async () => undefined);
+  describe('when the operation has no entry', () => {
+    it('should run the operation and onLogged without writing anything', async () => {
+      const service = fakeService();
+      const onLogged = jest.fn(async () => undefined);
 
       await expect(
-        withActivityLogContext(undefined, WRITE, async () => 'done', beforeCall),
+        runWithActivityLog(contextOf(service), null, async () => 'done', { onLogged }),
       ).resolves.toBe('done');
-      expect(beforeCall).toHaveBeenCalledTimes(1);
+      expect(onLogged).toHaveBeenCalledTimes(1);
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
   });
 
@@ -92,7 +90,7 @@ describe('withActivityLogContext', () => {
     it('should create the pending entry by collection name with the derived type', async () => {
       const service = fakeService();
 
-      await withActivityLogContext(contextOf(service), WRITE, async () => 'done');
+      await runWithActivityLog(contextOf(service), WRITE, async () => 'done');
 
       expect(service.createMcpActivityLog).toHaveBeenCalledWith({
         forestServerToken: SERVER_TOKEN,
@@ -115,24 +113,26 @@ describe('withActivityLogContext', () => {
         }),
       });
 
-      await withActivityLogContext(
+      await runWithActivityLog(
         contextOf(service),
         WRITE,
         async () => {
           order.push('operation');
         },
-        async () => {
-          order.push('beforeCall');
+        {
+          onLogged: async () => {
+            order.push('onLogged');
+          },
         },
       );
 
-      expect(order).toEqual(['create', 'beforeCall', 'operation']);
+      expect(order).toEqual(['create', 'onLogged', 'operation']);
     });
 
     it('should mark the entry completed when the operation succeeds', async () => {
       const service = fakeService();
 
-      await withActivityLogContext(contextOf(service), READ, async () => 'done');
+      await runWithActivityLog(contextOf(service), READ, async () => 'done');
       await drainActivityLogs();
 
       expect(service.updateActivityLogStatus).toHaveBeenCalledWith({
@@ -147,7 +147,7 @@ describe('withActivityLogContext', () => {
       const failure = new Error('agent down');
 
       await expect(
-        withActivityLogContext(contextOf(service), READ, async () => {
+        runWithActivityLog(contextOf(service), READ, async () => {
           throw failure;
         }),
       ).rejects.toBe(failure);
@@ -156,13 +156,15 @@ describe('withActivityLogContext', () => {
       expect(statusesOf(service)).toEqual(['failed']);
     });
 
-    it('should mark the entry failed when the hook fails', async () => {
+    it('should mark the entry failed when onLogged fails', async () => {
       const service = fakeService();
       const operation = jest.fn();
 
       await expect(
-        withActivityLogContext(contextOf(service), WRITE, operation, async () => {
-          throw new Error('marker not saved');
+        runWithActivityLog(contextOf(service), WRITE, operation, {
+          onLogged: async () => {
+            throw new Error('marker not saved');
+          },
         }),
       ).rejects.toThrow('marker not saved');
       await drainActivityLogs();
@@ -171,22 +173,23 @@ describe('withActivityLogContext', () => {
       expect(statusesOf(service)).toEqual(['failed']);
     });
 
-    it('should mark the entry canceled when the result is an approval request', async () => {
+    it('should end the entry in the status the outcome gives its result', async () => {
       const service = fakeService();
 
-      await withActivityLogContext(contextOf(service), WRITE, async () => ({
-        approvalRequested: true as const,
-        approvalRequest: { id: 'approval-1' },
-      }));
+      await runWithActivityLog(contextOf(service), WRITE, async () => 'sent for approval', {
+        outcome: {
+          ofResult: result => (result === 'sent for approval' ? 'canceled' : 'completed'),
+        },
+      });
       await drainActivityLogs();
 
       expect(statusesOf(service)).toEqual(['canceled']);
     });
 
-    it('should mark a read completed when the record it returns says approvalRequested', async () => {
+    it('should mark the entry completed whatever the result when no outcome is given', async () => {
       const service = fakeService();
 
-      await withActivityLogContext(contextOf(service), READ, async () => ({
+      await runWithActivityLog(contextOf(service), READ, async () => ({
         id: 1,
         approvalRequested: true,
       }));
@@ -195,30 +198,42 @@ describe('withActivityLogContext', () => {
       expect(statusesOf(service)).toEqual(['completed']);
     });
 
-    it('should mark the entry canceled when the action requires an approval', async () => {
+    it('should end the entry in the status the outcome gives its error', async () => {
       const service = fakeService();
+      const refusal = new Error('needs approval');
 
       await expect(
-        withActivityLogContext(contextOf(service), WRITE, async () => {
-          throw new ActionRequiresApprovalError('needs approval');
-        }),
-      ).rejects.toBeInstanceOf(ActionRequiresApprovalError);
+        runWithActivityLog(
+          contextOf(service),
+          WRITE,
+          async () => {
+            throw refusal;
+          },
+          { outcome: { ofError: error => (error === refusal ? 'canceled' : 'failed') } },
+        ),
+      ).rejects.toBe(refusal);
       await drainActivityLogs();
 
       expect(statusesOf(service)).toEqual(['canceled']);
     });
 
-    it('should mark the entry canceled when the approval request cannot be filed', async () => {
+    it('should leave the entry pending when the outcome says the operation may have run', async () => {
       const service = fakeService();
+      const noAnswer = new Error('no answer');
 
       await expect(
-        withActivityLogContext(contextOf(service), WRITE, async () => {
-          throw new ApprovalRequestCreationError(new Error('server down'));
-        }),
-      ).rejects.toBeInstanceOf(ApprovalRequestCreationError);
+        runWithActivityLog(
+          contextOf(service),
+          WRITE,
+          async () => {
+            throw noAnswer;
+          },
+          { outcome: { ofError: () => 'pending' } },
+        ),
+      ).rejects.toBe(noAnswer);
       await drainActivityLogs();
 
-      expect(statusesOf(service)).toEqual(['canceled']);
+      expect(service.updateActivityLogStatus).not.toHaveBeenCalled();
     });
 
     it('should answer before the status transition settles', async () => {
@@ -232,9 +247,9 @@ describe('withActivityLogContext', () => {
         ),
       });
 
-      await expect(
-        withActivityLogContext(contextOf(service), READ, async () => 'done'),
-      ).resolves.toBe('done');
+      await expect(runWithActivityLog(contextOf(service), READ, async () => 'done')).resolves.toBe(
+        'done',
+      );
       await expect(drainActivityLogs(10)).resolves.toEqual([
         `'completed' transition of the activity log ${ACTIVITY_LOG_ID}`,
       ]);
@@ -248,7 +263,7 @@ describe('withActivityLogContext', () => {
       const service = fakeService();
       const workflow = { runId: 'run-1', name: 'Onboarding', stepName: 'Refund' };
 
-      await withActivityLogContext(
+      await runWithActivityLog(
         contextOf(service, { collectionIdOf: async name => `id-of-${name}`, workflow }),
         WRITE,
         async () => 'done',
@@ -266,6 +281,37 @@ describe('withActivityLogContext', () => {
         workflow,
       });
     });
+
+    it('should write the collection id the entry carries without looking it up', async () => {
+      const service = fakeService();
+      const collectionIdOf = jest.fn(async (name: string) => `id-of-${name}`);
+
+      await runWithActivityLog(
+        contextOf(service, { collectionIdOf }),
+        { ...WRITE, collectionId: 'step-collection-id' },
+        async () => 'done',
+      );
+
+      expect(collectionIdOf).not.toHaveBeenCalled();
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({ collectionName: 'step-collection-id' }),
+      );
+    });
+
+    it('should write the collection id the entry carries when the context has no resolver', async () => {
+      const service = fakeService();
+
+      await runWithActivityLog(
+        contextOf(service),
+        { ...WRITE, collectionId: 'step-collection-id' },
+        async () => 'done',
+      );
+
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({ collectionName: 'step-collection-id' }),
+      );
+    });
   });
 
   describe('when the collection id cannot be resolved', () => {
@@ -281,7 +327,7 @@ describe('withActivityLogContext', () => {
       const service = fakeService();
 
       await expect(
-        withActivityLogContext(lookupContext(service), READ, async () => 'done'),
+        runWithActivityLog(lookupContext(service), READ, async () => 'done'),
       ).resolves.toBe('done');
       expect(service.createActivityLog).not.toHaveBeenCalled();
     });
@@ -290,7 +336,7 @@ describe('withActivityLogContext', () => {
       const operation = jest.fn(async () => 'done');
 
       await expect(
-        withActivityLogContext(lookupContext(fakeService()), WRITE, operation),
+        runWithActivityLog(lookupContext(fakeService()), WRITE, operation),
       ).rejects.toMatchObject({ reason: 'unavailable', cause: failure });
       expect(operation).not.toHaveBeenCalled();
     });
@@ -304,7 +350,7 @@ describe('withActivityLogContext', () => {
       const service = fakeService();
       const context = contextOf(service, unresolved);
 
-      await withActivityLogContext(context, READ, async () => 'done');
+      await runWithActivityLog(context, READ, async () => 'done');
 
       expect(context.logger).toHaveBeenCalledWith(
         'Warn',
@@ -316,7 +362,7 @@ describe('withActivityLogContext', () => {
     it('should report as an error that the write was not performed', async () => {
       const context = contextOf(fakeService(), unresolved);
 
-      await withActivityLogContext(context, WRITE, jest.fn()).catch(() => undefined);
+      await runWithActivityLog(context, WRITE, jest.fn()).catch(() => undefined);
 
       expect(context.logger).toHaveBeenCalledWith(
         'Error',
@@ -329,7 +375,7 @@ describe('withActivityLogContext', () => {
       const service = fakeService();
 
       await expect(
-        withActivityLogContext(contextOf(service, unresolved), READ, async () => 'done'),
+        runWithActivityLog(contextOf(service, unresolved), READ, async () => 'done'),
       ).resolves.toBe('done');
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
@@ -338,7 +384,7 @@ describe('withActivityLogContext', () => {
       const operation = jest.fn();
 
       await expect(
-        withActivityLogContext(contextOf(fakeService(), unresolved), WRITE, operation),
+        runWithActivityLog(contextOf(fakeService(), unresolved), WRITE, operation),
       ).rejects.toMatchObject({ reason: 'unavailable', cause: failure });
       expect(operation).not.toHaveBeenCalled();
     });
@@ -351,7 +397,7 @@ describe('withActivityLogContext', () => {
       const service = noId();
       const context = contextOf(service);
 
-      await expect(withActivityLogContext(context, READ, async () => 'done')).resolves.toBe('done');
+      await expect(runWithActivityLog(context, READ, async () => 'done')).resolves.toBe('done');
       await drainActivityLogs();
 
       expect(service.updateActivityLogStatus).not.toHaveBeenCalled();
@@ -366,7 +412,7 @@ describe('withActivityLogContext', () => {
     it('should report as an error that the write was not performed', async () => {
       const context = contextOf(noId());
 
-      await withActivityLogContext(context, WRITE, jest.fn()).catch(() => undefined);
+      await runWithActivityLog(context, WRITE, jest.fn()).catch(() => undefined);
 
       expect(context.logger).toHaveBeenCalledWith(
         'Error',
@@ -379,9 +425,7 @@ describe('withActivityLogContext', () => {
     it('should block a write, which must not run unaudited', async () => {
       const operation = jest.fn();
 
-      await expect(
-        withActivityLogContext(contextOf(noId()), WRITE, operation),
-      ).rejects.toMatchObject({
+      await expect(runWithActivityLog(contextOf(noId()), WRITE, operation)).rejects.toMatchObject({
         reason: 'dropped',
       });
       expect(operation).not.toHaveBeenCalled();
@@ -397,7 +441,7 @@ describe('withActivityLogContext', () => {
       const service = fakeService({ createMcpActivityLog: jest.fn(async () => answer) });
 
       await expect(
-        withActivityLogContext(contextOf(service), WRITE, async () => 'done'),
+        runWithActivityLog(contextOf(service), WRITE, async () => 'done'),
       ).rejects.toMatchObject({ reason: 'dropped' });
     });
 
@@ -406,9 +450,9 @@ describe('withActivityLogContext', () => {
         createMcpActivityLog: jest.fn(async () => ({ id: '', attributes: { index: '' } })),
       });
 
-      await expect(
-        withActivityLogContext(contextOf(service), READ, async () => 'done'),
-      ).resolves.toBe('done');
+      await expect(runWithActivityLog(contextOf(service), READ, async () => 'done')).resolves.toBe(
+        'done',
+      );
     });
   });
 
@@ -418,13 +462,13 @@ describe('withActivityLogContext', () => {
       ['a 501', new HttpError('not implemented', 501)],
     ])('should block a write as endpointAbsent on %s', async (_, error) => {
       await expect(
-        withActivityLogContext(contextOf(rejectingService(error)), WRITE, async () => 'done'),
+        runWithActivityLog(contextOf(rejectingService(error)), WRITE, async () => 'done'),
       ).rejects.toMatchObject({ reason: 'endpointAbsent', cause: error });
     });
 
     it('should block a write as unavailable when the endpoint answered with a failure', async () => {
       await expect(
-        withActivityLogContext(
+        runWithActivityLog(
           contextOf(rejectingService(new HttpError('the audit store is down', 500))),
           WRITE,
           async () => 'done',
@@ -434,7 +478,7 @@ describe('withActivityLogContext', () => {
 
     it('should run a read unaudited rather than refuse it', async () => {
       await expect(
-        withActivityLogContext(
+        runWithActivityLog(
           contextOf(rejectingService(new NotFoundError())),
           READ,
           async () => 'done',
@@ -445,7 +489,7 @@ describe('withActivityLogContext', () => {
     it('should warn that the read ran without its activity log', async () => {
       const context = contextOf(rejectingService(new HttpError('the audit store is down', 500)));
 
-      await withActivityLogContext(context, READ, async () => 'done');
+      await runWithActivityLog(context, READ, async () => 'done');
 
       expect(context.logger).toHaveBeenCalledWith(
         'Warn',
@@ -461,7 +505,7 @@ describe('withActivityLogContext', () => {
     it('should report as an error that the write was not performed', async () => {
       const context = contextOf(rejectingService(new HttpError('the audit store is down', 500)));
 
-      await withActivityLogContext(context, WRITE, jest.fn()).catch(() => undefined);
+      await runWithActivityLog(context, WRITE, jest.fn()).catch(() => undefined);
 
       expect(context.logger).toHaveBeenCalledWith(
         'Error',
@@ -480,7 +524,7 @@ describe('withActivityLogContext', () => {
       const operation = jest.fn();
 
       await expect(
-        withActivityLogContext(
+        runWithActivityLog(
           contextOf(rejectingService(new HttpError('forbidden', 403))),
           READ,
           operation,
@@ -492,7 +536,7 @@ describe('withActivityLogContext', () => {
     it('should report the refused read as an error', async () => {
       const context = contextOf(rejectingService(new HttpError('forbidden', 403)));
 
-      await withActivityLogContext(context, READ, jest.fn()).catch(() => undefined);
+      await runWithActivityLog(context, READ, jest.fn()).catch(() => undefined);
 
       expect(context.logger).toHaveBeenCalledWith(
         'Error',
@@ -504,7 +548,7 @@ describe('withActivityLogContext', () => {
     it('should keep the cached credential', async () => {
       const onExpiredCredential = jest.fn();
 
-      await withActivityLogContext(
+      await runWithActivityLog(
         contextOf(rejectingService(new HttpError('forbidden', 403)), { onExpiredCredential }),
         READ,
         async () => 'done',
@@ -522,7 +566,7 @@ describe('withActivityLogContext', () => {
         const onExpiredCredential = jest.fn();
 
         await expect(
-          withActivityLogContext(
+          runWithActivityLog(
             contextOf(expired(), { onExpiredCredential }),
             READ,
             async () => 'done',
@@ -533,7 +577,7 @@ describe('withActivityLogContext', () => {
 
       it('should block a write as unavailable, not as not authorized', async () => {
         await expect(
-          withActivityLogContext(
+          runWithActivityLog(
             contextOf(expired(), { onExpiredCredential: jest.fn() }),
             WRITE,
             async () => 'done',
@@ -545,14 +589,14 @@ describe('withActivityLogContext', () => {
     describe('for a consumer whose credential does not renew', () => {
       it('should refuse a read as not authorized', async () => {
         await expect(
-          withActivityLogContext(contextOf(expired()), READ, async () => 'done'),
+          runWithActivityLog(contextOf(expired()), READ, async () => 'done'),
         ).rejects.toMatchObject({ reason: 'notAuthorized' });
       });
 
       it('should report the refused read as an error', async () => {
         const context = contextOf(expired());
 
-        await withActivityLogContext(context, READ, jest.fn()).catch(() => undefined);
+        await runWithActivityLog(context, READ, jest.fn()).catch(() => undefined);
 
         expect(context.logger).toHaveBeenCalledWith(
           'Error',
@@ -583,7 +627,7 @@ describe('withActivityLogContext', () => {
           }),
       });
 
-      const run = withActivityLogContext(
+      const run = runWithActivityLog(
         contextOf(service, { retryCreation: true }),
         WRITE,
         async () => 'done',
@@ -597,7 +641,7 @@ describe('withActivityLogContext', () => {
     it('should give up after the last retry and block the write', async () => {
       const service = rejectingService(new HttpError('busy', 503));
 
-      const run = withActivityLogContext(
+      const run = runWithActivityLog(
         contextOf(service, { retryCreation: true }),
         WRITE,
         async () => 'done',
@@ -613,11 +657,7 @@ describe('withActivityLogContext', () => {
       const service = rejectingService(new HttpError('forbidden', 403));
 
       await expect(
-        withActivityLogContext(
-          contextOf(service, { retryCreation: true }),
-          WRITE,
-          async () => 'done',
-        ),
+        runWithActivityLog(contextOf(service, { retryCreation: true }), WRITE, async () => 'done'),
       ).rejects.toMatchObject({ reason: 'notAuthorized' });
       expect(service.createMcpActivityLog).toHaveBeenCalledTimes(1);
     });
@@ -626,7 +666,7 @@ describe('withActivityLogContext', () => {
       const service = rejectingService(new HttpError('busy', 503));
 
       await expect(
-        withActivityLogContext(contextOf(service), WRITE, async () => 'done'),
+        runWithActivityLog(contextOf(service), WRITE, async () => 'done'),
       ).rejects.toBeInstanceOf(ActivityLogBlockedError);
       expect(service.createMcpActivityLog).toHaveBeenCalledTimes(1);
     });
@@ -650,7 +690,7 @@ describe('withActivityLogContext', () => {
           .mockResolvedValueOnce(undefined),
       });
 
-      await withActivityLogContext(contextOf(service), READ, async () => 'done');
+      await runWithActivityLog(contextOf(service), READ, async () => 'done');
       await jest.advanceTimersByTimeAsync(RETRY_DELAY_MS);
       await drainActivityLogs();
 
@@ -677,7 +717,7 @@ describe('withActivityLogContext', () => {
           .mockResolvedValueOnce(undefined),
       });
 
-      await withActivityLogContext(contextOf(service), READ, async () => 'done');
+      await runWithActivityLog(contextOf(service), READ, async () => 'done');
       await jest.advanceTimersByTimeAsync(RETRY_DELAY_MS);
       await drainActivityLogs();
 
@@ -691,7 +731,7 @@ describe('withActivityLogContext', () => {
       });
       const context = contextOf(service);
 
-      await withActivityLogContext(context, READ, async () => {
+      await runWithActivityLog(context, READ, async () => {
         throw new Error('agent down');
       }).catch(() => undefined);
       await jest.advanceTimersByTimeAsync(RETRY_DELAY_MS * MAX_ATTEMPTS);
@@ -733,7 +773,7 @@ describe('withActivityLogContext', () => {
           .mockResolvedValueOnce(undefined),
       });
 
-      await withActivityLogContext(contextOf(service), READ, async () => 'done');
+      await runWithActivityLog(contextOf(service), READ, async () => 'done');
       await jest.advanceTimersByTimeAsync(RETRY_DELAY_MS);
       await drainActivityLogs();
 
@@ -750,7 +790,7 @@ describe('withActivityLogContext', () => {
       });
       const context = contextOf(service);
 
-      await withActivityLogContext(context, READ, async () => 'done');
+      await runWithActivityLog(context, READ, async () => 'done');
       await drainActivityLogs();
 
       expect(service.updateActivityLogStatus).toHaveBeenCalledTimes(1);
@@ -770,7 +810,7 @@ describe('withActivityLogContext', () => {
     it('should name an audited operation still running when the deadline expires', async () => {
       let finish: () => void = () => undefined;
 
-      const running = withActivityLogContext(
+      const running = runWithActivityLog(
         contextOf(fakeService()),
         READ,
         () =>
@@ -787,35 +827,29 @@ describe('withActivityLogContext', () => {
   });
 });
 
-describe('resolveEntry', () => {
-  it('should keep the derived entry when the call says nothing', () => {
-    expect(resolveEntry({ action: 'index', collectionName: 'books' })).toEqual({
-      action: 'index',
-      collectionName: 'books',
-      label: undefined,
-    });
+describe('recordActivityLog', () => {
+  it('should write the entry and mark it completed', async () => {
+    const service = fakeService();
+
+    recordActivityLog(contextOf(service), { ...WRITE, action: 'createApproval' });
+    await drainActivityLogs();
+
+    expect(service.createMcpActivityLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'createApproval', type: 'write', collectionName: 'books' }),
+    );
+    expect(statusesOf(service)).toEqual(['completed']);
   });
 
-  it('should let the call name the entry and its label', () => {
-    expect(
-      resolveEntry(
-        { action: 'index', collectionName: 'books', recordIds: ['1'] },
-        { action: 'listRelatedData', label: 'list relation "Author"' },
-      ),
-    ).toEqual({
-      action: 'listRelatedData',
-      collectionName: 'books',
-      recordIds: ['1'],
-      label: 'list relation "Author"',
-    });
-  });
+  it('should log the failure without throwing when the entry cannot be written', async () => {
+    const context = contextOf(rejectingService(new HttpError('the audit store is down', 500)));
 
-  it('should open no entry for an operation that has none unless the call names one', () => {
-    expect(resolveEntry({ collectionName: 'books' })).toBeNull();
-    expect(resolveEntry({ collectionName: 'books' }, { action: 'describeCollection' })).toEqual({
-      action: 'describeCollection',
-      collectionName: 'books',
-      label: undefined,
-    });
+    recordActivityLog(context, { ...WRITE, action: 'createApproval' });
+    await drainActivityLogs();
+
+    expect(context.logger).toHaveBeenCalledWith(
+      'Error',
+      "The 'createApproval' activity log could not be written",
+      expect.objectContaining({ collectionName: 'books' }),
+    );
   });
 });

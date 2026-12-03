@@ -4,18 +4,17 @@ import type {
   ActivityLogEntry,
   ActivityLogLogger,
   PendingActivityLog,
-} from './types';
+} from './activity-logger-types';
 import type {
   ActivityLogAction,
   ActivityLogResponse,
   ActivityLogType,
   CreateActivityLogParams,
-} from '@forestadmin/forestadmin-client';
+} from '../types';
 
-import { HttpError } from '@forestadmin/forestadmin-client';
-
+import ActivityLogBlockedError from './activity-log-blocked-error';
 import { describeCause, silentLogger, wait } from './shared';
-import { ActivityLogBlockedError } from '../errors';
+import { HttpError } from '../utils/errors';
 
 const ACTION_TYPES: Record<ActivityLogAction, ActivityLogType> = {
   index: 'read',
@@ -103,10 +102,10 @@ async function writeActivityLog(
     label: entry.label,
   };
 
-  if (context.collectionIdOf) {
-    const collectionId = entry.collectionName
-      ? await context.collectionIdOf(entry.collectionName)
-      : undefined;
+  if (context.collectionIdOf || entry.collectionId) {
+    const collectionId =
+      entry.collectionId ??
+      (entry.collectionName ? await context.collectionIdOf?.(entry.collectionName) : undefined);
 
     return createWithRetry(context, () =>
       context.service.createActivityLog({

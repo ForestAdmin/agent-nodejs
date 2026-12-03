@@ -2,11 +2,11 @@ import type { Logger } from '../server';
 import type { ToolContext } from '../tool-context';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { publishedRecordKeys, toWireOperator, withActivityLog } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 import { z } from 'zod';
 
 import { operatorEnum } from '../schemas/filter';
-import buildClient, { activityLogConfigOf } from '../utils/agent-caller';
+import buildClient, { activityLoggerOf } from '../utils/agent-caller';
 import getAuthContext from '../utils/auth-context';
 import {
   collectionNotFoundError,
@@ -32,7 +32,7 @@ interface CollectionCapabilities {
 }
 
 const SNAKE_TO_PASCAL = new Map<string, string>(
-  operatorEnum.options.map(operator => [toWireOperator(operator), operator]),
+  operatorEnum.options.map(operator => [schemaHelpers.toWireOperator(operator), operator]),
 );
 
 function toListOperators(
@@ -148,8 +148,7 @@ Check \`_meta\` for data availability context.`,
       const { rpcClient } = buildClient(extra, ctx);
 
       try {
-        return await withActivityLog(
-          activityLogConfigOf(extra, ctx),
+        return await activityLoggerOf(extra, ctx).run(
           { action: 'describeCollection', collectionName: options.collectionName },
           async () => {
             const schema = await fetchForestSchema(forestServerClient);
@@ -180,7 +179,10 @@ Check \`_meta\` for data availability context.`,
             const capabilityOnlyNames = (collectionCapabilities?.fields ?? [])
               .map(capField => capField.name)
               .filter(name => !schemaFieldNames.includes(name));
-            const recordKeys = publishedRecordKeys([...schemaFieldNames, ...capabilityOnlyNames]);
+            const recordKeys = schemaHelpers.publishedRecordKeys([
+              ...schemaFieldNames,
+              ...capabilityOnlyNames,
+            ]);
 
             const withRecordKey = (name: string) => recordKeys.get(name) ?? {};
 
@@ -221,17 +223,22 @@ Check \`_meta\` for data availability context.`,
             const relations = schemaFields
               .filter(f => f.relationship)
               .map(f => {
-                const polymorphicTargets = f.polymorphicReferencedModels;
-                const isPolymorphic =
-                  Array.isArray(polymorphicTargets) && polymorphicTargets.length > 0;
+                const target = schemaHelpers
+                  .agentSchemaOf(schema.collections)
+                  .collection(options.collectionName)
+                  .relation(f.field);
 
                 return {
                   name: f.field,
                   ...withRecordKey(f.field),
                   ...fieldDescription(f.field),
                   type: mapRelationType(f.relationship),
-                  targetCollection: isPolymorphic ? null : f.reference?.split('.')[0] || null,
-                  ...(isPolymorphic && { isPolymorphic: true, polymorphicTargets }),
+                  targetCollection: target && 'target' in target ? target.target || null : null,
+                  ...(target &&
+                    'targets' in target && {
+                      isPolymorphic: true,
+                      polymorphicTargets: target.targets,
+                    }),
                 };
               });
 

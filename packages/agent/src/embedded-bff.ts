@@ -114,7 +114,7 @@ export default class EmbeddedBff {
    */
   async prepare(runtimeAi?: EmbedAi): Promise<void> {
     const bffPackage = await this.importPackage();
-    const { parseConfig, IN_PROCESS_AGENT_URL } = bffPackage;
+    const { parseConfig } = bffPackage;
     const { embedOptions } = this;
 
     this.assertRequiredVersion(bffPackage.version);
@@ -125,8 +125,6 @@ export default class EmbeddedBff {
       FOREST_ENV_SECRET: this.options.envSecret,
       FOREST_SERVER_URL: this.options.forestServerUrl,
       FOREST_APP_URL: this.options.forestAppUrl,
-      // Names where the agent answers, never how it is reached: the dispatcher is the transport.
-      AGENT_URL: IN_PROCESS_AGENT_URL,
       BFF_TOKEN_ENCRYPTION_KEY: embedOptions.tokenEncryptionKey,
       BFF_ALLOWED_ORIGINS: embedOptions.allowedOrigins?.join(','),
       BFF_DEFAULT_TIMEZONE: embedOptions.defaultTimezone,
@@ -139,7 +137,9 @@ export default class EmbeddedBff {
       ...this.aiEnv(runtimeAi),
     };
 
-    this.config = parseConfig(env, this.mount.gateway ? GATEWAY_API_CONFIG_LABELS : undefined);
+    this.config = parseConfig(env, this.mount.gateway ? GATEWAY_API_CONFIG_LABELS : undefined, {
+      agentInProcess: true,
+    });
   }
 
   /**

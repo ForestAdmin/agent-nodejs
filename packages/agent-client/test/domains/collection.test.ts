@@ -27,7 +27,7 @@ describe('Collection', () => {
       query: jest.fn(),
       stream: jest.fn(),
     } as any;
-    collection = new Collection('users', httpRequester, actionEndpoints);
+    collection = new Collection({ name: 'users', httpRequester, actionEndpoints });
   });
 
   describe('list', () => {
@@ -365,7 +365,9 @@ describe('Collection', () => {
     it('should project a relation list on the listed collection it is given', async () => {
       httpRequester.query.mockResolvedValue([]);
 
-      await collection.relation('articles', 1, 'posts').list({ fields: ['title'] });
+      await collection
+        .relation('articles', 1, { listedCollection: 'posts' })
+        .list({ fields: ['title'] });
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
@@ -386,16 +388,32 @@ describe('Collection', () => {
   });
 
   describe('action', () => {
-    it('should throw error if collection not found in action endpoints', async () => {
-      const collectionWithoutActions = new Collection('unknown', httpRequester, {});
+    beforeEach(() => {
+      jest.mocked(FieldFormStates).prototype.getFields.mockReturnValue([]);
+    });
 
-      await expect(collectionWithoutActions.action('test')).rejects.toThrow(
+    it('should refuse an action of a client built without a schema', async () => {
+      const schemaless = new Collection({ name: 'users', httpRequester });
+
+      await expect(schemaless.action('sendEmail').execute()).rejects.toThrow(
+        'Action sendEmail cannot run: the client was built without a schema',
+      );
+    });
+
+    it('should throw error if collection not found in action endpoints', async () => {
+      const collectionWithoutActions = new Collection({
+        name: 'unknown',
+        httpRequester,
+        actionEndpoints: {},
+      });
+
+      await expect(collectionWithoutActions.action('test').load()).rejects.toThrow(
         'Collection unknown not found in schema',
       );
     });
 
     it('should throw error if action not found in collection', async () => {
-      await expect(collection.action('unknownAction')).rejects.toThrow(
+      await expect(collection.action('unknownAction').load()).rejects.toThrow(
         'Action unknownAction not found in collection users',
       );
     });
@@ -406,49 +424,51 @@ describe('Collection', () => {
           noEndpointAction: { name: 'No Endpoint Action' },
         },
       } as any;
-      const collectionWithBadAction = new Collection(
-        'users',
+      const collectionWithBadAction = new Collection({
+        name: 'users',
         httpRequester,
-        endpointsWithNoEndpoint,
-      );
+        actionEndpoints: endpointsWithNoEndpoint,
+      });
 
-      await expect(collectionWithBadAction.action('noEndpointAction')).rejects.toThrow(
+      await expect(collectionWithBadAction.action('noEndpointAction').load()).rejects.toThrow(
         'Action noEndpointAction not found in collection users',
       );
     });
 
     it('should return an Action instance when action is found', async () => {
-      const result = await collection.action('sendEmail');
+      const result = await collection.action('sendEmail').load();
 
       expect(result).toBeDefined();
     });
 
     it('should handle recordId in action context', async () => {
-      const result = await collection.action('sendEmail', { recordId: '123' });
+      const result = await collection.action('sendEmail', { recordId: '123' }).load();
 
       expect(result).toBeDefined();
     });
 
     it('should handle recordIds array in action context', async () => {
-      const result = await collection.action('sendEmail', { recordIds: ['1', '2', '3'] });
+      const result = await collection.action('sendEmail', { recordIds: ['1', '2', '3'] }).load();
 
       expect(result).toBeDefined();
     });
 
     it('should handle numeric recordId in action context', async () => {
-      const result = await collection.action('sendEmail', { recordId: 456 });
+      const result = await collection.action('sendEmail', { recordId: 456 }).load();
 
       expect(result).toBeDefined();
     });
 
     it('should handle empty action context', async () => {
-      const result = await collection.action('sendEmail', {});
+      const result = await collection.action('sendEmail', {}).load();
 
       expect(result).toBeDefined();
     });
 
     it('should forward the action context timezone to the form states', async () => {
-      await collection.action('sendEmail', { recordIds: ['1'], timezone: 'America/New_York' });
+      await collection
+        .action('sendEmail', { recordIds: ['1'], timezone: 'America/New_York' })
+        .load();
 
       expect(FieldFormStates).toHaveBeenCalledWith({
         actionName: 'sendEmail',
@@ -465,7 +485,7 @@ describe('Collection', () => {
     });
 
     it('should forward no timezone when the action context omits it', async () => {
-      await collection.action('sendEmail', { recordIds: ['1'] });
+      await collection.action('sendEmail', { recordIds: ['1'] }).load();
 
       expect(FieldFormStates).toHaveBeenCalledWith({
         actionName: 'sendEmail',
@@ -482,15 +502,16 @@ describe('Collection', () => {
     });
 
     it('should pipe-encode composite recordIds when executing the action', async () => {
-      const action = await collection.action('sendEmail', {
-        recordIds: [
-          [1, 'abc'],
-          [2, 'def'],
-        ],
-      });
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await action.execute();
+      await collection
+        .action('sendEmail', {
+          recordIds: [
+            [1, 'abc'],
+            [2, 'def'],
+          ],
+        })
+        .execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -505,11 +526,68 @@ describe('Collection', () => {
       );
     });
 
-    it('should pipe-encode a composite recordId when executing the action', async () => {
-      const action = await collection.action('sendEmail', { recordId: [42, 'x'] });
+    it.each([
+      ['recordId', { recordId: 0 }],
+      ['recordIds', { recordIds: [0] }],
+    ])('should send a numeric id 0 given as %s', async (_, context) => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await action.execute();
+      await collection.action('sendEmail', context).execute();
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            data: expect.objectContaining({
+              attributes: expect.objectContaining({ ids: ['0'] }),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('should send no id for an empty recordId', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await collection.action('sendEmail', { recordId: '' }).execute();
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            data: expect.objectContaining({
+              attributes: expect.objectContaining({ ids: [] }),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('should execute in the action context timezone', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await collection
+        .action('sendEmail', {
+          recordIds: ['1'],
+          timezone: 'America/New_York',
+        })
+        .execute();
+
+      expect(httpRequester.query).toHaveBeenLastCalledWith(
+        expect.objectContaining({ method: 'post', query: { timezone: 'America/New_York' } }),
+      );
+    });
+
+    it("should execute in the requester's timezone when the action context sets none", async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await collection.action('sendEmail', { recordIds: ['1'] }).execute();
+
+      expect(httpRequester.query.mock.calls.at(-1)[0]).not.toHaveProperty('query');
+    });
+
+    it('should pipe-encode a composite recordId when executing the action', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await collection.action('sendEmail', { recordId: [42, 'x'] }).execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({

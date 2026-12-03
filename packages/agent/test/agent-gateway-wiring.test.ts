@@ -28,7 +28,6 @@ let mockBffVersion = '';
 
 jest.mock('@forestadmin/agent-bff', () => ({
   __esModule: true,
-  IN_PROCESS_AGENT_URL: 'http://in-process.agent',
   parseConfig: () => ({}),
   buildBff: (options: unknown) => mockBuildBff(options),
   claimsBffPath: (...args: unknown[]) =>

@@ -1,6 +1,6 @@
 import type { PrimaryKeyField } from '../read-model/read-model';
 
-import { recordKey } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 
 import { mappingError } from '../http/bff-local-errors';
 
@@ -38,7 +38,8 @@ function comparableValue(record: Record<string, unknown>, key: PrimaryKeyField):
 
   const { name } = key;
   const declared = record[name];
-  const value = declared === undefined || declared === null ? record[recordKey(name)] : declared;
+  const value =
+    declared === undefined || declared === null ? record[schemaHelpers.recordKey(name)] : declared;
 
   if (typeof value === 'string') return value;
 

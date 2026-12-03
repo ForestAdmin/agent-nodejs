@@ -2,11 +2,10 @@ import type { McpWorkflowLookup } from '../http-client';
 import type { ToolContext } from '../tool-context';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { withActivityLog } from '@forestadmin/agent-client';
 import { NotFoundError } from '@forestadmin/forestadmin-client';
 import { z } from 'zod';
 
-import { activityLogConfigOf } from '../utils/agent-caller';
+import { activityLoggerOf } from '../utils/agent-caller';
 import getAuthContext from '../utils/auth-context';
 import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
@@ -198,8 +197,7 @@ export default function declareTriggerWorkflowTool(mcpServer: McpServer, ctx: To
       let result: Awaited<ReturnType<typeof forestServerClient.triggerMcpWorkflow>>;
 
       try {
-        result = await withActivityLog(
-          activityLogConfigOf(extra, ctx),
+        result = await activityLoggerOf(extra, ctx).run(
           {
             action: 'triggerWorkflow',
             collectionName: workflow.collectionName,
