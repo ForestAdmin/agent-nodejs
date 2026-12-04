@@ -1747,7 +1747,7 @@ describe('ReadRecordStepExecutor', () => {
           errorKind: 'empty-source',
           errorSourceStepIndex: 1,
           error:
-            '"Load UBOs" loaded no UBOs, so the Sub-workflow that runs once for each has none to run for.',
+            '"Load UBOs" loaded no UBOs, so the Sub-workflow has none to run for.',
         });
       });
 
