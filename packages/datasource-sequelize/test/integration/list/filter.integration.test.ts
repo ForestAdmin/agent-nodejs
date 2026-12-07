@@ -580,6 +580,165 @@ describe('Filter tests on collection', () => {
           });
         });
       });
+
+      describe('On array fields reached through a relation', () => {
+        let collection: SequelizeCollection;
+
+        const listOwnerNames = async (conditionTree: ConditionTreeLeaf) => {
+          const records = await collection.list(
+            caller,
+            new PaginatedFilter({ conditionTree }),
+            new Projection('name', 'Team:id'),
+          );
+
+          return records.map(record => record.name).sort();
+        };
+
+        beforeAll(async () => {
+          const team = sequelize.define('Team', {
+            badges: {
+              type: DataTypes.ARRAY(DataTypes.ENUM('alpha', 'beta', 'gamma')),
+              field: 'badge_list',
+              allowNull: true,
+            },
+            labels: {
+              type: DataTypes.ARRAY(DataTypes.STRING),
+              allowNull: true,
+            },
+          });
+
+          const owner = sequelize.define('Owner', {
+            name: {
+              type: DataTypes.STRING,
+              allowNull: false,
+            },
+          });
+
+          owner.belongsTo(team, { foreignKey: 'teamId' });
+
+          await sequelize.sync({ force: true });
+
+          await sequelize.models.Team.bulkCreate([
+            { id: 1, badges: ['alpha', 'beta'], labels: ['red', 'blue'] },
+            { id: 2, badges: ['beta', 'gamma'], labels: ["o'clock", 'blue'] },
+            { id: 3, badges: ['gamma'], labels: ['green'] },
+            { id: 4, badges: null, labels: null },
+          ]);
+
+          await sequelize.models.Owner.bulkCreate([
+            { name: 'owner-1', teamId: 1 },
+            { name: 'owner-2', teamId: 2 },
+            { name: 'owner-3', teamId: 3 },
+            { name: 'owner-4', teamId: 4 },
+            { name: 'owner-5', teamId: null },
+          ]);
+
+          const datasource = await createSequelizeDataSource(sequelize)(jest.fn(), jest.fn());
+          collection = datasource.getCollection('Owner') as SequelizeCollection;
+        }, 30_000);
+
+        it('should link each owner to its team', async () => {
+          const records = await collection.list(
+            caller,
+            new PaginatedFilter({}),
+            new Projection('name', 'Team:id'),
+          );
+
+          expect(records.map(record => [record.name, record.Team?.id ?? null]).sort()).toEqual([
+            ['owner-1', 1],
+            ['owner-2', 2],
+            ['owner-3', 3],
+            ['owner-4', 4],
+            ['owner-5', null],
+          ]);
+        });
+
+        describe('with an array of enums', () => {
+          describe('IncludesAll', () => {
+            it('should return owners whose team has all the searched values', async () => {
+              await expect(
+                listOwnerNames(
+                  new ConditionTreeLeaf('Team:badges', 'IncludesAll', ['alpha', 'beta']),
+                ),
+              ).resolves.toEqual(['owner-1']);
+            });
+
+            it('should work with a single value', async () => {
+              await expect(
+                listOwnerNames(new ConditionTreeLeaf('Team:badges', 'IncludesAll', 'gamma')),
+              ).resolves.toEqual(['owner-2', 'owner-3']);
+            });
+          });
+
+          describe('IncludesNone', () => {
+            it('should return owners whose team has none of the searched values', async () => {
+              await expect(
+                listOwnerNames(new ConditionTreeLeaf('Team:badges', 'IncludesNone', ['alpha'])),
+              ).resolves.toEqual(['owner-2', 'owner-3', 'owner-4', 'owner-5']);
+            });
+          });
+
+          describe('Equal', () => {
+            it('should return owners whose team has exactly the searched array', async () => {
+              await expect(
+                listOwnerNames(new ConditionTreeLeaf('Team:badges', 'Equal', ['beta', 'gamma'])),
+              ).resolves.toEqual(['owner-2']);
+            });
+          });
+
+          describe('NotEqual', () => {
+            it('should return owners whose team has another array or none', async () => {
+              await expect(
+                listOwnerNames(new ConditionTreeLeaf('Team:badges', 'NotEqual', ['beta', 'gamma'])),
+              ).resolves.toEqual(['owner-1', 'owner-3', 'owner-4', 'owner-5']);
+            });
+          });
+        });
+
+        describe('with an array of strings', () => {
+          describe('IncludesAll', () => {
+            it('should return owners whose team has all the searched values', async () => {
+              await expect(
+                listOwnerNames(
+                  new ConditionTreeLeaf('Team:labels', 'IncludesAll', ["o'clock", 'blue']),
+                ),
+              ).resolves.toEqual(['owner-2']);
+            });
+
+            it('should work with a single value', async () => {
+              await expect(
+                listOwnerNames(new ConditionTreeLeaf('Team:labels', 'IncludesAll', 'blue')),
+              ).resolves.toEqual(['owner-1', 'owner-2']);
+            });
+          });
+
+          describe('IncludesNone', () => {
+            it('should return owners whose team has none of the searched values', async () => {
+              await expect(
+                listOwnerNames(new ConditionTreeLeaf('Team:labels', 'IncludesNone', ['blue'])),
+              ).resolves.toEqual(['owner-3', 'owner-4', 'owner-5']);
+            });
+          });
+
+          describe('Equal', () => {
+            it('should return owners whose team has exactly the searched array', async () => {
+              await expect(
+                listOwnerNames(new ConditionTreeLeaf('Team:labels', 'Equal', ['red', 'blue'])),
+              ).resolves.toEqual(['owner-1']);
+            });
+          });
+
+          describe('NotEqual', () => {
+            it('should return owners whose team has another array or none', async () => {
+              await expect(
+                listOwnerNames(
+                  new ConditionTreeLeaf('Team:labels', 'NotEqual', ["o'clock", 'blue']),
+                ),
+              ).resolves.toEqual(['owner-1', 'owner-3', 'owner-4', 'owner-5']);
+            });
+          });
+        });
+      });
     }
   });
 });

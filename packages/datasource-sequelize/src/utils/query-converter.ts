@@ -7,7 +7,10 @@ import type {
 import type {
   Dialect,
   IncludeOptions,
+  Model,
+  ModelAttributeColumnOptions,
   ModelDefined,
+  ModelStatic,
   OrderItem,
   Sequelize,
   WhereOptions,
@@ -18,7 +21,7 @@ import {
   ConditionTreeLeaf,
   Projection,
 } from '@forestadmin/datasource-toolkit';
-import { Op } from 'sequelize';
+import { DataTypes, Op } from 'sequelize';
 
 import unAmbigousField from './un-ambigous';
 
@@ -72,12 +75,17 @@ export default class QueryConverter {
 
       // Equality
       case operator === 'Equal':
-        return { [colName]: { [value !== null ? Op.eq : Op.is]: value } };
+        return {
+          [colName]: { [value !== null ? Op.eq : Op.is]: this.castRelatedArray(field, value) },
+        };
       case operator === 'NotEqual':
         return value === null
           ? { [colName]: { [Op.ne]: value } }
           : {
-              [Op.or]: [{ [colName]: { [Op.ne]: value } }, { [colName]: { [Op.is]: null } }],
+              [Op.or]: [
+                { [colName]: { [Op.ne]: this.castRelatedArray(field, value) } },
+                { [colName]: { [Op.is]: null } },
+              ],
             };
       case operator === 'In':
         return this.makeInWhereClause(colName, field, value);
@@ -118,7 +126,11 @@ export default class QueryConverter {
 
       // Arrays
       case operator === 'IncludesAll' && this.dialect === 'postgres':
-        return { [colName]: { [Op.contains]: Array.isArray(value) ? value : [value] } };
+        return {
+          [colName]: {
+            [Op.contains]: this.castRelatedArray(field, Array.isArray(value) ? value : [value]),
+          },
+        };
       case operator === 'IncludesNone' && this.dialect === 'postgres':
         return {
           [Op.or]: [
@@ -126,7 +138,7 @@ export default class QueryConverter {
             {
               [Op.and]: (Array.isArray(value) ? value : [value]).map(oneValue => ({
                 [Op.not]: {
-                  [colName]: { [Op.contains]: [oneValue] },
+                  [colName]: { [Op.contains]: this.castRelatedArray(field, [oneValue]) },
                 },
               })),
             },
@@ -136,6 +148,31 @@ export default class QueryConverter {
       default:
         throw new Error(`Unsupported operator: "${operator}".`);
     }
+  }
+
+  // Sequelize only casts array values to the column type when it resolves the attribute, which it
+  // cannot do for `$association.column$` keys, so Postgres would compare against a text[].
+  private castRelatedArray(field: string, value: unknown): unknown {
+    const path = field.split('.');
+    const columnName = path.pop();
+
+    if (path.length === 0 || !Array.isArray(value)) return value;
+
+    const target = path.reduce<ModelStatic<Model> | undefined>(
+      (model, association) => model?.associations[association]?.target,
+      this.model as unknown as ModelStatic<Model>,
+    );
+    const attribute = target
+      ? Object.values(target.getAttributes()).find(({ field: name }) => name === columnName)
+      : undefined;
+
+    if (!(attribute?.type instanceof DataTypes.ARRAY)) return value;
+
+    const queryGenerator = this.model.sequelize.getQueryInterface().queryGenerator as {
+      escape(value: unknown, field: ModelAttributeColumnOptions): string;
+    };
+
+    return this.model.sequelize.literal(queryGenerator.escape(value, attribute));
   }
 
   private makeInWhereClause(colName: string, field: string, value: unknown): WhereOptions {
