@@ -21,6 +21,7 @@ describe('createActivityLogger', () => {
       serverToken,
       renderingId: 42,
       source: ActivityLogSource.MCP,
+      logger: jest.fn(),
     });
   }
 

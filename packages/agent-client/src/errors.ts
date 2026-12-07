@@ -42,6 +42,7 @@ export function errorDetailOf(body: unknown): string | undefined {
 }
 
 export abstract class AgentCallError extends Error {
+  /** What went wrong, never whether to retry: an execute that may have run keeps its cause's kind. */
   abstract readonly kind: AgentFailureKind;
 
   get retryable(): boolean {

@@ -8,6 +8,7 @@ export default function activityLogContext(): ActivityLogger {
     serverToken: 'forest-token',
     renderingId: 1,
     source: ActivityLogSource.WorkflowExecutor,
+    logger: jest.fn(),
     collectionIdOf: async collectionName => `${collectionName}-id`,
   });
 }

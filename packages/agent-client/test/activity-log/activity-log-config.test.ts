@@ -22,6 +22,7 @@ function clientWith(
       serverUrl: SERVER_URL,
       serverToken: async () => 'resolved-token',
       renderingId: 42,
+      logger: jest.fn(),
       ...options,
     }),
   });

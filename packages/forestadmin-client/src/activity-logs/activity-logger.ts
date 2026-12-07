@@ -12,13 +12,29 @@ import ActivityLogsService from '.';
 import processDrainer from './activity-log-drainer';
 import createPendingActivityLog from './create-pending-activity-log';
 import markActivityLog from './mark-activity-log';
-import { describeCause, silentLogger } from './shared';
+import { describeCause } from './shared';
 import ForestHttpApi from '../permissions/forest-http-api';
 
 export const APPLICATION_SOURCE_HEADER = 'Forest-Application-Source';
 
 export async function resolveServerToken(token: ForestServerToken): Promise<string> {
   return typeof token === 'function' ? token() : token;
+}
+
+function statusOf<S>(context: ActivityLogContext, mapper: () => S | undefined, fallback: S): S {
+  try {
+    return mapper() ?? fallback;
+  } catch (error) {
+    context.logger(
+      'Error',
+      'The activity log outcome could not be read, its default status is used',
+      {
+        cause: describeCause(error),
+      },
+    );
+
+    return fallback;
+  }
 }
 
 async function runAudited<T>(
@@ -33,11 +49,21 @@ async function runAudited<T>(
     if (onLogged) await onLogged();
     const result = await operation();
 
-    if (pending) markActivityLog(context, pending, outcome?.ofResult?.(result) ?? 'completed');
+    if (pending) {
+      markActivityLog(
+        context,
+        pending,
+        statusOf(context, () => outcome?.ofResult?.(result), 'completed'),
+      );
+    }
 
     return result;
   } catch (error) {
-    const status: ActivityLogStatus | 'pending' = outcome?.ofError?.(error) ?? 'failed';
+    const status = statusOf<ActivityLogStatus | 'pending'>(
+      context,
+      () => outcome?.ofError?.(error),
+      'failed',
+    );
 
     if (pending && status !== 'pending') markActivityLog(context, pending, status);
 
@@ -70,11 +96,10 @@ export function recordActivityLog(context: ActivityLogContext, entry: ActivityLo
     }, describeOperation(entry))
     .catch(error => {
       // The operation already ran: only its audit entry is lost, so the caller is not failed.
-      (context.logger ?? silentLogger)(
-        'Error',
-        `The '${entry.action}' activity log could not be written`,
-        { collectionName: entry.collectionName, cause: describeCause(error) },
-      );
+      context.logger('Error', `The '${entry.action}' activity log could not be written`, {
+        collectionName: entry.collectionName,
+        cause: describeCause(error),
+      });
     });
 }
 

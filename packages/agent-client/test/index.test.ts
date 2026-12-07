@@ -109,6 +109,7 @@ describe('createRemoteAgentClient', () => {
         serverToken: 'server-token',
         renderingId: 42,
         source: ActivityLogSource.BFF,
+        logger: jest.fn(),
       }),
     });
 

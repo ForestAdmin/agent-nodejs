@@ -80,6 +80,7 @@ describe('createAgentActionClient', () => {
       serverToken: 'st',
       renderingId: 1,
       source: ActivityLogSource.BFF,
+      logger: jest.fn(),
     });
 
     createAgentActionClient({

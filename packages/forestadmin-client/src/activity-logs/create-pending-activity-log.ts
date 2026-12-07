@@ -13,7 +13,7 @@ import type {
 } from '../types';
 
 import ActivityLogBlockedError from './activity-log-blocked-error';
-import { describeCause, silentLogger, wait } from './shared';
+import { describeCause, wait } from './shared';
 import { HttpError } from '../utils/errors';
 
 const ACTION_TYPES: Record<ActivityLogAction, ActivityLogType> = {
@@ -77,7 +77,7 @@ async function createWithRetry(
       throw error;
     }
 
-    (context.logger ?? silentLogger)('Warn', 'Activity log creation failed, retrying it', {
+    context.logger('Warn', 'Activity log creation failed, retrying it', {
       attempt: attempt + 1,
       httpStatus: status,
       cause: describeCause(error),
@@ -127,7 +127,7 @@ export default async function createPendingActivityLog(
 ): Promise<PendingActivityLog | null> {
   const { action } = entry;
   const isWrite = ACTION_TYPES[action] === 'write';
-  const logger = context.logger ?? silentLogger;
+  const { logger } = context;
   const located: Record<string, unknown> = entry.collectionName
     ? { collectionName: entry.collectionName }
     : {};

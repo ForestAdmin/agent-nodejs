@@ -59,6 +59,7 @@ function activityLoggerOf(
     serverToken: 'server-token',
     renderingId: 1,
     source: ActivityLogSource.MCP,
+    logger: jest.fn(),
     ...options,
   });
 }

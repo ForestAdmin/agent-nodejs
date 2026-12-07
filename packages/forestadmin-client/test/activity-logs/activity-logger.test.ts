@@ -204,6 +204,52 @@ describe('runWithActivityLog', () => {
       expect(statusesOf(service)).toEqual(['canceled']);
     });
 
+    it('should keep the result and mark the entry completed when its outcome throws', async () => {
+      const service = fakeService();
+      const logger = jest.fn();
+
+      await expect(
+        runWithActivityLog(contextOf(service, { logger }), WRITE, async () => 'done', {
+          outcome: {
+            ofResult: () => {
+              throw new Error('mapper bug');
+            },
+          },
+        }),
+      ).resolves.toBe('done');
+      await drainActivityLogs();
+
+      expect(statusesOf(service)).toEqual(['completed']);
+      expect(logger).toHaveBeenCalledWith('Error', expect.any(String), {
+        cause: 'Error: mapper bug',
+      });
+    });
+
+    it('should rethrow the operation error and mark the entry failed when its outcome throws', async () => {
+      const service = fakeService();
+      const refusal = new Error('refused');
+
+      await expect(
+        runWithActivityLog(
+          contextOf(service),
+          WRITE,
+          async () => {
+            throw refusal;
+          },
+          {
+            outcome: {
+              ofError: () => {
+                throw new Error('mapper bug');
+              },
+            },
+          },
+        ),
+      ).rejects.toBe(refusal);
+      await drainActivityLogs();
+
+      expect(statusesOf(service)).toEqual(['failed']);
+    });
+
     it('should leave the entry pending when the outcome says the operation may have run', async () => {
       const service = fakeService();
       const noAnswer = new Error('no answer');

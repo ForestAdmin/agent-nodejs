@@ -83,6 +83,7 @@ describe('AgentClientAgentPort on an action that needs an approval', () => {
           serverToken: FOREST_SERVER_TOKEN,
           renderingId: user.renderingId,
           source: ActivityLogSource.WorkflowExecutor,
+          logger: jest.fn(),
           workflow: WORKFLOW,
           collectionIdOf: async () => 'col-users',
         }),

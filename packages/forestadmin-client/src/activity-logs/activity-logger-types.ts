@@ -29,7 +29,7 @@ export type ActivityLogLogger = (
 
 export interface ActivityLoggerOptions extends ForestServerConnection {
   source: ActivityLogSource;
-  logger?: ActivityLogLogger;
+  logger: ActivityLogLogger;
   workflow?: ActivityLogWorkflow;
   collectionIdOf?: (collectionName: string) => Promise<string>;
   retryCreation?: boolean;
