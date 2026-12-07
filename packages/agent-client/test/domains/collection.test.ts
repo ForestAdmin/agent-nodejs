@@ -3,6 +3,7 @@ import type HttpRequester from '../../src/http-requester';
 
 import FieldFormStates from '../../src/action-fields/field-form-states';
 import Collection from '../../src/domains/collection';
+import agentSchemaOf from '../../src/schema/agent-schema';
 
 jest.mock('../../src/action-fields/field-form-states');
 
@@ -371,6 +372,91 @@ describe('Collection', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
+      );
+    });
+
+    describe('with the schema of the agent', () => {
+      const schema = agentSchemaOf([
+        {
+          name: 'users',
+          fields: [
+            { field: 'articles', reference: 'posts.id' },
+            {
+              field: 'subject',
+              reference: null,
+              polymorphicReferencedModels: ['posts', 'comments'],
+            },
+          ],
+          actions: [],
+        },
+      ]);
+
+      it('should project a relation list on the target the schema gives', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1)
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
+        );
+      });
+
+      it('should prefer the listed collection given as a plain third argument', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1, 'drafts')
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[drafts]': 'title' } }),
+        );
+      });
+
+      it('should project a polymorphic relation on its name', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('subject', 1)
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[subject]': 'title' } }),
+        );
+      });
+
+      it('should prefer the listed collection the caller gives', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1, { listedCollection: 'drafts' })
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[drafts]': 'title' } }),
+        );
+      });
+    });
+
+    it('should take the listed collection as a plain third argument', async () => {
+      httpRequester.query.mockResolvedValue([]);
+
+      await collection.relation('articles', 1, 'posts').list({ fields: ['title'] });
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
+      );
+    });
+
+    it('should project on the relation name when nothing names its target', async () => {
+      httpRequester.query.mockResolvedValue([]);
+
+      await collection.relation('articles', 1).list({ fields: ['title'] });
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { 'fields[articles]': 'title' } }),
       );
     });
 

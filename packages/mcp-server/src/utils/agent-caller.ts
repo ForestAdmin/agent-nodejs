@@ -80,8 +80,12 @@ function createClient(options: BuildClientOptions) {
   };
 }
 
-export default function buildClient(request: McpRequest, ctx: ClientToolContext) {
-  return createClient({ request, ctx });
+export default function buildClient(
+  request: McpRequest,
+  ctx: ClientToolContext,
+  schema?: ForestSchema,
+) {
+  return createClient({ request, ctx, schema });
 }
 
 /**

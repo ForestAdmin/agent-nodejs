@@ -2,10 +2,10 @@ import type { ListArgument } from './list';
 import type { ForestServerClient } from '../http-client';
 import type { Logger } from '../server';
 import type { ToolContext } from '../tool-context';
+import type { ForestSchema } from '../utils/schema-fetcher';
 import type { SelectOptions } from '@forestadmin/agent-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { schemaHelpers } from '@forestadmin/agent-client';
 import { z } from 'zod';
 
 import { createListArgumentShape } from './list';
@@ -72,18 +72,13 @@ function createErrorEnhancer(
   };
 }
 
-async function readListedCollectionName(
+async function readSchema(
   forestServerClient: ForestServerClient,
   options: HasManyArgument,
   logger: Logger,
-): Promise<string | undefined> {
+): Promise<ForestSchema | undefined> {
   try {
-    const target = schemaHelpers
-      .agentSchemaOf((await fetchForestSchema(forestServerClient)).collections)
-      .collection(options.collectionName)
-      .relation(options.relationName);
-
-    return target && 'target' in target ? target.target : undefined;
+    return await fetchForestSchema(forestServerClient);
   } catch (schemaError) {
     logger(
       'Warn',
@@ -109,19 +104,16 @@ export default function declareListRelatedTool(mcpServer: McpServer, ctx: ToolCo
       inputSchema: listArgumentShape,
     },
     async (options: HasManyArgument, extra) => {
-      const { rpcClient } = buildClient(extra, ctx);
+      const { rpcClient } = buildClient(
+        extra,
+        ctx,
+        await readSchema(forestServerClient, options, logger),
+      );
 
       try {
-        const listedCollectionName = await readListedCollectionName(
-          forestServerClient,
-          options,
-          logger,
-        );
         const relation = rpcClient
           .collection(options.collectionName)
-          .relation(options.relationName, options.parentRecordId, {
-            listedCollection: listedCollectionName,
-          });
+          .relation(options.relationName, options.parentRecordId);
 
         const response = options.enableCount
           ? await relation.listAndCount(options as SelectOptions)

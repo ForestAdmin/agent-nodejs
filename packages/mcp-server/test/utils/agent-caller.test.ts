@@ -260,6 +260,22 @@ describe('buildClient', () => {
     });
   });
 
+  it('should give the client the collections of the schema it is handed', () => {
+    const schema = { collections: [{ name: 'users', fields: [], actions: [] }] };
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: { ...caller, environmentApiEndpoint: 'http://localhost:3310' },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    buildClient(request, toolContext(), schema as never);
+
+    expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
+      expect.objectContaining({ schema: schema.collections }),
+    );
+  });
+
   it('reaches the url when no agentDispatcher is provided', () => {
     mockCreateRemoteAgentClient.mockClear();
     const request = {

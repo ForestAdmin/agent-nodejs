@@ -9,6 +9,7 @@ import type { RelationOptions } from './relation';
 import type { ActivityLogCallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type HttpRequester from '../http-requester';
+import type { AgentSchema } from '../schema/agent-schema';
 import type {
   ActivityLogStatus,
   ActivityLogger,
@@ -75,11 +76,13 @@ export default class Collection extends CollectionChart {
   protected readonly createApprovalRequest?: CreateApprovalRequest;
   protected readonly activityLogger?: ActivityLogger;
   protected readonly actionTimeoutMs: number;
+  protected readonly schema?: AgentSchema;
 
   constructor({
     name,
     httpRequester,
     actionEndpoints,
+    schema,
     createApprovalRequest,
     activityLogger,
     actionTimeoutMs = DEFAULT_ACTION_TIMEOUT_MS,
@@ -87,6 +90,7 @@ export default class Collection extends CollectionChart {
     name: string;
     httpRequester: HttpRequester;
     actionEndpoints?: ActionEndpointsByCollection;
+    schema?: AgentSchema;
     createApprovalRequest?: CreateApprovalRequest;
     activityLogger?: ActivityLogger;
     actionTimeoutMs?: number;
@@ -98,6 +102,7 @@ export default class Collection extends CollectionChart {
     this.createApprovalRequest = createApprovalRequest;
     this.activityLogger = activityLogger;
     this.actionTimeoutMs = actionTimeoutMs;
+    this.schema = schema;
   }
 
   action(actionName: string, actionContext?: BaseActionContext): ActionHandle {
@@ -223,15 +228,25 @@ export default class Collection extends CollectionChart {
     return new Segment(undefined, this.name, this.httpRequester, options);
   }
 
-  relation(name: string, parentId: RecordId, options?: RelationOptions): Relation {
+  relation(name: string, parentId: RecordId, options?: string | RelationOptions): Relation {
+    const { listedCollection, ...relationOptions } =
+      typeof options === 'string' ? { listedCollection: options } : options ?? {};
+
     return new Relation({
-      ...options,
+      ...relationOptions,
+      listedCollection: listedCollection ?? this.relationTargetOf(name),
       name,
       collectionName: this.name,
       parentId,
       httpRequester: this.httpRequester,
       activityLogger: this.activityLogger,
     });
+  }
+
+  private relationTargetOf(name: string): string | undefined {
+    const target = this.schema?.collection(this.name).relation(name);
+
+    return target && target.polymorphic === false ? target.target : undefined;
   }
 
   async search<Data = unknown>(content: string): Promise<Data[]> {

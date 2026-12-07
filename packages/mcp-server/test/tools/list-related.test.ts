@@ -219,6 +219,7 @@ describe('declareListRelatedTool', () => {
       expect(mockBuildClient).toHaveBeenCalledWith(
         mockExtra,
         expect.objectContaining({ forestServerClient: mockForestServerClient, logger: mockLogger }),
+        { collections: [] },
       );
     });
 
@@ -253,10 +254,10 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('orders', 42, { listedCollection: undefined });
+      expect(mockRelation).toHaveBeenCalledWith('orders', 42);
     });
 
-    it('lists the relation on the collection its schema field references', async () => {
+    it('hands the client the schema, so the relation is listed on the collection it references', async () => {
       const mockList = jest.fn().mockResolvedValue([]);
       const mockRelation = jest.fn().mockReturnValue({ list: mockList });
       mockBuildClient.mockReturnValue({
@@ -272,13 +273,15 @@ describe('declareListRelatedTool', () => {
           },
         ],
       } as unknown as Awaited<ReturnType<typeof schemaFetcher.fetchForestSchema>>);
+      const schema = await mockFetchForestSchema(mockForestServerClient);
 
       await registeredToolHandler(
         { collectionName: 'employees', relationName: 'reports', parentRecordId: 42 },
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('reports', 42, { listedCollection: 'employees' });
+      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra, expect.anything(), schema);
+      expect(mockRelation).toHaveBeenCalledWith('reports', 42);
     });
 
     it('lists the relation under its own name when the schema cannot be fetched', async () => {
@@ -295,7 +298,12 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('reports', 42, { listedCollection: undefined });
+      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra, expect.anything(), undefined);
+      expect(mockLogger).toHaveBeenCalledWith(
+        'Warn',
+        'Listing relation "reports" without its target collection: Error: Forest server unreachable',
+      );
+      expect(mockRelation).toHaveBeenCalledWith('reports', 42);
       expect(result).toEqual({
         content: [{ type: 'text', text: JSON.stringify({ records: [{ id: 1 }] }) }],
       });
@@ -315,9 +323,7 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockRelation).toHaveBeenCalledWith('orders', 'uuid-123', {
-        listedCollection: undefined,
-      });
+      expect(mockRelation).toHaveBeenCalledWith('orders', 'uuid-123');
     });
 
     it('should return results as JSON text content with records wrapper', async () => {

@@ -103,6 +103,7 @@ export default class RemoteAgentClient<
       name,
       httpRequester: this.httpRequester,
       actionEndpoints: this.actionEndpoints,
+      schema: this.schema,
       createApprovalRequest: this.createApprovalRequest,
       activityLogger: this.activityLogger,
       actionTimeoutMs: this.actionTimeoutMs,
