@@ -14,6 +14,7 @@ import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 import activityLogContext from './activity-log-context';
 import {
   ActionFormValidationError,
+  ActionMayHaveRunError,
   ActionRequiresApprovalError,
   AgentPortError,
   RunStorePortError,
@@ -2637,6 +2638,27 @@ describe('TriggerRecordActionStepExecutor', () => {
       ).execute();
 
       expect(result.stepOutcome.status).toBe('error');
+    });
+
+    it('ends in error without pausing when the execute got no answer and may have run', async () => {
+      const agentPort = makeMockAgentPort();
+      mockFillThenComplete(agentPort);
+      (agentPort.executeAction as jest.Mock).mockImplementation(
+        rejectingAfterTheHook(
+          new ActionMayHaveRunError('send-welcome-email', { message: 'It may have run.' }),
+        ),
+      );
+      const runStore = makeMockRunStore();
+
+      const result = await new TriggerRecordActionStepExecutor(
+        fullAiContext(agentPort, runStore),
+      ).execute();
+
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({ status: 'error', error: 'It may have run.' }),
+      );
+      const [, lastSave] = (runStore.saveStepExecution as jest.Mock).mock.calls.at(-1);
+      expect(lastSave).not.toHaveProperty('pendingData');
     });
   });
 

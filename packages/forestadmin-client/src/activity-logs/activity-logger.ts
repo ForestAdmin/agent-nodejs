@@ -75,6 +75,7 @@ export function recordActivityLog(context: ActivityLogContext, entry: ActivityLo
       if (pending) markActivityLog(context, pending, 'completed');
     }, describeOperation(entry))
     .catch(error => {
+      // The operation already ran: only its audit entry is lost, so the caller is not failed.
       (context.logger ?? silentLogger)(
         'Error',
         `The '${entry.action}' activity log could not be written`,
