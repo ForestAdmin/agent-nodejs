@@ -53,9 +53,9 @@ export default class InProcessHttpRequester extends HttpRequester {
   constructor(
     token: AgentToken,
     private readonly dispatcher: AgentDispatcher,
-    private readonly inProcessOptions: { timezone?: string; defaultTimeoutMs?: number } = {},
+    options: { timezone?: string; defaultTimeoutMs?: number } = {},
   ) {
-    super(token, { url: IN_PROCESS_AGENT_URL, timezone: inProcessOptions.timezone });
+    super(token, { ...options, url: IN_PROCESS_AGENT_URL });
   }
 
   override async stream(): Promise<void> {
@@ -71,7 +71,7 @@ export default class InProcessHttpRequester extends HttpRequester {
     contentType,
     skipDeserialization,
   }: Parameters<HttpRequester['query']>[0]): Promise<Data> {
-    const target = InProcessHttpRequester.toDispatchTarget(path);
+    const target = new URL(this.buildUrl(path));
 
     const {
       status,
@@ -79,15 +79,15 @@ export default class InProcessHttpRequester extends HttpRequester {
       text,
     } = await this.dispatch({
       method,
-      path: target.path,
+      path: target.pathname,
       headers: {
         Authorization: `Bearer ${this.bearerToken}`,
         'Content-Type': contentType ?? 'application/json',
         Accept: contentType ?? 'application/json',
       },
-      query: { timezone: this.timezone, ...target.query, ...query },
+      query: { timezone: this.timezone, ...Object.fromEntries(target.searchParams), ...query },
       payload: body,
-      timeoutMs: maxTimeAllowed ?? this.inProcessOptions.defaultTimeoutMs,
+      timeoutMs: maxTimeAllowed ?? this.options.defaultTimeoutMs,
     });
 
     if (status >= 400) throw this.buildError(status, responseBody, text);
@@ -111,23 +111,5 @@ export default class InProcessHttpRequester extends HttpRequester {
 
       throw this.buildError(500, { errors: [{ detail }] });
     }
-  }
-
-  /**
-   * Callers hand over raw segments — a record id, a collection name — because `buildUrl` escapes the
-   * whole path on the HTTP side, so the escaping has to happen here too. Escaping alone is not
-   * enough: `escapeUrlSlug` prefixes `+?*` with a backslash, which the WHATWG parser `buildUrl`
-   * feeds reads as a path separator, and that parse also resolves `..` and splits a trailing query
-   * off. Running it here is what keeps a given id addressing the same record over both transports —
-   * both remain wrong for those three characters — TODO(PRD-1124), to fix on both at once.
-   */
-  private static toDispatchTarget(path: string): {
-    path: string;
-    query: Record<string, string>;
-  } {
-    const normalized = path.startsWith('/') ? path : `/${path}`;
-    const url = new URL(`${IN_PROCESS_AGENT_URL}${HttpRequester.escapeUrlSlug(normalized)}`);
-
-    return { path: url.pathname, query: Object.fromEntries(url.searchParams) };
   }
 }

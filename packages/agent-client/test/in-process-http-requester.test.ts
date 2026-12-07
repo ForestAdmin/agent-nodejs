@@ -84,7 +84,7 @@ describe('InProcessHttpRequester', () => {
   describe('when a path segment carries a character the HTTP path rewrites', () => {
     it.each([
       ['a space', '/forest/orders/A B'],
-      ['a plus, which escapeUrlSlug turns into a path separator', '/forest/orders/A+c'],
+      ['a plus', '/forest/orders/A+c'],
       ['a star', '/forest/orders/a*b'],
       ['a question mark, which splits a query off', '/forest/orders/q?x'],
       ['a traversal the URL parser resolves', '/forest/users/../admin'],
@@ -99,6 +99,21 @@ describe('InProcessHttpRequester', () => {
       expect(dispatched.path).toBe(overHttp.path);
       expect(entriesOf(new URLSearchParams(dispatched.query))).toEqual(entriesOf(overHttp.query));
     });
+  });
+
+  it.each([
+    ['a plus', 'john+doe@x.com'],
+    ['a star', 'a*b'],
+  ])('should keep %s in a record id on both transports', async (_label, id) => {
+    const path = `/forest/users/${id}`;
+    const dispatcher = dispatcherReturning({ status: 200, body: {} });
+    const requester = new InProcessHttpRequester('tok', dispatcher);
+    const overHttp = await httpTarget(path);
+
+    await requester.query({ method: 'get', path });
+
+    expect(overHttp.path).toBe(path);
+    expect(dispatcher.request.mock.calls[0][0].path).toBe(path);
   });
 
   it('should prefix a relative path with a slash, as buildUrl does', async () => {

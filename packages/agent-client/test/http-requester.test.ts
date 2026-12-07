@@ -28,10 +28,9 @@ describe('HttpRequester', () => {
   });
 
   describe('escapeUrlSlug', () => {
-    it('should escape special characters in URL', () => {
-      expect(HttpRequester.escapeUrlSlug('/path+with+plus')).toBe('/path\\+with\\+plus');
-      expect(HttpRequester.escapeUrlSlug('/path?with?question')).toBe('/path\\?with\\?question');
-      expect(HttpRequester.escapeUrlSlug('/path*with*asterisk')).toBe('/path\\*with\\*asterisk');
+    it('should keep a plus or a star as the agent route reads it', () => {
+      expect(HttpRequester.escapeUrlSlug('/path+with+plus')).toBe('/path+with+plus');
+      expect(HttpRequester.escapeUrlSlug('/path*with*asterisk')).toBe('/path*with*asterisk');
     });
 
     it('should encode URI components', () => {

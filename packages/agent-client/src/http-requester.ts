@@ -63,7 +63,7 @@ export default class HttpRequester {
 
   constructor(
     private readonly token: AgentToken,
-    private readonly options: {
+    protected readonly options: {
       prefix?: string;
       url: string;
       timezone?: string;
@@ -175,14 +175,14 @@ export default class HttpRequester {
   }
 
   static escapeUrlSlug(name: string): string {
-    return encodeURI(name).replace(/([+?*])/g, '\\$1');
+    return encodeURI(name);
   }
 
   static is404Error(error: unknown): boolean {
     return error instanceof AgentHttpError && error.status === 404;
   }
 
-  private buildUrl(path: string): string {
+  protected buildUrl(path: string): string {
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
 
     return new URL(`${this.baseUrl}${HttpRequester.escapeUrlSlug(normalizedPath)}`).toString();
