@@ -274,7 +274,9 @@ export interface LoadRelatedRecordStepExecutionData
   executionResult?:
     | { relation: RelationRef; record: RecordRef }
     | { relation: RelationRef; records: RecordRef[] }
-    | { skipped: true };
+    // emptySourceStepIndex: set on one record's run of a load running once per record that loaded
+    // nothing for that record.
+    | { skipped: true; emptySourceStepIndex?: number };
 }
 
 // -- Guidance --

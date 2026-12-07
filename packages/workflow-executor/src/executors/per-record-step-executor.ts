@@ -252,10 +252,11 @@ export default class PerRecordStepExecutor implements IStepExecutor {
 
     const { sourceRecordRef } = row.iterations[index];
 
-    if (!this.reachesRecord(sourceRecordRef, executions)) {
+    const unreached = this.unreachedRecord(sourceRecordRef, executions);
+    if (unreached) {
       row.iterations[index] = {
         ...row.iterations[index],
-        executionResult: { skipped: true },
+        executionResult: unreached,
         finishedAt: new Date().toISOString(),
       };
       await this.persist(row);
@@ -334,19 +335,26 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     return { status: 'error' };
   }
 
-  // A record whose per-record source found nothing for it is skipped by the steps after it.
-  private reachesRecord(sourceRecordRef: RecordRef, executions: StepExecutionData[]): boolean {
+  // A record whose per-record source found nothing for it is skipped by the steps after it: the
+  // skip it saves, naming the empty load when the source's record names one. Null runs the record.
+  private unreachedRecord(
+    sourceRecordRef: RecordRef,
+    executions: StepExecutionData[],
+  ): { skipped: true; emptySourceStepIndex?: number } | null {
     const { root, direct } = this.source;
-    if (direct === root) return true;
+    if (direct === root) return null;
 
     const execution = findStepExecution(direct, executions);
-    if (!isPerRecordExecution(execution)) return false;
+    if (!isPerRecordExecution(execution)) return { skipped: true };
 
     const result = execution.iterations.find(iteration =>
       isSameRecord(iteration.sourceRecordRef, sourceRecordRef),
-    )?.executionResult;
+    )?.executionResult as { record?: unknown; emptySourceStepIndex?: number } | undefined;
+    if (result && 'record' in result) return null;
 
-    return Boolean(result && 'record' in result);
+    return typeof result?.emptySourceStepIndex === 'number'
+      ? { skipped: true, emptySourceStepIndex: result.emptySourceStepIndex }
+      : { skipped: true };
   }
 
   // The step timeout applies to each record. The race does not abort the call it gives up on, so

@@ -834,7 +834,12 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       type: 'load-related-record',
       stepIndex: this.context.stepIndex,
       executionParams: { name: target.name, displayName: target.displayName },
-      executionResult: { skipped: true },
+      // One record's run of a load running once per record names itself as the empty load, so the
+      // run view can say so on that record and on the records the steps after it skip.
+      executionResult:
+        this.context.perRecordLabel !== undefined
+          ? { skipped: true, emptySourceStepIndex: this.context.stepIndex }
+          : { skipped: true },
       selectedRecordRef: target.selectedRecordRef,
     });
 

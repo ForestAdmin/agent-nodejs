@@ -5620,6 +5620,29 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
     },
   );
 
+  it('names itself as the empty load on one record of a load running once per record', async () => {
+    const runStore = makeMockRunStore();
+    const context = makeContext({
+      agentPort: makeMockAgentPort([]),
+      runStore,
+      perRecordLabel: 'Customers #1',
+      stepDefinition: makeStep({
+        executionType: StepExecutionMode.Manual,
+        preRecordedArgs: { relationName: 'order', ifNoRecords: 'skip' },
+      }),
+    });
+
+    await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+      type: 'load-related-record',
+      stepIndex: 0,
+      executionParams: { name: 'order', displayName: 'Order' },
+      executionResult: { skipped: true, emptySourceStepIndex: 0 },
+      selectedRecordRef: makeRecordRef(),
+    });
+  });
+
   it('still pauses on an empty load set to Stop, so the operator decides as today', async () => {
     const runStore = makeMockRunStore();
     const context = makeContext({

@@ -1115,6 +1115,35 @@ describe('a step running once per record', () => {
       expect(iterations?.[1]).not.toHaveProperty('selectedRecordRef');
     });
 
+    it('names the empty load on a record it skips, when the record was skipped for a load that found nothing', async () => {
+      const emptyForUbo2 = {
+        ...addressRow,
+        iterations: (addressRow as { iterations: object[] }).iterations.map((iteration, i) =>
+          i === 1
+            ? { ...iteration, executionResult: { skipped: true, emptySourceStepIndex: 2 } }
+            : iteration,
+        ),
+      } as unknown as StepExecutionData;
+      const { run, row } = await setup({
+        stepDefinition: {
+          type: StepType.ReadRecord,
+          executionType: StepExecutionMode.FullyAutomated,
+          preRecordedArgs: { selectedRecordStepId: 'load-address', fieldNames: ['city'] },
+        },
+        stored: [loadedUbos(), emptyForUbo2],
+        previousSteps: [LOAD_UBOS, LOAD_ADDRESS],
+      });
+
+      await run();
+
+      const { iterations } = await row();
+      expect(iterations?.[1].executionResult).toStrictEqual({
+        skipped: true,
+        emptySourceStepIndex: 2,
+      });
+      expect(iterations?.[0].executionResult).not.toHaveProperty('skipped');
+    });
+
     it("shows each record's AI call only that record's earlier per-record results, and names the record", async () => {
       const readRow = {
         type: 'read-record',
