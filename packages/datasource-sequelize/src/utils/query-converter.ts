@@ -156,7 +156,7 @@ export default class QueryConverter {
     const path = field.split('.');
     const columnName = path.pop();
 
-    if (path.length === 0 || !Array.isArray(value)) return value;
+    if (this.dialect !== 'postgres' || path.length === 0 || !Array.isArray(value)) return value;
 
     const target = path.reduce<ModelStatic<Model> | undefined>(
       (model, association) => model?.associations[association]?.target,
@@ -166,7 +166,7 @@ export default class QueryConverter {
       ? Object.values(target.getAttributes()).find(({ field: name }) => name === columnName)
       : undefined;
 
-    if (!(attribute?.type instanceof DataTypes.ARRAY)) return value;
+    if ((attribute?.type as { key?: string })?.key !== DataTypes.ARRAY.key) return value;
 
     const queryGenerator = this.model.sequelize.getQueryInterface().queryGenerator as {
       escape(value: unknown, field: ModelAttributeColumnOptions): string;

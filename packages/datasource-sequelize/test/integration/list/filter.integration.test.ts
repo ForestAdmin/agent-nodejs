@@ -676,6 +676,14 @@ describe('Filter tests on collection', () => {
                 listOwnerNames(new ConditionTreeLeaf('Team:badges', 'IncludesNone', ['alpha'])),
               ).resolves.toEqual(['owner-2', 'owner-3', 'owner-4', 'owner-5']);
             });
+
+            it('should return owners whose team has none of several searched values', async () => {
+              await expect(
+                listOwnerNames(
+                  new ConditionTreeLeaf('Team:badges', 'IncludesNone', ['alpha', 'gamma']),
+                ),
+              ).resolves.toEqual(['owner-4', 'owner-5']);
+            });
           });
 
           describe('Equal', () => {
