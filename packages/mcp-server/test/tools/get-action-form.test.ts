@@ -1,7 +1,7 @@
 import type { ForestServerClient } from '../../src/http-client';
 import type { Logger } from '../../src/server';
 import type { RegisteredToolConfig } from '../helpers/registered-tool-config';
-import type { ActionForm } from '@forestadmin/agent-client';
+import type { Action } from '@forestadmin/agent-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
@@ -16,15 +16,11 @@ jest.mock('../../src/utils/agent-caller');
 
 function withDescribeForm<T extends object>(
   double: T,
-): T & { describeForm: ActionForm['describeForm'] } {
+): T & { describeForm: Action['describeForm'] } {
   return Object.assign(double, {
     describeForm: (overrides?: Record<string, unknown>) =>
       describeActionForm(double as never, overrides),
   });
-}
-
-function handleLoading(load: jest.Mock) {
-  return jest.fn((...args: unknown[]) => ({ load: () => load(...args) }));
 }
 
 const mockLogger: Logger = jest.fn();
@@ -231,7 +227,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -257,7 +253,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -280,7 +276,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -304,7 +300,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -331,7 +327,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -370,7 +366,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -410,7 +406,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -472,7 +468,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -525,7 +521,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -571,7 +567,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -622,7 +618,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -650,7 +646,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -695,7 +691,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -752,7 +748,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -800,7 +796,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -838,7 +834,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -876,7 +872,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -914,7 +910,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -952,7 +948,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -990,7 +986,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1042,7 +1038,7 @@ describe('declareGetActionFormTool', () => {
           getEnumField: mockGetEnumField,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1087,7 +1083,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -1124,7 +1120,7 @@ describe('declareGetActionFormTool', () => {
         }),
       );
       mockBuildClientWithActions.mockResolvedValue({
-        rpcClient: { collection: jest.fn().mockReturnValue({ action: handleLoading(mockAction) }) },
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClientWithActions>);
 
@@ -1175,7 +1171,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1221,7 +1217,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1268,7 +1264,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1310,7 +1306,7 @@ describe('declareGetActionFormTool', () => {
           tryToSetFields: mockTryToSetFields,
         }),
       );
-      const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1331,7 +1327,7 @@ describe('declareGetActionFormTool', () => {
       function agentFailing(error: unknown) {
         const mockCollection = jest
           .fn()
-          .mockReturnValue({ action: handleLoading(jest.fn().mockRejectedValue(error)) });
+          .mockReturnValue({ action: jest.fn().mockRejectedValue(error) });
         mockBuildClientWithActions.mockResolvedValue({
           rpcClient: { collection: mockCollection },
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1397,7 +1393,7 @@ describe('declareGetActionFormTool', () => {
             tryToSetFields: mockTryToSetFields,
           }),
         );
-        const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
         mockBuildClientWithActions.mockResolvedValue({
           rpcClient: { collection: mockCollection },
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1417,7 +1413,7 @@ describe('declareGetActionFormTool', () => {
       it('should propagate errors from the action call', async () => {
         const agentError = new Error('Action not found');
         const mockAction = jest.fn().mockRejectedValue(agentError);
-        const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
         mockBuildClientWithActions.mockResolvedValue({
           rpcClient: { collection: mockCollection },
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -1443,7 +1439,7 @@ describe('declareGetActionFormTool', () => {
             tryToSetFields: mockTryToSetFields,
           }),
         );
-        const mockCollection = jest.fn().mockReturnValue({ action: handleLoading(mockAction) });
+        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
         mockBuildClientWithActions.mockResolvedValue({
           rpcClient: { collection: mockCollection },
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },

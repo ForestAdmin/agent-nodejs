@@ -16,8 +16,7 @@ import type SchemaCache from '../schema-cache';
 import type { StepUser } from '../types/execution-context';
 import type { CollectionSchema, RecordData } from '../types/validated/collection';
 import type {
-  ActionHandle,
-  ActionForm as ClientActionForm,
+  ActionExecuteResult,
   RemoteAgentClient,
   SchemaAction,
   SchemaCollectionWithActions,
@@ -394,12 +393,13 @@ export default class AgentClientAgentPort implements AgentPort {
   ): Promise<ExecuteActionResult> {
     return this.callAgent('executeAction', async () => {
       const client = this.createClient(user, audit);
+      const form = await client
+        .collection(collection)
+        .action(action, { recordIds: id?.length ? [id] : [] });
 
-      const fill = async (act: ClientActionForm) => {
-        if (!values) return;
-
+      if (values) {
         try {
-          await act.setFields(values);
+          await form.setFields(values);
         } catch (cause) {
           if (isRejectedFormValue(cause)) {
             throw new ActionFormValidationError(action, cause, backendRefusalMessage(cause));
@@ -407,18 +407,15 @@ export default class AgentClientAgentPort implements AgentPort {
 
           throw cause;
         }
-      };
+      }
 
-      let executeResult: Awaited<ReturnType<ActionHandle['execute']>>;
+      let executeResult: ActionExecuteResult;
 
       try {
-        executeResult = await client
-          .collection(collection)
-          .action(action, { recordIds: id?.length ? [id] : [] })
-          .execute(
-            { approvalRequestMessage: approvalMessage, skipApprovalRequest, fill },
-            { onLogged: audit?.onLogged },
-          );
+        executeResult = await form.execute(
+          { approvalRequestMessage: approvalMessage, skipApprovalRequest },
+          { onLogged: audit?.onLogged },
+        );
       } catch (cause) {
         throw mapActionExecutionError(action, cause);
       }
@@ -433,10 +430,7 @@ export default class AgentClientAgentPort implements AgentPort {
   ): Promise<{ hasForm: boolean }> {
     return this.callAgent('getActionFormInfo', async () => {
       const client = this.createClient(user);
-      const act = await client
-        .collection(collection)
-        .action(action, { recordIds: [id] })
-        .load();
+      const act = await client.collection(collection).action(action, { recordIds: [id] });
 
       return { hasForm: act.getFields().length > 0 };
     });
@@ -449,7 +443,7 @@ export default class AgentClientAgentPort implements AgentPort {
     return this.callAgent('getActionForm', async () => {
       const client = this.createClient(user);
       const recordIds = id?.length ? [id] : [];
-      const act = await client.collection(collection).action(action, { recordIds }).load();
+      const act = await client.collection(collection).action(action, { recordIds });
 
       // Soft-apply so dependent fields are revealed by change hooks; unknown fields (dropped by a
       // prior hook) come back in skippedFields rather than throwing (mirrors MCP get-action-form).

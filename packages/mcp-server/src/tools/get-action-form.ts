@@ -81,8 +81,7 @@ The response includes:
         const recordIds = (options.recordIds ?? []) as string[] | number[];
         const action = await rpcClient
           .collection(options.collectionName)
-          .action(options.actionName, { recordIds })
-          .load();
+          .action(options.actionName, { recordIds });
 
         let skippedFields: string[] = [];
         let withheld: Record<string, unknown> = {};

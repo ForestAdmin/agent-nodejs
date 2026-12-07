@@ -783,7 +783,7 @@ describe('action execute', () => {
   });
 
   function approvalClient(executeAction: jest.Mock): AgentActionClient {
-    return { loadAction: jest.fn(), executeAction };
+    return clientOf(makeAction({ execute: executeAction }));
   }
 
   it('answers 202 with the id of the approval request filed in place of the action', async () => {
@@ -813,13 +813,9 @@ describe('action execute', () => {
       .post('/agent/v1/users/actions/approve/execute')
       .send({ recordIds: ['42'], approvalRequestMessage: 'Refund a duplicate payment' });
 
-    expect(executeAction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        collection: 'users',
-        actionName: 'approve',
-        approvalRequestMessage: 'Refund a duplicate payment',
-      }),
-    );
+    expect(executeAction).toHaveBeenCalledWith({
+      approvalRequestMessage: 'Refund a duplicate payment',
+    });
   });
 
   it('refuses an approval request message that is not a string', async () => {
@@ -1046,6 +1042,19 @@ describe('action execute', () => {
     const response = await request(execApp(clientOf(form, loadAction)).callback())
       .post('/agent/v1/users/actions/ghost/execute')
       .send({ recordIds: ['42'] });
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toMatchObject({ type: 'unknown_action', status: 404 });
+    expect(loadAction).not.toHaveBeenCalled();
+  });
+
+  it('refuses an execute on an action that is not exposed before reading its body', async () => {
+    const loadAction = jest.fn();
+    const form = makeAction();
+
+    const response = await request(execApp(clientOf(form, loadAction)).callback())
+      .post('/agent/v1/users/actions/ghost/execute')
+      .send({});
 
     expect(response.status).toBe(404);
     expect(response.body.error).toMatchObject({ type: 'unknown_action', status: 404 });

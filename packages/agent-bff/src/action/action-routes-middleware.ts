@@ -186,35 +186,27 @@ function toExecuteError(error: unknown, logger: Logger): unknown {
 
 interface ExecuteHandlerArgs {
   ctx: Context;
-  client: AgentActionClient;
-  params: {
-    collection: string;
-    actionName: string;
-    recordIds: string[];
-    timezone: string;
-    approvalRequestMessage?: string;
-  };
-  refusal?: () => never;
+  action: Action;
+  params: { collection: string; actionName: string; recordIds: string[] };
+  approvalRequestMessage?: string;
   values: Record<string, unknown>;
   logger: Logger;
 }
 
 async function handleExecute({
   ctx,
-  client,
+  action,
   params,
-  refusal,
+  approvalRequestMessage,
   values,
   logger,
 }: ExecuteHandlerArgs): Promise<void> {
+  await fillValues(action, values, logger);
+
   let raw: unknown;
 
   try {
-    raw = await client.executeAction({
-      ...params,
-      onLogged: async () => refusal?.(),
-      fill: action => fillValues(action, values, logger),
-    });
+    raw = await action.execute({ approvalRequestMessage });
   } catch (error) {
     if (error instanceof ActionOutcomeUnknownError) {
       const { collection, actionName, recordIds } = params;
@@ -281,14 +273,9 @@ export default function createActionRoutesMiddleware({
     // known-but-disallowed one — every non-exposed action maps to 404 here; `action_not_allowed`
     // (403) has no local trigger, mirroring `collection_not_allowed`/`relation_not_allowed`.
     // TODO(PRD-673): distinguish disallowed from unknown when a separate exposure source exists.
-    const allowed = readModel.isActionAllowed(collection, actionName);
-
-    const refuseUnknownAction = (): never => {
+    if (!readModel.isActionAllowed(collection, actionName)) {
       throw unknownAction(`Unknown action: ${collection}.${actionName}`);
-    };
-
-    // The form is unaudited, so it keeps refusing before the body is read.
-    if (!allowed && verb !== EXECUTE_VERB) refuseUnknownAction();
+    }
 
     const body = (ctx.request.body ?? {}) as ActionRequestBody;
     assertKnownBodyKeys(body as Record<string, unknown>);
@@ -307,28 +294,14 @@ export default function createActionRoutesMiddleware({
 
     const params = { collection, actionName, recordIds, timezone: ctx.state.timezone as string };
 
-    // The form is not audited, mirroring mcp-server, whose get-action-form tool writes no log
-    // either: the record-touching event the trail records is the execution.
-    if (verb !== EXECUTE_VERB) {
-      const action = await callAgent(() => client.loadAction(params), logger);
+    const action = await callAgent(() => client.loadAction(params), logger);
 
+    if (verb !== EXECUTE_VERB) {
       await handleForm({ ctx, action, values, logger });
 
       return;
     }
 
-    // The whole sequence is audited, loading the action and setting its values included, so the
-    // intent is recorded even when the attempt never reaches the agent's execute. The allow-list
-    // refusal is inside too, mirroring mcp-server, whose execute-action tool resolves the action
-    // within its own entry: an attempt on an action the caller may not trigger is exactly what the
-    // trail is for, and the record ids it names are only known once the body is read.
-    await handleExecute({
-      ctx,
-      client,
-      params: { ...params, approvalRequestMessage },
-      refusal: allowed ? undefined : refuseUnknownAction,
-      values,
-      logger,
-    });
+    await handleExecute({ ctx, action, params, approvalRequestMessage, values, logger });
   };
 }

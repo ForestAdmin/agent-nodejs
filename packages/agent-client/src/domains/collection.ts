@@ -1,20 +1,11 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
-import type {
-  ActionEndpointsByCollection,
-  ActionExecuteOptions,
-  ActionExecuteResult,
-  BaseActionContext,
-} from './action';
+import type { ActionEndpointsByCollection, BaseActionContext } from './action';
 import type { RelationOptions } from './relation';
 import type { ActivityLogCallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
-import type {
-  ActivityLogStatus,
-  ActivityLogger,
-  ForestSchemaAction,
-} from '@forestadmin/forestadmin-client';
+import type { ActivityLogger, ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
@@ -22,32 +13,10 @@ import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
-import { assertActionValuesExecutable } from '../action-fields/form-description';
 import runLogged from '../activity-log';
-import { isApprovalRequested } from '../approval-requested';
 import toCount from '../count-response';
-import {
-  ActionOutcomeUnknownError,
-  ActionRequiresApprovalError,
-  AgentCallError,
-  ApprovalRequestCreationError,
-} from '../errors';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
-
-export type ActionForm = Omit<Action, 'execute'>;
-
-export type ExecuteActionOptions = ActionExecuteOptions & {
-  fill?: (form: ActionForm) => Promise<void>;
-};
-
-export interface ActionHandle {
-  load(): Promise<ActionForm>;
-  execute(
-    options?: ExecuteActionOptions,
-    activityLog?: ActivityLogCallOptions,
-  ): Promise<ActionExecuteResult>;
-}
 
 const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
 
@@ -55,12 +24,6 @@ function serializeActionIds(context?: BaseActionContext): string[] {
   return (context?.recordIds ?? [context?.recordId])
     .filter((id): id is RecordId => id !== undefined && id !== null && id !== '')
     .map(serializeRecordId);
-}
-
-function isApprovalOutcome(error: unknown): boolean {
-  return (
-    error instanceof ActionRequiresApprovalError || error instanceof ApprovalRequestCreationError
-  );
 }
 
 function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
@@ -105,15 +68,7 @@ export default class Collection extends CollectionChart {
     this.schema = schema;
   }
 
-  action(actionName: string, actionContext?: BaseActionContext): ActionHandle {
-    return {
-      load: () => this.loadAction(actionName, actionContext),
-      execute: (options, activityLog) =>
-        this.executeAction(actionName, actionContext, options, activityLog),
-    };
-  }
-
-  private async loadAction(actionName: string, actionContext?: BaseActionContext): Promise<Action> {
+  async action(actionName: string, actionContext?: BaseActionContext): Promise<Action> {
     const actionInfo = this.getActionInfo(this.actionEndpoints, this.name, actionName);
     const ids = serializeActionIds(actionContext);
 
@@ -140,83 +95,13 @@ export default class Collection extends CollectionChart {
       actionId: actionInfo.id,
       createApprovalRequest: this.createApprovalRequest,
       timezone: actionContext?.timezone,
+      activityLogger: this.activityLogger,
+      executeTimeoutMs: this.actionTimeoutMs,
     });
 
     await fieldsFormStates.loadInitialState();
 
     return action;
-  }
-
-  private async executeAction(
-    actionName: string,
-    context: BaseActionContext | undefined,
-    {
-      fill,
-      signedApprovalRequest,
-      approvalRequestMessage,
-      skipApprovalRequest,
-    }: ExecuteActionOptions = {},
-    activityLog?: ActivityLogCallOptions,
-  ): Promise<ActionExecuteResult> {
-    const collectionName = this.name;
-    const recordIds = serializeActionIds(context);
-    let isExecuteSent = false;
-
-    const isOutcomeUnknown = (error: unknown): error is AgentCallError =>
-      isExecuteSent && error instanceof AgentCallError && error.mayHaveRun;
-    let result: ActionExecuteResult;
-
-    try {
-      result = await runLogged(
-        this.activityLogger,
-        {
-          action: 'action',
-          collectionName,
-          recordIds,
-          label: `triggered the action "${actionName}"`,
-        },
-        async () => {
-          const action = await this.loadAction(actionName, context);
-          if (fill) await fill(action);
-          // The agent runs a signed approval request on its signed values, not on this form's.
-          if (!signedApprovalRequest) assertActionValuesExecutable(action);
-          isExecuteSent = true;
-
-          return action.execute({
-            signedApprovalRequest,
-            approvalRequestMessage,
-            skipApprovalRequest,
-            maxTimeAllowed: this.actionTimeoutMs,
-          });
-        },
-        {
-          onLogged: activityLog?.onLogged,
-          outcome: {
-            ofResult: (executed): ActivityLogStatus =>
-              isApprovalRequested(executed) ? 'canceled' : 'completed',
-            ofError: error => {
-              if (isOutcomeUnknown(error)) return 'pending';
-
-              return isApprovalOutcome(error) ? 'canceled' : 'failed';
-            },
-          },
-        },
-      );
-    } catch (error) {
-      if (isOutcomeUnknown(error)) throw new ActionOutcomeUnknownError(error);
-      throw error;
-    }
-
-    if (isApprovalRequested(result)) {
-      this.activityLogger?.record({
-        action: 'createApproval',
-        collectionName,
-        recordIds,
-        label: `requested an approval for the action "${actionName}"`,
-      });
-    }
-
-    return result;
   }
 
   segment(name: string): Segment {

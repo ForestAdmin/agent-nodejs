@@ -481,7 +481,7 @@ describe('Collection', () => {
     it('should refuse an action of a client built without a schema', async () => {
       const schemaless = new Collection({ name: 'users', httpRequester });
 
-      await expect(schemaless.action('sendEmail').execute()).rejects.toThrow(
+      await expect(schemaless.action('sendEmail')).rejects.toThrow(
         'Action sendEmail cannot run: the client was built without a schema',
       );
     });
@@ -493,13 +493,13 @@ describe('Collection', () => {
         actionEndpoints: {},
       });
 
-      await expect(collectionWithoutActions.action('test').load()).rejects.toThrow(
+      await expect(collectionWithoutActions.action('test')).rejects.toThrow(
         'Collection unknown not found in schema',
       );
     });
 
     it('should throw error if action not found in collection', async () => {
-      await expect(collection.action('unknownAction').load()).rejects.toThrow(
+      await expect(collection.action('unknownAction')).rejects.toThrow(
         'Action unknownAction not found in collection users',
       );
     });
@@ -516,45 +516,43 @@ describe('Collection', () => {
         actionEndpoints: endpointsWithNoEndpoint,
       });
 
-      await expect(collectionWithBadAction.action('noEndpointAction').load()).rejects.toThrow(
+      await expect(collectionWithBadAction.action('noEndpointAction')).rejects.toThrow(
         'Action noEndpointAction not found in collection users',
       );
     });
 
     it('should return an Action instance when action is found', async () => {
-      const result = await collection.action('sendEmail').load();
+      const result = await collection.action('sendEmail');
 
       expect(result).toBeDefined();
     });
 
     it('should handle recordId in action context', async () => {
-      const result = await collection.action('sendEmail', { recordId: '123' }).load();
+      const result = await collection.action('sendEmail', { recordId: '123' });
 
       expect(result).toBeDefined();
     });
 
     it('should handle recordIds array in action context', async () => {
-      const result = await collection.action('sendEmail', { recordIds: ['1', '2', '3'] }).load();
+      const result = await collection.action('sendEmail', { recordIds: ['1', '2', '3'] });
 
       expect(result).toBeDefined();
     });
 
     it('should handle numeric recordId in action context', async () => {
-      const result = await collection.action('sendEmail', { recordId: 456 }).load();
+      const result = await collection.action('sendEmail', { recordId: 456 });
 
       expect(result).toBeDefined();
     });
 
     it('should handle empty action context', async () => {
-      const result = await collection.action('sendEmail', {}).load();
+      const result = await collection.action('sendEmail', {});
 
       expect(result).toBeDefined();
     });
 
     it('should forward the action context timezone to the form states', async () => {
-      await collection
-        .action('sendEmail', { recordIds: ['1'], timezone: 'America/New_York' })
-        .load();
+      await collection.action('sendEmail', { recordIds: ['1'], timezone: 'America/New_York' });
 
       expect(FieldFormStates).toHaveBeenCalledWith({
         actionName: 'sendEmail',
@@ -571,7 +569,7 @@ describe('Collection', () => {
     });
 
     it('should forward no timezone when the action context omits it', async () => {
-      await collection.action('sendEmail', { recordIds: ['1'] }).load();
+      await collection.action('sendEmail', { recordIds: ['1'] });
 
       expect(FieldFormStates).toHaveBeenCalledWith({
         actionName: 'sendEmail',
@@ -590,14 +588,14 @@ describe('Collection', () => {
     it('should pipe-encode composite recordIds when executing the action', async () => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await collection
-        .action('sendEmail', {
+      await (
+        await collection.action('sendEmail', {
           recordIds: [
             [1, 'abc'],
             [2, 'def'],
           ],
         })
-        .execute();
+      ).execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -618,7 +616,7 @@ describe('Collection', () => {
     ])('should send a numeric id 0 given as %s', async (_, context) => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await collection.action('sendEmail', context).execute();
+      await (await collection.action('sendEmail', context)).execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -634,7 +632,7 @@ describe('Collection', () => {
     it('should send no id for an empty recordId', async () => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await collection.action('sendEmail', { recordId: '' }).execute();
+      await (await collection.action('sendEmail', { recordId: '' })).execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -650,12 +648,12 @@ describe('Collection', () => {
     it('should execute in the action context timezone', async () => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await collection
-        .action('sendEmail', {
+      await (
+        await collection.action('sendEmail', {
           recordIds: ['1'],
           timezone: 'America/New_York',
         })
-        .execute();
+      ).execute();
 
       expect(httpRequester.query).toHaveBeenLastCalledWith(
         expect.objectContaining({ method: 'post', query: { timezone: 'America/New_York' } }),
@@ -665,7 +663,7 @@ describe('Collection', () => {
     it("should execute in the requester's timezone when the action context sets none", async () => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await collection.action('sendEmail', { recordIds: ['1'] }).execute();
+      await (await collection.action('sendEmail', { recordIds: ['1'] })).execute();
 
       expect(httpRequester.query.mock.calls.at(-1)[0]).not.toHaveProperty('query');
     });
@@ -673,7 +671,7 @@ describe('Collection', () => {
     it('should pipe-encode a composite recordId when executing the action', async () => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await collection.action('sendEmail', { recordId: [42, 'x'] }).execute();
+      await (await collection.action('sendEmail', { recordId: [42, 'x'] })).execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({

@@ -21,7 +21,7 @@ async function actionWithFields(fields: Record<string, unknown>[]) {
     } as never,
   });
 
-  return collection.action('act').load();
+  return collection.action('act');
 }
 
 const field = (overrides: Record<string, unknown>) => ({

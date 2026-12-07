@@ -1,6 +1,5 @@
 /* eslint-disable max-classes-per-file */
 import type { StepUser } from '../../src/types/execution-context';
-import type { ExecuteActionOptions } from '@forestadmin/agent-client';
 
 import {
   AgentHttpError,
@@ -103,32 +102,13 @@ function createMockClient() {
     action: jest.fn(),
   };
   const mockLoad = jest.fn().mockResolvedValue(mockAction);
-  const mockExecute = jest.fn(
-    async (
-      _name: string,
-      _context: unknown,
-      {
-        fill,
-        approvalRequestMessage,
-      }: ExecuteActionOptions & { fill?: (action: typeof mockAction) => Promise<void> } = {},
-    ) => {
-      const action = await mockLoad();
-      if (fill) await fill(action);
-
-      return action.execute({ approvalRequestMessage });
-    },
-  );
-  mockCollection.action.mockImplementation((name: string, context: unknown) => ({
-    load: mockLoad,
-    execute: (options: unknown, activityLog: unknown) =>
-      (mockExecute as jest.Mock)(name, context, options, activityLog),
-  }));
+  mockCollection.action.mockImplementation(() => mockLoad());
 
   const client = {
     collection: jest.fn().mockReturnValue(mockCollection),
   };
 
-  return { client, mockCollection, mockRelation, mockAction, mockLoad, mockExecute };
+  return { client, mockCollection, mockRelation, mockAction, mockLoad };
 }
 
 describe('AgentClientAgentPort', () => {
@@ -136,7 +116,6 @@ describe('AgentClientAgentPort', () => {
   let mockRelation: ReturnType<typeof createMockClient>['mockRelation'];
   let mockAction: ReturnType<typeof createMockClient>['mockAction'];
   let mockLoad: ReturnType<typeof createMockClient>['mockLoad'];
-  let mockExecute: ReturnType<typeof createMockClient>['mockExecute'];
   let mockClient: ReturnType<typeof createMockClient>['client'];
   let user: StepUser;
   let port: AgentClientAgentPort;
@@ -145,14 +124,7 @@ describe('AgentClientAgentPort', () => {
     jest.clearAllMocks();
 
     const mocks = createMockClient();
-    ({
-      mockCollection,
-      mockRelation,
-      mockAction,
-      mockLoad,
-      mockExecute,
-      client: mockClient,
-    } = mocks);
+    ({ mockCollection, mockRelation, mockAction, mockLoad, client: mockClient } = mocks);
     mockedCreateRemoteAgentClient.mockReturnValue(mocks.client as any);
 
     const schemaCache = new SchemaCache();
@@ -1281,9 +1253,12 @@ describe('AgentClientAgentPort', () => {
         user,
       );
 
-      expect(mockAction.execute).toHaveBeenCalledWith({
-        approvalRequestMessage: 'AI reasoning: resend requested by the workflow',
-      });
+      expect(mockAction.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          approvalRequestMessage: 'AI reasoning: resend requested by the workflow',
+        }),
+        expect.anything(),
+      );
     });
 
     it('asks agent-client not to file the approval request when the query skips it', async () => {
@@ -1300,13 +1275,9 @@ describe('AgentClientAgentPort', () => {
         user,
       );
 
-      expect(mockExecute).toHaveBeenCalledWith(
-        'sendEmail',
-        { recordIds: [[1]] },
-        expect.objectContaining({
-          approvalRequestMessage: 'AI reasoning',
-          skipApprovalRequest: true,
-        }),
+      expect(mockCollection.action).toHaveBeenCalledWith('sendEmail', { recordIds: [[1]] });
+      expect(mockAction.execute).toHaveBeenCalledWith(
+        { approvalRequestMessage: 'AI reasoning', skipApprovalRequest: true },
         expect.anything(),
       );
     });
@@ -1354,7 +1325,9 @@ describe('AgentClientAgentPort', () => {
     it('reports a form agent-client refuses to execute as a form validation error', async () => {
       const { ActionValuesNotExecutableError: ClientActionValuesNotExecutableError } =
         jest.requireActual('@forestadmin/agent-client');
-      mockExecute.mockRejectedValueOnce(new ClientActionValuesNotExecutableError(['reason'], []));
+      mockAction.execute.mockRejectedValueOnce(
+        new ClientActionValuesNotExecutableError(['reason'], []),
+      );
 
       const error = await port
         .executeAction({ collection: 'users', action: 'refund', id: [1] }, user)
@@ -1368,7 +1341,7 @@ describe('AgentClientAgentPort', () => {
       const { ActionOutcomeUnknownError: ClientActionOutcomeUnknownError, AgentTimeoutError } =
         jest.requireActual('@forestadmin/agent-client');
       const noAnswer = new AgentTimeoutError('Timeout of 30000ms exceeded', 30_000);
-      mockExecute.mockRejectedValueOnce(new ClientActionOutcomeUnknownError(noAnswer));
+      mockAction.execute.mockRejectedValueOnce(new ClientActionOutcomeUnknownError(noAnswer));
 
       const error = await port
         .executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user)
@@ -1797,12 +1770,7 @@ describe('AgentClientAgentPort', () => {
         onLogged,
       });
 
-      expect(mockExecute).toHaveBeenCalledWith(
-        'sendEmail',
-        { recordIds: [[1]] },
-        expect.anything(),
-        { onLogged },
-      );
+      expect(mockAction.execute).toHaveBeenCalledWith(expect.anything(), { onLogged });
     });
 
     it('logs one listRelatedData entry around both reads of a single relation', async () => {

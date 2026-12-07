@@ -26,7 +26,12 @@ describe('Action', () => {
       getField: jest.fn().mockReturnValue({
         getName: () => 'email',
         getType: () => 'String',
+        getTypeName: () => 'String',
+        getEffectiveTypeName: () => 'String',
+        getValue: () => 'test@example.com',
+        getPlainField: () => ({}),
       }),
+      getMultipleChoiceField: jest.fn().mockReturnValue({ getOptions: () => undefined }),
       getLayout: jest.fn().mockReturnValue([]),
     } as any;
 

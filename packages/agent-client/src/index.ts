@@ -143,7 +143,7 @@ export type {
   ActionFormFieldDescription,
   AllowedValue,
 } from './action-fields/form-description';
-export type { ActionForm, ActionHandle, ExecuteActionOptions } from './domains/collection';
+export type { default as Action } from './domains/action';
 export { isApprovalRequested } from './approval-requested';
 export type { ApprovalRequestedResult } from './approval-requested';
 export type { ActivityLogCallOptions } from './activity-log';

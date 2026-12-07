@@ -1,11 +1,16 @@
 import type ActionField from '../action-fields/action-field';
 import type FieldFormStates from '../action-fields/field-form-states';
 import type { ActionFormDescription } from '../action-fields/form-description';
+import type { ActivityLogCallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type { ApprovalRequestedResult } from '../approval-requested';
 import type HttpRequester from '../http-requester';
 import type { RecordId } from '../types';
-import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
+import type {
+  ActivityLogStatus,
+  ActivityLogger,
+  ForestSchemaAction,
+} from '@forestadmin/forestadmin-client';
 
 import ActionFieldCheckbox from '../action-fields/action-field-checkbox';
 import ActionFieldCheckboxGroup from '../action-fields/action-field-checkbox-group';
@@ -19,11 +24,17 @@ import ActionFieldNumberList from '../action-fields/action-field-number-list';
 import ActionFieldRadioGroup from '../action-fields/action-field-radio-group';
 import ActionFieldString from '../action-fields/action-field-string';
 import ActionFieldStringList from '../action-fields/action-field-string-list';
-import describeActionForm from '../action-fields/form-description';
+import describeActionForm, {
+  assertActionValuesExecutable,
+} from '../action-fields/form-description';
 import ActionLayoutRoot from '../action-layout/action-layout-root';
+import runLogged from '../activity-log';
+import { isApprovalRequested } from '../approval-requested';
 import AgentHttpError, {
   ActionFormValidationError,
+  ActionOutcomeUnknownError,
   ActionRequiresApprovalError,
+  AgentCallError,
   ApprovalRequestCreationError,
   UnknownActionFieldError,
   errorDetailOf,
@@ -73,6 +84,12 @@ function toActionError(error: unknown): unknown {
   return error;
 }
 
+function isApprovalOutcome(error: unknown): boolean {
+  return (
+    error instanceof ActionRequiresApprovalError || error instanceof ApprovalRequestCreationError
+  );
+}
+
 export type BaseActionContext = {
   recordId?: RecordId;
   recordIds?: RecordId[];
@@ -84,9 +101,8 @@ export type ActionExecuteOptions = {
   // Posted as a comment on the approval request when the action is approval-gated.
   approvalRequestMessage?: string;
   skipApprovalRequest?: boolean;
+  maxTimeAllowed?: number;
 };
-
-type ActionSendOptions = ActionExecuteOptions & { maxTimeAllowed?: number };
 
 export type ActionExecuteResult = { success: string; html?: string } | ApprovalRequestedResult;
 
@@ -109,6 +125,8 @@ export default class Action {
   private actionPath: string;
   private readonly createApprovalRequest?: CreateApprovalRequest;
   private readonly timezone?: string;
+  private readonly activityLogger?: ActivityLogger;
+  private readonly executeTimeoutMs?: number;
 
   constructor({
     collectionName,
@@ -120,6 +138,8 @@ export default class Action {
     actionId,
     createApprovalRequest,
     timezone,
+    activityLogger,
+    executeTimeoutMs,
   }: {
     collectionName: string;
     actionName: string;
@@ -130,6 +150,8 @@ export default class Action {
     actionId?: string;
     createApprovalRequest?: CreateApprovalRequest;
     timezone?: string;
+    activityLogger?: ActivityLogger;
+    executeTimeoutMs?: number;
   }) {
     this.collectionName = collectionName;
     this.actionName = actionName;
@@ -140,11 +162,73 @@ export default class Action {
     this.actionId = actionId;
     this.createApprovalRequest = createApprovalRequest;
     this.timezone = timezone;
+    this.activityLogger = activityLogger;
+    this.executeTimeoutMs = executeTimeoutMs;
   }
 
-  async execute(options: ActionSendOptions = {}): Promise<ActionExecuteResult> {
-    const { signedApprovalRequest, approvalRequestMessage, skipApprovalRequest, maxTimeAllowed } =
-      options;
+  async execute(
+    options: ActionExecuteOptions = {},
+    activityLog?: ActivityLogCallOptions,
+  ): Promise<ActionExecuteResult> {
+    // The agent runs a signed approval request on its signed values, not on this form's.
+    if (!options.signedApprovalRequest) assertActionValuesExecutable(this);
+
+    const recordIds = this.ids ?? [];
+    let isExecuteSent = false;
+    const isOutcomeUnknown = (error: unknown): error is AgentCallError =>
+      isExecuteSent && error instanceof AgentCallError && error.mayHaveRun;
+    let result: ActionExecuteResult;
+
+    try {
+      result = await runLogged(
+        this.activityLogger,
+        {
+          action: 'action',
+          collectionName: this.collectionName,
+          recordIds,
+          label: `triggered the action "${this.actionName}"`,
+        },
+        async () => {
+          isExecuteSent = true;
+
+          return this.send(options);
+        },
+        {
+          onLogged: activityLog?.onLogged,
+          outcome: {
+            ofResult: (executed): ActivityLogStatus =>
+              isApprovalRequested(executed) ? 'canceled' : 'completed',
+            ofError: error => {
+              if (isOutcomeUnknown(error)) return 'pending';
+
+              return isApprovalOutcome(error) ? 'canceled' : 'failed';
+            },
+          },
+        },
+      );
+    } catch (error) {
+      if (isOutcomeUnknown(error)) throw new ActionOutcomeUnknownError(error);
+      throw error;
+    }
+
+    if (isApprovalRequested(result)) {
+      this.activityLogger?.record({
+        action: 'createApproval',
+        collectionName: this.collectionName,
+        recordIds,
+        label: `requested an approval for the action "${this.actionName}"`,
+      });
+    }
+
+    return result;
+  }
+
+  private async send({
+    signedApprovalRequest,
+    approvalRequestMessage,
+    skipApprovalRequest,
+    maxTimeAllowed = this.executeTimeoutMs,
+  }: ActionExecuteOptions): Promise<ActionExecuteResult> {
     const requestBody = {
       data: {
         attributes: {

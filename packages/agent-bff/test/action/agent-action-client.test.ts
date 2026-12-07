@@ -25,7 +25,7 @@ describe('createAgentActionClient', () => {
 
   it('loads the action via createRemoteAgentClient().collection(name).action(name, { recordIds, timezone })', async () => {
     const loadedAction = { tag: 'action' };
-    const actionFn = jest.fn(() => ({ load: async () => loadedAction }));
+    const actionFn = jest.fn(async () => loadedAction);
     const collectionFn = jest.fn(() => ({ action: actionFn }));
     createRemoteAgentClientMock.mockReturnValue({ collection: collectionFn });
 
@@ -72,11 +72,9 @@ describe('createAgentActionClient', () => {
     );
   });
 
-  it('executes through agent-client with the activity logger, the approval message and the timeout', async () => {
-    const execute = jest.fn(async () => ({ success: 'done' }));
-    const actionFn = jest.fn(() => ({ execute }));
+  it('builds the agent-client of an execute with the activity logger and the action timeout', async () => {
     createRemoteAgentClientMock.mockReturnValue({
-      collection: jest.fn(() => ({ action: actionFn })),
+      collection: jest.fn(() => ({ action: jest.fn() })),
     });
     const activityLogger = createActivityLogger({
       serverUrl: 'https://api.forestadmin.com',
@@ -84,30 +82,18 @@ describe('createAgentActionClient', () => {
       renderingId: 1,
       source: ActivityLogSource.BFF,
     });
-    const onLogged = jest.fn();
-    const fill = jest.fn();
 
-    await createAgentActionClient({
+    createAgentActionClient({
       transport: transportTo('https://agent.example.com'),
       token: 'jwt-token',
       schema: [],
       activityLogger,
       actionTimeoutMs: 30_000,
-    }).executeAction({
-      collection: 'users',
-      actionName: 'approve',
-      recordIds: ['1'],
-      timezone: 'UTC',
-      approvalRequestMessage: 'why',
-      onLogged,
-      fill,
     });
 
     expect(createRemoteAgentClientMock).toHaveBeenCalledWith(
       expect.objectContaining({ activityLogger, actionTimeoutMs: 30_000 }),
     );
-    expect(actionFn).toHaveBeenCalledWith('approve', { recordIds: ['1'], timezone: 'UTC' });
-    expect(execute).toHaveBeenCalledWith({ approvalRequestMessage: 'why', fill }, { onLogged });
   });
 
   it('executes the action in the timezone of the request', async () => {
@@ -118,7 +104,7 @@ describe('createAgentActionClient', () => {
       request: jest.fn().mockResolvedValue({ status: 200, body: { success: 'done' } }),
     };
 
-    await createAgentActionClient({
+    const action = await createAgentActionClient({
       transport: createInProcessTransport({ dispatcher }),
       token: 'jwt-token',
       schema: [
@@ -135,14 +121,13 @@ describe('createAgentActionClient', () => {
           ],
         },
       ],
-    }).executeAction({
+    }).loadAction({
       collection: 'users',
       actionName: 'approve',
       recordIds: ['1'],
       timezone: 'America/New_York',
-      onLogged: async () => undefined,
-      fill: async () => undefined,
     });
+    await action.execute({});
 
     expect(dispatcher.request).toHaveBeenCalledWith(
       expect.objectContaining({

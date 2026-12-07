@@ -168,13 +168,6 @@ function makeAction(): Action & { execute: () => Promise<unknown> } {
 
 const actionClient: AgentActionClient = {
   loadAction: async () => makeAction(),
-  executeAction: async ({ onLogged, fill }) => {
-    await onLogged();
-    const loaded = makeAction();
-    await fill(loaded);
-
-    return loaded.execute();
-  },
 };
 
 function storeOf(readModel: ReadModel): ReadModelStore {

@@ -116,7 +116,7 @@ describe('action routes activity log', () => {
       });
     });
 
-    it('should record an attempt on an action the read model does not expose', async () => {
+    it('should write no entry for an action the read model does not expose', async () => {
       const service = fakeActivityLogsService();
       const agent = agentAnswering();
 
@@ -126,28 +126,7 @@ describe('action routes activity log', () => {
 
       expect(response.status).toBe(404);
       expect(agent).not.toHaveBeenCalled();
-      expect(service.createMcpActivityLog).toHaveBeenCalledWith({
-        forestServerToken: API_KEY_SERVER_TOKEN,
-        renderingId: String(RENDERING_ID),
-        action: 'action',
-        type: 'write',
-        collectionName: 'users',
-        recordIds: ['42'],
-        label: 'triggered the action "ghost"',
-      });
-    });
-
-    it('should mark that attempt failed', async () => {
-      const service = fakeActivityLogsService();
-
-      await request(buildApp({ service }).callback())
-        .post('/agent/v1/users/actions/ghost/execute')
-        .send({ recordIds: ['42'] });
-      await drainActivityLogs();
-
-      expect(service.updateActivityLogStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'failed' }),
-      );
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
 
     it('should leave the form of an unexposed action unaudited, like every other form', async () => {
@@ -236,23 +215,20 @@ describe('action routes activity log', () => {
       );
     });
 
-    it('should mark the log failed when a value names no field of the form', async () => {
+    it('should write no entry when a value names no field of the form', async () => {
       const service = fakeActivityLogsService();
       const agent = agentAnswering();
 
       const response = await request(buildApp({ service, agent }).callback())
         .post('/agent/v1/users/actions/approve/execute')
         .send({ recordIds: ['42'], values: { ghost: 1 } });
-      await drainActivityLogs();
 
       expect(response.status).toBe(400);
       expect(agent).not.toHaveBeenCalled();
-      expect(service.updateActivityLogStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'failed' }),
-      );
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
 
-    it('should refuse with audit_unavailable and never reach the agent when the log cannot be created', async () => {
+    it('should refuse with audit_unavailable and never send the execute when the log cannot be created', async () => {
       const service = fakeActivityLogsService({
         createMcpActivityLog: jest.fn(async () => {
           throw new Error('the audit store is down');

@@ -15,6 +15,7 @@ export interface ActionForm {
 
 export interface Action extends ActionForm {
   setFields(values: Record<string, unknown>): Promise<void>;
+  execute(options: { approvalRequestMessage?: string }): Promise<unknown>;
 }
 
 export interface LoadActionParams {
@@ -24,15 +25,8 @@ export interface LoadActionParams {
   timezone: string;
 }
 
-export interface ExecuteActionParams extends LoadActionParams {
-  approvalRequestMessage?: string;
-  onLogged: () => Promise<void>;
-  fill: (action: Action) => Promise<void>;
-}
-
 export interface AgentActionClient {
   loadAction(params: LoadActionParams): Promise<Action>;
-  executeAction(params: ExecuteActionParams): Promise<unknown>;
 }
 
 export interface AgentActionClientOptions {
@@ -76,19 +70,6 @@ export default function createAgentActionClient({
 
   return {
     loadAction: ({ collection, actionName, recordIds, timezone }) =>
-      client.collection(collection).action(actionName, { recordIds, timezone }).load(),
-    executeAction: ({
-      collection,
-      actionName,
-      recordIds,
-      timezone,
-      approvalRequestMessage,
-      onLogged,
-      fill,
-    }) =>
-      client
-        .collection(collection)
-        .action(actionName, { recordIds, timezone })
-        .execute({ approvalRequestMessage, fill }, { onLogged }),
+      client.collection(collection).action(actionName, { recordIds, timezone }),
   };
 }

@@ -32,22 +32,7 @@ const mockBuildClientWithActions = buildClientWithActions as jest.MockedFunction
 >;
 
 function collectionRunning(mockAction: jest.Mock) {
-  return {
-    action: (actionName: string, context: { recordIds: unknown[] }) => ({
-      execute: async ({
-        fill,
-        approvalRequestMessage,
-      }: {
-        fill: (action: unknown) => Promise<void>;
-        approvalRequestMessage?: string;
-      }) => {
-        const action = await mockAction(actionName, context);
-        await fill(action);
-
-        return action.execute({ approvalRequestMessage });
-      },
-    }),
-  };
+  return { action: mockAction };
 }
 
 function realClientFor(query: jest.Mock, fields: Record<string, unknown>[] = []) {

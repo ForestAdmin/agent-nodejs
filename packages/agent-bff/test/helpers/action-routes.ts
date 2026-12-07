@@ -114,24 +114,18 @@ export function makeAction({
   return form;
 }
 
-export function clientOf(
-  form: Action,
-  loadAction: jest.Mock = jest.fn(async () => form),
-): AgentActionClient & { loadAction: jest.Mock } {
+function withExecuteRules(form: Action & { execute: jest.Mock }): Action {
   return {
-    loadAction,
-    executeAction: async ({ onLogged, fill, ...params }) => {
-      await onLogged();
-      const loaded: Action & { execute: () => Promise<unknown> } = await loadAction(params);
-      await fill(loaded);
-      const { requiredFields, invalidValues } = loaded.describeForm();
+    ...form,
+    execute: async options => {
+      const { requiredFields, invalidValues } = form.describeForm();
 
       if (requiredFields.length > 0 || invalidValues.length > 0) {
         throw new ActionValuesNotExecutableError(requiredFields, invalidValues);
       }
 
       try {
-        return await loaded.execute();
+        return await form.execute(options);
       } catch (error) {
         if (error instanceof AgentCallError && error.mayHaveRun) {
           throw new ActionOutcomeUnknownError(error);
@@ -140,6 +134,15 @@ export function clientOf(
         throw error;
       }
     },
+  };
+}
+
+export function clientOf(
+  form: Action & { execute: jest.Mock },
+  loadAction: jest.Mock = jest.fn(async () => form),
+): AgentActionClient & { loadAction: jest.Mock } {
+  return {
+    loadAction: jest.fn(async params => withExecuteRules(await loadAction(params))),
   };
 }
 

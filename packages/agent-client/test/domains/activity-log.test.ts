@@ -405,8 +405,8 @@ describe('activity logging inside agent-client calls', () => {
     });
   });
 
-  describe('executeAction', () => {
-    it('should open the entry before resolving the action and run every step in order', async () => {
+  describe('execute', () => {
+    it('should open the entry when the action is executed, run its hook, then send it', async () => {
       const { collection, service, query } = setup();
       const order: string[] = [];
       service.createMcpActivityLog.mockImplementation(async () => {
@@ -420,12 +420,9 @@ describe('activity logging inside agent-client calls', () => {
         return { success: 'done' };
       });
 
-      const result = await collection.action('refund', { recordIds: [1] }).execute(
-        {
-          fill: async () => {
-            order.push('fill');
-          },
-        },
+      const action = await collection.action('refund', { recordIds: [1] });
+      const result = await action.execute(
+        {},
         {
           onLogged: async () => {
             order.push('hook');
@@ -434,7 +431,7 @@ describe('activity logging inside agent-client calls', () => {
       );
 
       expect(result).toEqual({ success: 'done' });
-      expect(order).toEqual(['log', 'hook', 'fill', 'execute']);
+      expect(order).toEqual(['log', 'hook', 'execute']);
       expect(service.createMcpActivityLog).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'action',
@@ -446,11 +443,13 @@ describe('activity logging inside agent-client calls', () => {
       );
     });
 
-    it('should not resolve the action when the hook refuses it', async () => {
+    it('should not send the action when the hook refuses it', async () => {
       const { collection, query } = setup();
 
       await expect(
-        collection.action('unknown').execute(
+        (
+          await collection.action('refund')
+        ).execute(
           {},
           {
             onLogged: async () => {
@@ -468,7 +467,7 @@ describe('activity logging inside agent-client calls', () => {
         new AgentHttpError(403, { errors: [{ name: 'CustomActionRequiresApprovalError' }] }),
       );
 
-      await expect(collection.action('refund').execute()).rejects.toBeInstanceOf(
+      await expect((await collection.action('refund')).execute()).rejects.toBeInstanceOf(
         ActionRequiresApprovalError,
       );
       await drainActivityLogs();
@@ -482,10 +481,20 @@ describe('activity logging inside agent-client calls', () => {
       const { collection, query } = setup();
       query.mockResolvedValue({ success: 'done' });
 
-      await collection.action('refund').execute();
+      await (await collection.action('refund')).execute();
 
       expect(query).toHaveBeenCalledWith(
         expect.objectContaining({ method: 'post', maxTimeAllowed: 30_000 }),
+      );
+    });
+
+    it('should let a call set its own execute timeout', async () => {
+      const { collection, query } = setup();
+
+      await (await collection.action('refund')).execute({ maxTimeAllowed: 5_000 });
+
+      expect(query).toHaveBeenCalledWith(
+        expect.objectContaining({ method: 'post', maxTimeAllowed: 5_000 }),
       );
     });
 
@@ -508,39 +517,51 @@ describe('activity logging inside agent-client calls', () => {
       return { collection, service, query };
     }
 
-    it('should refuse to execute a form whose values are left empty, and mark the entry failed', async () => {
+    it('should refuse to execute a form whose values are left empty, and write no entry', async () => {
       const { collection, service, query } = setupWithRequiredAmount();
 
-      const error = await collection
-        .action('refund')
-        .execute()
+      const onLogged = jest.fn();
+
+      const error = await (await collection.action('refund'))
+        .execute({}, { onLogged })
         .catch(caught => caught);
       await drainActivityLogs();
 
       expect(error).toBeInstanceOf(ActionValuesNotExecutableError);
       expect(error.missingRequiredFields).toEqual(['amount']);
       expect(query).not.toHaveBeenCalled();
-      expect(service.updateActivityLogStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'failed' }),
-      );
+      expect(onLogged).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
 
-    it('should refuse to execute a form holding an invalid value, and mark the entry failed', async () => {
+    it('should refuse to execute a form holding an invalid value, and write no entry', async () => {
       const { collection, service, query } = setupWithRequiredAmount();
 
-      const error = await collection
-        .action('refund')
-        .execute({ fill: form => form.setFields({ amount: '12' }) })
-        .catch(caught => caught);
+      const action = await collection.action('refund');
+      await action.setFields({ amount: '12' });
+
+      const onLogged = jest.fn();
+
+      const error = await action.execute({}, { onLogged }).catch(caught => caught);
       await drainActivityLogs();
 
       expect(error).toBeInstanceOf(ActionValuesNotExecutableError);
       expect(error.missingRequiredFields).toEqual([]);
       expect(error.invalidValues).toEqual([{ field: 'amount', expected: 'a number' }]);
       expect(query).not.toHaveBeenCalled();
-      expect(service.updateActivityLogStatus).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'failed' }),
-      );
+      expect(onLogged).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+
+    it('should write no entry for a form that fails before it is executed', async () => {
+      const { collection, service, query } = setup();
+      const action = await collection.action('refund');
+
+      await expect(action.setFields({ reason: 'late' })).rejects.toThrow('reason');
+      await drainActivityLogs();
+
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+      expect(query).not.toHaveBeenCalled();
     });
 
     it('should send a signed approval request whatever the values of the fresh form', async () => {
@@ -548,11 +569,11 @@ describe('activity logging inside agent-client calls', () => {
       const signedApprovalRequest = { token: 'signed' };
       query.mockResolvedValue({ success: 'done' });
 
-      await expect(collection.action('refund').execute({ signedApprovalRequest })).resolves.toEqual(
-        {
-          success: 'done',
-        },
-      );
+      await expect(
+        (await collection.action('refund')).execute({ signedApprovalRequest }),
+      ).resolves.toEqual({
+        success: 'done',
+      });
       expect(query).toHaveBeenCalledWith(
         expect.objectContaining({
           method: 'post',
@@ -585,8 +606,7 @@ describe('activity logging inside agent-client calls', () => {
           const { collection, service, query } = setup();
           query.mockRejectedValue(noAnswer);
 
-          const error = await collection
-            .action('refund', { recordIds: [1] })
+          const error = await (await collection.action('refund', { recordIds: [1] }))
             .execute()
             .catch(caught => caught);
           await drainActivityLogs();
@@ -607,19 +627,25 @@ describe('activity logging inside agent-client calls', () => {
         },
       );
 
-      it('should mark the entry failed when filling the form fails that way, since nothing ran', async () => {
+      it('should not say an action may have run when its hook fails before the execute is sent', async () => {
         const { collection, service, query } = setup();
-        const noAnswer = new AgentTimeoutError('Timeout of 10000ms exceeded', 10_000);
+        const hookTimeout = new AgentTimeoutError('Timeout of 10000ms exceeded', 10_000);
 
-        await expect(
-          collection.action('refund').execute({
-            fill: async () => {
-              throw noAnswer;
+        const error = await (
+          await collection.action('refund')
+        )
+          .execute(
+            {},
+            {
+              onLogged: async () => {
+                throw hookTimeout;
+              },
             },
-          }),
-        ).rejects.toBe(noAnswer);
+          )
+          .catch(caught => caught);
         await drainActivityLogs();
 
+        expect(error).toBe(hookTimeout);
         expect(query).not.toHaveBeenCalled();
         expect(service.updateActivityLogStatus).toHaveBeenCalledWith(
           expect.objectContaining({ status: 'failed' }),
@@ -633,7 +659,7 @@ describe('activity logging inside agent-client calls', () => {
         );
         query.mockRejectedValue(refused);
 
-        await expect(collection.action('refund').execute()).rejects.toBe(refused);
+        await expect((await collection.action('refund')).execute()).rejects.toBe(refused);
         await drainActivityLogs();
 
         expect(service.updateActivityLogStatus).toHaveBeenCalledWith(
@@ -693,9 +719,10 @@ describe('activity logging inside agent-client calls', () => {
           activityLogger: activityLoggerOf(service),
         });
 
-        const result = await collection.action('refund', { recordIds: [1] }).execute({
-          fill: form => form.setFields({ amount: 12 }),
-        });
+        const action = await collection.action('refund', { recordIds: [1] });
+        await action.setFields({ amount: 12 });
+
+        const result = await action.execute();
 
         expect(result).toEqual({ approvalRequested: true, approvalRequest: { id: 'req_1' } });
         expect(createApprovalRequest).toHaveBeenCalledWith(
@@ -707,7 +734,9 @@ describe('activity logging inside agent-client calls', () => {
         const { collection, service, entries, createApprovalRequest } = setupApproval();
 
         await expect(
-          collection.action('refund', { recordIds: [1] }).execute({ skipApprovalRequest: true }),
+          (
+            await collection.action('refund', { recordIds: [1] })
+          ).execute({ skipApprovalRequest: true }),
         ).rejects.toBeInstanceOf(ActionRequiresApprovalError);
         await drainActivityLogs();
 
@@ -721,7 +750,7 @@ describe('activity logging inside agent-client calls', () => {
       it('should cancel the action entry and write a completed createApproval entry', async () => {
         const { collection, service, entries } = setupApproval();
 
-        const result = await collection.action('refund', { recordIds: [1, 2] }).execute();
+        const result = await (await collection.action('refund', { recordIds: [1, 2] })).execute();
         await drainActivityLogs();
 
         expect(result).toEqual({ approvalRequested: true, approvalRequest: { id: 'req_1' } });
@@ -763,7 +792,7 @@ describe('activity logging inside agent-client calls', () => {
           workflow,
         });
 
-        await collection.action('refund', { recordIds: [1] }).execute();
+        await (await collection.action('refund', { recordIds: [1] })).execute();
         await drainActivityLogs();
 
         expect(service.createMcpActivityLog).not.toHaveBeenCalled();
@@ -781,7 +810,7 @@ describe('activity logging inside agent-client calls', () => {
         const { collection, entries, createApprovalRequest } = setupApproval();
         createApprovalRequest.mockRejectedValue(new Error('the Forest server is down'));
 
-        await expect(collection.action('refund').execute()).rejects.toBeInstanceOf(
+        await expect((await collection.action('refund')).execute()).rejects.toBeInstanceOf(
           ApprovalRequestCreationError,
         );
         await drainActivityLogs();
@@ -795,7 +824,7 @@ describe('activity logging inside agent-client calls', () => {
           .mockResolvedValueOnce(ACTIVITY_LOG)
           .mockRejectedValueOnce(new Error('the audit store is down'));
 
-        const result = await collection.action('refund').execute();
+        const result = await (await collection.action('refund')).execute();
         await drainActivityLogs();
 
         expect(result).toEqual({ approvalRequested: true, approvalRequest: { id: 'req_1' } });
@@ -818,7 +847,7 @@ describe('activity logging inside agent-client calls', () => {
           }),
         });
 
-        await collection.action('refund').execute();
+        await (await collection.action('refund')).execute();
         await drainActivityLogs();
 
         expect(service.createMcpActivityLog).not.toHaveBeenCalled();
@@ -828,7 +857,7 @@ describe('activity logging inside agent-client calls', () => {
     it('should open no entry when only the form is loaded', async () => {
       const { collection, service } = setup();
 
-      await collection.action('refund').load();
+      await collection.action('refund');
 
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
