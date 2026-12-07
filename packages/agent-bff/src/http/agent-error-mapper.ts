@@ -89,7 +89,7 @@ function mapJsonApiError(
   // Never surface an upstream failure as a 2xx/3xx: ignore a non-error body status.
   const status = bodyStatus >= 400 ? bodyStatus : fallbackStatus;
 
-  // The wrapped-message path skips the outer AgentHttpError 5xx check, so normalize here too.
+  // A 4xx response can carry a 5xx status in its body.
   if (status >= 500) {
     return logCauseAndReturnAgentUnavailable(
       logger,
@@ -111,18 +111,6 @@ function mapJsonApiError(
   return new BffHttpError(status, mappedType ?? fallbackTypeByStatus(status), message, {
     details: agentError.data,
   });
-}
-
-function parseJsonApiFromMessage(error: unknown): AgentErrorPayload | undefined {
-  if (!(error instanceof Error)) return undefined;
-
-  try {
-    const { errors } = (JSON.parse(error.message) ?? {}) as { errors?: unknown };
-
-    return Array.isArray(errors) ? (errors[0] as AgentErrorPayload) : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function asNonEmptyString(value: unknown): string | undefined {
@@ -159,9 +147,6 @@ function mapErrorWithoutHttpResponse(error: unknown, logger: Logger): BffHttpErr
 
     return new BffHttpError(504, TYPE_AGENT_TIMEOUT, DEFAULT_TIMEOUT_MESSAGE);
   }
-
-  const agentError = parseJsonApiFromMessage(error);
-  if (agentError) return mapJsonApiError(agentError, 400, logger);
 
   // No HTTP response: treated as a transport failure reaching the agent. Log the real cause but
   // return a generic message — transport errors embed internal topology (hostnames/IPs) that must

@@ -15,7 +15,6 @@ import Koa from 'koa';
 import request from 'supertest';
 
 import createActionRoutesMiddleware from '../../src/action/action-routes-middleware';
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import createErrorMiddleware from '../../src/http/error-middleware';
 import SchemaUnavailableError from '../../src/read-model/errors';
 import {
@@ -29,7 +28,7 @@ import {
   storeOf,
 } from '../helpers/action-routes';
 
-const TRANSPORT = createHttpTransport({ agentUrl: 'https://agent.example.com' });
+const TRANSPORT = { agent: { url: 'https://agent.example.com' } };
 
 describe('action routes middleware', () => {
   it('forwards the configured agent timeout to the action client', async () => {
@@ -51,7 +50,7 @@ describe('action routes middleware', () => {
       createActionRoutesMiddleware({
         forestServerUrl: 'https://api.forestadmin.test',
         store: storeOf(readModel),
-        transport: createHttpTransport({ agentUrl: 'https://agent.example.com', timeoutMs: 2500 }),
+        transport: { agent: { url: 'https://agent.example.com' }, timeoutMs: 2500 },
         logger: noopLogger,
         createClient,
       }),

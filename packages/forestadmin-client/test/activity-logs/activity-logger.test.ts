@@ -73,19 +73,6 @@ describe('runWithActivityLog', () => {
     await drainActivityLogs();
   });
 
-  describe('when the operation has no entry', () => {
-    it('should run the operation and onLogged without writing anything', async () => {
-      const service = fakeService();
-      const onLogged = jest.fn(async () => undefined);
-
-      await expect(
-        runWithActivityLog(contextOf(service), null, async () => 'done', { onLogged }),
-      ).resolves.toBe('done');
-      expect(onLogged).toHaveBeenCalledTimes(1);
-      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
-    });
-  });
-
   describe('when the entry is created', () => {
     it('should create the pending entry by collection name with the derived type', async () => {
       const service = fakeService();

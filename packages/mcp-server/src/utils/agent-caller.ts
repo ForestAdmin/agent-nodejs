@@ -14,12 +14,6 @@ import { fetchForestSchema } from './schema-fetcher';
 type McpRequest = RequestHandlerExtra<ServerRequest, ServerNotification>;
 type ClientToolContext = Pick<ToolContext, 'forestServerClient' | 'logger' | 'agentDispatcher'>;
 
-interface BuildClientOptions {
-  request: McpRequest;
-  ctx: ClientToolContext;
-  schema?: ForestSchema;
-}
-
 export type AuthData = {
   userId: number;
   renderingId: number;
@@ -54,9 +48,11 @@ function agentConnectionOf(
   throw new Error('Environment API endpoint is missing or invalid');
 }
 
-function createClient(options: BuildClientOptions) {
-  const { request, ctx, schema } = options;
-  const { agentDispatcher } = ctx;
+export default function buildClient(
+  request: McpRequest,
+  ctx: ClientToolContext,
+  schema?: ForestSchema,
+) {
   const token = request.authInfo?.token;
   const url = request.authInfo?.extra?.environmentApiEndpoint;
 
@@ -65,7 +61,7 @@ function createClient(options: BuildClientOptions) {
   }
 
   const activityLogger = activityLoggerOf(request, ctx);
-  const agent = agentConnectionOf(agentDispatcher, url);
+  const agent = agentConnectionOf(ctx.agentDispatcher, url);
 
   const rpcClient = createRemoteAgentClient({
     agent,
@@ -80,14 +76,6 @@ function createClient(options: BuildClientOptions) {
   };
 }
 
-export default function buildClient(
-  request: McpRequest,
-  ctx: ClientToolContext,
-  schema?: ForestSchema,
-) {
-  return createClient({ request, ctx, schema });
-}
-
 /**
  * Builds a client with action endpoints loaded from the Forest schema.
  * Use this for tools that need to execute actions.
@@ -95,5 +83,5 @@ export default function buildClient(
 export async function buildClientWithActions(request: McpRequest, ctx: ClientToolContext) {
   const schema = await fetchForestSchema(ctx.forestServerClient);
 
-  return createClient({ request, ctx, schema });
+  return buildClient(request, ctx, schema);
 }

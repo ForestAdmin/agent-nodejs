@@ -6,7 +6,6 @@ import { AgentHttpError } from '@forestadmin/agent-client';
 import Koa from 'koa';
 import request from 'supertest';
 
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import createFilterOperatorsRoutesMiddleware from '../../src/filter-operators/filter-operators-routes-middleware';
 import createErrorMiddleware from '../../src/http/error-middleware';
 import CapabilitiesCache from '../../src/read-model/capabilities-cache';
@@ -16,7 +15,7 @@ import ReadModelStore from '../../src/read-model/read-model-store';
 import SchemaCache from '../../src/read-model/schema-cache';
 import { collection, column, makeMetrics, published } from '../read-model/fixtures';
 
-const TRANSPORT = createHttpTransport({ agentUrl: 'https://agent.example.com' });
+const TRANSPORT = { agent: { url: 'https://agent.example.com' } };
 const ROUTE = '/agent/v1/collections/users/filter-operators';
 
 const USERS_CAPABILITIES: CapabilitiesResult = {

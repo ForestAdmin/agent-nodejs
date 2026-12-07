@@ -8,12 +8,3 @@ export interface AgentTransport {
   agent: AgentConnection;
   timeoutMs?: number;
 }
-
-export interface HttpTransportOptions {
-  agentUrl: string;
-  timeoutMs?: number;
-}
-
-export function createHttpTransport({ agentUrl, timeoutMs }: HttpTransportOptions): AgentTransport {
-  return { agent: { url: agentUrl }, timeoutMs };
-}

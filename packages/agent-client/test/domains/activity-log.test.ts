@@ -264,23 +264,13 @@ describe('activity logging inside agent-client calls', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it('should open no entry for capabilities, and still run onLogged before the call', async () => {
+  it('should open no entry for capabilities', async () => {
     const { collection, entries, query } = setup();
-    const order: string[] = [];
-    query.mockImplementation(async () => {
-      order.push('agent');
+    query.mockResolvedValue({ collections: [{ name: 'users', fields: [] }] });
 
-      return { collections: [{ name: 'users', fields: [] }] };
-    });
-
-    await collection.capabilities({
-      onLogged: async () => {
-        order.push('onLogged');
-      },
-    });
+    await collection.capabilities();
 
     expect(entries()).toEqual([]);
-    expect(order).toEqual(['onLogged', 'agent']);
   });
 
   it('should run onLogged when the client logs nothing', async () => {

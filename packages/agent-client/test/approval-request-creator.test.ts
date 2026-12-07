@@ -14,8 +14,8 @@ describe('makeCreateApprovalRequest', () => {
 
   it('POSTs /api/action-approvals with the server token, rendering id header and payload', async () => {
     const create = makeCreateApprovalRequest({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'server-token',
       renderingId: 42,
     });
 
@@ -51,8 +51,8 @@ describe('makeCreateApprovalRequest', () => {
     queryWithBearerToken.mockResolvedValueOnce({ data: { id: 'req_42' } });
     const serverToken = jest.fn(async () => 'resolved-token');
     const create = makeCreateApprovalRequest({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: serverToken,
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken,
       renderingId: 42,
       source: ActivityLogSource.BFF,
     });
@@ -84,8 +84,8 @@ describe('makeCreateApprovalRequest', () => {
   it('posts the message as a comment on the created approval', async () => {
     queryWithBearerToken.mockResolvedValueOnce({ data: { id: 'req_42' } });
     const create = makeCreateApprovalRequest({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'server-token',
       renderingId: 42,
     });
 
@@ -114,8 +114,8 @@ describe('makeCreateApprovalRequest', () => {
   it('skips the comment when no approval id came back', async () => {
     queryWithBearerToken.mockResolvedValueOnce({ data: {} });
     const create = makeCreateApprovalRequest({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'server-token',
       renderingId: 42,
     });
 
@@ -136,8 +136,8 @@ describe('makeCreateApprovalRequest', () => {
       .mockRejectedValueOnce(new Error('comments route down'));
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const create = makeCreateApprovalRequest({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'server-token',
       renderingId: 42,
     });
 
@@ -157,8 +157,8 @@ describe('makeCreateApprovalRequest', () => {
   it('returns the approval id read from the server response data.id', async () => {
     queryWithBearerToken.mockResolvedValue({ data: { id: 'req_42', type: 'action-approvals' } });
     const create = makeCreateApprovalRequest({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'server-token',
       renderingId: 42,
     });
 
@@ -175,8 +175,8 @@ describe('makeCreateApprovalRequest', () => {
   it('returns undefined (no throw) when the response carries no usable id', async () => {
     queryWithBearerToken.mockResolvedValue({ data: { attributes: { status: 'pending' } } });
     const create = makeCreateApprovalRequest({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'server-token',
       renderingId: 42,
     });
 

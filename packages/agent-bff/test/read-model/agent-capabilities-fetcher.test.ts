@@ -5,13 +5,12 @@ import type { ForestSchemaCollection, ForestSchemaMeta } from '@forestadmin/fore
 import { AgentHttpError, createRemoteAgentClient } from '@forestadmin/agent-client';
 
 import { collection as collectionFixture, column } from './fixtures';
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import collectUnfolding from '../../src/openapi/collect-unfolding';
 import createAgentCapabilitiesFetcher from '../../src/read-model/agent-capabilities-fetcher';
 import ReadModel from '../../src/read-model/read-model';
 
 function transportTo(agentUrl: string, timeoutMs?: number) {
-  return createHttpTransport({ agentUrl, timeoutMs });
+  return { agent: { url: agentUrl }, timeoutMs };
 }
 
 // AgentHttpError stays real: the synthesis branches on `instanceof` and on the status, so an

@@ -40,17 +40,8 @@ import AgentHttpError, {
   errorDetailOf,
 } from '../errors';
 
-// JSON:API error body the agent returns on a rejected action.
+// Fields the agent sets outside `errors` on a rejected action.
 type ActionErrorBody = {
-  errors?: {
-    name?: string;
-    detail?: string;
-    message?: string;
-    title?: string;
-    data?: { roleIdsAllowedToApprove?: number[] };
-  }[];
-  error?: string;
-  message?: string;
   html?: string;
   data?: { roleIdsAllowedToApprove?: number[] };
 };
@@ -61,15 +52,17 @@ function toActionError(error: unknown): unknown {
   if (!(error instanceof AgentHttpError)) return error;
 
   const body = (error.body ?? {}) as ActionErrorBody;
+  const { agentError } = error;
   const detail = errorDetailOf(error.body);
   const isApproval =
-    body.errors?.[0]?.name === 'CustomActionRequiresApprovalError' ||
+    agentError?.name === 'CustomActionRequiresApprovalError' ||
     !!error.responseText?.includes('CustomActionRequiresApprovalError');
 
   if (error.status === 403 && isApproval) {
     return new ActionRequiresApprovalError(
       detail ?? 'This action requires an approval before it can run.',
-      body.errors?.[0]?.data?.roleIdsAllowedToApprove ?? body.data?.roleIdsAllowedToApprove,
+      (agentError?.data as ActionErrorBody['data'])?.roleIdsAllowedToApprove ??
+        body.data?.roleIdsAllowedToApprove,
     );
   }
 

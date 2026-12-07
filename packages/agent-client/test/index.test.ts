@@ -113,8 +113,8 @@ describe('createRemoteAgentClient', () => {
     });
 
     expect(mockMakeCreateApprovalRequest).toHaveBeenCalledWith({
-      forestServerUrl: 'https://api.forestadmin.com',
-      forestServerToken: 'server-token',
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'server-token',
       renderingId: 42,
       source: 'BFF',
     });

@@ -202,13 +202,7 @@ export default class Collection extends CollectionChart {
     );
   }
 
-  async capabilities(activityLog?: ActivityLogCallOptions): Promise<{
-    fields: { name: string; type: string; operators: string[] }[];
-  }> {
-    return runLogged(this.activityLogger, null, () => this.fetchCapabilities(), activityLog);
-  }
-
-  private async fetchCapabilities(): Promise<{
+  async capabilities(): Promise<{
     fields: { name: string; type: string; operators: string[] }[];
   }> {
     const result = await this.httpRequester.query<{

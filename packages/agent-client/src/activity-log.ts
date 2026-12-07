@@ -8,7 +8,7 @@ export type ActivityLogCallOptions = Pick<ActivityLogRunOptions, 'onLogged'>;
 
 export default async function runLogged<T>(
   activityLogger: ActivityLogger | undefined,
-  entry: ActivityLogEntry | null,
+  entry: ActivityLogEntry,
   operation: () => Promise<T>,
   options?: ActivityLogRunOptions<T>,
 ): Promise<T> {

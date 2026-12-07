@@ -16,7 +16,6 @@ import { bodyParser } from '@koa/bodyparser';
 import Koa from 'koa';
 
 import createActionRoutesMiddleware from '../../src/action/action-routes-middleware';
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import createErrorMiddleware from '../../src/http/error-middleware';
 import ReadModel from '../../src/read-model/read-model';
 import { action, collection, column } from '../read-model/fixtures';
@@ -178,7 +177,7 @@ export function buildApp(
     createActionRoutesMiddleware({
       forestServerUrl: 'https://api.forestadmin.test',
       store,
-      transport: createHttpTransport({ agentUrl: 'https://agent.example.com' }),
+      transport: { agent: { url: 'https://agent.example.com' } },
       logger,
       createClient,
       actionTimeoutMs,
@@ -208,7 +207,7 @@ export function buildAppWithTerminal(client: AgentActionClient) {
     createActionRoutesMiddleware({
       forestServerUrl: 'https://api.forestadmin.test',
       store: storeOf(readModel),
-      transport: createHttpTransport({ agentUrl: 'https://agent.example.com' }),
+      transport: { agent: { url: 'https://agent.example.com' } },
       logger: noopLogger,
       createClient: () => client,
     }),

@@ -81,14 +81,11 @@ export default class ReadModel {
     this.relations = new Map();
     this.listableRelations = new Map();
     this.schema = collections;
-    this.actionEndpoints = Object.create(null);
     this.primaryKeys = new Map();
     const schema = schemaHelpers.agentSchemaOf(collections);
+    this.actionEndpoints = schema.actionEndpoints;
 
     for (const collection of collections) {
-      const { actions } = schema.collection(collection.name);
-      if (Object.keys(actions).length > 0) this.actionEndpoints[collection.name] = actions;
-
       this.collections.add(collection.name);
       this.buildRelations(schema, collection);
       this.buildPrimaryKeys(collection);

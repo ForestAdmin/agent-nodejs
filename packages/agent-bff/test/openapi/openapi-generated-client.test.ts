@@ -12,7 +12,6 @@ import Koa from 'koa';
 import path from 'path';
 
 import createActionRoutesMiddleware from '../../src/action/action-routes-middleware';
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import { GATEWAY_KEY_HEADER } from '../../src/api-key/api-key-middleware';
 import dispatchCli from '../../src/cli-dispatch';
 import createDataRoutesMiddleware from '../../src/data/data-routes-middleware';
@@ -217,7 +216,7 @@ function buildApp(): Koa {
     createActionRoutesMiddleware({
       forestServerUrl: 'https://api.forestadmin.test',
       store,
-      transport: createHttpTransport({ agentUrl: ENV.AGENT_URL }),
+      transport: { agent: { url: ENV.AGENT_URL } },
       logger: noopLogger,
       createClient: () => actionClient,
     }),

@@ -61,7 +61,7 @@ describe('createActivityLogger', () => {
 
     await loggerOf().run({ action: 'index', collectionName: 'users' }, async () => 'done');
 
-    await expect(loggerOf().drain(10)).resolves.toEqual([
+    await expect(drainActivityLogs(10)).resolves.toEqual([
       "'completed' transition of the activity log log-1",
     ]);
 

@@ -4,11 +4,10 @@ import { createRemoteAgentClient } from '@forestadmin/agent-client';
 import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
 import createAgentActionClient from '../../src/action/agent-action-client';
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import createInProcessTransport from '../../src/agent/in-process-transport';
 
 function transportTo(agentUrl: string, timeoutMs?: number) {
-  return createHttpTransport({ agentUrl, timeoutMs });
+  return { agent: { url: agentUrl }, timeoutMs };
 }
 
 jest.mock('@forestadmin/agent-client', () => ({

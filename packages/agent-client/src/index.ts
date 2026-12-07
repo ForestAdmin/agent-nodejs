@@ -100,14 +100,7 @@ export function createRemoteAgentClient(params: {
     overridePermissions: params.overridePermissions,
     activityLogger,
     actionTimeoutMs: params.actionTimeoutMs,
-    createApprovalRequest: forestServer
-      ? makeCreateApprovalRequest({
-          forestServerUrl: forestServer.serverUrl,
-          forestServerToken: forestServer.serverToken,
-          renderingId: forestServer.renderingId,
-          source: forestServer.source,
-        })
-      : undefined,
+    createApprovalRequest: forestServer ? makeCreateApprovalRequest(forestServer) : undefined,
   });
 }
 

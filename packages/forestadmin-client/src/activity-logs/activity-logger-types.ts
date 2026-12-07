@@ -66,17 +66,12 @@ export interface ActivityLogRunOptions<T = unknown> {
 export interface ActivityLogger {
   readonly forestServer: ForestServerConnection & { source: ActivityLogSource };
   run<T>(
-    entry: ActivityLogEntry | null,
+    entry: ActivityLogEntry,
     operation: () => Promise<T>,
     options?: ActivityLogRunOptions<T>,
   ): Promise<T>;
   /** Writes an entry for something already done, without waiting for the Forest server. */
   record(entry: ActivityLogEntry): void;
-  /**
-   * Settles every entry still in flight in the process, not only this logger's: loggers are built
-   * per request, and the shutdown that drains them holds none of them.
-   */
-  drain(timeoutMs?: number): Promise<string[]>;
 }
 
 export interface ActivityLogCredentials {

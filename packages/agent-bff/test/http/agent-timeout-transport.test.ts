@@ -3,7 +3,6 @@ import type { AddressInfo } from 'net';
 import { createRemoteAgentClient } from '@forestadmin/agent-client';
 import http from 'http';
 
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import { mapAgentError } from '../../src/http/agent-error-mapper';
 
 const TIMEOUT_MS = 50;
@@ -24,7 +23,7 @@ function close(server: http.Server): Promise<void> {
 }
 
 async function callAgent(url: string): Promise<unknown> {
-  const transport = createHttpTransport({ agentUrl: url, timeoutMs: TIMEOUT_MS });
+  const transport = { agent: { url }, timeoutMs: TIMEOUT_MS };
 
   return createRemoteAgentClient({ ...transport, token: 'tok' })
     .collection('users')

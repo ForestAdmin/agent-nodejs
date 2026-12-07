@@ -15,9 +15,9 @@ import markActivityLog from './mark-activity-log';
 import { describeCause, silentLogger } from './shared';
 import ForestHttpApi from '../permissions/forest-http-api';
 
-const APPLICATION_SOURCE_HEADER = 'Forest-Application-Source';
+export const APPLICATION_SOURCE_HEADER = 'Forest-Application-Source';
 
-async function resolveServerToken(token: ForestServerToken): Promise<string> {
+export async function resolveServerToken(token: ForestServerToken): Promise<string> {
   return typeof token === 'function' ? token() : token;
 }
 
@@ -51,16 +51,10 @@ function describeOperation({ action, collectionName }: ActivityLogEntry): string
 
 export async function runWithActivityLog<T>(
   context: ActivityLogContext,
-  entry: ActivityLogEntry | null,
+  entry: ActivityLogEntry,
   operation: () => Promise<T>,
   options?: ActivityLogRunOptions<T>,
 ): Promise<T> {
-  if (!entry) {
-    if (options?.onLogged) await options.onLogged();
-
-    return operation();
-  }
-
   return processDrainer.track(
     () => runAudited(context, entry, operation, options),
     describeOperation(entry),
@@ -112,6 +106,5 @@ export default function createActivityLogger({
     run: (entry, operation, runOptions) =>
       runWithActivityLog(context, entry, operation, runOptions),
     record: entry => recordActivityLog(context, entry),
-    drain: drainActivityLogs,
   };
 }

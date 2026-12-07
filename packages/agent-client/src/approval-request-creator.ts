@@ -1,8 +1,10 @@
-import type { ActivityLogSource, ForestServerToken } from '@forestadmin/forestadmin-client';
+import type { ActivityLogSource, ForestServerConnection } from '@forestadmin/forestadmin-client';
 
-import { ServerUtils } from '@forestadmin/forestadmin-client';
-
-import { APPLICATION_SOURCE_HEADER, resolveServerToken } from './forest-server';
+import {
+  APPLICATION_SOURCE_HEADER,
+  ServerUtils,
+  resolveServerToken,
+} from '@forestadmin/forestadmin-client';
 
 export type ApprovalRequestInput = { name: string; type: string | string[]; value: unknown };
 
@@ -20,23 +22,21 @@ export type CreateApprovalRequest = (
 
 const APPROVAL_REQUEST_PATH = '/api/action-approvals';
 
-export default function makeCreateApprovalRequest(options: {
-  forestServerUrl: string;
-  forestServerToken: ForestServerToken;
-  renderingId: number | string;
-  source?: ActivityLogSource;
-}): CreateApprovalRequest {
+export default function makeCreateApprovalRequest(
+  forestServer: ForestServerConnection & { source?: ActivityLogSource },
+): CreateApprovalRequest {
+  const forestServerUrl = forestServer.serverUrl;
   const headers = {
-    'forest-rendering-id': String(options.renderingId),
-    ...(options.source && { [APPLICATION_SOURCE_HEADER]: options.source }),
+    'forest-rendering-id': String(forestServer.renderingId),
+    ...(forestServer.source && { [APPLICATION_SOURCE_HEADER]: forestServer.source }),
   };
 
   return async payload => {
-    const bearerToken = await resolveServerToken(options.forestServerToken);
+    const bearerToken = await resolveServerToken(forestServer.serverToken);
 
     // JSON:API create response — the created approval's id is the resource id (data.id).
     const body = await ServerUtils.queryWithBearerToken<{ data?: { id?: string | number } }>({
-      forestServerUrl: options.forestServerUrl,
+      forestServerUrl,
       bearerToken,
       method: 'post',
       path: APPROVAL_REQUEST_PATH,
@@ -62,7 +62,7 @@ export default function makeCreateApprovalRequest(options: {
     if (id && payload.message) {
       try {
         await ServerUtils.queryWithBearerToken({
-          forestServerUrl: options.forestServerUrl,
+          forestServerUrl,
           bearerToken,
           method: 'post',
           path: `${APPROVAL_REQUEST_PATH}/${id}/comments`,

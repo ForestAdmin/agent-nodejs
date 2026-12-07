@@ -131,7 +131,9 @@ export { default as SchemaService, SchemaServiceOptions } from './schema';
 export { default as ActivityLogsService, ActivityLogsOptions } from './activity-logs';
 export {
   default as createActivityLogger,
+  APPLICATION_SOURCE_HEADER,
   drainActivityLogs,
+  resolveServerToken,
 } from './activity-logs/activity-logger';
 export {
   default as ActivityLogBlockedError,
