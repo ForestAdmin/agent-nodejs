@@ -34,6 +34,17 @@ const AGENT_TIMEOUT_MESSAGE = 'The agent did not answer in time.';
 
 const AGENT_UNREACHABLE_MESSAGE = 'The agent could not be reached.';
 
+const AGENT_NO_ANSWER_MESSAGE = 'The agent gave no answer.';
+
+const MAY_HAVE_RUN_ADVICE =
+  'The request was sent, so it may have run. Check whether it did before running it again.';
+
+function mayHaveRunMessageOf(error: AgentCallError): string {
+  const unanswered = error.kind === 'timeout' ? AGENT_TIMEOUT_MESSAGE : AGENT_NO_ANSWER_MESSAGE;
+
+  return `${unanswered} ${MAY_HAVE_RUN_ADVICE}`;
+}
+
 // A failure without an HTTP answer names the host and port it tried; the model gets the kind only.
 function unansweredMessageOf(error: unknown): string | undefined {
   if (!(error instanceof AgentCallError) || error instanceof ActionOutcomeUnknownError) {
@@ -52,8 +63,12 @@ function unansweredMessageOf(error: unknown): string | undefined {
   }
 }
 
-function messageOf(error: unknown): string {
+function messageOf(error: unknown, isWrite: boolean): string {
   if (error instanceof ActionOutcomeUnknownError) return error.message;
+
+  if (isWrite && error instanceof AgentCallError && error.mayHaveRun) {
+    return mayHaveRunMessageOf(error);
+  }
 
   return (
     unansweredMessageOf(error) ??
@@ -76,7 +91,11 @@ function blockedOperationError(error: ActivityLogBlockedError): unknown {
  */
 export default async function toToolError(
   error: unknown,
-  { logger, errorEnhancer }: { logger: Logger; errorEnhancer?: ErrorEnhancer },
+  {
+    logger,
+    errorEnhancer,
+    isWrite = false,
+  }: { logger: Logger; errorEnhancer?: ErrorEnhancer; isWrite?: boolean },
 ): Promise<unknown> {
   if (error instanceof ActivityLogBlockedError) return blockedOperationError(error);
 
@@ -97,7 +116,7 @@ export default async function toToolError(
     );
   }
 
-  let errorMessage = messageOf(error);
+  let errorMessage = messageOf(error, isWrite);
 
   if (errorEnhancer) {
     try {

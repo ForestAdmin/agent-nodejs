@@ -146,6 +146,61 @@ describe('toToolError', () => {
       await expect(toToolError(cause, { logger })).resolves.toEqual(new Error(message));
     });
 
+    describe('when a write got no answer', () => {
+      const mayHaveRun =
+        'The request was sent, so it may have run. Check whether it did before running it again.';
+      const connectionError = (code: string) =>
+        new AgentUnreachableError(Object.assign(new Error(`${code} 10.0.0.4:3310`), { code }));
+
+      it.each([
+        [
+          'a connection reset once sent',
+          connectionError('ECONNRESET'),
+          `The agent gave no answer. ${mayHaveRun}`,
+        ],
+        [
+          'a timeout',
+          new AgentTimeoutError('Timeout of 10000ms exceeded', 10_000),
+          `The agent did not answer in time. ${mayHaveRun}`,
+        ],
+        [
+          'a gateway timeout in front of the agent',
+          new AgentHttpError(504, undefined, 'Gateway Timeout'),
+          `The agent gave no answer. ${mayHaveRun}`,
+        ],
+        [
+          'a bad gateway in front of the agent',
+          new AgentHttpError(502, undefined, 'Bad Gateway'),
+          `The agent gave no answer. ${mayHaveRun}`,
+        ],
+      ])('should say it may have run after %s', async (_label, cause, message) => {
+        await expect(toToolError(cause, { logger, isWrite: true })).resolves.toEqual(
+          new Error(message),
+        );
+      });
+
+      it('should say a refused connection could not reach the agent', async () => {
+        await expect(
+          toToolError(connectionError('ECONNREFUSED'), { logger, isWrite: true }),
+        ).resolves.toEqual(new Error('The agent could not be reached.'));
+      });
+
+      it('should not say a write refused with a 503 may have run', async () => {
+        await expect(
+          toToolError(new AgentHttpError(503, undefined, 'Service Unavailable'), {
+            logger,
+            isWrite: true,
+          }),
+        ).resolves.toEqual(new Error('Agent responded with HTTP 503'));
+      });
+
+      it('should not say a read may have run', async () => {
+        await expect(toToolError(connectionError('ECONNRESET'), { logger })).resolves.toEqual(
+          new Error('The agent could not be reached.'),
+        );
+      });
+    });
+
     it('should use the agent error detail as the message', async () => {
       const error = new AgentHttpError(400, { errors: [{ detail: 'Invalid sort' }] });
 

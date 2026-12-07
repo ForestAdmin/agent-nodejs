@@ -5,6 +5,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
+import { AgentUnreachableError } from '@forestadmin/agent-client';
+
 import declareDeleteTool from '../../src/tools/delete';
 import buildClient from '../../src/utils/agent-caller';
 import createMockForestServerClient from '../helpers/forest-server-client';
@@ -276,6 +278,35 @@ describe('declareDeleteTool', () => {
           content: [{ type: 'text', text: '[object Object]' }],
           isError: true,
         });
+      });
+    });
+
+    it('should say a delete cut after it was sent may have run', async () => {
+      const reset = new AgentUnreachableError(
+        Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+      );
+      mockBuildClient.mockReturnValue({
+        rpcClient: {
+          collection: jest.fn().mockReturnValue({ delete: jest.fn().mockRejectedValue(reset) }),
+        },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClient>);
+
+      const result = await registeredToolHandler(
+        { collectionName: 'users', recordIds: [1] },
+        mockExtra,
+      );
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: 'text',
+            text:
+              'The agent gave no answer. The request was sent, so it may have run. Check ' +
+              'whether it did before running it again.',
+          },
+        ],
+        isError: true,
       });
     });
   });

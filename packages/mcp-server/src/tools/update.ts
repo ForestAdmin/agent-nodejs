@@ -57,7 +57,7 @@ export default function declareUpdateTool(mcpServer: McpServer, ctx: ToolContext
 
         return { content: [{ type: 'text', text: JSON.stringify({ record }) }] };
       } catch (error) {
-        throw await toToolError(error, { logger });
+        throw await toToolError(error, { logger, isWrite: true });
       }
     },
     logger,
