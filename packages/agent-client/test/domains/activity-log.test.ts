@@ -525,6 +525,24 @@ describe('activity logging inside agent-client calls', () => {
       );
     });
 
+    it('should refuse to execute a form holding an invalid value, and mark the entry failed', async () => {
+      const { collection, service, query } = setupWithRequiredAmount();
+
+      const error = await collection
+        .action('refund')
+        .execute({ fill: form => form.setFields({ amount: '12' }) })
+        .catch(caught => caught);
+      await drainActivityLogs();
+
+      expect(error).toBeInstanceOf(ActionValuesNotExecutableError);
+      expect(error.missingRequiredFields).toEqual([]);
+      expect(error.invalidValues).toEqual([{ field: 'amount', expected: 'a number' }]);
+      expect(query).not.toHaveBeenCalled();
+      expect(service.updateActivityLogStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'failed' }),
+      );
+    });
+
     it('should send a signed approval request whatever the values of the fresh form', async () => {
       const { collection, query } = setupWithRequiredAmount();
       const signedApprovalRequest = { token: 'signed' };
