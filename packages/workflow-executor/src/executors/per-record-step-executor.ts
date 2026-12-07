@@ -253,6 +253,7 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     const { sourceRecordRef } = row.iterations[index];
 
     const unreached = this.unreachedRecord(sourceRecordRef, executions);
+
     if (unreached) {
       row.iterations[index] = {
         ...row.iterations[index],
