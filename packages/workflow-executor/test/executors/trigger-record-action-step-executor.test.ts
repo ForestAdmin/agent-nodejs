@@ -2513,6 +2513,57 @@ describe('TriggerRecordActionStepExecutor', () => {
       );
     });
 
+    it('submits a value still invalid once every required field is filled, and pauses on its refusal', async () => {
+      const agentPort = makeMockAgentPort();
+      (agentPort.getActionForm as jest.Mock)
+        .mockResolvedValueOnce({
+          fields: [{ name: 'amount', type: 'Number', isRequired: true }],
+          canExecute: false,
+          requiredFields: ['amount'],
+          invalidValues: [],
+          skippedFields: [],
+        })
+        .mockResolvedValue({
+          fields: [{ name: 'amount', type: 'Number', isRequired: true, value: '12' }],
+          canExecute: false,
+          requiredFields: [],
+          invalidValues: [{ field: 'amount', expected: 'a number' }],
+          skippedFields: [],
+        });
+      (agentPort.executeAction as jest.Mock).mockImplementation(
+        rejectingAfterTheHook(new ActionFormValidationError('send-welcome-email')),
+      );
+      const runStore = makeMockRunStore();
+
+      const result = await new TriggerRecordActionStepExecutor(
+        makeContext({
+          model: makeMockModel({ values: { amount: '12' } }, 'fill_action_form').model,
+          agentPort,
+          runStore,
+          stepDefinition: makeStep({
+            executionType: StepExecutionMode.FullyAutomated,
+            preRecordedArgs: {
+              selectedRecordStepId: 'workflow-start',
+              actionName: 'send-welcome-email',
+            },
+          }),
+        }),
+      ).execute();
+
+      expect(agentPort.executeAction).toHaveBeenCalledWith(
+        expect.objectContaining({ values: { amount: '12' } }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(result.stepOutcome.status).toBe('awaiting-input');
+      expect(runStore.saveStepExecution).toHaveBeenLastCalledWith(
+        'run-1',
+        expect.objectContaining({
+          pendingData: expect.objectContaining({ fullAiFallback: { reason: 'backend-refused' } }),
+        }),
+      );
+    });
+
     it('keeps the backend refusal message in pendingData and logs it', async () => {
       const agentPort = makeMockAgentPort();
       mockFillThenComplete(agentPort);
