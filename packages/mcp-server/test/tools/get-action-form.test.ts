@@ -6,6 +6,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
+import { AgentHttpError, AgentUnreachableError } from '@forestadmin/agent-client';
 import describeActionForm from '@forestadmin/agent-client/dist/action-fields/form-description';
 
 import declareGetActionFormTool from '../../src/tools/get-action-form';
@@ -1324,6 +1325,53 @@ describe('declareGetActionFormTool', () => {
       expect(parsedResult.skippedFields).toEqual([]);
       // tryToSetFields should not have been called since no values were provided
       expect(mockTryToSetFields).not.toHaveBeenCalled();
+    });
+
+    describe('when the agent fails to load the form', () => {
+      function agentFailing(error: unknown) {
+        const mockCollection = jest
+          .fn()
+          .mockReturnValue({ action: handleLoading(jest.fn().mockRejectedValue(error)) });
+        mockBuildClientWithActions.mockResolvedValue({
+          rpcClient: { collection: mockCollection },
+          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+        } as unknown as ReturnType<typeof buildClientWithActions>);
+      }
+
+      const loadForm = () =>
+        registeredToolHandler(
+          { collectionName: 'users', actionName: 'sendEmail', recordIds: [1] },
+          mockExtra,
+        );
+
+      it('should hide the detail of a 5xx from the model and log it', async () => {
+        agentFailing(new AgentHttpError(500, { errors: [{ detail: 'hook crashed' }] }));
+
+        await expect(loadForm()).resolves.toEqual({
+          content: [{ type: 'text', text: 'Agent responded with HTTP 500' }],
+          isError: true,
+        });
+        expect(mockLogger).toHaveBeenCalledWith('Warn', 'Agent answered HTTP 500: hook crashed');
+      });
+
+      it.each([
+        [
+          'a refused connection',
+          new AgentUnreachableError(
+            Object.assign(new Error('connect ECONNREFUSED 10.0.0.4:3310'), {
+              code: 'ECONNREFUSED',
+            }),
+          ),
+        ],
+        ['an answer without a valid HTTP status', new AgentHttpError(0, undefined, '')],
+      ])('should say the agent could not be reached on %s, without its host', async (_, error) => {
+        agentFailing(error);
+
+        await expect(loadForm()).resolves.toEqual({
+          content: [{ type: 'text', text: 'The agent could not be reached.' }],
+          isError: true,
+        });
+      });
     });
 
     describe('values parsing', () => {

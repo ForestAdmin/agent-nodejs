@@ -11,6 +11,7 @@ import {
   readSemanticLayer,
   withDescription,
 } from '../utils/semantic-layer';
+import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
 
 interface GetActionFormArgument {
@@ -74,75 +75,79 @@ The response includes:
     async (options: GetActionFormArgument, extra) => {
       const { rpcClient } = await buildClientWithActions(extra, ctx);
 
-      // TODO: Enhance when more methods are available in the agent client helper
-      // https://github.com/ForestAdmin/forestadmin-experimental/pull/140
-      const recordIds = (options.recordIds ?? []) as string[] | number[];
-      const action = await rpcClient
-        .collection(options.collectionName)
-        .action(options.actionName, { recordIds })
-        .load();
+      try {
+        // TODO: Enhance when more methods are available in the agent client helper
+        // https://github.com/ForestAdmin/forestadmin-experimental/pull/140
+        const recordIds = (options.recordIds ?? []) as string[] | number[];
+        const action = await rpcClient
+          .collection(options.collectionName)
+          .action(options.actionName, { recordIds })
+          .load();
 
-      let skippedFields: string[] = [];
-      let withheld: Record<string, unknown> = {};
+        let skippedFields: string[] = [];
+        let withheld: Record<string, unknown> = {};
 
-      if (options.values) {
-        const split = splitFileReferences(options.values);
+        if (options.values) {
+          const split = splitFileReferences(options.values);
 
-        withheld = split.withheld;
-        skippedFields = await action.tryToSetFields(split.forAgent);
+          withheld = split.withheld;
+          skippedFields = await action.tryToSetFields(split.forAgent);
+        }
+
+        const { fields, requiredFields, invalidValues, canExecute } = action.describeForm(withheld);
+
+        const forestDescription = await readSemanticLayer(extra, logger, caller =>
+          forestServerClient.getSemanticLayerActionDescription({
+            ...caller,
+            collectionName: options.collectionName,
+            actionName: options.actionName,
+          }),
+        );
+        const codeDescription = (await fetchForestSchema(forestServerClient)).collections
+          ?.find(collection => collection.name === options.collectionName)
+          ?.actions?.find(schemaAction => schemaAction.name === options.actionName)?.description;
+        let actionDescription: string | undefined;
+
+        if (forestDescription === UNREACHABLE) actionDescription = undefined;
+        else if (forestDescription === undefined) actionDescription = codeDescription;
+        else actionDescription = actionDescriptionText(forestDescription, codeDescription);
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                ...withDescription(actionDescription),
+                fields: fields.map(
+                  ({
+                    name,
+                    effectiveType,
+                    value,
+                    isRequired,
+                    description,
+                    enumValues,
+                    allowedValues,
+                  }) => ({
+                    name,
+                    type: effectiveType,
+                    value,
+                    isRequired,
+                    ...(description ? { description } : {}),
+                    ...(enumValues !== undefined ? { enumValues } : {}),
+                    ...(allowedValues ? { allowedValues } : {}),
+                  }),
+                ),
+                canExecute,
+                requiredFields,
+                ...(invalidValues.length > 0 && { invalidValues }),
+                skippedFields,
+              }),
+            },
+          ],
+        };
+      } catch (error) {
+        throw await toToolError(error, { logger });
       }
-
-      const { fields, requiredFields, invalidValues, canExecute } = action.describeForm(withheld);
-
-      const forestDescription = await readSemanticLayer(extra, logger, caller =>
-        forestServerClient.getSemanticLayerActionDescription({
-          ...caller,
-          collectionName: options.collectionName,
-          actionName: options.actionName,
-        }),
-      );
-      const codeDescription = (await fetchForestSchema(forestServerClient)).collections
-        ?.find(collection => collection.name === options.collectionName)
-        ?.actions?.find(schemaAction => schemaAction.name === options.actionName)?.description;
-      let actionDescription: string | undefined;
-
-      if (forestDescription === UNREACHABLE) actionDescription = undefined;
-      else if (forestDescription === undefined) actionDescription = codeDescription;
-      else actionDescription = actionDescriptionText(forestDescription, codeDescription);
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              ...withDescription(actionDescription),
-              fields: fields.map(
-                ({
-                  name,
-                  effectiveType,
-                  value,
-                  isRequired,
-                  description,
-                  enumValues,
-                  allowedValues,
-                }) => ({
-                  name,
-                  type: effectiveType,
-                  value,
-                  isRequired,
-                  ...(description ? { description } : {}),
-                  ...(enumValues !== undefined ? { enumValues } : {}),
-                  ...(allowedValues ? { allowedValues } : {}),
-                }),
-              ),
-              canExecute,
-              requiredFields,
-              ...(invalidValues.length > 0 && { invalidValues }),
-              skippedFields,
-            }),
-          },
-        ],
-      };
     },
     logger,
   );
