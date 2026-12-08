@@ -95,8 +95,7 @@ export type ExecuteActionResult = ApprovalRequestedResult | { result: unknown };
 
 export type AgentAudit = {
   activityLogger: ActivityLogger;
-  onLogged?: () => Promise<void>;
-  relationDisplayName?: string;
+  beforeCall?: () => Promise<void>;
 };
 
 export interface AgentPort {

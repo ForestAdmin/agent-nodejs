@@ -18,6 +18,7 @@ import AgentHttpError, {
   AgentUnreachableError,
   ApprovalRequestCreationError,
 } from '../../src/errors';
+import agentSchemaOf from '../../src/schema/agent-schema';
 
 const ACTIVITY_LOG = { id: 'log-1', attributes: { index: 'idx' } };
 
@@ -246,7 +247,7 @@ describe('activity logging inside agent-client calls', () => {
       3,
       { name: 'a' },
       {
-        onLogged: async () => {
+        beforeCall: async () => {
           order.push('hook');
         },
       },
@@ -274,26 +275,38 @@ describe('activity logging inside agent-client calls', () => {
     expect(entries()).toEqual([]);
   });
 
-  it('should run onLogged when the client logs nothing', async () => {
+  it('should run beforeCall when the client logs nothing', async () => {
     const { httpRequester, query } = setup();
-    const onLogged = jest.fn(async () => undefined);
+    const beforeCall = jest.fn(async () => undefined);
     const collection = new Collection({ name: 'users', httpRequester, actionEndpoints });
+
+    await collection.update(3, { name: 'a' }, { beforeCall });
+
+    expect(beforeCall).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ method: 'put' }));
+  });
+
+  it('should run beforeCall for a read whose entry could not be created', async () => {
+    const { collection, service, query } = setup();
+    service.createMcpActivityLog.mockRejectedValue(new Error('the audit store is down'));
+    const beforeCall = jest.fn(async () => undefined);
+
+    await collection.list(undefined, { beforeCall });
+
+    expect(beforeCall).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ method: 'get' }));
+  });
+
+  it('should still run the deprecated onLogged before the call', async () => {
+    const { collection, query } = setup();
+    const onLogged = jest.fn(async () => {
+      expect(query).not.toHaveBeenCalled();
+    });
 
     await collection.update(3, { name: 'a' }, { onLogged });
 
     expect(onLogged).toHaveBeenCalledTimes(1);
-    expect(query).toHaveBeenCalledWith(expect.objectContaining({ method: 'put' }));
-  });
-
-  it('should run onLogged for a read whose entry could not be created', async () => {
-    const { collection, service, query } = setup();
-    service.createMcpActivityLog.mockRejectedValue(new Error('the audit store is down'));
-    const onLogged = jest.fn(async () => undefined);
-
-    await collection.list(undefined, { onLogged });
-
-    expect(onLogged).toHaveBeenCalledTimes(1);
-    expect(query).toHaveBeenCalledWith(expect.objectContaining({ method: 'get' }));
+    expect(query).toHaveBeenCalledTimes(1);
   });
 
   describe('relation', () => {
@@ -322,6 +335,39 @@ describe('activity logging inside agent-client calls', () => {
 
       expect(entries()).toEqual([
         expect.objectContaining({ action: 'listRelatedData', label: 'list relation "Owner"' }),
+      ]);
+    });
+
+    it('should name a relation by its schema displayName, refinements included', async () => {
+      const { httpRequester, service, entries, query } = setup();
+      const collection = new Collection({
+        name: 'users',
+        httpRequester,
+        actionEndpoints,
+        schema: agentSchemaOf([
+          {
+            name: 'users',
+            fields: [{ field: 'owner_id', reference: 'owners.id', displayName: 'Owner' }],
+            actions: [],
+          },
+          { name: 'owners', fields: [{ field: 'id', isPrimaryKey: true }], actions: [] },
+        ]),
+        activityLogger: activityLoggerOf(service),
+      });
+      query.mockResolvedValue({ data: { relationships: { owner_id: { data: null } } } });
+
+      await collection.relation('owner_id', 9).list({ search: 'hello' });
+      await collection.relation('owner_id', 9).target();
+      await collection.relation('owner_id', 9).get();
+      await collection.relation('owner_id', 9).associate(5);
+      await collection.relation('owner_id', 9).dissociate([5]);
+
+      expect(entries().map(({ label }) => label)).toEqual([
+        'list relation "Owner" with search',
+        'list relation "Owner"',
+        'list relation "Owner"',
+        'associate "Owner" with record 5',
+        'dissociate "Owner" from 1 record(s)',
       ]);
     });
 
@@ -415,7 +461,7 @@ describe('activity logging inside agent-client calls', () => {
       const result = await action.execute(
         {},
         {
-          onLogged: async () => {
+          beforeCall: async () => {
             order.push('hook');
           },
         },
@@ -443,7 +489,7 @@ describe('activity logging inside agent-client calls', () => {
         ).execute(
           {},
           {
-            onLogged: async () => {
+            beforeCall: async () => {
               throw new Error('not allowed');
             },
           },
@@ -511,17 +557,17 @@ describe('activity logging inside agent-client calls', () => {
     it('should refuse to execute a form whose values are left empty, and write no entry', async () => {
       const { collection, service, query } = setupWithRequiredAmount();
 
-      const onLogged = jest.fn();
+      const beforeCall = jest.fn();
 
       const error = await (await collection.action('refund'))
-        .execute({}, { onLogged })
+        .execute({}, { beforeCall })
         .catch(caught => caught);
       await drainActivityLogs();
 
       expect(error).toBeInstanceOf(ActionValuesNotExecutableError);
       expect(error.missingRequiredFields).toEqual(['amount']);
       expect(query).not.toHaveBeenCalled();
-      expect(onLogged).not.toHaveBeenCalled();
+      expect(beforeCall).not.toHaveBeenCalled();
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
 
@@ -531,16 +577,16 @@ describe('activity logging inside agent-client calls', () => {
       const action = await collection.action('refund');
       await action.setFields({ amount: '12' });
 
-      const onLogged = jest.fn();
+      const beforeCall = jest.fn();
 
-      const error = await action.execute({}, { onLogged }).catch(caught => caught);
+      const error = await action.execute({}, { beforeCall }).catch(caught => caught);
       await drainActivityLogs();
 
       expect(error).toBeInstanceOf(ActionValuesNotExecutableError);
       expect(error.missingRequiredFields).toEqual([]);
       expect(error.invalidValues).toEqual([{ field: 'amount', expected: 'a number' }]);
       expect(query).not.toHaveBeenCalled();
-      expect(onLogged).not.toHaveBeenCalled();
+      expect(beforeCall).not.toHaveBeenCalled();
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
 
@@ -628,7 +674,7 @@ describe('activity logging inside agent-client calls', () => {
           .execute(
             {},
             {
-              onLogged: async () => {
+              beforeCall: async () => {
                 throw hookTimeout;
               },
             },

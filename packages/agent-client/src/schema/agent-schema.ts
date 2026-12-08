@@ -7,7 +7,9 @@ import actionEndpointsFromSchema from './action-endpoints';
 import relationTargetOf from './relation-target';
 
 export type SchemaField = Pick<ForestSchemaField, 'field'> &
-  Partial<Pick<ForestSchemaField, 'reference' | 'polymorphicReferencedModels' | 'isPrimaryKey'>>;
+  Partial<Pick<ForestSchemaField, 'reference' | 'polymorphicReferencedModels' | 'isPrimaryKey'>> & {
+    displayName?: string;
+  };
 
 export interface SchemaCollection extends SchemaCollectionWithActions {
   fields?: readonly SchemaField[];
@@ -19,6 +21,7 @@ export interface AgentSchemaCollection {
   readonly actions: SchemaActions;
   readonly primaryKeys: string[];
   relation(name: string): RelationTarget | null;
+  displayName(field: string): string | undefined;
 }
 
 export class AgentSchema {
@@ -52,6 +55,7 @@ export class AgentSchema {
 
         return field ? relationTargetOf(field) : null;
       },
+      displayName: field => fields?.get(field)?.displayName,
     };
   }
 }

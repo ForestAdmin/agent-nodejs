@@ -49,7 +49,7 @@ function makeRecordRef(overrides: Partial<RecordRef> = {}): RecordRef {
 
 function rejectingAfterTheHook(error: unknown) {
   return async (_query: unknown, _caller: unknown, audit?: AgentAudit) => {
-    await audit?.onLogged?.();
+    await audit?.beforeCall?.();
     throw error;
   };
 }
@@ -60,7 +60,7 @@ function makeMockAgentPort(): AgentPort {
     updateRecord: jest.fn(),
     getRelatedData: jest.fn(),
     executeAction: jest.fn(async (_query, _caller, audit?: AgentAudit) => {
-      await audit?.onLogged?.();
+      await audit?.beforeCall?.();
 
       return { result: undefined };
     }),
@@ -79,7 +79,7 @@ function makeMockAgentPort(): AgentPort {
 // Like agent-client: files the approval request unless the query asks to skip it.
 function mockAgentFilingUnlessSkipped(agentPort: AgentPort): void {
   (agentPort.executeAction as jest.Mock).mockImplementation(async (query, _caller, audit) => {
-    await audit?.onLogged?.();
+    await audit?.beforeCall?.();
 
     if (query.skipApprovalRequest) {
       throw new ActionRequiresApprovalError('send-welcome-email', [7]);
@@ -206,7 +206,6 @@ function makeContext(
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
-        schemaResolver: base.schemaResolver,
         user: base.user,
         activityLogger,
       }),
@@ -600,7 +599,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
         }),
         expect.anything(),
-        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
+        { activityLogger: context.activityLogger, beforeCall: expect.any(Function) },
       );
     });
 
@@ -677,7 +676,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ collection: 'orders', action: 'cancel-order', id: [99] }),
         expect.anything(),
-        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
+        { activityLogger: context.activityLogger, beforeCall: expect.any(Function) },
       );
     });
   });
@@ -1216,7 +1215,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           tags: {},
         },
         {
-          onLogged: expect.any(Function),
+          beforeCall: expect.any(Function),
           activityLogger: expect.objectContaining({
             forestServer: {
               renderingId: 1,

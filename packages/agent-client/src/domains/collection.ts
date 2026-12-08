@@ -1,7 +1,7 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
 import type { RelationOptions } from './relation';
-import type { ActivityLogCallOptions } from '../activity-log';
+import type { CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
@@ -127,6 +127,7 @@ export default class Collection extends CollectionChart {
       listedCollection: relatedCollection,
       relatedPrimaryKeys:
         relatedCollection && this.schema?.collection(relatedCollection).primaryKeys,
+      displayName: this.schema?.collection(this.name).displayName(name),
       name,
       collectionName: this.name,
       parentId,
@@ -145,21 +146,18 @@ export default class Collection extends CollectionChart {
     return this.list({ search: content });
   }
 
-  async list<Data = unknown>(
-    options?: SelectOptions,
-    activityLog?: ActivityLogCallOptions,
-  ): Promise<Data[]> {
+  async list<Data = unknown>(options?: SelectOptions, callOptions?: CallOptions): Promise<Data[]> {
     return runLogged(
       this.activityLogger,
       { action: listActionOf(options), collectionName: this.name },
       () => this.fetchList<Data>(options),
-      activityLog,
+      callOptions,
     );
   }
 
   async listAndCount<Data = unknown>(
     options?: SelectOptions,
-    activityLog?: ActivityLogCallOptions,
+    callOptions?: CallOptions,
   ): Promise<{ records: Data[]; totalCount: number | null }> {
     return runLogged(
       this.activityLogger,
@@ -172,7 +170,7 @@ export default class Collection extends CollectionChart {
 
         return { records, totalCount };
       },
-      activityLog,
+      callOptions,
     );
   }
 
@@ -235,10 +233,7 @@ export default class Collection extends CollectionChart {
     return { fields: collection.fields };
   }
 
-  async delete<Data = unknown>(
-    ids: RecordId[],
-    activityLog?: ActivityLogCallOptions,
-  ): Promise<Data> {
+  async delete<Data = unknown>(ids: RecordId[], callOptions?: CallOptions): Promise<Data> {
     const serializedIds = ids.map(serializeRecordId);
     const requestBody = {
       data: {
@@ -256,13 +251,13 @@ export default class Collection extends CollectionChart {
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
-      activityLog,
+      callOptions,
     );
   }
 
   async create<Data = unknown>(
     attributes: Record<string, unknown>,
-    activityLog?: ActivityLogCallOptions,
+    callOptions?: CallOptions,
   ): Promise<Data> {
     const requestBody = { data: { attributes, type: this.name } };
 
@@ -275,14 +270,14 @@ export default class Collection extends CollectionChart {
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
-      activityLog,
+      callOptions,
     );
   }
 
   async update<Data = unknown>(
     id: RecordId,
     attributes: Record<string, unknown>,
-    activityLog?: ActivityLogCallOptions,
+    callOptions?: CallOptions,
   ): Promise<Data> {
     const serializedId = serializeRecordId(id);
     const requestBody = { data: { attributes, type: this.name, id: serializedId } };
@@ -296,7 +291,7 @@ export default class Collection extends CollectionChart {
           path: `/forest/${this.name}/${encodeURIComponent(serializedId)}`,
           body: requestBody,
         }),
-      activityLog,
+      callOptions,
     );
   }
 
@@ -309,7 +304,7 @@ export default class Collection extends CollectionChart {
     }: {
       /** @deprecated Read a relation with `relation(name, id).get()` or `.target()` instead. */
       skipDeserialization?: boolean;
-      activityLog?: ActivityLogCallOptions;
+      activityLog?: CallOptions;
     } = {},
   ): Promise<Data> {
     const serializedId = serializeRecordId(id);

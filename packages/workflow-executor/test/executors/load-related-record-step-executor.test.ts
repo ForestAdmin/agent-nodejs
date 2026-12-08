@@ -237,7 +237,6 @@ function makeContext(
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
-        schemaResolver: base.schemaResolver,
         user: base.user,
         activityLogger,
       }),
@@ -1854,10 +1853,7 @@ describe('LoadRelatedRecordStepExecutor', () => {
       expect(relationReads(agentPort)).toEqual([
         {
           query: expect.objectContaining({ collection: 'customers', id: [42] }),
-          audit: {
-            activityLogger: context.activityLogger,
-            relationDisplayName: 'Order',
-          },
+          audit: { activityLogger: context.activityLogger },
         },
       ]);
     });
@@ -1881,10 +1877,7 @@ describe('LoadRelatedRecordStepExecutor', () => {
       expect(relationReads(agentPort)).toEqual([
         {
           query: expect.objectContaining({ collection: 'customers', id: [42] }),
-          audit: {
-            activityLogger: context.activityLogger,
-            relationDisplayName: 'Order',
-          },
+          audit: { activityLogger: context.activityLogger },
         },
       ]);
     });

@@ -596,17 +596,17 @@ describe('Relation', () => {
 
     it('logs the read under the label and with the options its caller gives', async () => {
       const activityLogger = { run: jest.fn((_entry, operation) => operation()) };
-      const onLogged = jest.fn();
+      const beforeCall = jest.fn();
       httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
 
       await relationOf('card', 42, { activityLogger, activityLogLabel: 'Card' }).target('id', {
-        onLogged,
+        beforeCall,
       });
 
       expect(activityLogger.run).toHaveBeenCalledWith(
         expect.objectContaining({ label: 'Card' }),
         expect.any(Function),
-        { onLogged },
+        expect.objectContaining({ onLogged: beforeCall }),
       );
     });
   });

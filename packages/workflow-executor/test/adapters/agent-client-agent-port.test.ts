@@ -184,7 +184,7 @@ describe('AgentClientAgentPort', () => {
 
       const result = await port.getRecord({ collection: 'users', id: [42] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {});
       expect(result).toEqual({
         collectionName: 'users',
         recordId: [42],
@@ -198,7 +198,7 @@ describe('AgentClientAgentPort', () => {
       await port.getRecord({ collection: 'orders', id: [1, 2] }, user);
 
       // The id is forwarded as-is; the agent resolves the primary key column order.
-      expect(mockCollection.getOne).toHaveBeenCalledWith([1, 2], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([1, 2], {});
     });
 
     it('should throw a RecordNotFoundError when no record is found', async () => {
@@ -239,11 +239,7 @@ describe('AgentClientAgentPort', () => {
 
       await port.getRecord({ collection: 'users', id: [42], fields: ['id', 'name'] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith(
-        [42],
-        { fields: ['id', 'name'] },
-        { activityLog: undefined },
-      );
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], { fields: ['id', 'name'] });
     });
 
     it('should not pass fields to getOne when fields is an empty array', async () => {
@@ -251,7 +247,7 @@ describe('AgentClientAgentPort', () => {
 
       await port.getRecord({ collection: 'users', id: [42], fields: [] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {});
     });
 
     it('should restore snake_case field names when agent returns camelCase keys', async () => {
@@ -272,7 +268,7 @@ describe('AgentClientAgentPort', () => {
 
       await port.getRecord({ collection: 'users', id: [42] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {});
     });
 
     it('works without a cached schema (no primary-key lookup needed)', async () => {
@@ -280,7 +276,7 @@ describe('AgentClientAgentPort', () => {
 
       const result = await port.getRecord({ collection: 'unknown', id: [1] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([1], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([1], {});
       expect(result.collectionName).toBe('unknown');
     });
   });
@@ -471,7 +467,6 @@ describe('AgentClientAgentPort', () => {
 
       expect(mockCollection.relation).toHaveBeenCalledWith('posts', [42], {
         listedCollection: 'posts',
-        activityLogLabel: 'list relation "posts"',
       });
       expect(result).toEqual([
         { collectionName: 'posts', recordId: [10], values: { id: 10, title: 'Post A' } },
@@ -495,29 +490,61 @@ describe('AgentClientAgentPort', () => {
 
       expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
         listedCollection: 'posts',
-        activityLogLabel: 'list relation "articles"',
       });
     });
 
-    it('labels a filtered relation list by its display name alone, as the step always did', async () => {
+    it('gives agent-client the display name of each relation, which names it in the log', async () => {
+      const schemaCache = new SchemaCache();
+      schemaCache.set(1, 'users', {
+        collectionName: 'users',
+        collectionId: 'col-users',
+        collectionDisplayName: 'Users',
+        primaryKeyFields: ['id'],
+        fields: [
+          { fieldName: 'id', displayName: 'id', isRelationship: false },
+          {
+            fieldName: 'articles',
+            displayName: 'Articles',
+            isRelationship: true,
+            relatedCollectionName: 'posts',
+          },
+        ],
+        actions: [],
+      });
+      const customPort = new AgentClientAgentPort({
+        agentUrl: 'http://localhost:3310',
+        authSecret: 'secret',
+        schemaCache,
+      });
       mockRelation.list.mockResolvedValue([]);
 
-      await port.getRelatedData(
+      await customPort.getRelatedData(
         {
           collection: 'users',
           id: [42],
           relation: 'articles',
           relatedSchema: postsSchema,
           limit: null,
-          filters: { field: 'title', operator: 'Present' } as never,
         },
         user,
-        { activityLogger: {} as never, relationDisplayName: 'Articles' },
       );
 
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schema: [
+            {
+              name: 'users',
+              fields: [
+                { field: 'id', isPrimaryKey: true },
+                { field: 'articles', displayName: 'Articles' },
+              ],
+              actions: [],
+            },
+          ],
+        }),
+      );
       expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
         listedCollection: 'posts',
-        activityLogLabel: 'list relation "Articles"',
       });
     });
 
@@ -766,7 +793,6 @@ describe('AgentClientAgentPort', () => {
       expect(mockClient.collection).toHaveBeenCalledWith('claims');
       expect(mockCollection.relation).toHaveBeenCalledWith('card', [42], {
         listedCollection: 'cards',
-        activityLogLabel: 'list relation "card"',
       });
       expect(mockRelation.get).toHaveBeenCalledWith({ fields: ['card_reference'] });
       expect(result).toEqual({
@@ -1439,17 +1465,17 @@ describe('AgentClientAgentPort', () => {
 
     it('hands the write-ahead hook of an action to agent-client', async () => {
       mockAction.execute.mockResolvedValue({ success: 'done' });
-      const onLogged = jest.fn();
+      const beforeCall = jest.fn();
 
       await port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user, {
         activityLogger: fakeActivityLogger() as never,
-        onLogged,
+        beforeCall,
       });
 
-      expect(mockAction.execute).toHaveBeenCalledWith(expect.anything(), { onLogged });
+      expect(mockAction.execute).toHaveBeenCalledWith(expect.anything(), { beforeCall });
     });
 
-    it('hands the step logger to agent-client, which logs a single relation read under its label', async () => {
+    it('hands the step logger to agent-client, which logs a single relation read', async () => {
       const activityLogger = fakeActivityLogger();
       mockRelation.get.mockResolvedValueOnce(null);
 
@@ -1468,12 +1494,11 @@ describe('AgentClientAgentPort', () => {
           },
         },
         user,
-        { activityLogger: activityLogger as never, relationDisplayName: 'Author' },
+        { activityLogger: activityLogger as never },
       );
 
       expect(mockCollection.relation).toHaveBeenCalledWith('author', [1], {
         listedCollection: 'users',
-        activityLogLabel: 'list relation "Author"',
       });
       expect(
         mockedCreateRemoteAgentClient.mock.calls.map(([options]) => options.activityLogger),

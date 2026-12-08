@@ -614,7 +614,7 @@ export default class UpdateRecordStepExecutor extends RecordStepExecutor<UpdateR
         values: Object.fromEntries(fields.map(({ name, value }) => [name, value])),
       },
       {
-        onLogged: () =>
+        beforeCall: () =>
           this.context.runStore.saveStepExecution(this.context.runId, {
             ...existingExecution,
             type: 'update-record',

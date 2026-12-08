@@ -1,7 +1,7 @@
 import type ActionField from '../action-fields/action-field';
 import type FieldFormStates from '../action-fields/field-form-states';
 import type { ActionFormDescription } from '../action-fields/form-description';
-import type { ActivityLogCallOptions } from '../activity-log';
+import type { CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type { ApprovalRequestedResult } from '../approval-requested';
 import type HttpRequester from '../http-requester';
@@ -161,7 +161,7 @@ export default class Action {
 
   async execute(
     options: ActionExecuteOptions = {},
-    activityLog?: ActivityLogCallOptions,
+    callOptions?: CallOptions,
   ): Promise<ActionExecuteResult> {
     // The agent runs a signed approval request on its signed values, not on this form's.
     if (!options.signedApprovalRequest) assertActionValuesExecutable(this);
@@ -187,7 +187,7 @@ export default class Action {
           return this.send(options);
         },
         {
-          onLogged: activityLog?.onLogged,
+          ...callOptions,
           outcome: {
             ofResult: (executed): ActivityLogStatus =>
               isApprovalRequested(executed) ? 'canceled' : 'completed',

@@ -122,10 +122,6 @@ function rethrowNotFound(error: unknown, collection: string, id: RecordId): neve
   throw error;
 }
 
-function relationLabelOf(relation: string, audit?: AgentAudit): string {
-  return `list relation "${audit?.relationDisplayName ?? relation}"`;
-}
-
 function sameEntries(a: SchemaEntries, b: SchemaEntries): boolean {
   return (
     a.length === b.length && a.every(([name, schema], i) => b[i][0] === name && b[i][1] === schema)
@@ -136,7 +132,12 @@ function clientSchemaOf(entries: SchemaEntries): SchemaCollection[] {
   // The executor's schema carries no action id, so the name stands in as smart_action_id.
   return entries.map(([name, schema]) => ({
     name,
-    fields: schema.primaryKeyFields.map(field => ({ field, isPrimaryKey: true })),
+    fields: [
+      ...schema.primaryKeyFields.map(field => ({ field, isPrimaryKey: true })),
+      ...schema.fields
+        .filter(field => field.isRelationship)
+        .map(field => ({ field: field.fieldName, displayName: field.displayName })),
+    ],
     actions: schema.actions.map(action => ({
       id: action.name,
       name: action.name,
@@ -185,11 +186,7 @@ export default class AgentClientAgentPort implements AgentPort {
       try {
         record = await client
           .collection(collection)
-          .getOne<Record<string, unknown>>(
-            id,
-            { ...(fields?.length && { fields }) },
-            { activityLog: audit },
-          );
+          .getOne<Record<string, unknown>>(id, { ...(fields?.length && { fields }) });
       } catch (error) {
         if (error instanceof AgentHttpError && error.status === 404) {
           throw new RecordNotFoundError(collection, id);
@@ -239,10 +236,7 @@ export default class AgentClientAgentPort implements AgentPort {
       const client = this.createClient(user, audit);
       const rows = await client
         .collection(collection)
-        .relation(relation, id, {
-          listedCollection: relatedSchema.collectionName,
-          activityLogLabel: relationLabelOf(relation, audit),
-        })
+        .relation(relation, id, { listedCollection: relatedSchema.collectionName })
         .list<Record<string, unknown>>(
           {
             ...(limit !== null && { pagination: { size: limit, number: 1 } }),
@@ -288,10 +282,7 @@ export default class AgentClientAgentPort implements AgentPort {
       const { collectionName, primaryKeyFields } = relatedSchema;
       const related = await this.createClient(user, audit, relatedSchema)
         .collection(collection)
-        .relation(relation, id, {
-          listedCollection: collectionName,
-          activityLogLabel: relationLabelOf(relation, audit),
-        })
+        .relation(relation, id, { listedCollection: collectionName })
         .get({ fields })
         .catch(error => rethrowNotFound(error, collection, id));
 
@@ -336,7 +327,7 @@ export default class AgentClientAgentPort implements AgentPort {
       try {
         executeResult = await form.execute(
           { approvalRequestMessage: approvalMessage, skipApprovalRequest },
-          { onLogged: audit?.onLogged },
+          { beforeCall: audit?.beforeCall },
         );
       } catch (cause) {
         throw mapActionExecutionError(action, cause);

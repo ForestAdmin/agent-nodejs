@@ -356,7 +356,6 @@ export default class StepExecutorFactory {
       }),
       agent: new AgentWithLog({
         agentPort: cfg.agentPort,
-        schemaResolver,
         user: step.user,
         activityLogger,
       }),

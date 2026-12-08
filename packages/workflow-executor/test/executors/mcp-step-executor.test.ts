@@ -222,7 +222,6 @@ function makeContext(
             getRelatedData: jest.fn(),
             executeAction: jest.fn(),
           } as unknown as AgentPort),
-        schemaResolver: base.schemaResolver,
         user: base.user,
         activityLogger,
       }),
