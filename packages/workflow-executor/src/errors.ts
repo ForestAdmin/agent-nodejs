@@ -786,7 +786,8 @@ export type EmptySourceList = { recordsName?: string; forCall?: boolean };
 
 function emptyListMessage(sourceTitle: string | undefined, list: EmptySourceList): string {
   const source = sourceTitle ? `"${sourceTitle}"` : 'Its source step';
-  const runner = list.forCall ? 'the Sub-workflow that runs once for each' : 'this step';
+  // "loaded no <records>" already says there was a list to run over.
+  const runner = list.forCall ? 'the Sub-workflow' : 'this step';
 
   return `${source} loaded no ${list.recordsName ?? 'records'}, so ${runner} has none to run for.`;
 }
