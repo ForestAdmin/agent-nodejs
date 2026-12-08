@@ -1,3 +1,13 @@
+## @forestadmin/datasource-sql [1.18.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.18.2...@forestadmin/datasource-sql@1.18.3) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.1
+
 ## @forestadmin/datasource-sql [1.18.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.18.1...@forestadmin/datasource-sql@1.18.2) (2026-12-03)
 
 
