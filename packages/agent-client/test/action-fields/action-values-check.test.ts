@@ -46,8 +46,8 @@ describe('the values check of describeActionForm', () => {
     ['a String', { type: 'String' }, 12, 'a string'],
     ['an Enum', { type: 'Enum', enums: ['low', 'high'] }, 'mid', 'one of: low, high'],
     ['a list', { type: ['Number'] }, 3, 'an array of a number'],
-    ['a Date', { type: 'Date' }, 12, 'a string or a Date'],
-    ['an invalid Date', { type: 'Dateonly' }, new Date('nope'), 'a string or a Date'],
+    ['a Date', { type: 'Date' }, 12, 'an ISO 8601 date or time string'],
+    ['an invalid Date', { type: 'Dateonly' }, new Date('nope'), 'an ISO 8601 date or time string'],
     ['an item of a list', { type: ['Number'] }, [1, 'x'], 'index 1 to be a number'],
     [
       'a reference',

@@ -33,7 +33,7 @@ const SHAPE_CHECKS: Record<PrimitiveShape, ValueCheck> = {
 const DATE_TYPES = new Set(['Date', 'Dateonly', 'Time', 'Timeonly']);
 
 const DATE_CHECK: ValueCheck = {
-  expected: 'a string or a Date',
+  expected: 'an ISO 8601 date or time string',
   matches: value =>
     typeof value === 'string' || (value instanceof Date && !Number.isNaN(value.getTime())),
 };
