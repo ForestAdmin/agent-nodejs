@@ -5,8 +5,9 @@ import type { ActivityLogEntry, ActivityLogger } from '@forestadmin/forestadmin-
 
 import runLogged from '../activity-log';
 import toCount from '../count-response';
+import AgentHttpError, { RecordNotFoundError } from '../errors';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
-import serializeRecordId from '../record-id';
+import serializeRecordId, { deserializeRecordId } from '../record-id';
 
 function refinementsOf(options?: SelectOptions): string {
   const refinements = [searchOf(options) && 'search', hasFilters(options) && 'filter'].filter(
@@ -16,7 +17,17 @@ function refinementsOf(options?: SelectOptions): string {
   return refinements.length > 0 ? ` with ${refinements.join(' and ')}` : '';
 }
 
-export type RelationLinkage = { id: string; type?: string };
+export type RelatedRef = { id: string; type?: string };
+
+export type RelatedCollection = { collection: string; primaryKeys: string[] };
+
+export type RelatedRecord = {
+  collection: string;
+  id: string[];
+  values: Record<string, unknown>;
+};
+
+const NOT_FOUND_STATUS = 404;
 
 type RawRecordBody = {
   data?: {
@@ -25,15 +36,12 @@ type RawRecordBody = {
   } | null;
 } | null;
 
-// A linkage covers the Rails `belongs_to` DSL, forest-express references and v2 agents. A
+// A JSON:API linkage covers the Rails `belongs_to` DSL, forest-express references and v2 agents. A
 // forest-rails `field ... reference:` has no linkage: its attribute holds the related id, or the
 // whole record when its block returns the record instead of its id (captured from forest-rails).
 // An empty string is the idiomatic Ruby answer for an unset association (`&.id.to_s`), and it
 // would serialize to an id-less by-id URL, which agents route to the index action instead.
-function linkageOf(
-  record: NonNullable<RawRecordBody>['data'],
-  name: string,
-): RelationLinkage | null {
+function relatedRefOf(record: NonNullable<RawRecordBody>['data'], name: string): RelatedRef | null {
   const linkage = record.relationships?.[name]?.data;
   const attribute = record.attributes?.[name];
   const id =
@@ -148,37 +156,99 @@ export default class Relation {
     );
   }
 
-  async linkage(
-    field: string,
+  async target(field = 'id', activityLog?: ActivityLogCallOptions): Promise<RelatedRef | null> {
+    return runLogged(this.activityLogger, this.readEntry, () => this.readRef(field), activityLog);
+  }
+
+  async get(
+    { target, fields }: { target: RelatedCollection; fields?: string[] },
     activityLog?: ActivityLogCallOptions,
-  ): Promise<RelationLinkage | null | undefined> {
+  ): Promise<RelatedRecord | null> {
     return runLogged(
       this.activityLogger,
-      {
-        action: 'listRelatedData',
-        collectionName: this.collectionName,
-        recordIds: [this.parentId],
-        label: this.activityLogLabel ?? `read relation "${this.name}"`,
-      },
+      this.readEntry,
       async () => {
-        // Read raw: jsonapi-serializer drops a relationship whose linkage has no `included` entry,
-        // and forest-rails only compounds real ActiveRecord associations, so a smart belongs-to
-        // would read as unset. The agent rejects several sub-fields of one relation in a single
-        // projection, so exactly one is projected.
-        const body = await this.httpRequester.query<RawRecordBody>({
-          method: 'get',
-          path: `/forest/${this.collectionName}/${encodeURIComponent(this.parentId)}`,
-          query: QuerySerializer.serialize(
-            { fields: [`${this.name}@@@${field}`] },
-            this.collectionName,
-          ),
-          skipDeserialization: true,
-        });
+        const [firstKey] = target.primaryKeys;
+        const ref = await this.readRef(fields?.[0] ?? firstKey);
+        if (!ref) return null;
 
-        return body?.data ? linkageOf(body.data, this.name) : undefined;
+        // A pipe in a single-key value is data, not packing.
+        const id = target.primaryKeys.length > 1 ? deserializeRecordId(ref.id) : [ref.id];
+        // Read even when no field is asked, so whether a related record exists never turns on the
+        // projection, only on whether the caller can read it.
+        const values = await this.readRelated(
+          target.collection,
+          id,
+          fields?.length ? fields : [firstKey],
+        );
+
+        return values && { collection: target.collection, id, values };
       },
       activityLog,
     );
+  }
+
+  private get readEntry(): ActivityLogEntry {
+    return {
+      action: 'listRelatedData',
+      collectionName: this.collectionName,
+      recordIds: [this.parentId],
+      label: this.activityLogLabel ?? `read relation "${this.name}"`,
+    };
+  }
+
+  private async readRef(field: string): Promise<RelatedRef | null> {
+    let body: RawRecordBody;
+
+    try {
+      // Read raw: jsonapi-serializer drops a relationship whose linkage has no `included` entry,
+      // and forest-rails only compounds real ActiveRecord associations, so a smart belongs-to
+      // would read as unset. The agent rejects several sub-fields of one relation in a single
+      // projection, so exactly one is projected.
+      body = await this.httpRequester.query<RawRecordBody>({
+        method: 'get',
+        path: `/forest/${this.collectionName}/${encodeURIComponent(this.parentId)}`,
+        query: QuerySerializer.serialize(
+          { fields: [`${this.name}@@@${field}`] },
+          this.collectionName,
+        ),
+        skipDeserialization: true,
+      });
+    } catch (error) {
+      if (error instanceof AgentHttpError && error.status === NOT_FOUND_STATUS) {
+        throw new RecordNotFoundError(this.collectionName, this.parentId);
+      }
+
+      throw error;
+    }
+
+    // Some agents answer a missing composite-key record with a 200 and no record.
+    if (!body?.data) throw new RecordNotFoundError(this.collectionName, this.parentId);
+
+    return relatedRefOf(body.data, this.name);
+  }
+
+  // A related record the caller cannot read through its by-id route reads as no related record.
+  private async readRelated(
+    collection: string,
+    id: string[],
+    fields: string[],
+  ): Promise<Record<string, unknown> | null> {
+    const serializedId = serializeRecordId(id);
+
+    try {
+      const record = await this.httpRequester.query<Record<string, unknown> | null>({
+        method: 'get',
+        path: `/forest/${collection}/${encodeURIComponent(serializedId)}`,
+        query: QuerySerializer.serialize({ fields }, collection),
+      });
+
+      return record && Object.keys(record).length > 0 ? record : null;
+    } catch (error) {
+      if (error instanceof AgentHttpError && error.status === NOT_FOUND_STATUS) return null;
+
+      throw error;
+    }
   }
 
   async associate(targetRecordId: RecordId, activityLog?: ActivityLogCallOptions): Promise<void> {

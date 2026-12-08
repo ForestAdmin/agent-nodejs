@@ -4,6 +4,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import Relation from '../../src/domains/relation';
+import AgentHttpError, { RecordNotFoundError } from '../../src/errors';
 
 // Read rather than imported: enabling resolveJsonModule for one fixture would change the
 // package's build config for every consumer.
@@ -439,7 +440,7 @@ describe('Relation', () => {
     });
   });
 
-  describe('linkage', () => {
+  describe('target', () => {
     const relationOf = (name: string, parentId: unknown = 42, extra = {}) =>
       new Relation({
         name,
@@ -460,7 +461,7 @@ describe('Relation', () => {
     it('reads the parent record raw, projecting the one given field of the relation', async () => {
       httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
 
-      await relationOf('card', ['tenant-1', 5]).linkage('reference');
+      await relationOf('card', ['tenant-1', 5]).target('reference');
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'get',
@@ -470,12 +471,12 @@ describe('Relation', () => {
       });
     });
 
-    it('returns the type and id of the linkage', async () => {
+    it('returns the type and id the relation points to', async () => {
       httpRequester.query.mockResolvedValue(
         parentWithLinkage('commentable', { type: 'orders', id: '99' }),
       );
 
-      await expect(relationOf('commentable').linkage('id')).resolves.toEqual({
+      await expect(relationOf('commentable').target('id')).resolves.toEqual({
         type: 'orders',
         id: '99',
       });
@@ -484,7 +485,7 @@ describe('Relation', () => {
     it('returns a packed composite id as the agent sent it', async () => {
       httpRequester.query.mockResolvedValue(parentWithLinkage('order', { id: 'acme|7' }));
 
-      await expect(relationOf('order').linkage('id')).resolves.toEqual({ id: 'acme|7' });
+      await expect(relationOf('order').target('id')).resolves.toEqual({ id: 'acme|7' });
     });
 
     // A forest-rails smart `belongs_to` emits the linkage but never lands in `included`, so a
@@ -494,14 +495,14 @@ describe('Relation', () => {
       ['a reference attribute holding the id', 'owner_ref_id', { id: '7' }],
       ['a reference attribute holding the record', 'owner_ref_record', { id: '7' }],
     ])('against a captured forest-rails body, %s', (_label, relation, expected) => {
-      it('returns the linkage of the related record', async () => {
+      it('returns the related record it points to', async () => {
         httpRequester.query.mockResolvedValue(railsBody);
 
-        const linkage = await relationOf(relation, 3).linkage('name');
+        const target = await relationOf(relation, 3).target('name');
 
         // User 7 is the smart target; `included` carries only User 6, the real association.
         expect(railsBody.included.map(i => i.id)).toEqual(['6']);
-        expect(linkage).toEqual(expected);
+        expect(target).toEqual(expected);
       });
     });
 
@@ -513,7 +514,7 @@ describe('Relation', () => {
     ])('reads an attribute holding %s', async (_label, value, expectedId) => {
       httpRequester.query.mockResolvedValue(parentWithAttribute('card', value));
 
-      await expect(relationOf('card').linkage('reference')).resolves.toEqual({ id: expectedId });
+      await expect(relationOf('card').target('reference')).resolves.toEqual({ id: expectedId });
     });
 
     it.each(['billing_address', 'BillingAddress', 'billing-address', 'KYCEvent'])(
@@ -521,7 +522,7 @@ describe('Relation', () => {
       async name => {
         httpRequester.query.mockResolvedValue(parentWithLinkage(name, { id: 'ba-1' }));
 
-        await expect(relationOf(name).linkage('id')).resolves.toEqual({ id: 'ba-1' });
+        await expect(relationOf(name).target('id')).resolves.toEqual({ id: 'ba-1' });
       },
     );
 
@@ -537,24 +538,49 @@ describe('Relation', () => {
     ])('returns null on %s', async (_label, parent) => {
       httpRequester.query.mockResolvedValue(parent());
 
-      await expect(relationOf('card').linkage('id')).resolves.toBeNull();
+      await expect(relationOf('card').target('id')).resolves.toBeNull();
     });
 
     // Some agents answer a missing composite-key record with a 200 and no record.
     it.each([{}, { data: null }, null])(
-      'returns undefined when the agent answers without the parent (%j)',
+      'throws RecordNotFoundError when the agent answers without the parent (%j)',
       async body => {
         httpRequester.query.mockResolvedValue(body);
 
-        await expect(relationOf('card').linkage('id')).resolves.toBeUndefined();
+        await expect(relationOf('card').target('id')).rejects.toThrow(
+          new RecordNotFoundError('claims', '42'),
+        );
       },
     );
+
+    it('throws RecordNotFoundError when the agent answers 404 for the parent', async () => {
+      httpRequester.query.mockRejectedValue(new AgentHttpError(404, {}, ''));
+
+      await expect(relationOf('card').target('id')).rejects.toThrow(RecordNotFoundError);
+    });
+
+    it('rethrows any other failure of the parent read', async () => {
+      const failure = new AgentHttpError(500, {}, '');
+      httpRequester.query.mockRejectedValue(failure);
+
+      await expect(relationOf('card').target('id')).rejects.toBe(failure);
+    });
+
+    it('projects the id of the relation when no field is given', async () => {
+      httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
+
+      await relationOf('card').target();
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { 'fields[claims]': 'card', 'fields[card]': 'id' } }),
+      );
+    });
 
     it('logs the read as listRelatedData on the parent', async () => {
       const activityLogger = { run: jest.fn((_entry, operation) => operation()) };
       httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
 
-      await relationOf('card', 42, { activityLogger }).linkage('id');
+      await relationOf('card', 42, { activityLogger }).target('id');
 
       expect(activityLogger.run).toHaveBeenCalledWith(
         {
@@ -573,7 +599,7 @@ describe('Relation', () => {
       const onLogged = jest.fn();
       httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
 
-      await relationOf('card', 42, { activityLogger, activityLogLabel: 'Card' }).linkage('id', {
+      await relationOf('card', 42, { activityLogger, activityLogLabel: 'Card' }).target('id', {
         onLogged,
       });
 
@@ -582,6 +608,183 @@ describe('Relation', () => {
         expect.any(Function),
         { onLogged },
       );
+    });
+  });
+
+  describe('get', () => {
+    const cards = { collection: 'cards', primaryKeys: ['id'] };
+    const parentWithLinkage = (data: unknown) => ({
+      data: { type: 'claims', id: '42', relationships: { card: { data } } },
+    });
+    const relationOf = (extra = {}) =>
+      new Relation({
+        name: 'card',
+        collectionName: 'claims',
+        parentId: 42,
+        httpRequester,
+        ...extra,
+      });
+
+    it('reads the link on the parent, then the related record by its id', async () => {
+      httpRequester.query
+        .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
+        .mockResolvedValueOnce({ reference: 'CARD-1' });
+
+      await expect(relationOf().get({ target: cards, fields: ['reference'] })).resolves.toEqual({
+        collection: 'cards',
+        id: ['uuid-1'],
+        values: { reference: 'CARD-1' },
+      });
+      expect(httpRequester.query).toHaveBeenNthCalledWith(1, {
+        method: 'get',
+        path: '/forest/claims/42',
+        query: { 'fields[claims]': 'card', 'fields[card]': 'reference' },
+        skipDeserialization: true,
+      });
+      expect(httpRequester.query).toHaveBeenNthCalledWith(2, {
+        method: 'get',
+        path: '/forest/cards/uuid-1',
+        query: { 'fields[cards]': 'reference' },
+      });
+    });
+
+    it.each<{ fields?: string[] }>([{ fields: undefined }, { fields: [] }])(
+      'projects the first primary key on both reads when fields is $fields',
+      async ({ fields }) => {
+        httpRequester.query
+          .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
+          .mockResolvedValueOnce({ id: 'uuid-1' });
+
+        await relationOf().get({ target: cards, fields });
+
+        expect(httpRequester.query).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ query: { 'fields[claims]': 'card', 'fields[card]': 'id' } }),
+        );
+        expect(httpRequester.query).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ query: { 'fields[cards]': 'id' } }),
+        );
+      },
+    );
+
+    // The agent rejects several sub-fields of one relation in a single projection.
+    it('projects only the first field on the parent and every field on the related record', async () => {
+      httpRequester.query
+        .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
+        .mockResolvedValueOnce({ reference: 'CARD-1', label: 'Card' });
+
+      await relationOf().get({ target: cards, fields: ['reference', 'label'] });
+
+      expect(httpRequester.query).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          query: { 'fields[claims]': 'card', 'fields[card]': 'reference' },
+        }),
+      );
+      expect(httpRequester.query).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ query: { 'fields[cards]': 'reference,label' } }),
+      );
+    });
+
+    it('splits a packed id when the related key is composite', async () => {
+      httpRequester.query
+        .mockResolvedValueOnce(parentWithLinkage({ id: 'acme|7' }))
+        .mockResolvedValueOnce({ tenantId: 'acme' });
+
+      const related = await relationOf().get({
+        target: { collection: 'orders', primaryKeys: ['tenantId', 'orderId'] },
+      });
+
+      expect(related?.id).toEqual(['acme', '7']);
+      expect(httpRequester.query).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ path: '/forest/orders/acme%7C7' }),
+      );
+    });
+
+    it('keeps a single-key value whole and refuses to read it when it holds a pipe', async () => {
+      httpRequester.query.mockResolvedValueOnce(parentWithLinkage({ id: 'acme|corp' }));
+
+      await expect(relationOf().get({ target: cards })).rejects.toThrow(
+        'Composite record id part "acme|corp" cannot contain the "|" separator',
+      );
+      expect(httpRequester.query).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns null on an unset relation, without reading the related record', async () => {
+      httpRequester.query.mockResolvedValueOnce(parentWithLinkage(null));
+
+      await expect(relationOf().get({ target: cards })).resolves.toBeNull();
+      expect(httpRequester.query).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a 404', () => Promise.reject(new AgentHttpError(404, {}, ''))],
+      ['an empty record', () => Promise.resolve({})],
+      ['no record', () => Promise.resolve(null)],
+    ])('returns null when the related record answers %s', async (_label, answer) => {
+      httpRequester.query.mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }));
+      httpRequester.query.mockImplementationOnce(answer as never);
+
+      await expect(relationOf().get({ target: cards })).resolves.toBeNull();
+    });
+
+    it('rethrows any other failure of the related read', async () => {
+      const failure = new AgentHttpError(500, {}, '');
+      httpRequester.query
+        .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
+        .mockRejectedValueOnce(failure);
+
+      await expect(relationOf().get({ target: cards })).rejects.toBe(failure);
+    });
+
+    it('throws RecordNotFoundError when the agent answers without the parent', async () => {
+      httpRequester.query.mockResolvedValueOnce({ data: null });
+
+      await expect(relationOf().get({ target: cards })).rejects.toThrow(RecordNotFoundError);
+    });
+
+    it('logs both reads as one listRelatedData entry on the parent, under its label', async () => {
+      const steps: string[] = [];
+      const activityLogger = {
+        run: jest.fn(async (_entry, operation) => {
+          steps.push('opened');
+          const result = await operation();
+          steps.push('closed');
+
+          return result;
+        }),
+      };
+      httpRequester.query
+        .mockImplementationOnce(async () => {
+          steps.push('parent');
+
+          return parentWithLinkage({ id: 'uuid-1' });
+        })
+        .mockImplementationOnce(async () => {
+          steps.push('related');
+
+          return { id: 'uuid-1' };
+        });
+
+      await relationOf({ activityLogger, activityLogLabel: 'list relation "Card"' }).get({
+        target: cards,
+      });
+
+      expect(activityLogger.run).toHaveBeenCalledTimes(1);
+      expect(activityLogger.run).toHaveBeenCalledWith(
+        {
+          action: 'listRelatedData',
+          collectionName: 'claims',
+          recordIds: ['42'],
+          label: 'list relation "Card"',
+        },
+        expect.any(Function),
+        undefined,
+      );
+      expect(steps).toEqual(['opened', 'parent', 'related', 'closed']);
     });
   });
 });

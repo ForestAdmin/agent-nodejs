@@ -105,7 +105,7 @@ export function createRemoteAgentClient(params: {
 
 export { default as toAgentTokenClaims } from './agent-token-claims';
 export { AGENT_DISPATCH_TIMEOUT_CODE } from './in-process-http-requester';
-export { InProcessStreamingUnsupportedError } from './errors';
+export { InProcessStreamingUnsupportedError, RecordNotFoundError } from './errors';
 export type {
   AgentDispatcher,
   AgentDispatchRequest,
@@ -124,5 +124,4 @@ export type { ActionFormDescription } from './action-fields/form-description';
 export type { default as Action } from './domains/action';
 export { isApprovalRequested } from './approval-requested';
 export type { ApprovalRequestedResult } from './approval-requested';
-export type { RelationLinkage } from './domains/relation';
 export type { File } from '@forestadmin/datasource-toolkit';

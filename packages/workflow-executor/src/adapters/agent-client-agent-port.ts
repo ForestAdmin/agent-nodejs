@@ -14,10 +14,9 @@ import type {
 } from '../ports/agent-port';
 import type SchemaCache from '../schema-cache';
 import type { StepUser } from '../types/execution-context';
-import type { CollectionSchema, RecordData } from '../types/validated/collection';
+import type { CollectionSchema, RecordData, RecordId } from '../types/validated/collection';
 import type {
   ActionExecuteResult,
-  RelationLinkage,
   RemoteAgentClient,
   SchemaAction,
   SchemaCollectionWithActions,
@@ -31,6 +30,7 @@ import {
   ActionFormValidationError as ClientActionFormValidationError,
   ActionRequiresApprovalError as ClientActionRequiresApprovalError,
   ApprovalRequestCreationError as ClientApprovalRequestCreationError,
+  RecordNotFoundError as ClientRecordNotFoundError,
   UnknownActionFieldError,
   createRemoteAgentClient,
   isApprovalRequested,
@@ -115,6 +115,12 @@ function isRejectedFormValue(cause: unknown): boolean {
 }
 
 type SchemaEntries = [string, CollectionSchema][];
+
+function rethrowNotFound(error: unknown, collection: string, id: RecordId): never {
+  if (error instanceof ClientRecordNotFoundError) throw new RecordNotFoundError(collection, id);
+
+  throw error;
+}
 
 function relationLabelOf(relation: string, audit?: AgentAudit): string {
   return `list relation "${audit?.relationDisplayName ?? relation}"`;
@@ -274,71 +280,28 @@ export default class AgentClientAgentPort implements AgentPort {
     user: StepUser,
     audit?: AgentAudit,
   ): Promise<RecordData | null> {
-    const entry = {
-      action: 'listRelatedData' as const,
-      collectionName: collection,
-      recordIds: [serializeRecordId(id)],
-      label: relationLabelOf(relation, audit),
-    };
+    // Refused here, before any call, so an id the agent would misread fails with the step's own error.
+    serializeRecordId(id);
 
-    const read = async () => {
-      const projectedField = fields?.[0] ?? relatedSchema.primaryKeyFields[0];
+    return this.callAgent('getSingleRelatedData', async () => {
+      const { collectionName, primaryKeyFields } = relatedSchema;
+      const related = await this.createClient(user, audit)
+        .collection(collection)
+        .relation(relation, id, { activityLogLabel: relationLabelOf(relation, audit) })
+        .get({ target: { collection: collectionName, primaryKeys: primaryKeyFields }, fields })
+        .catch(error => rethrowNotFound(error, collection, id));
 
-      let linkage: RelationLinkage | null | undefined;
-
-      try {
-        linkage = await this.createClient(user)
-          .collection(collection)
-          .relation(relation, id)
-          .linkage(projectedField);
-      } catch (error) {
-        if (error instanceof AgentHttpError && error.status === 404) {
-          throw new RecordNotFoundError(collection, id);
+      return (
+        related && {
+          collectionName: related.collection,
+          recordId: related.id,
+          values: restoreFieldNames(
+            related.values,
+            fields?.length ? fields : [primaryKeyFields[0]],
+          ),
         }
-
-        throw error;
-      }
-
-      // Reading a parent the agent answered without as an unset relation would report "nothing to
-      // load" for a parent that was never read.
-      if (linkage === undefined) throw new RecordNotFoundError(collection, id);
-      if (linkage === null) return null;
-
-      // Only a composite key is pipe-packed, so a single-key value is never split — a smart field's
-      // value is written by the client and splitting it would tear it in two. Such a value cannot
-      // hold a pipe either way: `serializeRecordId` refuses one rather than emit an id the agent
-      // would unpack into the wrong number of key parts. That surfaces as an AgentPortError naming
-      // the value, which is cryptic but loud; naming the relation too would need a domain error.
-      const recordId =
-        relatedSchema.primaryKeyFields.length > 1 ? deserializeRecordId(linkage.id) : [linkage.id];
-
-      // The target is read even when the caller projected nothing, on its first PK alone. Skipping
-      // the read to save the round trip also skipped the readability check below, so a relation
-      // whose collection happens to carry no reference field would load a record the caller cannot
-      // open, while the same relation with one reported no record — the outcome turning on a
-      // schema detail rather than on what the caller can see.
-      const projection = fields?.length ? fields : [relatedSchema.primaryKeyFields[0]];
-
-      try {
-        return await this.getRecord(
-          { collection: relatedSchema.collectionName, id: recordId, fields: projection },
-          user,
-        );
-      } catch (error) {
-        // A target the caller cannot read — scoped out, segmented out, or a dangling link — is not
-        // a broken run: the by-id route intersects the caller's scope while the relation projected
-        // on the parent does not, so a valid linkage to an invisible record is reachable. "No
-        // related record" is the true answer from this caller's vantage. The parent above is the
-        // opposite case: it is the step's own source record, so failing to read it stays an error.
-        if (error instanceof RecordNotFoundError) return null;
-
-        throw error;
-      }
-    };
-
-    return this.callAgent('getSingleRelatedData', () =>
-      audit ? audit.activityLogger.run(entry, read) : read(),
-    );
+      );
+    });
   }
 
   async executeAction(
@@ -464,12 +427,13 @@ export default class AgentClientAgentPort implements AgentPort {
     user: StepUser,
   ): Promise<{ type: string; id: string } | null> {
     return this.callAgent('resolvePolymorphicType', async () => {
-      const linkage = await this.createClient(user)
+      const target = await this.createClient(user)
         .collection(collection)
         .relation(relation, id)
-        .linkage('id');
+        .target()
+        .catch(error => rethrowNotFound(error, collection, id));
 
-      return linkage?.type ? { type: linkage.type, id: linkage.id } : null;
+      return target?.type ? { type: target.type, id: target.id } : null;
     });
   }
 
