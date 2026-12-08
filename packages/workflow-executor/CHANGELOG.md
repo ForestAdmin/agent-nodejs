@@ -1,3 +1,19 @@
+# @forestadmin/workflow-executor [1.47.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.46.1...@forestadmin/workflow-executor@1.47.0) (2026-12-08)
+
+
+### Features
+
+* **agent-client:** move the rules every agent-calling surface repeats into agent-client ([#2118](https://github.com/ForestAdmin/agent-nodejs/issues/2118)) ([c1e18ff](https://github.com/ForestAdmin/agent-nodejs/commit/c1e18ff2e7bc1159c6f9be117cc49400d298a021))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.22.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.0
+
 ## @forestadmin/workflow-executor [1.46.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.46.0...@forestadmin/workflow-executor@1.46.1) (2026-12-03)
 
 
