@@ -1,3 +1,13 @@
+## @forestadmin/datasource-demo-bank [1.0.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-demo-bank@1.0.3...@forestadmin/datasource-demo-bank@1.0.4) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
 ## @forestadmin/datasource-demo-bank [1.0.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-demo-bank@1.0.2...@forestadmin/datasource-demo-bank@1.0.3) (2026-12-03)
 
 
