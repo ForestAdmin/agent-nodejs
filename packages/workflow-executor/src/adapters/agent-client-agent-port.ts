@@ -280,20 +280,18 @@ export default class AgentClientAgentPort implements AgentPort {
 
     return this.callAgent('getSingleRelatedData', async () => {
       const { collectionName, primaryKeyFields } = relatedSchema;
+      const projection = fields?.length ? fields : [primaryKeyFields[0]];
       const related = await this.createClient(user, audit, relatedSchema)
         .collection(collection)
         .relation(relation, id, { listedCollection: collectionName })
-        .get({ fields })
+        .get({ fields: projection })
         .catch(error => rethrowNotFound(error, collection, id));
 
       return (
         related && {
           collectionName: related.collection,
           recordId: related.id,
-          values: restoreFieldNames(
-            related.values,
-            fields?.length ? fields : [primaryKeyFields[0]],
-          ),
+          values: restoreFieldNames(related.values, projection),
         }
       );
     });

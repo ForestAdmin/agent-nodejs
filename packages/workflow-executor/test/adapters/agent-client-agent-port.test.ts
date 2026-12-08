@@ -862,7 +862,7 @@ describe('AgentClientAgentPort', () => {
       });
     });
 
-    it('restores the primary key name when no field is projected', async () => {
+    it('projects the first primary key and restores its name when no field is asked', async () => {
       mockRelation.get.mockResolvedValueOnce({
         collection: 'orders',
         id: ['7'],
@@ -883,7 +883,7 @@ describe('AgentClientAgentPort', () => {
         user,
       );
 
-      expect(mockRelation.get).toHaveBeenCalledWith({ fields: undefined });
+      expect(mockRelation.get).toHaveBeenCalledWith({ fields: ['order_id'] });
       expect(result?.values).toEqual({ order_id: '7' });
     });
 
