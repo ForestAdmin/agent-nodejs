@@ -587,7 +587,7 @@ describe('Relation', () => {
           action: 'listRelatedData',
           collectionName: 'claims',
           recordIds: ['42'],
-          label: 'read relation "card"',
+          label: 'list relation "card"',
         },
         expect.any(Function),
         undefined,

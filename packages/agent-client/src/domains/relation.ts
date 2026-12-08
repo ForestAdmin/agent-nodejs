@@ -193,7 +193,7 @@ export default class Relation {
       action: 'listRelatedData',
       collectionName: this.collectionName,
       recordIds: [this.parentId],
-      label: this.activityLogLabel ?? `read relation "${this.name}"`,
+      label: this.activityLogLabel ?? `list relation "${this.name}"`,
     };
   }
 
