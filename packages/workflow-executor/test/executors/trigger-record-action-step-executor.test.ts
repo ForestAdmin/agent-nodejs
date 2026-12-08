@@ -9,11 +9,12 @@ import type {
 import type { CollectionSchema, RecordRef } from '../../src/types/validated/collection';
 import type { Step } from '../../src/types/validated/execution';
 import type { TriggerActionStepDefinition } from '../../src/types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import {
   ActionFormValidationError,
+  ActionMayHaveRunError,
   ActionRequiresApprovalError,
   AgentPortError,
   RunStorePortError,
@@ -48,7 +49,7 @@ function makeRecordRef(overrides: Partial<RecordRef> = {}): RecordRef {
 
 function rejectingAfterTheHook(error: unknown) {
   return async (_query: unknown, _caller: unknown, audit?: AgentAudit) => {
-    await audit?.call?.beforeCall?.();
+    await audit?.onLogged?.();
     throw error;
   };
 }
@@ -59,22 +60,26 @@ function makeMockAgentPort(): AgentPort {
     updateRecord: jest.fn(),
     getRelatedData: jest.fn(),
     executeAction: jest.fn(async (_query, _caller, audit?: AgentAudit) => {
-      await audit?.call?.beforeCall?.();
+      await audit?.onLogged?.();
 
       return { result: undefined };
     }),
     getActionFormInfo: jest.fn().mockResolvedValue({ hasForm: false }),
     // Default: a formless action (no fields) — matches the prior behavior of most tests.
-    getActionForm: jest
-      .fn()
-      .mockResolvedValue({ fields: [], canExecute: true, requiredFields: [], skippedFields: [] }),
+    getActionForm: jest.fn().mockResolvedValue({
+      fields: [],
+      canExecute: true,
+      requiredFields: [],
+      invalidValues: [],
+      skippedFields: [],
+    }),
   } as unknown as AgentPort;
 }
 
 // Like agent-client: files the approval request unless the query asks to skip it.
 function mockAgentFilingUnlessSkipped(agentPort: AgentPort): void {
   (agentPort.executeAction as jest.Mock).mockImplementation(async (query, _caller, audit) => {
-    await audit?.call?.beforeCall?.();
+    await audit?.onLogged?.();
 
     if (query.skipApprovalRequest) {
       throw new ActionRequiresApprovalError('send-welcome-email', [7]);
@@ -154,7 +159,7 @@ function makeMockModel(toolCallArgs?: Record<string, unknown>, toolName = 'selec
 function makeContext(
   overrides: Partial<ExecutionContext<TriggerActionStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<TriggerActionStepDefinition> {
@@ -162,7 +167,7 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? makeMockWorkflowPort();
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext<TriggerActionStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<ExecutionContext<TriggerActionStepDefinition>, 'agent' | 'activityLogger'> = {
     runId,
     stepId: 'trigger-1',
     stepIndex: 0,
@@ -192,18 +197,18 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
         schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }
@@ -255,7 +260,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
           approvalMessage: 'User requested welcome email',
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
@@ -360,12 +365,14 @@ describe('TriggerRecordActionStepExecutor', () => {
           fields: [{ name: 'amount', type: 'Number', isRequired: true }],
           canExecute: false,
           requiredFields: ['amount'],
+          invalidValues: [],
           skippedFields: [],
         })
         .mockResolvedValueOnce({
           fields: [{ name: 'amount', type: 'Number', isRequired: true, value: 50 }],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         });
       (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { ok: true } });
@@ -418,7 +425,7 @@ describe('TriggerRecordActionStepExecutor', () => {
 
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.not.objectContaining({ skipApprovalRequest: expect.anything() }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       // Non-blocking: the run continues (success), not awaiting-input.
@@ -593,7 +600,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
         }),
         expect.anything(),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -670,7 +677,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ collection: 'orders', action: 'cancel-order', id: [99] }),
         expect.anything(),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
   });
@@ -969,12 +976,14 @@ describe('TriggerRecordActionStepExecutor', () => {
           fields: [{ name: 'amount', type: 'Number', isRequired: true }],
           canExecute: false,
           requiredFields: ['amount'],
+          invalidValues: [],
           skippedFields: [],
         })
         .mockResolvedValueOnce({
           fields: [{ name: 'amount', type: 'Number', isRequired: true, value: 50 }],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         });
     }
@@ -1014,7 +1023,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(result.stepOutcome.status).toBe('success');
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'send-welcome-email', values: { amount: 50 } }),
-        { user: expect.anything(), forestServerToken: undefined },
+        expect.anything(),
         expect.anything(),
       );
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
@@ -1056,12 +1065,14 @@ describe('TriggerRecordActionStepExecutor', () => {
           ],
           canExecute: false,
           requiredFields: ['plan'],
+          invalidValues: [],
           skippedFields: [],
         })
         .mockResolvedValueOnce({
           fields: [{ name: 'plan', type: 'String', isRequired: true, value: 'basic' }],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         });
       const mockModel = makeMockModel({ values: { plan: 'basic' } }, 'fill_action_form');
@@ -1100,6 +1111,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           ],
           canExecute: false,
           requiredFields: ['body'],
+          invalidValues: [],
           skippedFields: [],
         })
         .mockResolvedValueOnce({
@@ -1115,6 +1127,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           ],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         });
       const mockModel = makeMockModel({ values: { body: '<p>Hi</p>' } }, 'fill_action_form');
@@ -1154,9 +1167,16 @@ describe('TriggerRecordActionStepExecutor', () => {
           fields,
           canExecute: false,
           requiredFields: ['body', 'note'],
+          invalidValues: [],
           skippedFields: [],
         })
-        .mockResolvedValueOnce({ fields, canExecute: true, requiredFields: [], skippedFields: [] });
+        .mockResolvedValueOnce({
+          fields,
+          canExecute: true,
+          requiredFields: [],
+          invalidValues: [],
+          skippedFields: [],
+        });
       const html = '<p>Refund <strong>approved</strong></p>';
       const mockModel = makeMockModel({ values: { body: html, note: html } }, 'fill_action_form');
       const logger = jest.fn();
@@ -1185,29 +1205,26 @@ describe('TriggerRecordActionStepExecutor', () => {
           values: { body: html, note: 'Refund approved' },
         },
         {
-          user: {
-            id: 1,
-            email: 'test@example.com',
-            firstName: 'Test',
-            lastName: 'User',
-            team: 'admin',
-            renderingId: 1,
-            role: 'admin',
-            permissionLevel: 'admin',
-            tags: {},
-          },
-          forestServerToken: undefined,
+          id: 1,
+          email: 'test@example.com',
+          firstName: 'Test',
+          lastName: 'User',
+          team: 'admin',
+          renderingId: 1,
+          role: 'admin',
+          permissionLevel: 'admin',
+          tags: {},
         },
         {
-          call: { beforeCall: expect.any(Function) },
-          context: {
-            activityLog: { source: 'WorkflowExecutor', collectionIdOf: expect.any(Function) },
+          onLogged: expect.any(Function),
+          activityLogger: expect.objectContaining({
             forestServer: {
               renderingId: 1,
               serverToken: 'forest-token',
               serverUrl: 'https://api.forestadmin.com',
+              source: 'WorkflowExecutor',
             },
-          },
+          }),
         },
       );
       const conversionLogs = logger.mock.calls.filter(
@@ -1225,6 +1242,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           fields: [{ name: 'closing_notice_type', type: 'Enum', isRequired: true }],
           canExecute: false,
           requiredFields: ['closing_notice_type'],
+          invalidValues: [],
           skippedFields: [],
         })
         .mockResolvedValue({
@@ -1239,6 +1257,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           ],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         });
       (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
@@ -1294,6 +1313,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           fields: [{ name: 'closing_notice_type', type: 'Enum', isRequired: true }],
           canExecute: false,
           requiredFields: ['closing_notice_type'],
+          invalidValues: [],
           skippedFields: [],
         })
         .mockResolvedValue({
@@ -1308,6 +1328,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           ],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         });
       (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
@@ -1368,6 +1389,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               fields,
               canExecute: requiredFields.length === 0,
               requiredFields,
+              invalidValues: [],
               skippedFields: [],
             });
           },
@@ -1539,12 +1561,14 @@ describe('TriggerRecordActionStepExecutor', () => {
             fields: closingFields,
             canExecute: false,
             requiredFields: closingFields.map(f => f.name),
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValue({
             fields: filledClosingFields,
             canExecute: true,
             requiredFields: [],
+            invalidValues: [],
             skippedFields: [],
           });
       }
@@ -1578,7 +1602,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: aiValuesOutOfFormOrder,
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
         const submitted = (agentPort.executeAction as jest.Mock).mock.calls[0][0].values;
@@ -1620,6 +1644,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['a', 'b'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValueOnce({
@@ -1630,6 +1655,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['b', 'x'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValueOnce({
@@ -1640,6 +1666,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['b'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValue({
@@ -1650,6 +1677,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: true,
             requiredFields: [],
+            invalidValues: [],
             skippedFields: [],
           });
         (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
@@ -1681,7 +1709,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: { a: '1', x: '2', b: '3' },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
         const submitted = (agentPort.executeAction as jest.Mock).mock.calls[0][0].values;
@@ -1753,6 +1781,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               })),
               canExecute: filled === closingChain.length,
               requiredFields: closingChain.slice(filled).map(({ name }) => name),
+              invalidValues: [],
               skippedFields: [],
             });
           },
@@ -1787,7 +1816,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               closing_reason_origin: 'internal_alert',
             },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -1821,6 +1850,7 @@ describe('TriggerRecordActionStepExecutor', () => {
                 ...(category === undefined ? ['closing_reason_category'] : []),
                 ...(details === undefined ? ['closing_reason_details'] : []),
               ],
+              invalidValues: [],
               skippedFields: [],
             });
           },
@@ -1847,7 +1877,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               closing_reason_details: 'suspicious_operations',
             },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -1874,6 +1904,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               })),
               canExecute: filled === chain.length,
               requiredFields: chain.slice(filled, filled + 1).map(({ name }) => name),
+              invalidValues: [],
               skippedFields: [],
             });
           },
@@ -1903,7 +1934,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               advisor: 'jdoe',
             },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -1918,6 +1949,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['reason', 'iban'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValue({
@@ -1927,6 +1959,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['iban'],
+            invalidValues: [],
             skippedFields: [],
           });
         const mockModel = makeMockModel(undefined, 'fill_action_form');
@@ -1978,6 +2011,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           ],
           canExecute: false,
           requiredFields: ['plan'],
+          invalidValues: [],
           skippedFields: [],
         });
         const mockModel = makeMockModel({ values: { plan: 'enterprise' } }, 'fill_action_form');
@@ -2033,6 +2067,7 @@ describe('TriggerRecordActionStepExecutor', () => {
               fields: [{ name: 'iban', type: 'String', isRequired: true }, ...steps],
               canExecute: false,
               requiredFields: ['iban', `step_${filled + 1}`],
+              invalidValues: [],
               skippedFields: [],
             });
           },
@@ -2074,6 +2109,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['title'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValueOnce({
@@ -2083,6 +2119,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: true,
             requiredFields: [],
+            invalidValues: [],
             skippedFields: [],
           });
         (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
@@ -2095,7 +2132,49 @@ describe('TriggerRecordActionStepExecutor', () => {
 
         expect(agentPort.executeAction).toHaveBeenCalledWith(
           expect.objectContaining({ values: { title: 'x', tags: [] } }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
+          expect.anything(),
+        );
+      });
+
+      it('submits the value the AI corrects once the form names it invalid', async () => {
+        const agentPort = makeMockAgentPort();
+        (agentPort.getActionForm as jest.Mock)
+          .mockResolvedValueOnce({
+            fields: [{ name: 'amount', type: 'Number', isRequired: true }],
+            canExecute: false,
+            requiredFields: ['amount'],
+            invalidValues: [],
+            skippedFields: [],
+          })
+          .mockResolvedValueOnce({
+            fields: [{ name: 'amount', type: 'Number', isRequired: true, value: '12' }],
+            canExecute: false,
+            requiredFields: [],
+            invalidValues: [{ field: 'amount', expected: 'a number' }],
+            skippedFields: [],
+          })
+          .mockResolvedValue({
+            fields: [{ name: 'amount', type: 'Number', isRequired: true, value: 12 }],
+            canExecute: true,
+            requiredFields: [],
+            invalidValues: [],
+            skippedFields: [],
+          });
+        (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
+        const mockModel = makeMockModel(undefined, 'fill_action_form');
+        aiFillsInTurn(mockModel.invoke, [{ amount: '12' }, { amount: 12 }]);
+
+        await new TriggerRecordActionStepExecutor(
+          contextFor(mockModel.model, agentPort, makeMockRunStore()),
+        ).execute();
+
+        expect(JSON.stringify(mockModel.invoke.mock.calls[1])).toContain(
+          'invalid: expected a number',
+        );
+        expect(agentPort.executeAction).toHaveBeenCalledWith(
+          expect.objectContaining({ values: { amount: 12 } }),
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2115,6 +2194,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['region', 'plan'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValueOnce({
@@ -2137,6 +2217,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: false,
             requiredFields: ['tax_id'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValue({
@@ -2159,6 +2240,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: true,
             requiredFields: [],
+            invalidValues: [],
             skippedFields: [],
           });
         (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
@@ -2179,7 +2261,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: { region: 'us', plan: 'us_basic', tax_id: 'US-123' },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2195,6 +2277,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             fields: [{ name: 'tags', type: ['String'], isRequired: true, allowedValues }],
             canExecute: false,
             requiredFields: ['tags'],
+            invalidValues: [],
             skippedFields: [],
           })
           .mockResolvedValue({
@@ -2209,6 +2292,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             ],
             canExecute: true,
             requiredFields: [],
+            invalidValues: [],
             skippedFields: [],
           });
         (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
@@ -2226,7 +2310,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             id: [42],
             values: { tags: ['a', 'z'] },
           }),
-          { user: expect.anything(), forestServerToken: undefined },
+          expect.anything(),
           expect.anything(),
         );
       });
@@ -2238,6 +2322,7 @@ describe('TriggerRecordActionStepExecutor', () => {
         fields: [{ name: 'amount', type: 'Number', isRequired: true }],
         canExecute: false,
         requiredFields: ['amount'],
+        invalidValues: [],
         skippedFields: [],
       });
       // AI returns no values → loop makes no progress → required field unfilled.
@@ -2278,6 +2363,7 @@ describe('TriggerRecordActionStepExecutor', () => {
         ],
         canExecute: false,
         requiredFields: ['amount', 'iban'],
+        invalidValues: [],
         skippedFields: [],
       });
       const logger = jest.fn();
@@ -2356,7 +2442,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       );
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ skipApprovalRequest: true }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(runStore.saveStepExecution).not.toHaveBeenCalledWith(
@@ -2396,7 +2482,7 @@ describe('TriggerRecordActionStepExecutor', () => {
 
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.not.objectContaining({ skipApprovalRequest: expect.anything() }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(result.stepOutcome).toEqual(
@@ -2419,6 +2505,57 @@ describe('TriggerRecordActionStepExecutor', () => {
         fullAiContext(agentPort, runStore),
       ).execute();
 
+      expect(result.stepOutcome.status).toBe('awaiting-input');
+      expect(runStore.saveStepExecution).toHaveBeenLastCalledWith(
+        'run-1',
+        expect.objectContaining({
+          pendingData: expect.objectContaining({ fullAiFallback: { reason: 'backend-refused' } }),
+        }),
+      );
+    });
+
+    it('submits a value still invalid once every required field is filled, and pauses on its refusal', async () => {
+      const agentPort = makeMockAgentPort();
+      (agentPort.getActionForm as jest.Mock)
+        .mockResolvedValueOnce({
+          fields: [{ name: 'amount', type: 'Number', isRequired: true }],
+          canExecute: false,
+          requiredFields: ['amount'],
+          invalidValues: [],
+          skippedFields: [],
+        })
+        .mockResolvedValue({
+          fields: [{ name: 'amount', type: 'Number', isRequired: true, value: '12' }],
+          canExecute: false,
+          requiredFields: [],
+          invalidValues: [{ field: 'amount', expected: 'a number' }],
+          skippedFields: [],
+        });
+      (agentPort.executeAction as jest.Mock).mockImplementation(
+        rejectingAfterTheHook(new ActionFormValidationError('send-welcome-email')),
+      );
+      const runStore = makeMockRunStore();
+
+      const result = await new TriggerRecordActionStepExecutor(
+        makeContext({
+          model: makeMockModel({ values: { amount: '12' } }, 'fill_action_form').model,
+          agentPort,
+          runStore,
+          stepDefinition: makeStep({
+            executionType: StepExecutionMode.FullyAutomated,
+            preRecordedArgs: {
+              selectedRecordStepId: 'workflow-start',
+              actionName: 'send-welcome-email',
+            },
+          }),
+        }),
+      ).execute();
+
+      expect(agentPort.executeAction).toHaveBeenCalledWith(
+        expect.objectContaining({ values: { amount: '12' } }),
+        expect.anything(),
+        expect.anything(),
+      );
       expect(result.stepOutcome.status).toBe('awaiting-input');
       expect(runStore.saveStepExecution).toHaveBeenLastCalledWith(
         'run-1',
@@ -2501,6 +2638,27 @@ describe('TriggerRecordActionStepExecutor', () => {
       ).execute();
 
       expect(result.stepOutcome.status).toBe('error');
+    });
+
+    it('ends in error without pausing when the execute got no answer and may have run', async () => {
+      const agentPort = makeMockAgentPort();
+      mockFillThenComplete(agentPort);
+      (agentPort.executeAction as jest.Mock).mockImplementation(
+        rejectingAfterTheHook(
+          new ActionMayHaveRunError('send-welcome-email', { message: 'It may have run.' }),
+        ),
+      );
+      const runStore = makeMockRunStore();
+
+      const result = await new TriggerRecordActionStepExecutor(
+        fullAiContext(agentPort, runStore),
+      ).execute();
+
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({ status: 'error', error: 'It may have run.' }),
+      );
+      const [, lastSave] = (runStore.saveStepExecution as jest.Mock).mock.calls.at(-1);
+      expect(lastSave).not.toHaveProperty('pendingData');
     });
   });
 
@@ -2652,7 +2810,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
           approvalMessage: 'User wants to archive',
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
     });
@@ -2688,7 +2846,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           id: [42],
           approvalMessage: 'fallback to technical name',
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
     });
@@ -3062,7 +3220,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(mockModel.bindTools).not.toHaveBeenCalled();
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'send-welcome-email' }),
-        { user: context.user, forestServerToken: undefined },
+        context.user,
         expect.anything(),
       );
       // Pre-recorded reference is the technical name; the persisted displayName is resolved
@@ -3237,7 +3395,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       // Triggers action A ('archive'), not action B ('send' / displayName 'archive').
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'archive' }),
-        { user: context.user, forestServerToken: undefined },
+        context.user,
         expect.anything(),
       );
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
@@ -3254,6 +3412,7 @@ describe('TriggerRecordActionStepExecutor', () => {
         fields: [{ name: 'reason', type: 'String', isRequired: true }],
         canExecute: false,
         requiredFields: ['reason'],
+        invalidValues: [],
         skippedFields: [],
       });
       const mockModel = makeMockModel();
@@ -3298,6 +3457,7 @@ describe('TriggerRecordActionStepExecutor', () => {
         ],
         canExecute: true,
         requiredFields: [],
+        invalidValues: [],
         skippedFields: [],
       });
       // AI fills amount but leaves `reason` out (no context) — must stay empty.
@@ -3338,6 +3498,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           fields: [{ name: 'tags', type: ['String'], isRequired: true }],
           canExecute: false,
           requiredFields: ['tags'],
+          invalidValues: [],
           skippedFields: [],
         })
         .mockResolvedValue({
@@ -3347,6 +3508,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           ],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         });
       const mockModel = makeMockModel(undefined, 'fill_action_form');
@@ -3477,7 +3639,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           action: 'send-welcome-email',
           id: [42],
         }),
-        { user: context.user, forestServerToken: undefined },
+        context.user,
         expect.anything(),
       );
     });
@@ -3820,7 +3982,7 @@ describe('TriggerRecordActionStepExecutor', () => {
 
       expect(agentPort.executeAction).toHaveBeenCalledWith(
         expect.not.objectContaining({ skipApprovalRequest: expect.anything() }),
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(result.stepOutcome).toEqual({
@@ -3854,6 +4016,7 @@ describe('TriggerRecordActionStepExecutor', () => {
         fields: [{ name: 'reason', type: 'String', isRequired: true }],
         canExecute: false,
         requiredFields: ['reason'],
+        invalidValues: [],
         skippedFields: [],
       });
       const runStore = makeMockRunStore();
@@ -4431,7 +4594,7 @@ describe('TriggerRecordActionStepExecutor', () => {
           approvalMessage: 'User requested welcome email',
           skipApprovalRequest: true,
         },
-        { user: expect.objectContaining({ id: 1 }), forestServerToken: undefined },
+        expect.objectContaining({ id: 1 }),
         expect.anything(),
       );
       expect(result.stepOutcome).toEqual(
@@ -4576,7 +4739,7 @@ describe('TriggerRecordActionStepExecutor inside a Sub-workflow call', () => {
         id: [99],
         approvalMessage: 'Send a welcome email to the customer',
       },
-      expect.objectContaining({ user: expect.objectContaining({ id: 1 }) }),
+      expect.objectContaining({ id: 1 }),
       expect.anything(),
     );
   });

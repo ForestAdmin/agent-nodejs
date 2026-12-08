@@ -4,6 +4,7 @@ import type ReadModelStore from '../../src/read-model/read-model-store';
 import type { AgentReads } from '../helpers/data-routes';
 import type { Server } from 'http';
 
+import describeActionForm from '@forestadmin/agent-client/dist/action-fields/form-description';
 import { bodyParser } from '@koa/bodyparser';
 import { spawnSync } from 'child_process';
 import { existsSync, readFileSync, rmSync } from 'fs';
@@ -11,7 +12,6 @@ import Koa from 'koa';
 import path from 'path';
 
 import createActionRoutesMiddleware from '../../src/action/action-routes-middleware';
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import { GATEWAY_KEY_HEADER } from '../../src/api-key/api-key-middleware';
 import dispatchCli from '../../src/cli-dispatch';
 import createDataRoutesMiddleware from '../../src/data/data-routes-middleware';
@@ -127,41 +127,46 @@ const dataClient: AgentReads = {
   countRelationRaw: async () => ({ count: 1 }),
 };
 
-function makeAction(): Action {
-  return {
-    tryToSetFields: async () => [],
-    setFields: async () => undefined,
-    execute: async () => ({ success: 'Done' }),
+function makeAction(): Action & { execute: () => Promise<unknown> } {
+  const reader = {
     getFields: () => [
       {
         getName: () => 'comment',
         getType: () => 'String',
+        getEffectiveTypeName: () => 'String',
+        getPlainField: () => ({}),
+        getMultipleChoiceField: () => ({ getOptions: () => undefined }),
         getReference: () => null,
         getValue: () => null,
         isRequired: () => false,
       },
       {
         getName: () => 'tags',
-        getType: () => ['String'],
+        getType: (): [string] => ['String'],
+        getEffectiveTypeName: () => 'StringList',
+        getPlainField: () => ({}),
+        getMultipleChoiceField: () => ({ getOptions: () => undefined }),
         getReference: () => null,
         getValue: () => undefined,
         isRequired: () => false,
       },
     ],
     getEnumField: () => ({ getOptions: () => undefined }),
+  };
+
+  return {
+    tryToSetFields: async () => [],
+    setFields: async () => undefined,
+    execute: async () => ({ success: 'Done' }),
     getLayout: () => ({ layout: [] }),
+    describeForm(overrides?: Record<string, unknown>) {
+      return describeActionForm(reader, overrides);
+    },
   };
 }
 
 const actionClient: AgentActionClient = {
   loadAction: async () => makeAction(),
-  executeAction: async ({ beforeCall, fill }) => {
-    await beforeCall();
-    const loaded = makeAction();
-    await fill(loaded);
-
-    return loaded.execute();
-  },
 };
 
 function storeOf(readModel: ReadModel): ReadModelStore {
@@ -211,7 +216,7 @@ function buildApp(): Koa {
     createActionRoutesMiddleware({
       forestServerUrl: 'https://api.forestadmin.test',
       store,
-      transport: createHttpTransport({ agentUrl: ENV.AGENT_URL }),
+      transport: { agent: { url: ENV.AGENT_URL } },
       logger: noopLogger,
       createClient: () => actionClient,
     }),
@@ -456,6 +461,7 @@ describe('a client generated from the emitted OpenAPI document', () => {
           ],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
           layout: [],
         },

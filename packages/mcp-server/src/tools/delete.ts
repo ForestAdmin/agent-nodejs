@@ -47,7 +47,7 @@ export default function declareDeleteTool(mcpServer: McpServer, ctx: ToolContext
           content: [{ type: 'text', text: JSON.stringify({ deletedCount: recordIds.length }) }],
         };
       } catch (error) {
-        throw await toToolError(error, { logger });
+        throw await toToolError(error, { logger, isWrite: true });
       }
     },
     logger,

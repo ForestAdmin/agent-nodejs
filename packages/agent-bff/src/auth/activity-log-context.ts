@@ -1,8 +1,8 @@
 import type { Logger } from '../ports/logger-port';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 import type { Context } from 'koa';
 
-import { ActivityLogSource } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
 import { resolveForestServerToken, resolveRenderingId } from './forest-server-token-middleware';
 import { invalidateApiKeyIdentity } from '../api-key/api-key-middleware';
@@ -10,39 +10,35 @@ import { sessionExpired } from '../http/bff-http-error';
 
 const NO_RENDERING_MESSAGE = 'This request carries no usable rendering';
 
-export default function activityLogConfigOf(
+export default function activityLoggerOf(
   ctx: Context,
   forestServerUrl: string,
   logger: Logger,
-): ActivityLogConfig {
+): ActivityLogger {
   const renderingId = resolveRenderingId(ctx);
 
   if (renderingId === undefined) throw sessionExpired(NO_RENDERING_MESSAGE);
 
-  return {
-    forestServer: {
-      serverUrl: forestServerUrl,
-      serverToken: () => resolveForestServerToken(ctx),
-      renderingId,
-    },
-    activityLog: {
-      source: ActivityLogSource.BFF,
-      logger,
-      onExpiredCredential: () => invalidateApiKeyIdentity(ctx),
-    },
-  };
+  return createActivityLogger({
+    serverUrl: forestServerUrl,
+    serverToken: () => resolveForestServerToken(ctx),
+    renderingId,
+    source: ActivityLogSource.BFF,
+    logger,
+    onExpiredCredential: () => invalidateApiKeyIdentity(ctx),
+  });
 }
 
-export function readActivityLogConfigOf(
+export function readActivityLoggerOf(
   ctx: Context,
   forestServerUrl: string,
   logger: Logger,
-): ActivityLogConfig | undefined {
+): ActivityLogger | undefined {
   if (resolveRenderingId(ctx) === undefined) {
     logger('Warn', `${NO_RENDERING_MESSAGE}: the read runs without an activity log`);
 
     return undefined;
   }
 
-  return activityLogConfigOf(ctx, forestServerUrl, logger);
+  return activityLoggerOf(ctx, forestServerUrl, logger);
 }

@@ -11,6 +11,7 @@ import {
   readSemanticLayer,
   withDescription,
 } from '../utils/semantic-layer';
+import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
 
 interface GetActionFormArgument {
@@ -18,17 +19,6 @@ interface GetActionFormArgument {
   actionName: string;
   recordIds: (string | number)[] | null;
   values?: Record<string, unknown>;
-}
-
-// Options may be {value,label} objects or bare primitives — normalize to a consistent shape.
-function toAllowedValue(option: unknown): { value: string | number | null; label: string } {
-  if (option !== null && typeof option === 'object') {
-    const { value, label } = option as { value: string | number | null; label: string };
-
-    return { value, label };
-  }
-
-  return { value: option as string | number, label: String(option) };
 }
 
 // Setting a field that declares a change hook posts every field value to the agent, and a change
@@ -76,102 +66,87 @@ Workflow:
 The response includes:
 - description: what the action does, when one is written
 - fields: Array of form fields with name, type, current value, isRequired flag, description (hint), enumValues (Enum fields), and allowedValues (choice widgets — submit the value, not the label)
-- canExecute: Boolean indicating if all required fields have values (ready to execute)
-- requiredFields: Array of field names that are required but missing values (empty when canExecute is true)
+- canExecute: Boolean indicating if all required fields have values and every value is valid (ready to execute)
+- requiredFields: Array of field names that are required but missing values
+- invalidValues: Present when a value has the wrong type or is not one of its options: each entry names the field and what it expects
 - skippedFields: Array of field names that were skipped because they no longer exist in the form (due to dynamic form behavior)`,
       inputSchema: argumentShape,
     },
     async (options: GetActionFormArgument, extra) => {
       const { rpcClient } = await buildClientWithActions(extra, ctx);
 
-      // TODO: Enhance when more methods are available in the agent client helper
-      // https://github.com/ForestAdmin/forestadmin-experimental/pull/140
-      const recordIds = (options.recordIds ?? []) as string[] | number[];
-      const action = await rpcClient
-        .collection(options.collectionName)
-        .action(options.actionName, { recordIds });
+      try {
+        // TODO: Enhance when more methods are available in the agent client helper
+        // https://github.com/ForestAdmin/forestadmin-experimental/pull/140
+        const recordIds = (options.recordIds ?? []) as string[] | number[];
+        const action = await rpcClient
+          .collection(options.collectionName)
+          .action(options.actionName, { recordIds });
 
-      let skippedFields: string[] = [];
-      let withheld: Record<string, unknown> = {};
+        let skippedFields: string[] = [];
+        let withheld: Record<string, unknown> = {};
 
-      if (options.values) {
-        const split = splitFileReferences(options.values);
+        if (options.values) {
+          const split = splitFileReferences(options.values);
 
-        withheld = split.withheld;
-        skippedFields = await action.tryToSetFields(split.forAgent);
-      }
+          withheld = split.withheld;
+          skippedFields = await action.tryToSetFields(split.forAgent);
+        }
 
-      const fields = action.getFields();
-      // A withheld handle satisfies its field: the agent never saw it, so getValue() is undefined,
-      // and counting it as missing would leave canExecute false with nothing the model could send
-      // to fix it — a data uri is what it is told never to send, and the handle is what it just
-      // sent.
-      // An own-property check, not `in`: withheld is keyed by model-sent field names, and `in`
-      // walks the prototype chain — a field literally named toString would read as filled by a
-      // function. hasOwnProperty.call because this package's lib predates Object.hasOwn.
-      const valueOf = (field: { getName(): string; getValue(): unknown }) =>
-        Object.prototype.hasOwnProperty.call(withheld, field.getName())
-          ? withheld[field.getName()]
-          : field.getValue();
+        const { fields, requiredFields, invalidValues, canExecute } = action.describeForm(withheld);
 
-      const requiredFields = fields
-        .filter(field => field.isRequired())
-        .filter(field => valueOf(field) === undefined || valueOf(field) === null)
-        .map(field => field.getName());
+        const forestDescription = await readSemanticLayer(extra, logger, caller =>
+          forestServerClient.getSemanticLayerActionDescription({
+            ...caller,
+            collectionName: options.collectionName,
+            actionName: options.actionName,
+          }),
+        );
+        const codeDescription = (await fetchForestSchema(forestServerClient)).collections
+          ?.find(collection => collection.name === options.collectionName)
+          ?.actions?.find(schemaAction => schemaAction.name === options.actionName)?.description;
+        let actionDescription: string | undefined;
 
-      const canExecute = requiredFields.length === 0;
+        if (forestDescription === UNREACHABLE) actionDescription = undefined;
+        else if (forestDescription === undefined) actionDescription = codeDescription;
+        else actionDescription = actionDescriptionText(forestDescription, codeDescription);
 
-      const forestDescription = await readSemanticLayer(extra, logger, caller =>
-        forestServerClient.getSemanticLayerActionDescription({
-          ...caller,
-          collectionName: options.collectionName,
-          actionName: options.actionName,
-        }),
-      );
-      const codeDescription = (await fetchForestSchema(forestServerClient)).collections
-        ?.find(collection => collection.name === options.collectionName)
-        ?.actions?.find(schemaAction => schemaAction.name === options.actionName)?.description;
-      let actionDescription: string | undefined;
-
-      if (forestDescription === UNREACHABLE) actionDescription = undefined;
-      else if (forestDescription === undefined) actionDescription = codeDescription;
-      else actionDescription = actionDescriptionText(forestDescription, codeDescription);
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              ...withDescription(actionDescription),
-              fields: fields.map(field => {
-                const description = field.getPlainField()?.description;
-                const baseField = {
-                  name: field.getName(),
-                  type: field.getEffectiveTypeName(),
-                  value: valueOf(field),
-                  isRequired: field.isRequired() ?? false,
-                  ...(description ? { description } : {}),
-                };
-
-                if (field.getTypeName() === 'Enum') {
-                  const enumField = action.getEnumField(field.getName());
-
-                  return { ...baseField, enumValues: enumField.getOptions() ?? null };
-                }
-
-                const widgetOptions = field.getMultipleChoiceField().getOptions();
-
-                return widgetOptions?.length
-                  ? { ...baseField, allowedValues: widgetOptions.map(toAllowedValue) }
-                  : baseField;
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                ...withDescription(actionDescription),
+                fields: fields.map(
+                  ({
+                    name,
+                    effectiveType,
+                    value,
+                    isRequired,
+                    description,
+                    enumValues,
+                    allowedValues,
+                  }) => ({
+                    name,
+                    type: effectiveType,
+                    value,
+                    isRequired,
+                    ...(description ? { description } : {}),
+                    ...(enumValues !== undefined ? { enumValues } : {}),
+                    ...(allowedValues ? { allowedValues } : {}),
+                  }),
+                ),
+                canExecute,
+                requiredFields,
+                ...(invalidValues.length > 0 && { invalidValues }),
+                skippedFields,
               }),
-              canExecute,
-              requiredFields,
-              skippedFields,
-            }),
-          },
-        ],
-      };
+            },
+          ],
+        };
+      } catch (error) {
+        throw await toToolError(error, { logger });
+      }
     },
     logger,
   );

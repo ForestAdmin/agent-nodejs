@@ -267,7 +267,11 @@ function parseAi(
   return ai;
 }
 
-export function parseConfig(env: NodeJS.ProcessEnv, labels: ConfigLabels = {}): BFFConfig {
+export function parseConfig(
+  env: NodeJS.ProcessEnv,
+  labels: ConfigLabels = {},
+  { agentInProcess = false }: { agentInProcess?: boolean } = {},
+): BFFConfig {
   const label = labeler(labels);
   const normalized = Object.fromEntries(
     REQUIRED_KEYS.map(key => [key, normalize(env[key]) ?? DEFAULTS[key]]),
@@ -284,7 +288,10 @@ export function parseConfig(env: NodeJS.ProcessEnv, labels: ConfigLabels = {}): 
   }
 
   const presence = Object.fromEntries(
-    REQUIRED_KEYS.map(key => [key, normalized[key] !== undefined]),
+    REQUIRED_KEYS.map(key => [
+      key,
+      normalized[key] !== undefined || (key === 'AGENT_URL' && agentInProcess),
+    ]),
   ) as PresenceMap;
 
   const tokenEncryptionKey = parseEncryptionKey(

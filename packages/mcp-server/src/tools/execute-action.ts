@@ -60,19 +60,17 @@ To fill a file field, never inline base64 file content. Call requestActionFileUp
       const recordIds = (options.recordIds ?? []) as string[] | number[];
 
       try {
-        const result = await rpcClient
+        const action = await rpcClient
           .collection(options.collectionName)
-          .executeAction(options.actionName, {
-            recordIds,
-            approvalRequestMessage: options.reasoning,
-            fill: async action => {
-              if (!options.values) return;
+          .action(options.actionName, { recordIds });
 
-              await action.setFields(
-                await resolveUploadedFileValues(options.values, extra.authInfo, ctx.fileUploads),
-              );
-            },
-          });
+        if (options.values) {
+          await action.setFields(
+            await resolveUploadedFileValues(options.values, extra.authInfo, ctx.fileUploads),
+          );
+        }
+
+        const result = await action.execute({ approvalRequestMessage: options.reasoning });
 
         if (isApprovalRequested(result)) {
           const requestId = result.approvalRequest?.id;

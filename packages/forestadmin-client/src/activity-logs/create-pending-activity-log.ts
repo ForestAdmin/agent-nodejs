@@ -4,18 +4,17 @@ import type {
   ActivityLogEntry,
   ActivityLogLogger,
   PendingActivityLog,
-} from './types';
+} from './activity-logger-types';
 import type {
   ActivityLogAction,
   ActivityLogResponse,
   ActivityLogType,
   CreateActivityLogParams,
-} from '@forestadmin/forestadmin-client';
+} from '../types';
 
-import { HttpError } from '@forestadmin/forestadmin-client';
-
-import { describeCause, silentLogger, wait } from './shared';
-import { ActivityLogBlockedError } from '../errors';
+import ActivityLogBlockedError from './activity-log-blocked-error';
+import { describeCause, wait } from './shared';
+import { HttpError } from '../utils/errors';
 
 const ACTION_TYPES: Record<ActivityLogAction, ActivityLogType> = {
   index: 'read',
@@ -78,7 +77,7 @@ async function createWithRetry(
       throw error;
     }
 
-    (context.logger ?? silentLogger)('Warn', 'Activity log creation failed, retrying it', {
+    context.logger('Warn', 'Activity log creation failed, retrying it', {
       attempt: attempt + 1,
       httpStatus: status,
       cause: describeCause(error),
@@ -103,10 +102,10 @@ async function writeActivityLog(
     label: entry.label,
   };
 
-  if (context.collectionIdOf) {
-    const collectionId = entry.collectionName
-      ? await context.collectionIdOf(entry.collectionName)
-      : undefined;
+  if (context.collectionIdOf || entry.collectionId) {
+    const collectionId =
+      entry.collectionId ??
+      (entry.collectionName ? await context.collectionIdOf?.(entry.collectionName) : undefined);
 
     return createWithRetry(context, () =>
       context.service.createActivityLog({
@@ -128,7 +127,7 @@ export default async function createPendingActivityLog(
 ): Promise<PendingActivityLog | null> {
   const { action } = entry;
   const isWrite = ACTION_TYPES[action] === 'write';
-  const logger = context.logger ?? silentLogger;
+  const { logger } = context;
   const located: Record<string, unknown> = entry.collectionName
     ? { collectionName: entry.collectionName }
     : {};

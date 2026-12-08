@@ -12,7 +12,6 @@ jest.mock('@forestadmin/agent-bff', () => {
 
   return {
     __esModule: true,
-    IN_PROCESS_AGENT_URL: actual.IN_PROCESS_AGENT_URL,
     parseConfig: actual.parseConfig,
     claimsBffPath: actual.claimsBffPath,
     buildBff: (options: BuildBffOptions) => mockBuildBff(options),
@@ -113,6 +112,18 @@ describe('EmbeddedBff config labels', () => {
       await expect(embedded.prepare({ provider: 'anthropic' } as never)).rejects.toThrow(
         'set addWorkflowExecutor ai.provider and addWorkflowExecutor ai.model together',
       );
+    });
+
+    it('should reach the agent through the dispatcher alone, without an agent url', async () => {
+      const embedded = buildEmbedded(true);
+
+      mockBuildBff.mockResolvedValueOnce({ callback: jest.fn(), invalidate: jest.fn() });
+
+      await embedded.start(jest.fn() as unknown as AgentDispatcher);
+
+      const { config } = mockBuildBff.mock.calls.at(-1)[0];
+      expect(config.agentUrl).toBeUndefined();
+      expect(config.presence.AGENT_URL).toBe(true);
     });
 
     it('should pass the gateway labels and the agent version to buildBff', async () => {

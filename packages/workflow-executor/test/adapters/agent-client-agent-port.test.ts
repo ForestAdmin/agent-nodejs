@@ -1,18 +1,16 @@
 /* eslint-disable max-classes-per-file */
 import type { StepUser } from '../../src/types/execution-context';
-import type { ExecuteActionOptions } from '@forestadmin/agent-client';
 
 import {
-  ActivityLogBlockedError,
   AgentHttpError,
   ActionRequiresApprovalError as ClientApprovalError,
   ApprovalRequestCreationError as ClientApprovalRequestCreationError,
   ActionFormValidationError as ClientFormValidationError,
   UnknownActionFieldError as ClientUnknownActionFieldError,
-  HttpRequester,
   createRemoteAgentClient,
-  withActivityLog,
 } from '@forestadmin/agent-client';
+import describeActionForm from '@forestadmin/agent-client/dist/action-fields/form-description';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 import { readFileSync } from 'fs';
 import jsonwebtoken from 'jsonwebtoken';
 import { join } from 'path';
@@ -20,6 +18,7 @@ import { join } from 'path';
 import AgentClientAgentPort from '../../src/adapters/agent-client-agent-port';
 import {
   ActionFormValidationError,
+  ActionMayHaveRunError,
   ActionRequiresApprovalError,
   ActivityLogCreationError,
   AgentPortError,
@@ -36,35 +35,12 @@ const railsBody = JSON.parse(
 ) as { data: unknown; included: { id: string }[] };
 
 jest.mock('@forestadmin/agent-client', () => {
-  // Real class so `instanceof AgentHttpError` in the adapter matches errors built by these tests.
-  class MockAgentHttpError extends Error {
-    constructor(
-      public readonly status: number,
-      public readonly body: unknown,
-      public readonly responseText?: string,
-    ) {
-      super(`Agent responded with HTTP ${status}`);
-      this.name = 'AgentHttpError';
-    }
-  }
-
   // Semantic action errors agent-client throws from execute(); real classes so the adapter's
   // `instanceof` checks match errors built by these tests.
   class MockActionRequiresApprovalError extends Error {
     constructor(message: string, public readonly roleIdsAllowedToApprove?: number[]) {
       super(message);
       this.name = 'ActionRequiresApprovalError';
-    }
-  }
-
-  class MockActionFormValidationError extends Error {
-    constructor(
-      message: string,
-      public readonly html?: string,
-      public readonly unstructuredCause?: Error,
-    ) {
-      super(message);
-      this.name = 'ActionFormValidationError';
     }
   }
 
@@ -83,27 +59,28 @@ jest.mock('@forestadmin/agent-client', () => {
   }
 
   return {
-    AgentHttpError: MockAgentHttpError,
+    AgentCallError: jest.requireActual('@forestadmin/agent-client').AgentCallError,
+    AgentHttpError: jest.requireActual('@forestadmin/agent-client').AgentHttpError,
+    ActionOutcomeUnknownError: jest.requireActual('@forestadmin/agent-client')
+      .ActionOutcomeUnknownError,
     ActionRequiresApprovalError: MockActionRequiresApprovalError,
-    ActionFormValidationError: MockActionFormValidationError,
+    ActionFormValidationError: jest.requireActual('@forestadmin/agent-client')
+      .ActionFormValidationError,
+    ActionValuesNotExecutableError: jest.requireActual('@forestadmin/agent-client')
+      .ActionValuesNotExecutableError,
     ApprovalRequestCreationError: MockApprovalRequestCreationError,
     UnknownActionFieldError: MockUnknownActionFieldError,
     createRemoteAgentClient: jest.fn(),
-    HttpRequester: { is404Error: jest.fn() },
-    extractErrorDetail: jest.requireActual('@forestadmin/agent-client').extractErrorDetail,
     toAgentTokenClaims: jest.requireActual('@forestadmin/agent-client').toAgentTokenClaims,
     isApprovalRequested: jest.requireActual('@forestadmin/agent-client').isApprovalRequested,
-    ActivityLogBlockedError: jest.requireActual('@forestadmin/agent-client')
-      .ActivityLogBlockedError,
-    withActivityLog: jest.fn((_config, _entry, operation) => operation()),
+    schemaHelpers: jest.requireActual('@forestadmin/agent-client').schemaHelpers,
+    serializeRecordId: jest.requireActual('@forestadmin/agent-client').serializeRecordId,
+    deserializeRecordId: jest.requireActual('@forestadmin/agent-client').deserializeRecordId,
   };
 });
 
 const mockedCreateRemoteAgentClient = createRemoteAgentClient as jest.MockedFunction<
   typeof createRemoteAgentClient
->;
-const mockedIs404Error = HttpRequester.is404Error as jest.MockedFunction<
-  typeof HttpRequester.is404Error
 >;
 
 function createMockClient() {
@@ -113,6 +90,8 @@ function createMockClient() {
     setFields: jest.fn().mockResolvedValue(undefined),
     tryToSetFields: jest.fn().mockResolvedValue([]),
     getEnumField: jest.fn(),
+    describeForm: (overrides?: Record<string, unknown>) =>
+      describeActionForm(mockAction as never, overrides),
   };
   const mockRelation = { list: jest.fn() };
   const mockCollection = {
@@ -120,36 +99,23 @@ function createMockClient() {
     getOne: jest.fn(),
     update: jest.fn(),
     relation: jest.fn().mockReturnValue(mockRelation),
-    action: jest.fn().mockResolvedValue(mockAction),
-    executeAction: jest.fn(),
+    action: jest.fn(),
   };
-  mockCollection.executeAction.mockImplementation(
-    async (
-      name: string,
-      {
-        fill,
-        approvalRequestMessage,
-        recordIds,
-      }: ExecuteActionOptions & { fill?: (action: typeof mockAction) => Promise<void> },
-    ) => {
-      const action = await mockCollection.action(name, { recordIds });
-      if (fill) await fill(action);
-
-      return action.execute({ approvalRequestMessage });
-    },
-  );
+  const mockLoad = jest.fn().mockResolvedValue(mockAction);
+  mockCollection.action.mockImplementation(() => mockLoad());
 
   const client = {
     collection: jest.fn().mockReturnValue(mockCollection),
   };
 
-  return { client, mockCollection, mockRelation, mockAction };
+  return { client, mockCollection, mockRelation, mockAction, mockLoad };
 }
 
 describe('AgentClientAgentPort', () => {
   let mockCollection: ReturnType<typeof createMockClient>['mockCollection'];
   let mockRelation: ReturnType<typeof createMockClient>['mockRelation'];
   let mockAction: ReturnType<typeof createMockClient>['mockAction'];
+  let mockLoad: ReturnType<typeof createMockClient>['mockLoad'];
   let mockClient: ReturnType<typeof createMockClient>['client'];
   let user: StepUser;
   let port: AgentClientAgentPort;
@@ -158,7 +124,7 @@ describe('AgentClientAgentPort', () => {
     jest.clearAllMocks();
 
     const mocks = createMockClient();
-    ({ mockCollection, mockRelation, mockAction, client: mockClient } = mocks);
+    ({ mockCollection, mockRelation, mockAction, mockLoad, client: mockClient } = mocks);
     mockedCreateRemoteAgentClient.mockReturnValue(mocks.client as any);
 
     const schemaCache = new SchemaCache();
@@ -250,8 +216,7 @@ describe('AgentClientAgentPort', () => {
     });
 
     it('maps a 404 from the agent to RecordNotFoundError', async () => {
-      mockedIs404Error.mockReturnValue(true);
-      mockCollection.getOne.mockRejectedValue(new Error('not found'));
+      mockCollection.getOne.mockRejectedValue(new AgentHttpError(404, {}, ''));
 
       await expect(port.getRecord({ collection: 'users', id: [999] }, user)).rejects.toThrow(
         RecordNotFoundError,
@@ -260,7 +225,6 @@ describe('AgentClientAgentPort', () => {
 
     it('rethrows non-404 errors instead of masking them as RecordNotFoundError', async () => {
       // A 500 / auth / network failure must surface as a real error, not "record not found".
-      mockedIs404Error.mockReturnValue(false);
       mockCollection.getOne.mockRejectedValue(new Error('boom'));
 
       await expect(port.getRecord({ collection: 'users', id: [1] }, user)).rejects.toThrow(
@@ -327,6 +291,81 @@ describe('AgentClientAgentPort', () => {
     });
   });
 
+  describe('client of a step', () => {
+    const activityLogger = { run: jest.fn((_entry, operation) => operation()) } as never;
+
+    it('builds one client for every logged call of the step', async () => {
+      mockCollection.getOne.mockResolvedValue({ id: 42 });
+
+      await port.getRecord({ collection: 'users', id: [42] }, user, { activityLogger });
+      await port.getRecord({ collection: 'users', id: [43] }, user, { activityLogger });
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledTimes(1);
+    });
+
+    it('builds one client for every unlogged call of the step user', async () => {
+      mockAction.getFields.mockReturnValue([]);
+
+      await port.getActionFormInfo({ collection: 'users', action: 'sendEmail', id: [1] }, user);
+      await port.getActionFormInfo({ collection: 'users', action: 'archive', id: [1] }, user);
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledTimes(1);
+    });
+
+    it('hands every client of a rendering the same schema, so agent-client derives it once', async () => {
+      mockCollection.getOne.mockResolvedValue({ id: 42 });
+
+      await port.getRecord({ collection: 'users', id: [42] }, user, { activityLogger });
+      await port.getRecord({ collection: 'users', id: [42] }, { ...user });
+
+      const [first, second] = mockedCreateRemoteAgentClient.mock.calls.map(
+        ([options]) => options.schema,
+      );
+      expect(second).toBe(first);
+    });
+
+    it('rebuilds the client once the step resolved a collection its schema lacked', async () => {
+      const schemaCache = new SchemaCache();
+      const stepPort = new AgentClientAgentPort({
+        agentUrl: 'http://localhost:3310',
+        authSecret: 'test-secret',
+        schemaCache,
+      });
+      mockAction.execute.mockResolvedValue({ success: 'done' });
+
+      await stepPort.getActionFormInfo({ collection: 'users', action: 'sendEmail', id: [1] }, user);
+      schemaCache.set(1, 'invoices', {
+        collectionName: 'invoices',
+        collectionId: 'col-invoices',
+        collectionDisplayName: 'Invoices',
+        primaryKeyFields: ['id'],
+        fields: [],
+        actions: [{ name: 'refund', displayName: 'Refund', endpoint: '/forest/actions/refund' }],
+      });
+      await stepPort.getActionFormInfo({ collection: 'invoices', action: 'refund', id: [1] }, user);
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledTimes(2);
+      expect(mockedCreateRemoteAgentClient.mock.calls[1][0].schema).toEqual([
+        expect.objectContaining({ name: 'invoices' }),
+      ]);
+    });
+
+    it('mints a token for each request, so a step outlasting one token keeps reaching the agent', async () => {
+      mockCollection.getOne.mockResolvedValue({ id: 42 });
+      await port.getRecord({ collection: 'users', id: [42] }, user, { activityLogger });
+      const { token } = mockedCreateRemoteAgentClient.mock.calls[0][0];
+      const now = jest.spyOn(Date, 'now');
+
+      now.mockReturnValue(1_000_000);
+      const first = (token as () => string)();
+      now.mockReturnValue(2_000_000);
+      const second = (token as () => string)();
+      now.mockRestore();
+
+      expect(second).not.toBe(first);
+    });
+  });
+
   describe('agent JWT', () => {
     it('signs both camelCase and snake_case identity claims for cross-runtime agents', async () => {
       mockCollection.getOne.mockResolvedValue({ id: 42 });
@@ -337,7 +376,10 @@ describe('AgentClientAgentPort', () => {
       );
 
       const { token } = mockedCreateRemoteAgentClient.mock.calls[0][0];
-      const payload = jsonwebtoken.verify(token, 'test-secret') as Record<string, unknown>;
+      const payload = jsonwebtoken.verify((token as () => string)(), 'test-secret') as Record<
+        string,
+        unknown
+      >;
 
       expect(payload).toMatchObject({
         firstName: 'Test',
@@ -433,7 +475,10 @@ describe('AgentClientAgentPort', () => {
         user,
       );
 
-      expect(mockCollection.relation).toHaveBeenCalledWith('posts', [42], 'posts');
+      expect(mockCollection.relation).toHaveBeenCalledWith('posts', [42], {
+        listedCollection: 'posts',
+        activityLogLabel: 'list relation "posts"',
+      });
       expect(result).toEqual([
         { collectionName: 'posts', recordId: [10], values: { id: 10, title: 'Post A' } },
         { collectionName: 'posts', recordId: [11], values: { id: 11, title: 'Post B' } },
@@ -454,7 +499,32 @@ describe('AgentClientAgentPort', () => {
         user,
       );
 
-      expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], 'posts');
+      expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
+        listedCollection: 'posts',
+        activityLogLabel: 'list relation "articles"',
+      });
+    });
+
+    it('labels a filtered relation list by its display name alone, as the step always did', async () => {
+      mockRelation.list.mockResolvedValue([]);
+
+      await port.getRelatedData(
+        {
+          collection: 'users',
+          id: [42],
+          relation: 'articles',
+          relatedSchema: postsSchema,
+          limit: null,
+          filters: { field: 'title', operator: 'Present' } as never,
+        },
+        user,
+        { activityLogger: {} as never, relationDisplayName: 'Articles' },
+      );
+
+      expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
+        listedCollection: 'posts',
+        activityLogLabel: 'list relation "Articles"',
+      });
     });
 
     it('restores snake_case field names from camelCase deserialized rows', async () => {
@@ -871,10 +941,9 @@ describe('AgentClientAgentPort', () => {
     // unreadable target loaded anyway — the same relation reporting no record once its collection
     // gained a reference field.
     it('returns null when the target is unreadable and no field is projected', async () => {
-      mockedIs404Error.mockReturnValue(true);
       mockCollection.getOne
         .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
-        .mockRejectedValueOnce(new Error('not found'));
+        .mockRejectedValueOnce(new AgentHttpError(404, {}, ''));
 
       const result = await port.getSingleRelatedData(
         {
@@ -893,10 +962,9 @@ describe('AgentClientAgentPort', () => {
     // The by-id route intersects the caller's scope; the relation projected on the parent does not.
     // A linkage to a record this caller cannot see is "no related record", not a broken run.
     it('returns null when the target is unreadable, instead of failing the step', async () => {
-      mockedIs404Error.mockReturnValue(true);
       mockCollection.getOne
         .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
-        .mockRejectedValueOnce(new Error('not found'));
+        .mockRejectedValueOnce(new AgentHttpError(404, {}, ''));
 
       const result = await port.getSingleRelatedData(
         {
@@ -914,7 +982,6 @@ describe('AgentClientAgentPort', () => {
     });
 
     it('rethrows a non-404 on the target read', async () => {
-      mockedIs404Error.mockReturnValue(false);
       mockCollection.getOne
         .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
         .mockRejectedValueOnce(new Error('boom'));
@@ -1119,8 +1186,7 @@ describe('AgentClientAgentPort', () => {
     );
 
     it('maps a 404 on the parent to RecordNotFoundError', async () => {
-      mockedIs404Error.mockReturnValue(true);
-      mockCollection.getOne.mockRejectedValue(new Error('not found'));
+      mockCollection.getOne.mockRejectedValue(new AgentHttpError(404, {}, ''));
 
       await expect(
         port.getSingleRelatedData(
@@ -1131,7 +1197,6 @@ describe('AgentClientAgentPort', () => {
     });
 
     it('rethrows a non-404 on the parent instead of masking it as RecordNotFoundError', async () => {
-      mockedIs404Error.mockReturnValue(false);
       mockCollection.getOne.mockRejectedValue(new Error('boom'));
 
       await expect(
@@ -1153,7 +1218,7 @@ describe('AgentClientAgentPort', () => {
           action: 'sendEmail',
           id: [1],
         },
-        { user },
+        user,
       );
 
       expect(mockCollection.action).toHaveBeenCalledWith('sendEmail', { recordIds: [[1]] });
@@ -1169,7 +1234,7 @@ describe('AgentClientAgentPort', () => {
 
       const result = await port.executeAction(
         { collection: 'users', action: 'sendEmail', id: [1] },
-        { user },
+        user,
       );
 
       expect(result).toEqual({ approvalRequested: true, approvalRequest: { id: 'req_42' } });
@@ -1185,12 +1250,15 @@ describe('AgentClientAgentPort', () => {
           id: [1],
           approvalMessage: 'AI reasoning: resend requested by the workflow',
         },
-        { user },
+        user,
       );
 
-      expect(mockAction.execute).toHaveBeenCalledWith({
-        approvalRequestMessage: 'AI reasoning: resend requested by the workflow',
-      });
+      expect(mockAction.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          approvalRequestMessage: 'AI reasoning: resend requested by the workflow',
+        }),
+        expect.anything(),
+      );
     });
 
     it('asks agent-client not to file the approval request when the query skips it', async () => {
@@ -1204,59 +1272,26 @@ describe('AgentClientAgentPort', () => {
           approvalMessage: 'AI reasoning',
           skipApprovalRequest: true,
         },
-        { user },
+        user,
       );
 
-      expect(mockCollection.executeAction).toHaveBeenCalledWith(
-        'sendEmail',
-        expect.objectContaining({
-          approvalRequestMessage: 'AI reasoning',
-          skipApprovalRequest: true,
-        }),
+      expect(mockCollection.action).toHaveBeenCalledWith('sendEmail', { recordIds: [[1]] });
+      expect(mockAction.execute).toHaveBeenCalledWith(
+        { approvalRequestMessage: 'AI reasoning', skipApprovalRequest: true },
+        expect.anything(),
       );
     });
 
-    it('wires the forestServer connection into agent-client when a server token is supplied', async () => {
-      const portWithServer = new AgentClientAgentPort({
-        agentUrl: 'http://localhost:3310',
-        authSecret: 'test-secret',
-        schemaCache: (port as unknown as { schemaCache: SchemaCache }).schemaCache,
-        forestServerUrl: 'https://api.forestadmin.com',
-      });
+    it("builds the client with the step's activity logger, which approvals are filed with", async () => {
+      const activityLogger = { run: jest.fn((_entry, operation) => operation()) };
       mockAction.execute.mockResolvedValue({ success: 'done' });
 
-      await portWithServer.executeAction(
-        { collection: 'users', action: 'sendEmail', id: [1] },
-        { user, forestServerToken: 'server-token' },
-      );
-
-      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
-        expect.objectContaining({
-          forestServer: {
-            serverUrl: 'https://api.forestadmin.com',
-            serverToken: 'server-token',
-            renderingId: 1,
-          },
-        }),
-      );
-    });
-
-    it('omits the forestServer connection when no server token is supplied', async () => {
-      const portWithServer = new AgentClientAgentPort({
-        agentUrl: 'http://localhost:3310',
-        authSecret: 'test-secret',
-        schemaCache: (port as unknown as { schemaCache: SchemaCache }).schemaCache,
-        forestServerUrl: 'https://api.forestadmin.com',
+      await port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user, {
+        activityLogger: activityLogger as never,
       });
-      mockAction.execute.mockResolvedValue({ success: 'done' });
-
-      await portWithServer.executeAction(
-        { collection: 'users', action: 'sendEmail', id: [1] },
-        { user },
-      );
 
       expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
-        expect.not.objectContaining({ forestServer: expect.anything() }),
+        expect.objectContaining({ activityLogger }),
       );
     });
 
@@ -1266,14 +1301,14 @@ describe('AgentClientAgentPort', () => {
       );
 
       await expect(
-        port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, { user }),
+        port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user),
       ).rejects.toBeInstanceOf(ApprovalRequestCreationError);
     });
 
     it('should call execute with empty recordIds when ids is not provided', async () => {
       mockAction.execute.mockResolvedValue(undefined);
 
-      await port.executeAction({ collection: 'users', action: 'archive' }, { user });
+      await port.executeAction({ collection: 'users', action: 'archive' }, user);
 
       expect(mockCollection.action).toHaveBeenCalledWith('archive', { recordIds: [] });
       expect(mockAction.execute).toHaveBeenCalled();
@@ -1283,8 +1318,41 @@ describe('AgentClientAgentPort', () => {
       mockAction.execute.mockRejectedValue(new Error('Action failed'));
 
       await expect(
-        port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, { user }),
+        port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user),
       ).rejects.toThrow('Action failed');
+    });
+
+    it('reports a form agent-client refuses to execute as a form validation error', async () => {
+      const { ActionValuesNotExecutableError: ClientActionValuesNotExecutableError } =
+        jest.requireActual('@forestadmin/agent-client');
+      mockAction.execute.mockRejectedValueOnce(
+        new ClientActionValuesNotExecutableError(['reason'], []),
+      );
+
+      const error = await port
+        .executeAction({ collection: 'users', action: 'refund', id: [1] }, user)
+        .catch(caught => caught);
+
+      expect(error).toBeInstanceOf(ActionFormValidationError);
+      expect(error.message).toContain('required fields left empty: reason');
+    });
+
+    it('tells an action that got no answer may have run, without asking to try again', async () => {
+      const { ActionOutcomeUnknownError: ClientActionOutcomeUnknownError, AgentTimeoutError } =
+        jest.requireActual('@forestadmin/agent-client');
+      const noAnswer = new AgentTimeoutError('Timeout of 30000ms exceeded', 30_000);
+      mockAction.execute.mockRejectedValueOnce(new ClientActionOutcomeUnknownError(noAnswer));
+
+      const error = await port
+        .executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user)
+        .catch(caught => caught);
+
+      expect(error).toBeInstanceOf(ActionMayHaveRunError);
+      expect(error.cause).toBe(noAnswer);
+      expect(error.userMessage).toBe(
+        'The action was sent but the agent gave no answer, so it may have run. Check whether it ' +
+          'did before running it again.',
+      );
     });
 
     it('sets pre-filled values (strict) before executing', async () => {
@@ -1292,7 +1360,7 @@ describe('AgentClientAgentPort', () => {
 
       await port.executeAction(
         { collection: 'users', action: 'refund', id: [1], values: { amount: 50 } },
-        { user },
+        user,
       );
 
       expect(mockAction.setFields).toHaveBeenCalledWith({ amount: 50 });
@@ -1305,7 +1373,7 @@ describe('AgentClientAgentPort', () => {
       await expect(
         port.executeAction(
           { collection: 'users', action: 'refund', id: [1], values: { x: 1 } },
-          { user },
+          user,
         ),
       ).rejects.toBeInstanceOf(ActionFormValidationError);
       expect(mockAction.execute).not.toHaveBeenCalled();
@@ -1321,7 +1389,7 @@ describe('AgentClientAgentPort', () => {
         await expect(
           port.executeAction(
             { collection: 'users', action: 'refund', id: [1], values: { amount: -1 } },
-            { user },
+            user,
           ),
         ).rejects.toBeInstanceOf(ActionFormValidationError);
         expect(mockAction.execute).not.toHaveBeenCalled();
@@ -1338,7 +1406,7 @@ describe('AgentClientAgentPort', () => {
         const error = await port
           .executeAction(
             { collection: 'users', action: 'refund', id: [1], values: { amount: 50 } },
-            { user },
+            user,
           )
           .catch((e: unknown) => e);
 
@@ -1355,7 +1423,7 @@ describe('AgentClientAgentPort', () => {
       const error = await port
         .executeAction(
           { collection: 'users', action: 'refund', id: [1], values: { amount: 50 } },
-          { user },
+          user,
         )
         .catch((e: unknown) => e);
 
@@ -1372,7 +1440,7 @@ describe('AgentClientAgentPort', () => {
       const error = await port
         .executeAction(
           { collection: 'users', action: 'refund', id: [1], values: { amount: 50 } },
-          { user },
+          user,
         )
         .catch((e: unknown) => e);
 
@@ -1386,7 +1454,7 @@ describe('AgentClientAgentPort', () => {
       mockAction.execute.mockRejectedValue(new ClientApprovalError('Needs approval', [7, 9]));
 
       const error = await port
-        .executeAction({ collection: 'users', action: 'refund', id: [1] }, { user })
+        .executeAction({ collection: 'users', action: 'refund', id: [1] }, user)
         .catch((e: unknown) => e);
 
       expect(error).toBeInstanceOf(ActionRequiresApprovalError);
@@ -1397,7 +1465,7 @@ describe('AgentClientAgentPort', () => {
       mockAction.execute.mockRejectedValue(new ClientFormValidationError('invalid'));
 
       await expect(
-        port.executeAction({ collection: 'users', action: 'refund', id: [1] }, { user }),
+        port.executeAction({ collection: 'users', action: 'refund', id: [1] }, user),
       ).rejects.toBeInstanceOf(ActionFormValidationError);
     });
 
@@ -1407,7 +1475,7 @@ describe('AgentClientAgentPort', () => {
       );
 
       const error = (await port
-        .executeAction({ collection: 'users', action: 'refund', id: [1] }, { user })
+        .executeAction({ collection: 'users', action: 'refund', id: [1] }, user)
         .catch((e: unknown) => e)) as ActionFormValidationError;
 
       expect(error.backendMessage).toBe('Account cannot be closed: 2 cards still active');
@@ -1427,7 +1495,7 @@ describe('AgentClientAgentPort', () => {
       );
 
       const error = (await port
-        .executeAction({ collection: 'users', action: 'refund', id: [1] }, { user })
+        .executeAction({ collection: 'users', action: 'refund', id: [1] }, user)
         .catch((e: unknown) => e)) as ActionFormValidationError;
 
       expect(error).toBeInstanceOf(ActionFormValidationError);
@@ -1441,7 +1509,7 @@ describe('AgentClientAgentPort', () => {
       );
 
       const error = (await port
-        .executeAction({ collection: 'users', action: 'refund', id: [1] }, { user })
+        .executeAction({ collection: 'users', action: 'refund', id: [1] }, user)
         .catch((e: unknown) => e)) as ActionFormValidationError;
 
       expect(error.backendMessage).toBe(`Blocked: - card ${'x'.repeat(484)}…`);
@@ -1456,7 +1524,7 @@ describe('AgentClientAgentPort', () => {
       const error = (await port
         .executeAction(
           { collection: 'users', action: 'refund', id: [1], values: { amount: 50 } },
-          { user },
+          user,
         )
         .catch((e: unknown) => e)) as ActionFormValidationError;
 
@@ -1468,10 +1536,7 @@ describe('AgentClientAgentPort', () => {
       mockAction.setFields.mockRejectedValue(new ClientUnknownActionFieldError('x'));
 
       const error = (await port
-        .executeAction(
-          { collection: 'users', action: 'refund', id: [1], values: { x: 1 } },
-          { user },
-        )
+        .executeAction({ collection: 'users', action: 'refund', id: [1], values: { x: 1 } }, user)
         .catch((e: unknown) => e)) as ActionFormValidationError;
 
       expect(error.backendMessage).toBeUndefined();
@@ -1483,7 +1548,7 @@ describe('AgentClientAgentPort', () => {
       );
 
       await expect(
-        port.executeAction({ collection: 'users', action: 'refund', id: [1] }, { user }),
+        port.executeAction({ collection: 'users', action: 'refund', id: [1] }, user),
       ).rejects.toBeInstanceOf(AgentPortError);
     });
   });
@@ -1501,6 +1566,7 @@ describe('AgentClientAgentPort', () => {
       return {
         getName: () => over.name,
         getType: () => over.type ?? 'String',
+        getEffectiveTypeName: () => over.type ?? 'String',
         getValue: () => over.value,
         isRequired: () => over.required ?? false,
         getPlainField: () => ({
@@ -1512,7 +1578,7 @@ describe('AgentClientAgentPort', () => {
     }
 
     it("keeps the agent's response in the error when the form fails to load", async () => {
-      mockCollection.action.mockRejectedValue(
+      mockLoad.mockRejectedValue(
         new AgentHttpError(500, { error: 'hook must return an array of fields' }),
       );
 
@@ -1524,6 +1590,36 @@ describe('AgentClientAgentPort', () => {
       expect((error as AgentPortError).message).toBe(
         'Agent port "getActionForm" failed: Agent responded with HTTP 500 | agent error: hook must return an array of fields',
       );
+    });
+
+    it('should name an invalid value and keep the form from executing', async () => {
+      mockAction.tryToSetFields.mockResolvedValue([]);
+      mockAction.getFields.mockReturnValue([
+        makeField({ name: 'amount', type: 'Number', value: '12', required: true }),
+      ]);
+
+      const form = await port.getActionForm(
+        { collection: 'users', action: 'refund', id: [1] },
+        user,
+      );
+
+      expect(form).toMatchObject({
+        canExecute: false,
+        requiredFields: [],
+        invalidValues: [{ field: 'amount', expected: 'a number' }],
+      });
+    });
+
+    it('gives the options of a list of Enum', async () => {
+      mockAction.tryToSetFields.mockResolvedValue([]);
+      mockAction.getFields.mockReturnValue([
+        makeField({ name: 'tags', type: ['Enum'] as unknown as string }),
+      ]);
+      mockAction.getEnumField.mockReturnValue({ getOptions: () => ['vip', 'new'] });
+
+      const form = await port.getActionForm({ collection: 'users', action: 'tag', id: [1] }, user);
+
+      expect(form.fields[0].enumValues).toEqual(['vip', 'new']);
     });
 
     it('returns the field list, completeness and skipped fields', async () => {
@@ -1646,46 +1742,41 @@ describe('AgentClientAgentPort', () => {
   });
 
   describe('activity log', () => {
-    const context = {
-      forestServer: { serverUrl: 'https://api.forestadmin.com', serverToken: 't', renderingId: 1 },
-      activityLog: { source: 'WorkflowExecutor' },
-    };
+    function fakeActivityLogger() {
+      return {
+        run: jest.fn((_entry: unknown, operation: () => Promise<unknown>) => operation()),
+      };
+    }
 
-    it('builds the client with the step context and names the entry of the call', async () => {
+    it('builds the client with the step activity logger', async () => {
       mockCollection.getOne.mockResolvedValue({ id: 42 });
-      const call = { label: 'read it' };
+      const activityLogger = fakeActivityLogger();
 
       await port.getRecord({ collection: 'users', id: [42] }, user, {
-        context: context as never,
-        call,
+        activityLogger: activityLogger as never,
       });
 
-      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(expect.objectContaining(context));
-      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {}, { activityLog: call });
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({ activityLogger }),
+      );
     });
 
     it('hands the write-ahead hook of an action to agent-client', async () => {
       mockAction.execute.mockResolvedValue({ success: 'done' });
-      const beforeCall = jest.fn();
+      const onLogged = jest.fn();
 
-      await port.executeAction(
-        { collection: 'users', action: 'sendEmail', id: [1] },
-        { user },
-        {
-          context: context as never,
-          call: { beforeCall },
-        },
-      );
+      await port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user, {
+        activityLogger: fakeActivityLogger() as never,
+        onLogged,
+      });
 
-      expect(mockCollection.executeAction).toHaveBeenCalledWith(
-        'sendEmail',
-        expect.objectContaining({ activityLog: { beforeCall } }),
-      );
+      expect(mockAction.execute).toHaveBeenCalledWith(expect.anything(), { onLogged });
     });
 
     it('logs one listRelatedData entry around both reads of a single relation', async () => {
       const reads: string[] = [];
-      (withActivityLog as jest.Mock).mockImplementationOnce(async (_config, _entry, operation) => {
+      const activityLogger = fakeActivityLogger();
+      activityLogger.run.mockImplementationOnce(async (_entry, operation) => {
         reads.push('entry opened');
         const result = await operation();
         reads.push('entry closed');
@@ -1719,11 +1810,10 @@ describe('AgentClientAgentPort', () => {
           },
         },
         user,
-        { context: context as never, call: { label: 'list relation "Author"' } },
+        { activityLogger: activityLogger as never, relationDisplayName: 'Author' },
       );
 
-      expect(withActivityLog).toHaveBeenCalledWith(
-        context,
+      expect(activityLogger.run).toHaveBeenCalledWith(
         {
           action: 'listRelatedData',
           collectionName: 'posts',
@@ -1734,7 +1824,7 @@ describe('AgentClientAgentPort', () => {
       );
       expect(reads).toEqual(['entry opened', 'parent', 'target', 'entry closed']);
       expect(
-        mockedCreateRemoteAgentClient.mock.calls.map(([options]) => options.activityLog),
+        mockedCreateRemoteAgentClient.mock.calls.map(([options]) => options.activityLogger),
       ).toEqual([undefined, undefined]);
     });
 
@@ -1803,6 +1893,7 @@ describe('AgentClientAgentPort', () => {
             endpoint: '/forest/actions/refund',
             hooks: { load: true, change: ['amount'] },
             fields: [{ field: 'amount', type: 'Number', isRequired: true }],
+            layout: [{ component: 'input', fieldId: 'amount' }],
           },
         ],
       });
@@ -1812,20 +1903,25 @@ describe('AgentClientAgentPort', () => {
         schemaCache,
       });
 
-      await customPort.executeAction({ collection: 'users', action: 'refund', id: [1] }, { user });
+      await customPort.executeAction({ collection: 'users', action: 'refund', id: [1] }, user);
 
       expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
         expect.objectContaining({
-          actionEndpoints: {
-            users: {
-              refund: expect.objectContaining({
-                name: 'refund',
-                endpoint: '/forest/actions/refund',
-                hooks: { load: true, change: ['amount'] },
-                fields: [{ field: 'amount', type: 'Number', isRequired: true }],
-              }),
+          schema: [
+            {
+              name: 'users',
+              actions: [
+                {
+                  id: 'refund',
+                  name: 'refund',
+                  endpoint: '/forest/actions/refund',
+                  hooks: { load: true, change: ['amount'] },
+                  fields: [{ field: 'amount', type: 'Number', isRequired: true }],
+                  layout: [{ component: 'input', fieldId: 'amount' }],
+                },
+              ],
             },
-          },
+          ],
         }),
       );
     });
@@ -1834,18 +1930,18 @@ describe('AgentClientAgentPort', () => {
       // Default schema in beforeEach has no hooks/fields on actions. They must NOT be coerced to
       // {load: false} / []: agent-client would then skip the probe and render an empty static
       // form where a legacy agent could have answered with the real one.
-      await port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, { user });
+      await port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user);
 
       expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
         expect.objectContaining({
-          actionEndpoints: expect.objectContaining({
-            users: expect.objectContaining({
-              sendEmail: expect.objectContaining({
-                hooks: undefined,
-                fields: undefined,
-              }),
-            }),
-          }),
+          schema: expect.arrayContaining([
+            {
+              name: 'users',
+              actions: expect.arrayContaining([
+                expect.objectContaining({ name: 'sendEmail', hooks: undefined, fields: undefined }),
+              ]),
+            },
+          ]),
         }),
       );
     });

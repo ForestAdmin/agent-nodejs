@@ -1,6 +1,9 @@
-import { AgentHttpError } from '@forestadmin/agent-client';
+import {
+  AgentHttpError,
+  AgentTimeoutError,
+  InProcessStreamingUnsupportedError,
+} from '@forestadmin/agent-client';
 
-import { AgentTimeoutError } from '../../src/agent/create-agent-http-requester';
 import { mapAgentError } from '../../src/http/agent-error-mapper';
 import { BffHttpError } from '../../src/http/bff-http-error';
 
@@ -27,6 +30,15 @@ describe('mapAgentError', () => {
     });
 
     expect(mapAgentError(local, { logger })).toBe(local);
+  });
+
+  it('refuses a stream over the in-process transport with a 501', () => {
+    expect(mapAgentError(new InProcessStreamingUnsupportedError(), { logger })).toMatchObject({
+      name: 'BffHttpError',
+      status: 501,
+      type: 'streaming_unsupported',
+      message: 'Streaming is not supported over the in-process transport',
+    });
   });
 
   it('maps a JSON:API NotFoundError to not_found with its detail and data', () => {
@@ -93,16 +105,6 @@ describe('mapAgentError', () => {
     expect(result).toMatchObject({ type: 'not_found', status: 404, message: 'gone' });
   });
 
-  it('parses a JSON:API body carried in a plain Error message', () => {
-    const error = new Error(
-      JSON.stringify(jsonApiBody({ name: 'ForbiddenError', status: 403, detail: 'nope' })),
-    );
-
-    const result = mapAgentError(error, { logger });
-
-    expect(result).toMatchObject({ type: 'forbidden', status: 403, message: 'nope' });
-  });
-
   it('ignores a non-error JSON:API status and keeps the enclosing error status', () => {
     const error = new AgentHttpError(
       404,
@@ -114,14 +116,14 @@ describe('mapAgentError', () => {
     expect(result).toMatchObject({ type: 'not_found', status: 404 });
   });
 
-  it('normalizes a wrapped-message JSON:API 5xx to agent_unavailable (503)', () => {
+  it('reads a plain error whose message is JSON:API as a transport failure', () => {
     const error = new Error(
       JSON.stringify(jsonApiBody({ name: 'InternalServerError', status: 503, detail: 'down' })),
     );
 
     const result = mapAgentError(error, { logger });
 
-    expect(result).toMatchObject({ type: 'agent_unavailable', status: 503 });
+    expect(result).toMatchObject({ type: 'network_error', status: 502 });
   });
 
   it('normalizes a 5xx JSON:API body inside an AgentHttpError whose outer status is not 5xx', () => {

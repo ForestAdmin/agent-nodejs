@@ -1,10 +1,16 @@
 import type ActionField from '../action-fields/action-field';
 import type FieldFormStates from '../action-fields/field-form-states';
+import type { ActionFormDescription } from '../action-fields/form-description';
+import type { ActivityLogCallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type { ApprovalRequestedResult } from '../approval-requested';
 import type HttpRequester from '../http-requester';
 import type { RecordId } from '../types';
-import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
+import type {
+  ActivityLogStatus,
+  ActivityLogger,
+  ForestSchemaAction,
+} from '@forestadmin/forestadmin-client';
 
 import ActionFieldCheckbox from '../action-fields/action-field-checkbox';
 import ActionFieldCheckboxGroup from '../action-fields/action-field-checkbox-group';
@@ -18,52 +24,27 @@ import ActionFieldNumberList from '../action-fields/action-field-number-list';
 import ActionFieldRadioGroup from '../action-fields/action-field-radio-group';
 import ActionFieldString from '../action-fields/action-field-string';
 import ActionFieldStringList from '../action-fields/action-field-string-list';
+import describeActionForm, {
+  assertActionValuesExecutable,
+} from '../action-fields/form-description';
 import ActionLayoutRoot from '../action-layout/action-layout-root';
+import runLogged from '../activity-log';
+import { isApprovalRequested } from '../approval-requested';
 import AgentHttpError, {
   ActionFormValidationError,
+  ActionOutcomeUnknownError,
   ActionRequiresApprovalError,
+  AgentCallError,
   ApprovalRequestCreationError,
   UnknownActionFieldError,
+  errorDetailOf,
 } from '../errors';
 
-// JSON:API error body the agent returns on a rejected action.
+// Fields the agent sets outside `errors` on a rejected action.
 type ActionErrorBody = {
-  errors?: {
-    name?: string;
-    detail?: string;
-    message?: string;
-    title?: string;
-    data?: { roleIdsAllowedToApprove?: number[] };
-  }[];
-  error?: string;
-  message?: string;
   html?: string;
   data?: { roleIdsAllowedToApprove?: number[] };
 };
-
-function firstNonEmptyString(candidates: unknown[]): string | undefined {
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string' && candidate.trim() !== '') return candidate.trim();
-  }
-
-  return undefined;
-}
-
-// Only a recognised error shape yields a detail. A raw body or responseText is whatever the agent's
-// host emitted -- an HTML error page, a proxy notice, a stack trace -- and it would reach the client
-// verbatim as the action error message, so it is left out and callers use their own wording.
-export function extractErrorDetail(error: Pick<AgentHttpError, 'body'>): string | undefined {
-  const body = (error.body ?? {}) as ActionErrorBody;
-  const first = body.errors?.[0];
-
-  return firstNonEmptyString([
-    first?.detail,
-    first?.message,
-    first?.title,
-    body.error,
-    body.message,
-  ]);
-}
 
 // Translate the transport AgentHttpError into a semantic action error so callers route on meaning.
 // Approval gate = 403 CustomActionRequiresApprovalError; form validation = 400/422; else unchanged.
@@ -71,19 +52,21 @@ function toActionError(error: unknown): unknown {
   if (!(error instanceof AgentHttpError)) return error;
 
   const body = (error.body ?? {}) as ActionErrorBody;
-  const detail = extractErrorDetail(error);
+  const { agentError } = error;
+  const detail = errorDetailOf(error.body);
   const isApproval =
-    body.errors?.[0]?.name === 'CustomActionRequiresApprovalError' ||
+    agentError?.name === 'CustomActionRequiresApprovalError' ||
     !!error.responseText?.includes('CustomActionRequiresApprovalError');
 
   if (error.status === 403 && isApproval) {
     return new ActionRequiresApprovalError(
       detail ?? 'This action requires an approval before it can run.',
-      body.errors?.[0]?.data?.roleIdsAllowedToApprove ?? body.data?.roleIdsAllowedToApprove,
+      (agentError?.data as ActionErrorBody['data'])?.roleIdsAllowedToApprove ??
+        body.data?.roleIdsAllowedToApprove,
     );
   }
 
-  if (error.status === 400 || error.status === 422) {
+  if (error.refusesFormValue) {
     return new ActionFormValidationError(
       detail ?? 'The action form values were rejected.',
       detail !== undefined && typeof body.html === 'string' ? body.html : undefined,
@@ -92,6 +75,12 @@ function toActionError(error: unknown): unknown {
   }
 
   return error;
+}
+
+function isApprovalOutcome(error: unknown): boolean {
+  return (
+    error instanceof ActionRequiresApprovalError || error instanceof ApprovalRequestCreationError
+  );
 }
 
 export type BaseActionContext = {
@@ -105,7 +94,6 @@ export type ActionExecuteOptions = {
   // Posted as a comment on the approval request when the action is approval-gated.
   approvalRequestMessage?: string;
   skipApprovalRequest?: boolean;
-  // Bounds the execute request only, in ms; the requester's default applies when omitted.
   maxTimeAllowed?: number;
 };
 
@@ -129,17 +117,35 @@ export default class Action {
   private readonly actionId: string | undefined;
   private actionPath: string;
   private readonly createApprovalRequest?: CreateApprovalRequest;
+  private readonly timezone?: string;
+  private readonly activityLogger?: ActivityLogger;
+  private readonly executeTimeoutMs?: number;
 
-  constructor(
-    collectionName: string,
-    actionName: string,
-    httpRequester: HttpRequester,
-    actionPath: string,
-    fieldsFormStates: FieldFormStates,
-    ids?: (string | number)[],
-    actionId?: string,
-    createApprovalRequest?: CreateApprovalRequest,
-  ) {
+  constructor({
+    collectionName,
+    actionName,
+    httpRequester,
+    actionPath,
+    fieldsFormStates,
+    ids,
+    actionId,
+    createApprovalRequest,
+    timezone,
+    activityLogger,
+    executeTimeoutMs,
+  }: {
+    collectionName: string;
+    actionName: string;
+    httpRequester: HttpRequester;
+    actionPath: string;
+    fieldsFormStates: FieldFormStates;
+    ids?: (string | number)[];
+    actionId?: string;
+    createApprovalRequest?: CreateApprovalRequest;
+    timezone?: string;
+    activityLogger?: ActivityLogger;
+    executeTimeoutMs?: number;
+  }) {
     this.collectionName = collectionName;
     this.actionName = actionName;
     this.httpRequester = httpRequester;
@@ -148,11 +154,74 @@ export default class Action {
     this.fieldsFormStates = fieldsFormStates;
     this.actionId = actionId;
     this.createApprovalRequest = createApprovalRequest;
+    this.timezone = timezone;
+    this.activityLogger = activityLogger;
+    this.executeTimeoutMs = executeTimeoutMs;
   }
 
-  async execute(options: ActionExecuteOptions = {}): Promise<ActionExecuteResult> {
-    const { signedApprovalRequest, approvalRequestMessage, skipApprovalRequest, maxTimeAllowed } =
-      options;
+  async execute(
+    options: ActionExecuteOptions = {},
+    activityLog?: ActivityLogCallOptions,
+  ): Promise<ActionExecuteResult> {
+    // The agent runs a signed approval request on its signed values, not on this form's.
+    if (!options.signedApprovalRequest) assertActionValuesExecutable(this);
+
+    const recordIds = this.ids ?? [];
+    let isExecuteSent = false;
+    const isOutcomeUnknown = (error: unknown): error is AgentCallError =>
+      isExecuteSent && error instanceof AgentCallError && error.mayHaveRun;
+    let result: ActionExecuteResult;
+
+    try {
+      result = await runLogged(
+        this.activityLogger,
+        {
+          action: 'action',
+          collectionName: this.collectionName,
+          recordIds,
+          label: `triggered the action "${this.actionName}"`,
+        },
+        async () => {
+          isExecuteSent = true;
+
+          return this.send(options);
+        },
+        {
+          onLogged: activityLog?.onLogged,
+          outcome: {
+            ofResult: (executed): ActivityLogStatus =>
+              isApprovalRequested(executed) ? 'canceled' : 'completed',
+            ofError: error => {
+              if (isOutcomeUnknown(error)) return 'pending';
+
+              return isApprovalOutcome(error) ? 'canceled' : 'failed';
+            },
+          },
+        },
+      );
+    } catch (error) {
+      if (isOutcomeUnknown(error)) throw new ActionOutcomeUnknownError(error);
+      throw error;
+    }
+
+    if (isApprovalRequested(result)) {
+      this.activityLogger?.record({
+        action: 'createApproval',
+        collectionName: this.collectionName,
+        recordIds,
+        label: `requested an approval for the action "${this.actionName}"`,
+      });
+    }
+
+    return result;
+  }
+
+  private async send({
+    signedApprovalRequest,
+    approvalRequestMessage,
+    skipApprovalRequest,
+    maxTimeAllowed = this.executeTimeoutMs,
+  }: ActionExecuteOptions): Promise<ActionExecuteResult> {
     const requestBody = {
       data: {
         attributes: {
@@ -171,6 +240,7 @@ export default class Action {
         method: 'post',
         path: this.actionPath,
         body: requestBody,
+        ...(this.timezone && { query: { timezone: this.timezone } }),
         ...(maxTimeAllowed !== undefined && { maxTimeAllowed }),
       });
     } catch (error) {
@@ -318,6 +388,10 @@ export default class Action {
 
   getLayout() {
     return new ActionLayoutRoot(this.fieldsFormStates.getLayout());
+  }
+
+  describeForm(valueOverrides: Record<string, unknown> = {}): ActionFormDescription {
+    return describeActionForm(this, valueOverrides);
   }
 
   doesFieldExist(fieldName: string): boolean {

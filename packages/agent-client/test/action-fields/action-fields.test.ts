@@ -929,14 +929,14 @@ describe('ActionField implementations', () => {
 
       await fieldFormStates.loadInitialState();
 
-      const action = new Action(
-        'users',
-        'Upload doc',
+      const action = new Action({
+        collectionName: 'users',
+        actionName: 'Upload doc',
         httpRequester,
-        '/forest/actions/test',
-        fieldFormStates,
-        ['1'],
-      );
+        actionPath: '/forest/actions/test',
+        fieldsFormStates: fieldFormStates,
+        ids: ['1'],
+      });
       const [docType, file] = action.getFields();
 
       expect(file).toBeInstanceOf(ActionFieldString);

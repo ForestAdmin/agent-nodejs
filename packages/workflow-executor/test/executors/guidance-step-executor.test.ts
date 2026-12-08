@@ -5,7 +5,7 @@ import type { ExecutionContext } from '../../src/types/execution-context';
 import type { RecordRef } from '../../src/types/validated/collection';
 import type { GuidanceStepDefinition } from '../../src/types/validated/step-definition';
 import type { GuidanceStepOutcome } from '../../src/types/validated/step-outcome';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import AgentWithLog from '../../src/executors/agent-with-log';
@@ -45,7 +45,7 @@ function makeStep(overrides: Partial<GuidanceStepDefinition> = {}): GuidanceStep
 function makeContext(
   overrides: Partial<ExecutionContext<GuidanceStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<GuidanceStepDefinition> {
@@ -53,7 +53,7 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? ({} as WorkflowPort);
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext<GuidanceStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<ExecutionContext<GuidanceStepDefinition>, 'agent' | 'activityLogger'> = {
     runId,
     stepId: 'guidance-1',
     stepIndex: 0,
@@ -84,18 +84,18 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? ({} as AgentPort),
         schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }

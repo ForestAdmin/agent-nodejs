@@ -1,9 +1,14 @@
 import type { Logger } from '../ports/logger-port';
+import type { AgentErrorPayload } from '@forestadmin/agent-client';
 
-import { AgentHttpError } from '@forestadmin/agent-client';
+import {
+  AgentCallError,
+  AgentHttpError,
+  InProcessStreamingUnsupportedError,
+} from '@forestadmin/agent-client';
 
 import { BffHttpError } from './bff-http-error';
-import { AgentTimeoutError } from '../agent/create-agent-http-requester';
+import { streamingUnsupported } from './bff-local-errors';
 
 const TYPE_INVALID_REQUEST = 'invalid_request';
 const TYPE_VALIDATION_ERROR = 'validation_error';
@@ -52,14 +57,6 @@ const FALLBACK_TYPE_BY_STATUS: Record<number, BffErrorType> = {
   429: TYPE_TOO_MANY_REQUESTS,
 };
 
-interface AgentJsonApiError {
-  name?: string;
-  detail?: string;
-  message?: string;
-  status?: number | string;
-  data?: unknown;
-}
-
 function coerceStatus(status: number | string | undefined, fallback: number): number {
   const parsed = typeof status === 'string' ? Number(status) : status;
 
@@ -83,16 +80,8 @@ function logCauseAndReturnAgentUnavailable(
   return new BffHttpError(503, TYPE_AGENT_UNAVAILABLE, DEFAULT_UNAVAILABLE_MESSAGE);
 }
 
-function firstJsonApiError(body: unknown): AgentJsonApiError | undefined {
-  if (typeof body !== 'object' || body === null) return undefined;
-
-  const { errors } = body as { errors?: unknown };
-
-  return Array.isArray(errors) ? (errors[0] as AgentJsonApiError) : undefined;
-}
-
 function mapJsonApiError(
-  agentError: AgentJsonApiError,
+  agentError: AgentErrorPayload,
   fallbackStatus: number,
   logger: Logger,
 ): BffHttpError {
@@ -100,7 +89,7 @@ function mapJsonApiError(
   // Never surface an upstream failure as a 2xx/3xx: ignore a non-error body status.
   const status = bodyStatus >= 400 ? bodyStatus : fallbackStatus;
 
-  // The wrapped-message path skips the outer AgentHttpError 5xx check, so normalize here too.
+  // A 4xx response can carry a 5xx status in its body.
   if (status >= 500) {
     return logCauseAndReturnAgentUnavailable(
       logger,
@@ -122,16 +111,6 @@ function mapJsonApiError(
   return new BffHttpError(status, mappedType ?? fallbackTypeByStatus(status), message, {
     details: agentError.data,
   });
-}
-
-function parseJsonApiFromMessage(error: unknown): AgentJsonApiError | undefined {
-  if (!(error instanceof Error)) return undefined;
-
-  try {
-    return firstJsonApiError(JSON.parse(error.message));
-  } catch {
-    return undefined;
-  }
 }
 
 function asNonEmptyString(value: unknown): string | undefined {
@@ -163,14 +142,11 @@ function mapFlatBody(error: AgentHttpError, logger: Logger): BffHttpError {
 }
 
 function mapErrorWithoutHttpResponse(error: unknown, logger: Logger): BffHttpError {
-  if (error instanceof AgentTimeoutError) {
+  if (error instanceof AgentCallError && error.kind === 'timeout') {
     logger('Warn', 'Agent timeout mapped to agent_timeout', { cause: error.message });
 
     return new BffHttpError(504, TYPE_AGENT_TIMEOUT, DEFAULT_TIMEOUT_MESSAGE);
   }
-
-  const agentError = parseJsonApiFromMessage(error);
-  if (agentError) return mapJsonApiError(agentError, 400, logger);
 
   // No HTTP response: treated as a transport failure reaching the agent. Log the real cause but
   // return a generic message — transport errors embed internal topology (hostnames/IPs) that must
@@ -190,17 +166,21 @@ export function mapAgentError(error: unknown, { logger }: { logger: Logger }): B
   // its own type — it must not be recategorized as a transport/agent error.
   if (error instanceof BffHttpError) return error;
 
+  if (error instanceof InProcessStreamingUnsupportedError) {
+    return streamingUnsupported(error.message);
+  }
+
   if (!(error instanceof AgentHttpError)) return mapErrorWithoutHttpResponse(error, logger);
 
   if (error.status >= 500) {
     return logCauseAndReturnAgentUnavailable(
       logger,
       error.status,
-      firstJsonApiError(error.body)?.detail ?? error.responseText ?? DEFAULT_ERROR_MESSAGE,
+      error.agentError?.detail ?? error.responseText ?? DEFAULT_ERROR_MESSAGE,
     );
   }
 
-  const agentError = firstJsonApiError(error.body);
+  const { agentError } = error;
   if (agentError) return mapJsonApiError(agentError, error.status, logger);
 
   return mapFlatBody(error, logger);

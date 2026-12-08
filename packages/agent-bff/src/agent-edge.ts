@@ -15,8 +15,6 @@ import { AiClient } from '@forestadmin/ai-proxy';
 
 import createActionRoutesMiddleware from './action/action-routes-middleware';
 import createAgentStubMiddleware from './agent/agent-stub';
-import { createHttpTransport } from './agent/agent-transport';
-import createInProcessTransport from './agent/in-process-transport';
 import AiProxyClient from './ai/ai-proxy-client';
 import createAiRoutesMiddleware from './ai/ai-routes-middleware';
 import {
@@ -93,8 +91,8 @@ export function resolveTransport(
 ): AgentTransport | undefined {
   const timeoutMs = config.agentTimeoutMs;
 
-  if (dispatcher) return createInProcessTransport({ dispatcher, timeoutMs });
-  if (config.agentUrl) return createHttpTransport({ agentUrl: config.agentUrl, timeoutMs });
+  if (dispatcher) return { agent: { dispatcher }, timeoutMs };
+  if (config.agentUrl) return { agent: { url: config.agentUrl }, timeoutMs };
 
   return undefined;
 }

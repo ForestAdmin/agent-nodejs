@@ -1,10 +1,12 @@
-import { toWireOperator } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 import { allOperators } from '@forestadmin/datasource-toolkit';
 
 import {
   normalizeOperator,
   toCanonicalOperatorSet,
 } from '../../src/validation/operator-normalizer';
+
+const { toWireOperator } = schemaHelpers;
 
 describe('operator-normalizer', () => {
   describe('normalizeOperator', () => {

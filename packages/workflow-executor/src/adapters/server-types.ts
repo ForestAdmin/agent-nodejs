@@ -299,7 +299,7 @@ export type ServerPlainConditionTree =
 
 // Branch first, deliberately: a node carrying both `conditions` and `field` is ambiguous, and the
 // leaf schema would match it and strip the conditions, leaving a filter that reads a different
-// segment than the one configured. agent-client's own `toWireFilter` resolves it the same way.
+// segment than the one configured. agent-client resolves it the same way when it sends a filter.
 //
 // Both discriminators are required and a branch may not be empty. The agent reads `And` over
 // nothing as matching every record, so a tree this schema let through half-formed would widen the

@@ -26,6 +26,22 @@ const VALID_ENV = {
 } satisfies NodeJS.ProcessEnv;
 
 describe('parseConfig', () => {
+  describe('when the agent runs in the same process', () => {
+    const withoutAgentUrl = { ...VALID_ENV, AGENT_URL: undefined };
+
+    it('should count the agent as configured without an AGENT_URL', () => {
+      const config = parseConfig(withoutAgentUrl, {}, { agentInProcess: true });
+
+      expect(config.presence.AGENT_URL).toBe(true);
+      expect(config.hasAllRequired).toBe(true);
+      expect(config.agentUrl).toBeUndefined();
+    });
+
+    it('should still miss AGENT_URL for an agent reached over HTTP', () => {
+      expect(parseConfig(withoutAgentUrl).presence.AGENT_URL).toBe(false);
+    });
+  });
+
   describe('when all required vars are present', () => {
     it('should report every required key present and hasAllRequired true', () => {
       const config = parseConfig({ ...VALID_ENV });

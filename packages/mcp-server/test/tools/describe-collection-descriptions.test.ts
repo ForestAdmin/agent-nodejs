@@ -7,15 +7,15 @@ import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sd
 import { HttpError, NotFoundError } from '@forestadmin/forestadmin-client/dist/utils/errors';
 
 import declareDescribeCollectionTool from '../../src/tools/describe-collection';
-import buildClient from '../../src/utils/agent-caller';
+import buildClient, { activityLoggerOf } from '../../src/utils/agent-caller';
 import * as schemaFetcher from '../../src/utils/schema-fetcher';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('@forestadmin/agent-client', () => ({
-  ...jest.requireActual('@forestadmin/agent-client'),
-  withActivityLog: jest.fn((_config, _entry, operation) => operation()),
-}));
+
+jest.mocked(activityLoggerOf).mockReturnValue({
+  run: jest.fn((_entry, operation) => operation()),
+} as unknown as ReturnType<typeof activityLoggerOf>);
 jest.mock('../../src/utils/schema-fetcher', () => ({
   ...jest.requireActual('../../src/utils/schema-fetcher'),
   fetchForestSchema: jest.fn(),

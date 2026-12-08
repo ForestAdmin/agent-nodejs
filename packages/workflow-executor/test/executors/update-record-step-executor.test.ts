@@ -6,7 +6,7 @@ import type { UpdateRecordStepExecutionData } from '../../src/types/step-executi
 import type { CollectionSchema, RecordRef } from '../../src/types/validated/collection';
 import type { Step } from '../../src/types/validated/execution';
 import type { UpdateRecordStepDefinition } from '../../src/types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import {
@@ -51,7 +51,7 @@ function makeMockAgentPort(
   return {
     getRecord: jest.fn().mockResolvedValue({ values: updatedValues }),
     updateRecord: jest.fn(async (_query, _user, audit?: AgentAudit) => {
-      await audit?.call?.beforeCall?.();
+      await audit?.onLogged?.();
 
       return { collectionName: 'customers', recordId: [42], values: updatedValues };
     }),
@@ -125,7 +125,7 @@ function makeMockModel(toolCallArgs?: Record<string, unknown>, toolName = 'updat
 function makeContext(
   overrides: Partial<ExecutionContext<UpdateRecordStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<UpdateRecordStepDefinition> {
@@ -133,7 +133,7 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? makeMockWorkflowPort();
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext<UpdateRecordStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<ExecutionContext<UpdateRecordStepDefinition>, 'agent' | 'activityLogger'> = {
     runId,
     stepId: 'update-1',
     stepIndex: 0,
@@ -162,18 +162,18 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
         schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }
@@ -253,7 +253,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.updateRecord).toHaveBeenCalledWith(
         expect.objectContaining({ collection: 'customers', id: [42] }),
         expect.anything(),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -341,7 +341,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.updateRecord).toHaveBeenCalledWith(
         expect.objectContaining({ collection: 'orders', id: [99] }),
         expect.anything(),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -2210,7 +2210,7 @@ describe('UpdateRecordStepExecutor', () => {
           expect(agentPort.updateRecord).toHaveBeenCalledWith(
             { collection: 'customers', id: [42], values: { addresses: value } },
             context.user,
-            { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+            { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
           );
         },
       );
@@ -2362,7 +2362,7 @@ describe('UpdateRecordStepExecutor', () => {
           values: { status: 'inactive', age: 42, isActive: true },
         },
         context.user,
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -2400,7 +2400,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.updateRecord).toHaveBeenCalledWith(
         { collection: 'customers', id: [42], values: { status: 'active', age: 7, note: 'vip' } },
         context.user,
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -2415,7 +2415,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.updateRecord).toHaveBeenCalledWith(
         { collection: 'customers', id: [42], values: { status: 'active', note: null } },
         context.user,
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -2445,7 +2445,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.updateRecord).toHaveBeenCalledWith(
         { collection: 'customers', id: [42], values: { status: 'active' } },
         context.user,
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
       expect(runStore.saveStepExecution).toHaveBeenLastCalledWith(
         'run-1',
@@ -2468,7 +2468,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.updateRecord).toHaveBeenCalledWith(
         { collection: 'customers', id: [42], values: { status: 'active' } },
         context.user,
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -2784,7 +2784,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.getRecord).toHaveBeenCalledWith(
         { collection: 'customers', id: [42], fields: ['status', 'age'] },
         expect.objectContaining({ id: 1 }),
-        { context: context.activityLog },
+        { activityLogger: context.activityLogger },
       );
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
         'run-1',
@@ -2912,7 +2912,7 @@ describe('UpdateRecordStepExecutor', () => {
         expect(agentPort.getRecord).toHaveBeenCalledWith(
           { collection: 'customers', id: [42], fields: ['status', 'age', 'isActive'] },
           expect.objectContaining({ id: 1 }),
-          { context: context.activityLog },
+          { activityLogger: context.activityLogger },
         );
         expect(mockModel.invoke.mock.invocationCallOrder[0]).toBeLessThan(
           (agentPort.getRecord as jest.Mock).mock.invocationCallOrder[0],
@@ -3028,7 +3028,7 @@ describe('UpdateRecordStepExecutor', () => {
         expect(agentPort.getRecord).toHaveBeenCalledWith(
           { collection: 'customers', id: [42], fields: ['status', 'age'] },
           context.user,
-          { context: context.activityLog },
+          { activityLogger: context.activityLogger },
         );
       });
     });
@@ -3089,7 +3089,7 @@ describe('UpdateRecordStepExecutor', () => {
             values: { status: 'inactive', age: 50, isActive: false },
           },
           expect.objectContaining({ id: 1 }),
-          { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+          { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
         );
         expect((runStore.saveStepExecution as jest.Mock).mock.calls.at(-1)?.[1]).toEqual({
           type: 'update-record',
@@ -3121,7 +3121,7 @@ describe('UpdateRecordStepExecutor', () => {
             values: { status: 'inactive', age: 42, isActive: false },
           },
           expect.objectContaining({ id: 1 }),
-          { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+          { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
         );
       });
 
@@ -3140,7 +3140,7 @@ describe('UpdateRecordStepExecutor', () => {
             values: { status: 'inactive', age: 42, isActive: false },
           },
           expect.objectContaining({ id: 1 }),
-          { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+          { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
         );
       });
 
@@ -3159,7 +3159,7 @@ describe('UpdateRecordStepExecutor', () => {
             values: { status: null, age: 42, isActive: false },
           },
           expect.objectContaining({ id: 1 }),
-          { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+          { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
         );
       });
 
@@ -3439,7 +3439,7 @@ describe('UpdateRecordStepExecutor', () => {
       expect(agentPort.updateRecord).toHaveBeenCalledWith(
         { collection: 'customers', id: [42], values: { addresses: ['{"street":"Main St"}'] } },
         expect.objectContaining({ id: 1 }),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 
@@ -4144,7 +4144,7 @@ describe('UpdateRecordStepExecutor', () => {
           values: { addresses: [{ street: 'Main St' }, '{"street":"Elm St"}'] },
         },
         expect.objectContaining({ id: 1 }),
-        { context: context.activityLog, call: { beforeCall: expect.any(Function) } },
+        { activityLogger: context.activityLogger, onLogged: expect.any(Function) },
       );
     });
 

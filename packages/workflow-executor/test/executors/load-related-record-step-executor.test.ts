@@ -6,7 +6,7 @@ import type { LoadRelatedRecordStepExecutionData } from '../../src/types/step-ex
 import type { CollectionSchema, RecordData, RecordRef } from '../../src/types/validated/collection';
 import type { Step } from '../../src/types/validated/execution';
 import type { LoadRelatedRecordStepDefinition } from '../../src/types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import { AgentPortError, RunStorePortError } from '../../src/errors';
@@ -182,7 +182,7 @@ function makeMockModel(
 function makeContext(
   overrides: Partial<ExecutionContext<LoadRelatedRecordStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<LoadRelatedRecordStepDefinition> {
@@ -190,7 +190,10 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? makeMockWorkflowPort();
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext<LoadRelatedRecordStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<
+    ExecutionContext<LoadRelatedRecordStepDefinition>,
+    'agent' | 'activityLogger'
+  > = {
     runId,
     stepId: 'load-1',
     stepIndex: 0,
@@ -225,18 +228,18 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
         schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }
@@ -1852,8 +1855,8 @@ describe('LoadRelatedRecordStepExecutor', () => {
         {
           query: expect.objectContaining({ collection: 'customers', id: [42] }),
           audit: {
-            context: context.activityLog,
-            call: { label: 'list relation "Order"' },
+            activityLogger: context.activityLogger,
+            relationDisplayName: 'Order',
           },
         },
       ]);
@@ -1879,8 +1882,8 @@ describe('LoadRelatedRecordStepExecutor', () => {
         {
           query: expect.objectContaining({ collection: 'customers', id: [42] }),
           audit: {
-            context: context.activityLog,
-            call: { label: 'list relation "Order"' },
+            activityLogger: context.activityLogger,
+            relationDisplayName: 'Order',
           },
         },
       ]);

@@ -11,21 +11,21 @@ import type { Context, Middleware } from 'koa';
 
 import {
   ActionFormValidationError,
-  ActivityLogBlockedError,
-  AgentHttpError,
+  ActionOutcomeUnknownError,
+  ActionValuesNotExecutableError,
   ApprovalRequestCreationError,
   InvalidActionFileValueError,
   UnknownActionFieldError,
   isApprovalRequested,
 } from '@forestadmin/agent-client';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import { mapActionExecuteResult } from './action-execute-mapper';
 import { mapActionForm } from './action-form-mapper';
-import assertActionValuesExecutable from './action-values-validator';
+import { actionValuesError, logEnumValuesWithoutOptions } from './action-values-validator';
 import defaultCreateAgentActionClient, { extractRawLayout } from './agent-action-client';
 import sanitizeActionHtml from './sanitize-action-html';
-import { AgentTimeoutError } from '../agent/create-agent-http-requester';
-import activityLogConfigOf from '../auth/activity-log-context';
+import activityLoggerOf from '../auth/activity-log-context';
 import { mapAgentError } from '../http/agent-error-mapper';
 import {
   callAgent,
@@ -46,19 +46,6 @@ const ACTION_ROUTE = /^\/agent\/v1\/([^/]+)\/actions\/([^/]+)\/(form|execute)$/;
 
 const EXECUTE_VERB = 'execute';
 
-/**
- * Failures after which the execute may have reached the agent and run: a timeout, a connection reset
- * once the request was sent, or a gateway's 502 or 504 in front of the agent, which the agent itself
- * never answers. A refused connection or a 503 means the agent was never reached, so it stays a
- * failure.
- */
-function mayHaveRun(error: unknown): boolean {
-  if (error instanceof AgentTimeoutError) return true;
-  if (error instanceof AgentHttpError) return error.status === 502 || error.status === 504;
-
-  return (error as { code?: unknown } | null)?.code === 'ECONNRESET';
-}
-
 interface ActionRequestBody {
   recordIds?: unknown;
   values?: unknown;
@@ -68,8 +55,6 @@ interface ActionRequestBody {
 // recordIds are opaque BFF ids; only presence and array-ness are checked. An empty array is allowed
 // on purpose (global/bulk actions have no selected records); the spec AC only covers a missing
 // recordIds, so `[]` is an explicit BFF choice, not a spec requirement.
-// Ids are coerced to strings so a valid `0` (numeric primary key) survives agent-client's downstream
-// `.filter(Boolean)`, which would otherwise drop it and load the form as if no record were selected.
 function parseRecordIds(raw: unknown): string[] {
   if (!Array.isArray(raw)) {
     throw invalidRequest('recordIds is required and must be an array');
@@ -126,7 +111,7 @@ export interface ActionRoutesMiddlewareOptions {
   logger: Logger;
   forestServerUrl: string;
   createClient?: (options: AgentActionClientOptions) => AgentActionClient;
-  /** Bounds the execute call alone; the transport's own timeout applies when omitted. */
+  /** Bounds the execute call alone; agent-client allows it 30 s when omitted. */
   actionTimeoutMs?: number;
 }
 
@@ -162,7 +147,7 @@ async function fillValues(
     throw mapAgentError(error, { logger });
   }
 
-  assertActionValuesExecutable(action, logger);
+  logEnumValuesWithoutOptions(action, logger);
 }
 
 // execute() cannot go through the generic callAgent: agent-client turns the native action Error
@@ -178,6 +163,8 @@ function toExecuteError(error: unknown, logger: Logger): unknown {
 
     return approvalRequestFailed();
   }
+
+  if (error instanceof ActionValuesNotExecutableError) return actionValuesError(error, logger);
 
   if (error instanceof ActionFormValidationError) {
     const { unstructuredCause } = error;
@@ -199,51 +186,35 @@ function toExecuteError(error: unknown, logger: Logger): unknown {
 
 interface ExecuteHandlerArgs {
   ctx: Context;
-  client: AgentActionClient;
-  params: {
-    collection: string;
-    actionName: string;
-    recordIds: string[];
-    timezone: string;
-    approvalRequestMessage?: string;
-  };
-  refusal?: () => never;
+  action: Action;
+  params: { collection: string; actionName: string; recordIds: string[] };
+  approvalRequestMessage?: string;
   values: Record<string, unknown>;
   logger: Logger;
-  actionTimeoutMs?: number;
 }
 
 async function handleExecute({
   ctx,
-  client,
+  action,
   params,
-  refusal,
+  approvalRequestMessage,
   values,
   logger,
-  actionTimeoutMs,
 }: ExecuteHandlerArgs): Promise<void> {
+  await fillValues(action, values, logger);
+
   let raw: unknown;
-  let isExecuteSent = false;
 
   try {
-    raw = await client.executeAction({
-      ...params,
-      maxTimeAllowed: actionTimeoutMs,
-      isOutcomeUnknown: mayHaveRun,
-      beforeCall: async () => refusal?.(),
-      fill: async action => {
-        await fillValues(action, values, logger);
-        isExecuteSent = true;
-      },
-    });
+    raw = await action.execute({ approvalRequestMessage });
   } catch (error) {
-    if (isExecuteSent && mayHaveRun(error)) {
+    if (error instanceof ActionOutcomeUnknownError) {
       const { collection, actionName, recordIds } = params;
       logger('Warn', 'Action execute got no answer: outcome unknown', {
         collection,
         actionName,
         recordIds,
-        cause: error instanceof Error ? error.message : String(error),
+        cause: error.cause instanceof Error ? error.cause.message : String(error.cause),
       });
 
       throw actionOutcomeUnknown();
@@ -302,14 +273,9 @@ export default function createActionRoutesMiddleware({
     // known-but-disallowed one — every non-exposed action maps to 404 here; `action_not_allowed`
     // (403) has no local trigger, mirroring `collection_not_allowed`/`relation_not_allowed`.
     // TODO(PRD-673): distinguish disallowed from unknown when a separate exposure source exists.
-    const allowed = readModel.isActionAllowed(collection, actionName);
-
-    const refuseUnknownAction = (): never => {
+    if (!readModel.isActionAllowed(collection, actionName)) {
       throw unknownAction(`Unknown action: ${collection}.${actionName}`);
-    };
-
-    // The form is unaudited, so it keeps refusing before the body is read.
-    if (!allowed && verb !== EXECUTE_VERB) refuseUnknownAction();
+    }
 
     const body = (ctx.request.body ?? {}) as ActionRequestBody;
     assertKnownBodyKeys(body as Record<string, unknown>);
@@ -320,36 +286,22 @@ export default function createActionRoutesMiddleware({
     const client = createClient({
       transport,
       token,
-      actionEndpoints: readModel.getActionEndpoints(),
-      activityLog:
-        verb === EXECUTE_VERB ? activityLogConfigOf(ctx, forestServerUrl, logger) : undefined,
+      schema: readModel.getSchema(),
+      activityLogger:
+        verb === EXECUTE_VERB ? activityLoggerOf(ctx, forestServerUrl, logger) : undefined,
+      actionTimeoutMs,
     });
 
     const params = { collection, actionName, recordIds, timezone: ctx.state.timezone as string };
 
-    // The form is not audited, mirroring mcp-server, whose get-action-form tool writes no log
-    // either: the record-touching event the trail records is the execution.
-    if (verb !== EXECUTE_VERB) {
-      const action = await callAgent(() => client.loadAction(params), logger);
+    const action = await callAgent(() => client.loadAction(params), logger);
 
+    if (verb !== EXECUTE_VERB) {
       await handleForm({ ctx, action, values, logger });
 
       return;
     }
 
-    // The whole sequence is audited, loading the action and setting its values included, so the
-    // intent is recorded even when the attempt never reaches the agent's execute. The allow-list
-    // refusal is inside too, mirroring mcp-server, whose execute-action tool resolves the action
-    // within its own entry: an attempt on an action the caller may not trigger is exactly what the
-    // trail is for, and the record ids it names are only known once the body is read.
-    await handleExecute({
-      ctx,
-      client,
-      params: { ...params, approvalRequestMessage },
-      refusal: allowed ? undefined : refuseUnknownAction,
-      values,
-      logger,
-      actionTimeoutMs,
-    });
+    await handleExecute({ ctx, action, params, approvalRequestMessage, values, logger });
   };
 }
