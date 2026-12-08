@@ -1,3 +1,14 @@
+## @forestadmin/datasource-replica [1.9.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.9.2...@forestadmin/datasource-replica@1.9.3) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
 ## @forestadmin/datasource-replica [1.9.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.9.1...@forestadmin/datasource-replica@1.9.2) (2026-12-03)
 
 
