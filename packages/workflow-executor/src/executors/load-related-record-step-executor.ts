@@ -664,6 +664,7 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
   ): Promise<LoadRelatedRecordCandidate | null> {
     const relatedSchema = await this.getCollectionSchema(target.relatedCollectionName);
     const referenceField = relatedSchema.referenceField ?? null;
+    await this.reloadSourceSchemaIfExpired(target);
 
     const candidate = await this.context.agent.getSingleRelatedData({
       collection: target.selectedRecordRef.collectionName,
@@ -801,6 +802,8 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
     relatedSchema: CollectionSchema,
     limit: number,
   ): Promise<RecordData[]> {
+    await this.reloadSourceSchemaIfExpired(target);
+
     return this.context.agent.getRelatedData({
       collection: target.selectedRecordRef.collectionName,
       id: target.selectedRecordRef.recordId,
@@ -809,6 +812,14 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       limit,
       filters: this.context.stepDefinition.preRecordedArgs?.filters,
     });
+  }
+
+  // agent-client names the relation in the activity log from the source collection's schema, which
+  // the client only holds while its cache entry is live.
+  private async reloadSourceSchemaIfExpired(
+    target: Pick<RelationTarget, 'selectedRecordRef'>,
+  ): Promise<void> {
+    await this.getCollectionSchema(target.selectedRecordRef.collectionName);
   }
 
   private async persistSkip(
