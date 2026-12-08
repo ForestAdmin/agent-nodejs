@@ -1,3 +1,15 @@
+## @forestadmin/forest-cloud [1.12.291](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.290...@forestadmin/forest-cloud@1.12.291) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.119.1
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
 ## @forestadmin/forest-cloud [1.12.290](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.289...@forestadmin/forest-cloud@1.12.290) (2026-12-03)
 
 

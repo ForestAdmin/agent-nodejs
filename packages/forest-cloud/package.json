@@ -1,14 +1,14 @@
 {
   "name": "@forestadmin/forest-cloud",
-  "version": "1.12.290",
+  "version": "1.12.291",
   "description": "Utility to bootstrap and publish forest admin cloud projects customization",
   "dependencies": {
-    "@forestadmin/agent": "1.119.0",
+    "@forestadmin/agent": "1.119.1",
     "@forestadmin/datasource-customizer": "1.76.0",
     "@forestadmin/datasource-mongo": "1.6.22",
     "@forestadmin/datasource-mongoose": "1.16.2",
-    "@forestadmin/datasource-sequelize": "1.16.0",
-    "@forestadmin/datasource-sql": "1.18.2",
+    "@forestadmin/datasource-sequelize": "1.16.1",
+    "@forestadmin/datasource-sql": "1.18.3",
     "@forestadmin/datasource-toolkit": "1.59.0",
     "adm-zip": "^0.6.1",
     "apollo-cache-inmemory": "^1.6.6",
