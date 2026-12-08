@@ -104,8 +104,10 @@ describe('InProcessHttpRequester', () => {
   it.each([
     ['a plus', 'john+doe@x.com'],
     ['a star', 'a*b'],
-  ])('should keep %s in a record id on both transports', async (_label, id) => {
-    const path = `/forest/users/${id}`;
+    ['a percent sign', '100%'],
+    ['a question mark', 'q?x'],
+  ])('should keep the escapes of a record id with %s on both transports', async (_label, id) => {
+    const path = `/forest/users/${encodeURIComponent(id)}`;
     const dispatcher = dispatcherReturning({ status: 200, body: {} });
     const requester = new InProcessHttpRequester('tok', dispatcher);
     const overHttp = await httpTarget(path);

@@ -65,7 +65,7 @@ describe('Relation', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'get',
-        path: '/forest/users/1|abc/relationships/posts',
+        path: '/forest/users/1%7Cabc/relationships/posts',
         query: expect.any(Object),
       });
     });
@@ -305,7 +305,7 @@ describe('Relation', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'post',
-        path: '/forest/posts/1|abc/relationships/tags',
+        path: '/forest/posts/1%7Cabc/relationships/tags',
         body: {
           data: [{ id: '42|x', type: 'tags' }],
         },
@@ -414,7 +414,7 @@ describe('Relation', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'delete',
-        path: '/forest/posts/1|abc/relationships/tags',
+        path: '/forest/posts/1%7Cabc/relationships/tags',
         body: {
           data: {
             attributes: {

@@ -286,7 +286,7 @@ export default class Collection extends CollectionChart {
       () =>
         this.httpRequester.query<Data>({
           method: 'put',
-          path: `/forest/${this.name}/${serializedId}`,
+          path: `/forest/${this.name}/${encodeURIComponent(serializedId)}`,
           body: requestBody,
         }),
       activityLog,
@@ -309,7 +309,7 @@ export default class Collection extends CollectionChart {
       () =>
         this.httpRequester.query<Data>({
           method: 'get',
-          path: `/forest/${this.name}/${serializedId}`,
+          path: `/forest/${this.name}/${encodeURIComponent(serializedId)}`,
           query: QuerySerializer.serialize(options, this.name),
           skipDeserialization,
         }),

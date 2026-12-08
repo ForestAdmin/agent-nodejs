@@ -200,7 +200,7 @@ describe('Collection', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'put',
-        path: '/forest/users/1|abc',
+        path: '/forest/users/1%7Cabc',
         body: expect.objectContaining({
           data: expect.objectContaining({ id: '1|abc' }),
         }),
@@ -467,7 +467,7 @@ describe('Collection', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'get',
-        path: '/forest/users/1|abc/relationships/posts',
+        path: '/forest/users/1%7Cabc/relationships/posts',
         query: expect.any(Object),
       });
     });

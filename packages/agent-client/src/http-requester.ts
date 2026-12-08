@@ -185,6 +185,13 @@ export default class HttpRequester {
   protected buildUrl(path: string): string {
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
 
-    return new URL(`${this.baseUrl}${HttpRequester.escapeUrlSlug(normalizedPath)}`).toString();
+    // A record id comes in already encoded with encodeURIComponent, because the agent's router reads
+    // a `+` in a path param as a space: encoding the whole path again must keep its `%XX` escapes.
+    const encodedPath = HttpRequester.escapeUrlSlug(normalizedPath).replace(
+      /%25([0-9A-Fa-f]{2})/g,
+      '%$1',
+    );
+
+    return new URL(`${this.baseUrl}${encodedPath}`).toString();
   }
 }

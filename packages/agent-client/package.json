@@ -30,7 +30,12 @@
     "test": "jest"
   },
   "devDependencies": {
+    "@koa/router": "^13.1.0",
     "@types/inflected": "^1.1.29",
-    "@types/superagent": "^8.1.9"
+    "@types/koa": "^2.13.5",
+    "@types/koa__router": "^12.0.4",
+    "@types/superagent": "^8.1.9",
+    "koa": "^3.0.1",
+    "light-my-request": "^5.14.0"
   }
 }

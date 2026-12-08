@@ -94,10 +94,16 @@ export default class Relation {
     };
   }
 
+  private get relationshipPath(): string {
+    return `/forest/${this.collectionName}/${encodeURIComponent(this.parentId)}/relationships/${
+      this.name
+    }`;
+  }
+
   private fetchList<Data>(options?: SelectOptions): Promise<Data[]> {
     return this.httpRequester.query<Data[]>({
       method: 'get',
-      path: `/forest/${this.collectionName}/${this.parentId}/relationships/${this.name}`,
+      path: this.relationshipPath,
       query: QuerySerializer.serialize(options, this.listedCollectionName),
     });
   }
@@ -106,7 +112,7 @@ export default class Relation {
     return toCount(
       await this.httpRequester.query({
         method: 'get',
-        path: `/forest/${this.collectionName}/${this.parentId}/relationships/${this.name}/count`,
+        path: `${this.relationshipPath}/count`,
         query: QuerySerializer.serialize(options, this.listedCollectionName),
         skipDeserialization: true,
       }),
@@ -127,7 +133,7 @@ export default class Relation {
       () =>
         this.httpRequester.query({
           method: 'post',
-          path: `/forest/${this.collectionName}/${this.parentId}/relationships/${this.name}`,
+          path: this.relationshipPath,
           body: { data: [{ id: targetId, type: this.name }] },
         }),
       activityLog,
@@ -154,7 +160,7 @@ export default class Relation {
   private async sendDissociate(targetRecordIds: RecordId[]): Promise<void> {
     await this.httpRequester.query({
       method: 'delete',
-      path: `/forest/${this.collectionName}/${this.parentId}/relationships/${this.name}`,
+      path: this.relationshipPath,
       body: {
         data: {
           attributes: {
