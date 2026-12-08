@@ -1,3 +1,21 @@
+# @forestadmin/agent [1.120.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.1...@forestadmin/agent@1.120.0) (2026-12-08)
+
+
+### Features
+
+* **agent-client:** move the rules every agent-calling surface repeats into agent-client ([#2118](https://github.com/ForestAdmin/agent-nodejs/issues/2118)) ([c1e18ff](https://github.com/ForestAdmin/agent-nodejs/commit/c1e18ff2e7bc1159c6f9be117cc49400d298a021))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.0
+* **@forestadmin/mcp-server:** upgraded to 1.32.0
+* **@forestadmin/agent-bff:** upgraded to 1.49.0
+* **@forestadmin/workflow-executor:** upgraded to 1.47.0
+
 ## @forestadmin/agent [1.119.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.0...@forestadmin/agent@1.119.1) (2026-12-08)
 
 
