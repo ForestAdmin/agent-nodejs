@@ -104,6 +104,20 @@ describe('the agent error of an HTTP answer', () => {
   });
 });
 
+describe('a refused form value', () => {
+  it.each([
+    [400, true],
+    [422, true],
+    [401, false],
+    [403, false],
+    [404, false],
+    [429, false],
+    [500, false],
+  ])('should tell whether a %s refuses the submitted value', (status, expected) => {
+    expect(answered(status).refusesFormValue).toBe(expected);
+  });
+});
+
 describe('may have run', () => {
   it.each([
     ['a timeout', new AgentTimeoutError('Timeout', 10), true],

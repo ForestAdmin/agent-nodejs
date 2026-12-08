@@ -5,6 +5,7 @@ export type AgentFailureKind = 'forbidden' | 'unreachable' | 'timeout' | 'overlo
 const FORBIDDEN_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 const UNREACHABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 const OVERLOADED_STATUSES: ReadonlySet<number> = new Set([408, 429]);
+const FORM_VALUE_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 422]);
 
 const isRetryable = (kind: AgentFailureKind): boolean =>
   kind === 'unreachable' || kind === 'timeout' || kind === 'overloaded';
@@ -77,6 +78,10 @@ export default class AgentHttpError extends AgentCallError {
 
   override get mayHaveRun(): boolean {
     return this.status === 502 || this.status === 504;
+  }
+
+  get refusesFormValue(): boolean {
+    return FORM_VALUE_REFUSAL_STATUSES.has(this.status);
   }
 
   get kind(): AgentFailureKind {

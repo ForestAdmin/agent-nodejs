@@ -110,10 +110,6 @@ function restoreFieldNames(
   return Object.fromEntries(Object.entries(values).map(([k, v]) => [camelToOriginal[k] ?? k, v]));
 }
 
-// The statuses a change hook answers with when it refuses the submitted value. Auth, rate limiting
-// and timeouts are also 4xx but say nothing about the value, so they must not reach the form fallback.
-const FORM_VALIDATION_STATUSES = [400, 422];
-
 const RICH_TEXT_WIDGET = 'rich text';
 
 // setFields refuses a value two ways: an unknown field, or the change-hook request it makes rejecting
@@ -121,7 +117,7 @@ const RICH_TEXT_WIDGET = 'rich text';
 function isRejectedFormValue(cause: unknown): boolean {
   if (cause instanceof UnknownActionFieldError) return true;
 
-  return cause instanceof AgentHttpError && FORM_VALIDATION_STATUSES.includes(cause.status);
+  return cause instanceof AgentHttpError && cause.refusesFormValue;
 }
 
 type SchemaEntries = [string, CollectionSchema][];

@@ -66,7 +66,7 @@ function toActionError(error: unknown): unknown {
     );
   }
 
-  if (error.status === 400 || error.status === 422) {
+  if (error.refusesFormValue) {
     return new ActionFormValidationError(
       detail ?? 'The action form values were rejected.',
       detail !== undefined && typeof body.html === 'string' ? body.html : undefined,
