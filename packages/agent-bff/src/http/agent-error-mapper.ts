@@ -165,7 +165,10 @@ export function mapAgentError(error: unknown, { logger }: { logger: Logger }): B
     return streamingUnsupported(error.message);
   }
 
-  if (error instanceof AgentHttpError) return mapHttpAnswer(error, logger);
+  // A status outside 100-599 is no HTTP answer, and Koa refuses to send it back.
+  if (error instanceof AgentHttpError && error.httpStatus !== undefined) {
+    return mapHttpAnswer(error, logger);
+  }
 
   if (error instanceof AgentCallError && error.kind === 'timeout') {
     logger('Warn', 'Agent timeout mapped to agent_timeout', { cause: error.message });

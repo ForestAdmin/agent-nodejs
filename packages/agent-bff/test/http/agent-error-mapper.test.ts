@@ -356,28 +356,28 @@ describe('mapAgentError', () => {
       [
         'an HTTP status below the valid range',
         () => new AgentHttpError(0, undefined, 'socket hang up'),
-        0,
-        'invalid_request',
-        'Unexpected error',
+        502,
+        'network_error',
+        'The agent could not be reached',
         [
           [
             'Warn',
-            'Agent 4xx carried no structured error; client message is generic',
-            { httpStatus: 0, cause: 'socket hang up' },
+            'Agent transport failure mapped to network_error',
+            { cause: 'Agent responded with HTTP 0' },
           ],
         ],
       ],
       [
         'an HTTP status above the valid range',
         () => new AgentHttpError(600, undefined, 'weird'),
-        503,
-        'agent_unavailable',
-        'The agent is unavailable',
+        502,
+        'network_error',
+        'The agent could not be reached',
         [
           [
             'Warn',
-            'Agent 5xx mapped to agent_unavailable; client message is generic',
-            { httpStatus: 600, cause: 'weird' },
+            'Agent transport failure mapped to network_error',
+            { cause: 'Agent responded with HTTP 600' },
           ],
         ],
       ],
