@@ -237,4 +237,240 @@ describe('toToolError', () => {
       );
     });
   });
+
+  describe('pins the answer and the logs of every agent failure', () => {
+    const OUTCOME_UNKNOWN =
+      'The action was sent but the agent gave no answer, so it may have run. Check whether it ' +
+      'did before running it again.';
+    const MAY_HAVE_RUN =
+      'The request was sent, so it may have run. Check whether it did before running it again.';
+    const unreachable = (code: string) =>
+      new AgentUnreachableError(Object.assign(new Error(`${code} 10.0.0.4:3310`), { code }));
+
+    it.each([
+      [
+        'an action outcome unknown after a 502',
+        false,
+        () => new ActionOutcomeUnknownError(new AgentHttpError(502, undefined, 'Bad Gateway')),
+        OUTCOME_UNKNOWN,
+        [['Warn', 'Action execute got no answer: Agent responded with HTTP 502']],
+      ],
+      [
+        'an action outcome unknown after a 502',
+        true,
+        () => new ActionOutcomeUnknownError(new AgentHttpError(502, undefined, 'Bad Gateway')),
+        OUTCOME_UNKNOWN,
+        [['Warn', 'Action execute got no answer: Agent responded with HTTP 502']],
+      ],
+      [
+        'an action outcome unknown after a timeout',
+        false,
+        () =>
+          new ActionOutcomeUnknownError(
+            new AgentTimeoutError('Timeout of 30000ms exceeded', 30_000),
+          ),
+        OUTCOME_UNKNOWN,
+        [['Warn', 'Action execute got no answer: Timeout of 30000ms exceeded']],
+      ],
+      [
+        'an action outcome unknown after a timeout',
+        true,
+        () =>
+          new ActionOutcomeUnknownError(
+            new AgentTimeoutError('Timeout of 30000ms exceeded', 30_000),
+          ),
+        OUTCOME_UNKNOWN,
+        [['Warn', 'Action execute got no answer: Timeout of 30000ms exceeded']],
+      ],
+      [
+        'an action outcome unknown after a reset',
+        false,
+        () => new ActionOutcomeUnknownError(unreachable('ECONNRESET')),
+        OUTCOME_UNKNOWN,
+        [['Warn', 'Action execute got no answer: ECONNRESET 10.0.0.4:3310']],
+      ],
+      [
+        'an action outcome unknown after a reset',
+        true,
+        () => new ActionOutcomeUnknownError(unreachable('ECONNRESET')),
+        OUTCOME_UNKNOWN,
+        [['Warn', 'Action execute got no answer: ECONNRESET 10.0.0.4:3310']],
+      ],
+      [
+        'a timeout',
+        false,
+        () => new AgentTimeoutError('Timeout of 10000ms exceeded', 10_000),
+        'The agent did not answer in time.',
+        [['Warn', 'Agent call failed without an answer: Timeout of 10000ms exceeded']],
+      ],
+      [
+        'a timeout',
+        true,
+        () => new AgentTimeoutError('Timeout of 10000ms exceeded', 10_000),
+        `The agent did not answer in time. ${MAY_HAVE_RUN}`,
+        [['Warn', 'Agent call failed without an answer: Timeout of 10000ms exceeded']],
+      ],
+      [
+        'a refused connection',
+        false,
+        () => unreachable('ECONNREFUSED'),
+        'The agent could not be reached.',
+        [['Warn', 'Agent call failed without an answer: ECONNREFUSED 10.0.0.4:3310']],
+      ],
+      [
+        'a refused connection',
+        true,
+        () => unreachable('ECONNREFUSED'),
+        'The agent could not be reached.',
+        [['Warn', 'Agent call failed without an answer: ECONNREFUSED 10.0.0.4:3310']],
+      ],
+      [
+        'a connection reset',
+        false,
+        () => unreachable('ECONNRESET'),
+        'The agent could not be reached.',
+        [['Warn', 'Agent call failed without an answer: ECONNRESET 10.0.0.4:3310']],
+      ],
+      [
+        'a connection reset',
+        true,
+        () => unreachable('ECONNRESET'),
+        `The agent gave no answer. ${MAY_HAVE_RUN}`,
+        [['Warn', 'Agent call failed without an answer: ECONNRESET 10.0.0.4:3310']],
+      ],
+      [
+        'an HTTP status out of range',
+        false,
+        () => new AgentHttpError(0, undefined, 'socket hang up'),
+        'The agent could not be reached.',
+        [['Warn', 'Agent call failed without an answer: Agent responded with HTTP 0']],
+      ],
+      [
+        'an HTTP status out of range',
+        true,
+        () => new AgentHttpError(0, undefined, 'socket hang up'),
+        'The agent could not be reached.',
+        [['Warn', 'Agent call failed without an answer: Agent responded with HTTP 0']],
+      ],
+      [
+        'an HTTP 502',
+        false,
+        () => new AgentHttpError(502, undefined, 'Bad Gateway'),
+        'Agent responded with HTTP 502',
+        [['Warn', 'Agent answered HTTP 502: Bad Gateway']],
+      ],
+      [
+        'an HTTP 502',
+        true,
+        () => new AgentHttpError(502, undefined, 'Bad Gateway'),
+        `The agent gave no answer. ${MAY_HAVE_RUN}`,
+        [['Warn', 'Agent answered HTTP 502: Bad Gateway']],
+      ],
+      [
+        'an HTTP 503',
+        false,
+        () => new AgentHttpError(503, { errors: [{ detail: 'down' }] }),
+        'Agent responded with HTTP 503',
+        [['Warn', 'Agent answered HTTP 503: down']],
+      ],
+      [
+        'an HTTP 503',
+        true,
+        () => new AgentHttpError(503, { errors: [{ detail: 'down' }] }),
+        'Agent responded with HTTP 503',
+        [['Warn', 'Agent answered HTTP 503: down']],
+      ],
+      [
+        'an HTTP 504',
+        false,
+        () => new AgentHttpError(504, undefined, 'Gateway Timeout'),
+        'Agent responded with HTTP 504',
+        [['Warn', 'Agent answered HTTP 504: Gateway Timeout']],
+      ],
+      [
+        'an HTTP 504',
+        true,
+        () => new AgentHttpError(504, undefined, 'Gateway Timeout'),
+        `The agent gave no answer. ${MAY_HAVE_RUN}`,
+        [['Warn', 'Agent answered HTTP 504: Gateway Timeout']],
+      ],
+      [
+        'an HTTP 500',
+        false,
+        () => new AgentHttpError(500, { errors: [{ detail: 'hook crashed' }] }),
+        'Agent responded with HTTP 500',
+        [['Warn', 'Agent answered HTTP 500: hook crashed']],
+      ],
+      [
+        'an HTTP 500',
+        true,
+        () => new AgentHttpError(500, { errors: [{ detail: 'hook crashed' }] }),
+        'Agent responded with HTTP 500',
+        [['Warn', 'Agent answered HTTP 500: hook crashed']],
+      ],
+      [
+        'an HTTP 403',
+        false,
+        () => new AgentHttpError(403, { errors: [{ detail: 'Forbidden here' }] }),
+        'Forbidden here (HTTP 403)',
+        [],
+      ],
+      [
+        'an HTTP 403',
+        true,
+        () => new AgentHttpError(403, { errors: [{ detail: 'Forbidden here' }] }),
+        'Forbidden here (HTTP 403)',
+        [],
+      ],
+      [
+        'an HTTP 404',
+        false,
+        () => new AgentHttpError(404, { errors: [{ detail: 'Not found' }] }),
+        'Not found (HTTP 404)',
+        [],
+      ],
+      [
+        'an HTTP 404',
+        true,
+        () => new AgentHttpError(404, { errors: [{ detail: 'Not found' }] }),
+        'Not found (HTTP 404)',
+        [],
+      ],
+      [
+        'an HTTP 429',
+        false,
+        () => new AgentHttpError(429, undefined, 'Too Many Requests'),
+        'Agent responded with HTTP 429',
+        [],
+      ],
+      [
+        'an HTTP 429',
+        true,
+        () => new AgentHttpError(429, undefined, 'Too Many Requests'),
+        'Agent responded with HTTP 429',
+        [],
+      ],
+      [
+        'an HTTP 422 with a flat body',
+        false,
+        () => new AgentHttpError(422, { error: 'bad value' }),
+        'bad value (HTTP 422)',
+        [],
+      ],
+      [
+        'an HTTP 422 with a flat body',
+        true,
+        () => new AgentHttpError(422, { error: 'bad value' }),
+        'bad value (HTTP 422)',
+        [],
+      ],
+      ['a plain error', false, () => new Error('agent down'), 'agent down', []],
+      ['a plain error', true, () => new Error('agent down'), 'agent down', []],
+    ])('%s (write: %s)', async (_label, isWrite, errorOf, message, logs) => {
+      await expect(toToolError(errorOf(), { logger, isWrite })).resolves.toEqual(
+        new Error(message),
+      );
+      expect(logger.mock.calls).toEqual(logs);
+    });
+  });
 });
