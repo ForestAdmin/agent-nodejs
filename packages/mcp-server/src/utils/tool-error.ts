@@ -84,9 +84,7 @@ function logAgentCallFailure(error: AgentCallError, logger: Logger): void {
 
   if (unansweredMessageOf(error)) {
     logger('Warn', `Agent call failed without an answer: ${error.message}`);
-  }
-
-  if (error instanceof AgentHttpError && error.status >= 500) {
+  } else if (error instanceof AgentHttpError && error.status >= 500) {
     const detail = (error.detail ?? error.responseText)?.slice(0, LOGGED_DETAIL_MAX);
     logger('Warn', `Agent answered HTTP ${error.status}: ${detail || 'no detail'}`);
   }

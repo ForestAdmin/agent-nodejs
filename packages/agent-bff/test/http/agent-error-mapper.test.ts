@@ -294,7 +294,7 @@ describe('mapAgentError', () => {
       'The action was sent but the agent gave no answer, so it may have run. Check whether it ' +
       'did before running it again.';
 
-    it.each([
+    const rows: [string, () => unknown, number, string, string, unknown[]][] = [
       [
         'the in-process transport refusing a stream',
         () => new InProcessStreamingUnsupportedError(),
@@ -512,7 +512,18 @@ describe('mapAgentError', () => {
         'The agent could not be reached',
         [['Warn', 'Agent transport failure mapped to network_error', { cause: 'boom' }]],
       ],
-    ])('%s', (_label, errorOf, status, type, message, logs) => {
+    ];
+
+    it.each(
+      rows.map(([label, errorOf, status, type, message, logs]) => ({
+        label,
+        errorOf,
+        status,
+        type,
+        message,
+        logs,
+      })),
+    )('maps $label to $status $type', ({ errorOf, status, type, message, logs }) => {
       expect(mapAgentError(errorOf(), { logger })).toMatchObject({ status, type, message });
       expect(logger.mock.calls).toEqual(logs);
     });

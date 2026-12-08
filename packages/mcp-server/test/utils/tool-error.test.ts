@@ -248,7 +248,7 @@ describe('toToolError', () => {
     const unreachable = (code: string) =>
       new AgentUnreachableError(Object.assign(new Error(`${code} 10.0.0.4:3310`), { code }));
 
-    it.each([
+    const rows: [string, boolean, () => unknown, string, unknown[]][] = [
       [
         'an action outcome unknown after a 502',
         false,
@@ -472,10 +472,7 @@ describe('toToolError', () => {
         false,
         () => new AgentHttpError(600, undefined, 'weird'),
         'The agent could not be reached.',
-        [
-          ['Warn', 'Agent call failed without an answer: Agent responded with HTTP 600'],
-          ['Warn', 'Agent answered HTTP 600: weird'],
-        ],
+        [['Warn', 'Agent call failed without an answer: Agent responded with HTTP 600']],
       ],
       [
         'the in-process transport refusing a stream',
@@ -484,11 +481,24 @@ describe('toToolError', () => {
         'Streaming is not supported over the in-process transport',
         [],
       ],
-    ])('%s (write: %s)', async (_label, isWrite, errorOf, message, logs) => {
-      await expect(toToolError(errorOf(), { logger, isWrite })).resolves.toEqual(
-        new Error(message),
-      );
-      expect(logger.mock.calls).toEqual(logs);
-    });
+    ];
+
+    it.each(
+      rows.map(([label, isWrite, errorOf, message, logs]) => ({
+        label,
+        isWrite,
+        errorOf,
+        message,
+        logs,
+      })),
+    )(
+      'answers $label (write: $isWrite) with "$message"',
+      async ({ isWrite, errorOf, message, logs }) => {
+        await expect(toToolError(errorOf(), { logger, isWrite })).resolves.toEqual(
+          new Error(message),
+        );
+        expect(logger.mock.calls).toEqual(logs);
+      },
+    );
   });
 });

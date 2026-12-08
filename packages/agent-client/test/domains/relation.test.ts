@@ -494,7 +494,7 @@ describe('Relation', () => {
       ['a reference attribute holding the id', 'owner_ref_id', { id: '7' }],
       ['a reference attribute holding the record', 'owner_ref_record', { id: '7' }],
     ])('against a captured forest-rails body, %s', (_label, relation, expected) => {
-      it('returns the related record', async () => {
+      it('returns the linkage of the related record', async () => {
         httpRequester.query.mockResolvedValue(railsBody);
 
         const linkage = await relationOf(relation, 3).linkage('name');

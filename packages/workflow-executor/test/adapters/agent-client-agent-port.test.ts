@@ -845,6 +845,11 @@ describe('AgentClientAgentPort', () => {
 
       expect(result).toBeNull();
       expect(mockCollection.getOne).toHaveBeenCalledTimes(1);
+      expect(mockCollection.getOne).toHaveBeenCalledWith(
+        ['uuid-1'],
+        { fields: fields ?? ['id'] },
+        { activityLog: undefined },
+      );
     });
 
     it('rethrows a non-404 on the target read', async () => {
