@@ -4,6 +4,7 @@ import {
   AgentHttpError,
   AgentTimeoutError,
   AgentUnreachableError,
+  InProcessStreamingUnsupportedError,
 } from '@forestadmin/agent-client';
 import {
   ActivityLogBlockedError,
@@ -466,6 +467,23 @@ describe('toToolError', () => {
       ],
       ['a plain error', false, () => new Error('agent down'), 'agent down', []],
       ['a plain error', true, () => new Error('agent down'), 'agent down', []],
+      [
+        'an HTTP status above the valid range',
+        false,
+        () => new AgentHttpError(600, undefined, 'weird'),
+        'The agent could not be reached.',
+        [
+          ['Warn', 'Agent call failed without an answer: Agent responded with HTTP 600'],
+          ['Warn', 'Agent answered HTTP 600: weird'],
+        ],
+      ],
+      [
+        'the in-process transport refusing a stream',
+        false,
+        () => new InProcessStreamingUnsupportedError(),
+        'Streaming is not supported over the in-process transport',
+        [],
+      ],
     ])('%s (write: %s)', async (_label, isWrite, errorOf, message, logs) => {
       await expect(toToolError(errorOf(), { logger, isWrite })).resolves.toEqual(
         new Error(message),
