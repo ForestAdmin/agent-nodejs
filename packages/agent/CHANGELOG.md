@@ -1,3 +1,13 @@
+## @forestadmin/agent [1.119.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.0...@forestadmin/agent@1.119.1) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
 # @forestadmin/agent [1.119.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.118.1...@forestadmin/agent@1.119.0) (2026-12-03)
 
 

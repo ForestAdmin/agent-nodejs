@@ -1,6 +1,6 @@
 {
   "name": "@forestadmin/agent",
-  "version": "1.119.0",
+  "version": "1.119.1",
   "main": "dist/index.js",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -52,7 +52,7 @@
   "devDependencies": {
     "@fastify/express": "^1.1.0",
     "@forestadmin/agent-bff": "1.48.1",
-    "@forestadmin/datasource-sql": "1.18.2",
+    "@forestadmin/datasource-sql": "1.18.3",
     "@forestadmin/workflow-executor": "1.46.1",
     "@nestjs/common": "^11.1.24",
     "@nestjs/core": "^11.1.24",
