@@ -21,16 +21,20 @@ export async function resolveServerToken(token: ForestServerToken): Promise<stri
   return typeof token === 'function' ? token() : token;
 }
 
-function statusOf<S>(context: ActivityLogContext, mapper: () => S | undefined, fallback: S): S {
+function statusOf<S>(
+  context: ActivityLogContext,
+  entry: ActivityLogEntry,
+  mapper: () => S | undefined,
+  fallback: S,
+): S {
   try {
     return mapper() ?? fallback;
   } catch (error) {
+    // The operation already settled: a broken mapper only costs its precise status, never its outcome.
     context.logger(
       'Error',
-      'The activity log outcome could not be read, its default status is used',
-      {
-        cause: describeCause(error),
-      },
+      `The '${entry.action}' activity log outcome could not be read, its default status is used`,
+      { collectionName: entry.collectionName, cause: describeCause(error) },
     );
 
     return fallback;
@@ -53,7 +57,7 @@ async function runAudited<T>(
       markActivityLog(
         context,
         pending,
-        statusOf(context, () => outcome?.ofResult?.(result), 'completed'),
+        statusOf(context, entry, () => outcome?.ofResult?.(result), 'completed'),
       );
     }
 
@@ -61,6 +65,7 @@ async function runAudited<T>(
   } catch (error) {
     const status = statusOf<ActivityLogStatus | 'pending'>(
       context,
+      entry,
       () => outcome?.ofError?.(error),
       'failed',
     );

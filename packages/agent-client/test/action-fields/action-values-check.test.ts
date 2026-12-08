@@ -46,6 +46,8 @@ describe('the values check of describeActionForm', () => {
     ['a String', { type: 'String' }, 12, 'a string'],
     ['an Enum', { type: 'Enum', enums: ['low', 'high'] }, 'mid', 'one of: low, high'],
     ['a list', { type: ['Number'] }, 3, 'an array of a number'],
+    ['a Date', { type: 'Date' }, 12, 'a string or a Date'],
+    ['an invalid Date', { type: 'Dateonly' }, new Date('nope'), 'a string or a Date'],
     ['an item of a list', { type: ['Number'] }, [1, 'x'], 'index 1 to be a number'],
     [
       'a reference',
@@ -73,6 +75,11 @@ describe('the values check of describeActionForm', () => {
     ['an Enum without options', { type: 'Enum' }, 'anything'],
     ['a reference by string', { type: 'String', reference: 'users.id' }, 'a|b'],
     ['a Json', { type: 'Json' }, { any: 'thing' }],
+    ['a Date given as a Date', { type: 'Date' }, new Date('2026-12-08T10:00:00Z')],
+    ['a Dateonly given as a Date', { type: 'Dateonly' }, new Date('2026-12-08')],
+    ['a Time given as a Date', { type: 'Time' }, new Date('2026-12-08T10:00:00Z')],
+    ['a list of Dates given as Dates', { type: ['Date'] }, [new Date('2026-12-08')]],
+    ['a Date given as a string', { type: 'Date' }, '2026-12-08T10:00:00Z'],
   ])('should accept %s', async (_, declared, value) => {
     const form = await formWith([{ field: 'value', ...declared }], { value });
 

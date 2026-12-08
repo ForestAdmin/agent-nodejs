@@ -1893,6 +1893,7 @@ describe('AgentClientAgentPort', () => {
             endpoint: '/forest/actions/refund',
             hooks: { load: true, change: ['amount'] },
             fields: [{ field: 'amount', type: 'Number', isRequired: true }],
+            layout: [{ component: 'input', fieldId: 'amount' }],
           },
         ],
       });
@@ -1910,12 +1911,14 @@ describe('AgentClientAgentPort', () => {
             {
               name: 'users',
               actions: [
-                expect.objectContaining({
+                {
+                  id: 'refund',
                   name: 'refund',
                   endpoint: '/forest/actions/refund',
                   hooks: { load: true, change: ['amount'] },
                   fields: [{ field: 'amount', type: 'Number', isRequired: true }],
-                }),
+                  layout: [{ component: 'input', fieldId: 'amount' }],
+                },
               ],
             },
           ],

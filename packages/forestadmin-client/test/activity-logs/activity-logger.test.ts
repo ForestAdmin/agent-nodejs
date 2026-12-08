@@ -220,18 +220,21 @@ describe('runWithActivityLog', () => {
       await drainActivityLogs();
 
       expect(statusesOf(service)).toEqual(['completed']);
-      expect(logger).toHaveBeenCalledWith('Error', expect.any(String), {
-        cause: 'Error: mapper bug',
-      });
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        "The 'action' activity log outcome could not be read, its default status is used",
+        { collectionName: 'books', cause: 'Error: mapper bug' },
+      );
     });
 
     it('should rethrow the operation error and mark the entry failed when its outcome throws', async () => {
       const service = fakeService();
+      const logger = jest.fn();
       const refusal = new Error('refused');
 
       await expect(
         runWithActivityLog(
-          contextOf(service),
+          contextOf(service, { logger }),
           WRITE,
           async () => {
             throw refusal;
@@ -248,6 +251,11 @@ describe('runWithActivityLog', () => {
       await drainActivityLogs();
 
       expect(statusesOf(service)).toEqual(['failed']);
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        "The 'action' activity log outcome could not be read, its default status is used",
+        { collectionName: 'books', cause: 'Error: mapper bug' },
+      );
     });
 
     it('should leave the entry pending when the outcome says the operation may have run', async () => {

@@ -30,12 +30,24 @@ const SHAPE_CHECKS: Record<PrimitiveShape, ValueCheck> = {
   string: { expected: 'a string', matches: value => typeof value === 'string' },
 };
 
+const DATE_TYPES = new Set(['Date', 'Dateonly', 'Time', 'Timeonly']);
+
+const DATE_CHECK: ValueCheck = {
+  expected: 'a string or a Date',
+  matches: value =>
+    typeof value === 'string' || (value instanceof Date && !Number.isNaN(value.getTime())),
+};
+
 function shapeOf(type: FieldType): PrimitiveShape {
   return typeof type === 'string' ? primitiveShapeOf(type) : 'any';
 }
 
 function checkFor(type: FieldType, options: string[] | undefined): ValueCheck {
-  if (options === undefined) return SHAPE_CHECKS[shapeOf(type)];
+  if (options === undefined) {
+    return typeof type === 'string' && DATE_TYPES.has(type)
+      ? DATE_CHECK
+      : SHAPE_CHECKS[shapeOf(type)];
+  }
 
   return {
     expected: `one of: ${options.join(', ')}`,
