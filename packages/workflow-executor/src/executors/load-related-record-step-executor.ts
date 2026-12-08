@@ -24,6 +24,7 @@ import {
   RecordNotOfferedError,
   RelatedRecordNotFoundError,
   RelationNotFoundError,
+  RelationPathEmptyError,
   StepStateError,
 } from '../errors';
 import RecordStepExecutor from './record-step-executor';
@@ -161,6 +162,8 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
 
       return await this.saveAndAwaitInput(target, sourceSchema, useAi);
     } catch (error) {
+      if (error instanceof RelationPathEmptyError) return this.persistEmptyRelationPath(error);
+
       // AI failure in any AI mode → degrade to Manual (see AiAssistUnavailableError).
       if (useAi && error instanceof AiAssistUnavailableError) {
         this.logAiDegrade(error.reason);
@@ -832,6 +835,25 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       executionParams: { name: target.name, displayName: target.displayName },
       executionResult: { skipped: true },
       selectedRecordRef: target.selectedRecordRef,
+    });
+
+    return this.buildOutcomeResult({ status: 'success' });
+  }
+
+  // No source record, so neither the record nor the relation is saved: a step pinned to this one
+  // then reads it as a step that loaded nothing.
+  private async persistEmptyRelationPath(
+    error: RelationPathEmptyError,
+  ): Promise<StepExecutionResult> {
+    this.context.logger('Info', 'load-related-record: relation path leads to no record', {
+      ...this.logCtx,
+      reason: error.message,
+    });
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'load-related-record',
+      stepIndex: this.context.stepIndex,
+      executionResult: { skipped: true },
     });
 
     return this.buildOutcomeResult({ status: 'success' });

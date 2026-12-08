@@ -17,14 +17,9 @@ export type RelationPathResolution =
   | { status: 'empty'; hops: RelationPathHop[] }
   | { status: 'forbidden'; collectionDisplayName: string };
 
-const FORBIDDEN_AGENT_STATUSES: ReadonlySet<number> = new Set([401, 403]);
-
+// A 401 is the agent refusing the executor's token, not the user's role, so it stays an agent error.
 function isAccessDenied(error: unknown): boolean {
-  return (
-    error instanceof AgentPortError &&
-    error.httpStatus !== undefined &&
-    FORBIDDEN_AGENT_STATUSES.has(error.httpStatus)
-  );
+  return error instanceof AgentPortError && error.httpStatus === 403;
 }
 
 function findToOneRelation(
@@ -57,8 +52,27 @@ async function canRead(
 
     return true;
   } catch (error) {
-    return !isAccessDenied(error);
+    if (isAccessDenied(error)) return false;
+
+    throw error;
   }
+}
+
+export async function relationPathTargetSchema(
+  schemaResolver: SchemaResolver,
+  root: RecordRef,
+  relationPath: readonly string[],
+): Promise<CollectionSchema> {
+  let schema = await schemaResolver.resolve(root.collectionName);
+
+  for (const relationName of relationPath) {
+    // eslint-disable-next-line no-await-in-loop
+    schema = await schemaResolver.resolve(
+      findToOneRelation(schema, relationName).relatedCollectionName,
+    );
+  }
+
+  return schema;
 }
 
 // Each hop reads only the next link's id, and the target alone is read in full at the end, so a

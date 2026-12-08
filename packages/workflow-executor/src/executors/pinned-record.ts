@@ -13,6 +13,7 @@ import {
   SourceRunsOncePerRecordError,
 } from '../errors';
 import { findLatestStepInFrame, findStepExecution } from './base-step-executor';
+import { serializeRecordId } from '../record-id';
 import { isPerRecordExecution } from '../types/step-execution-data';
 import { StepType } from '../types/validated/step-definition';
 
@@ -65,6 +66,25 @@ export function loadedRecordsOf(execution: StepExecutionData | undefined): Recor
   if ('records' in result) return result.records;
 
   return 'record' in result ? [result.record] : [];
+}
+
+// Undefined for a step that loaded one record. A record is named as the steps running once per
+// record name it: by the record the Multiple step loaded, which for a Load Related Record running
+// once per record is the record it ran for, whatever it loaded.
+export function loadedRecordsBySource(
+  execution: StepExecutionData | undefined,
+): Array<{ recordId: string; root?: RecordRef }> | undefined {
+  if (isPerRecordExecution(execution)) {
+    return execution.iterations.map(({ sourceRecordRef, executionResult }) => ({
+      recordId: serializeRecordId(sourceRecordRef.recordId),
+      root: executionResult && 'record' in executionResult ? executionResult.record : undefined,
+    }));
+  }
+
+  const result = execution?.type === 'load-related-record' && execution.executionResult;
+  if (!result || !('records' in result)) return undefined;
+
+  return result.records.map(root => ({ recordId: serializeRecordId(root.recordId), root }));
 }
 
 // Undefined on a miss so each caller names its own error. A call's pin passes its frame, and

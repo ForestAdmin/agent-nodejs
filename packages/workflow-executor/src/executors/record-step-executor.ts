@@ -80,27 +80,45 @@ export default abstract class RecordStepExecutor<
     stepId: string,
     relationPath?: readonly string[],
   ): Promise<RecordRef> {
-    const root = await this.resolvePinnedRecordRef(stepId);
-    if (!relationPath) return root;
+    const source = await this.followSourceRecordPath(stepId, relationPath);
 
-    const resolution = await followRelationPath(this.context, root, relationPath);
-    const { title } = this.context.stepDefinition;
-
-    if (resolution.status === 'forbidden') {
-      throw new CollectionAccessDeniedError(title, resolution.collectionDisplayName);
-    }
-
-    if (resolution.status === 'empty') {
-      const missing = resolution.hops[resolution.hops.length - 1];
+    if (source.status === 'empty') {
+      const missing = source.hops[source.hops.length - 1];
 
       throw new RelationPathEmptyError(
-        title,
+        this.context.stepDefinition.title,
         missing.relationDisplayName,
-        this.relationPathLabel(stepId, resolution.hops),
+        this.relationPathLabel(stepId, source.hops),
       );
     }
 
-    return resolution.record;
+    return source.record;
+  }
+
+  // For the steps that read, which carry on empty where a write fails: what a path from the pin
+  // leads to, or the pinned record a path that leads to no record starts from.
+  protected async followSourceRecordPath(
+    stepId: string,
+    relationPath?: readonly string[],
+  ): Promise<
+    | { status: 'found'; record: RecordRef }
+    | { status: 'empty'; root: RecordRef; hops: RelationPathHop[] }
+  > {
+    const root = await this.resolvePinnedRecordRef(stepId);
+    if (!relationPath) return { status: 'found', record: root };
+
+    const resolution = await followRelationPath(this.context, root, relationPath);
+
+    if (resolution.status === 'forbidden') {
+      throw new CollectionAccessDeniedError(
+        this.context.stepDefinition.title,
+        resolution.collectionDisplayName,
+      );
+    }
+
+    if (resolution.status === 'empty') return { status: 'empty', root, hops: resolution.hops };
+
+    return { status: 'found', record: resolution.record };
   }
 
   private relationPathLabel(stepId: string, hops: RelationPathHop[]): string {

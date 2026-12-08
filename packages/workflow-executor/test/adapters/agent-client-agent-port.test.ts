@@ -1277,6 +1277,15 @@ describe('AgentClientAgentPort', () => {
       await expect(port.getRelatedRecordId(query, user)).rejects.toThrow(RecordNotFoundError);
     });
 
+    it('carries the status of a refused read on the agent error', async () => {
+      mockCollection.getOne.mockRejectedValueOnce(new AgentHttpError(403, {}, ''));
+
+      const error = await port.getRelatedRecordId(query, user).catch(caught => caught);
+
+      expect(error).toBeInstanceOf(AgentPortError);
+      expect(error.httpStatus).toBe(403);
+    });
+
     it('logs the read as a related-data listing on the parent record', async () => {
       mockCollection.getOne.mockResolvedValueOnce({
         data: { relationships: { customer: { data: { id: '12' } } } },

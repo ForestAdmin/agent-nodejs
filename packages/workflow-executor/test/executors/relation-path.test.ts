@@ -206,6 +206,13 @@ const readStep = (preRecordedArgs: Record<string, unknown>) => ({
   preRecordedArgs: { fieldNames: ['city'], ...preRecordedArgs },
 });
 
+const updateStep = (preRecordedArgs: Record<string, unknown>) => ({
+  type: StepType.UpdateRecord as const,
+  executionType: StepExecutionMode.FullyAutomated as const,
+  title: 'Fix city',
+  preRecordedArgs: { fieldName: 'city', value: 'Paris', ...preRecordedArgs },
+});
+
 describe('a record step whose source is reached through to-one relations', () => {
   describe('on Get Data, from the starting record', () => {
     it('reads the record at the end of the path, with one agent call per hop plus one', async () => {
@@ -286,38 +293,95 @@ describe('a record step whose source is reached through to-one relations', () =>
         },
         'no Customer was found at Starting record › Customer.',
       ],
-    ])('fails the step naming the missing record when %s', async (_case, links, message) => {
+    ])('refuses to write naming the missing record when %s', async (_case, links, message) => {
+      const agentPort = makeAgentPort(links);
       const context = makeContext(
-        readStep({
+        updateStep({
           selectedRecordStepId: WORKFLOW_START_STEP_ID,
           relationPath: ['customer', 'address'],
         }),
-        { agentPort: makeAgentPort(links) },
+        { agentPort },
       );
 
-      const result = await new ReadRecordStepExecutor(context).execute();
+      const result = await new UpdateRecordStepExecutor(context).execute();
 
       expect(result.stepOutcome).toMatchObject({
         status: 'error',
-        error: `Couldn't run "Read address": ${message}`,
+        error: `Couldn't run "Fix city": ${message}`,
         errorKind: 'operator',
       });
+      expect(agentPort.updateRecord).not.toHaveBeenCalled();
     });
 
-    it('fails the step when the record at the end is out of the caller’s scope', async () => {
+    it('refuses to write when the record at the end is out of the caller’s scope', async () => {
       const context = makeContext(
-        readStep({
+        updateStep({
           selectedRecordStepId: WORKFLOW_START_STEP_ID,
           relationPath: ['customer', 'address'],
         }),
         { agentPort: makeAgentPort(DEFAULT_LINKS, new RecordNotFoundError('addresses', ['78'])) },
       );
 
-      const result = await new ReadRecordStepExecutor(context).execute();
+      const result = await new UpdateRecordStepExecutor(context).execute();
 
       expect(result.stepOutcome.error).toBe(
-        'Couldn\'t run "Read address": no Address was found at Starting record › Customer › Address.',
+        'Couldn\'t run "Fix city": no Address was found at Starting record › Customer › Address.',
       );
+    });
+
+    it('continues Get Data with every field empty, read on no record', async () => {
+      const agentPort = makeAgentPort({
+        'claims/3/customer': ['12'],
+        'customers/12/address': null,
+      });
+      const runStore = makeRunStore();
+      const context = makeContext(
+        readStep({
+          selectedRecordStepId: WORKFLOW_START_STEP_ID,
+          relationPath: ['customer', 'address'],
+        }),
+        { agentPort, runStore },
+      );
+
+      const result = await new ReadRecordStepExecutor(context).execute();
+
+      expect(result.stepOutcome.status).toBe('success');
+      expect(agentPort.getRecord).not.toHaveBeenCalled();
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'read-record',
+        stepIndex: 2,
+        executionParams: { fields: [{ name: 'city', displayName: 'City' }] },
+        executionResult: { fields: [{ name: 'city', displayName: 'City', value: null }] },
+        selectedRecordRef: ROOT,
+      });
+    });
+
+    it('continues Load Related Record with no record loaded', async () => {
+      const agentPort = makeAgentPort({ 'claims/3/customer': null });
+      const runStore = makeRunStore();
+      const context = makeContext(
+        {
+          type: StepType.LoadRelatedRecord,
+          executionType: StepExecutionMode.Manual,
+          title: 'Load country',
+          preRecordedArgs: {
+            selectedRecordStepId: WORKFLOW_START_STEP_ID,
+            relationPath: ['customer', 'address'],
+            relationName: 'country',
+          },
+        },
+        { agentPort, runStore },
+      );
+
+      const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+      expect(result.stepOutcome.status).toBe('success');
+      expect(agentPort.getSingleRelatedData).not.toHaveBeenCalled();
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'load-related-record',
+        stepIndex: 2,
+        executionResult: { skipped: true },
+      });
     });
 
     it('keeps reporting a starting record that no longer exists as such', async () => {
@@ -403,6 +467,44 @@ describe('a record step whose source is reached through to-one relations', () =>
           'Couldn\'t run "Read address": the user running this workflow can\'t access Customers.',
         );
       });
+
+      it('keeps the failure of the root read when it fails for another reason', async () => {
+        const context = makeContext(
+          readStep({ selectedRecordStepId: WORKFLOW_START_STEP_ID, relationPath: ['customer'] }),
+          {
+            agentPort: makeAgentPort(
+              firstHopRefused,
+              new AgentPortError('getRecord', { status: 500 }),
+            ),
+          },
+        );
+
+        const result = await new ReadRecordStepExecutor(context).execute();
+
+        expect(result.stepOutcome).toMatchObject({
+          status: 'error',
+          error: 'An error occurred while accessing your data. Please try again.',
+        });
+      });
+    });
+
+    it('keeps an agent refusing the token as an agent failure, not as a refused collection', async () => {
+      const context = makeContext(
+        readStep({ selectedRecordStepId: WORKFLOW_START_STEP_ID, relationPath: ['customer'] }),
+        {
+          agentPort: makeAgentPort({
+            'claims/3/customer': new AgentPortError('getRelatedRecordId', { status: 401 }),
+          }),
+        },
+      );
+
+      const result = await new ReadRecordStepExecutor(context).execute();
+
+      expect(result.stepOutcome).toMatchObject({
+        status: 'error',
+        error: 'An error occurred while accessing your data. Please try again.',
+      });
+      expect(result.stepOutcome).not.toHaveProperty('errorKind', 'configuration');
     });
 
     it('reports a refused activity log as an audit log failure, not as a refused collection', async () => {
@@ -522,7 +624,7 @@ describe('a record step whose source is reached through to-one relations', () =>
 
     it('names the loading step at the start of the path when a record is missing', async () => {
       const context = makeContext(
-        readStep({ selectedRecordStepId: 'find-claim', relationPath: ['customer'] }),
+        updateStep({ selectedRecordStepId: 'find-claim', relationPath: ['customer'] }),
         {
           agentPort: makeAgentPort({ 'claims/9/customer': null }),
           runStore: makeRunStore([loadExecution]),
@@ -530,10 +632,10 @@ describe('a record step whose source is reached through to-one relations', () =>
         },
       );
 
-      const result = await new ReadRecordStepExecutor(context).execute();
+      const result = await new UpdateRecordStepExecutor(context).execute();
 
       expect(result.stepOutcome.error).toBe(
-        'Couldn\'t run "Read address": no Customer was found at "Find claim" › Customer.',
+        'Couldn\'t run "Fix city": no Customer was found at "Find claim" › Customer.',
       );
     });
   });
@@ -563,31 +665,6 @@ describe('a record step whose source is reached through to-one relations', () =>
       expect.objectContaining({ id: 1 }),
       expect.anything(),
     );
-  });
-
-  it('refuses to write when the path leads nowhere on Update Data', async () => {
-    const agentPort = makeAgentPort({ 'claims/3/customer': null });
-    const context = makeContext(
-      {
-        type: StepType.UpdateRecord,
-        executionType: StepExecutionMode.FullyAutomated,
-        title: 'Fix city',
-        preRecordedArgs: {
-          selectedRecordStepId: WORKFLOW_START_STEP_ID,
-          relationPath: ['customer', 'address'],
-          fieldName: 'city',
-          value: 'Paris',
-        },
-      },
-      { agentPort },
-    );
-
-    const result = await new UpdateRecordStepExecutor(context).execute();
-
-    expect(result.stepOutcome.error).toBe(
-      'Couldn\'t run "Fix city": no Customer was found at Starting record › Customer.',
-    );
-    expect(agentPort.updateRecord).not.toHaveBeenCalled();
   });
 
   it('runs the action on the record at the end of the path on Trigger Action', async () => {

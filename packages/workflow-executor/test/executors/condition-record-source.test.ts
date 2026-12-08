@@ -300,6 +300,28 @@ describe('a decision on a record reached through to-one relations', () => {
       expect(agentPort.getRecord.mock.calls[0][0].fields).toEqual(['city', 'zip']);
     });
 
+    it('reads the starting record and the record at the end of the path for one option', async () => {
+      const agentPort = makeAgentPort();
+      const context = makeContext(
+        makeStep([
+          option(
+            'Open in Lyon',
+            recordCondition({ relationPath: undefined, fieldName: 'status', value: 'open' }),
+            recordCondition(),
+          ),
+        ]),
+        { agentPort },
+      );
+
+      const outcome = await run(context);
+
+      expect(outcome.selectedOption).toBe('Open in Lyon');
+      expect(agentPort.getRecord.mock.calls.map(([query]) => query)).toEqual([
+        { collection: 'claims', id: [3], fields: ['status'] },
+        { collection: 'addresses', id: ['78'], fields: ['city'] },
+      ]);
+    });
+
     it('still routes on a field the record has when another option compares one it no longer has', async () => {
       const agentPort = makeAgentPort();
       const runStore = makeRunStore();
@@ -589,7 +611,12 @@ describe('a decision on a record reached through to-one relations', () => {
 
         const outcome = await run(context);
 
-        expect(outcome.status).toBe('error');
+        expect(outcome).toMatchObject({
+          status: 'error',
+          error: expect.stringContaining(
+            'without saying whether any, every or no record must match',
+          ),
+        });
       });
     });
   });
@@ -604,6 +631,31 @@ describe('a decision on a record reached through to-one relations', () => {
 
     it('counts the condition as not met when the pinned step loaded no record', async () => {
       const runStore = makeRunStore([loadExecution({ skipped: true })]);
+      const context = makeContext(makeStep([option('In Lyon', recordCondition())]), {
+        previousSteps: [loadStep()],
+        runStore,
+        callScope,
+      });
+
+      const outcome = await run(context);
+
+      expect(outcome).toMatchObject({ status: 'success', selectedOption: 'Other' });
+      expect(savedEvaluations(runStore)).toEqual([
+        expect.objectContaining({
+          conditions: [{ index: 0, met: null, reason: 'record-not-found' }],
+        }),
+      ]);
+    });
+
+    it('counts the condition as not met when the operator declined every record the pinned step offered', async () => {
+      const runStore = makeRunStore([
+        {
+          type: 'load-related-record',
+          stepIndex: 1,
+          pendingData: { availableRecordIds: [['12']] },
+          executionResult: { skipped: true },
+        } as unknown as StepExecutionData,
+      ]);
       const context = makeContext(makeStep([option('In Lyon', recordCondition())]), {
         previousSteps: [loadStep()],
         runStore,
@@ -644,7 +696,11 @@ describe('a decision on a record reached through to-one relations', () => {
 
       const outcome = await run(context);
 
-      expect(outcome.status).toBe('error');
+      expect(outcome).toMatchObject({
+        status: 'error',
+        error:
+          'This workflow runs on claims, but the step that called it sent a record from customers. Set the record on the Sub-workflow step in the calling workflow.',
+      });
     });
   });
 

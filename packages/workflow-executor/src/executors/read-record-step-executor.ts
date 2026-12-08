@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { NoReadableFieldsError, NoResolvedFieldsError, PinnedArgNotFoundError } from '../errors';
 import RecordStepExecutor from './record-step-executor';
+import { relationPathTargetSchema } from './relation-path';
 
 const READ_RECORD_SYSTEM_PROMPT = `You are an AI agent reading fields from a record to answer a user request.
 Select the field(s) that best answer the request. You can read one field or multiple fields at once.
@@ -22,16 +23,27 @@ export default class ReadRecordStepExecutor extends RecordStepExecutor<ReadRecor
     const { stepDefinition: step } = this.context;
     const { preRecordedArgs } = step;
 
-    const selectedRecordRef =
+    const source =
       preRecordedArgs?.selectedRecordStepId !== undefined
-        ? await this.resolveSourceRecordRef(
+        ? await this.followSourceRecordPath(
             preRecordedArgs.selectedRecordStepId,
             preRecordedArgs.relationPath,
           )
-        : await this.resolveRecordRef(step.prompt, {
-            preRecordedStepIndex: preRecordedArgs?.selectedRecordStepIndex,
-          });
-    const schema = await this.getCollectionSchema(selectedRecordRef.collectionName);
+        : {
+            status: 'found' as const,
+            record: await this.resolveRecordRef(step.prompt, {
+              preRecordedStepIndex: preRecordedArgs?.selectedRecordStepIndex,
+            }),
+          };
+    const selectedRecordRef = source.status === 'found' ? source.record : source.root;
+    const schema =
+      source.status === 'found'
+        ? await this.getCollectionSchema(source.record.collectionName)
+        : await relationPathTargetSchema(
+            this.context.schemaResolver,
+            source.root,
+            preRecordedArgs?.relationPath ?? [],
+          );
     const pinnedFieldNames = preRecordedArgs?.fieldNames?.length
       ? preRecordedArgs.fieldNames
       : undefined;
@@ -59,12 +71,18 @@ export default class ReadRecordStepExecutor extends RecordStepExecutor<ReadRecor
       throw new NoResolvedFieldsError(selectedFields.map(s => s.requested));
     }
 
-    const recordData = await this.context.agent.getRecord({
-      collection: selectedRecordRef.collectionName,
-      id: selectedRecordRef.recordId,
-      fields: resolvedFieldNames,
-    });
-    const fieldResults = this.formatFieldResults(recordData.values, selectedFields);
+    // null, not undefined: the run store drops an undefined value, which reads as a field never read.
+    const values =
+      source.status === 'found'
+        ? (
+            await this.context.agent.getRecord({
+              collection: source.record.collectionName,
+              id: source.record.recordId,
+              fields: resolvedFieldNames,
+            })
+          ).values
+        : Object.fromEntries(resolvedFieldNames.map(name => [name, null]));
+    const fieldResults = this.formatFieldResults(values, selectedFields);
 
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'read-record',
