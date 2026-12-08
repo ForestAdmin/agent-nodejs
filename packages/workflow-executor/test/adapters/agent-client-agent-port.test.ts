@@ -407,6 +407,19 @@ describe('AgentClientAgentPort', () => {
       });
     });
 
+    it("should hand agent-client the step's logger and its write-ahead hook", async () => {
+      mockCollection.update.mockResolvedValue({ id: 42 });
+      const audit = { activityLogger: {} as never, beforeCall: jest.fn() };
+
+      await port.updateRecord(
+        { collection: 'users', id: [42], values: { name: 'Bob' } },
+        user,
+        audit,
+      );
+
+      expect(mockCollection.update).toHaveBeenCalledWith([42], { name: 'Bob' }, audit);
+    });
+
     it('should forward composite PKs as arrays (agent-client handles pipe encoding)', async () => {
       mockCollection.update.mockResolvedValue({ tenantId: 1, orderId: 2 });
 
@@ -491,6 +504,53 @@ describe('AgentClientAgentPort', () => {
       expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
         listedCollection: 'posts',
       });
+    });
+
+    it('keeps a primary key that is also a relation a primary key', async () => {
+      const schemaCache = new SchemaCache();
+      schemaCache.set(1, 'profiles', {
+        collectionName: 'profiles',
+        collectionId: 'col-profiles',
+        collectionDisplayName: 'Profiles',
+        primaryKeyFields: ['user'],
+        fields: [
+          { fieldName: 'user', displayName: 'User', isRelationship: true },
+          { fieldName: 'avatar', displayName: 'Avatar', isRelationship: true },
+        ],
+        actions: [],
+      });
+      const customPort = new AgentClientAgentPort({
+        agentUrl: 'http://localhost:3310',
+        authSecret: 'secret',
+        schemaCache,
+      });
+      mockRelation.list.mockResolvedValue([]);
+
+      await customPort.getRelatedData(
+        {
+          collection: 'profiles',
+          id: [1],
+          relation: 'avatar',
+          relatedSchema: postsSchema,
+          limit: null,
+        },
+        user,
+      );
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schema: [
+            {
+              name: 'profiles',
+              fields: [
+                { field: 'user', isPrimaryKey: true },
+                { field: 'avatar', displayName: 'Avatar' },
+              ],
+              actions: [],
+            },
+          ],
+        }),
+      );
     });
 
     it('gives agent-client the display name of each relation, which names it in the log', async () => {

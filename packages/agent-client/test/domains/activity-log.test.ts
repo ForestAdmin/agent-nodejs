@@ -297,6 +297,17 @@ describe('activity logging inside agent-client calls', () => {
     expect(query).toHaveBeenCalledWith(expect.objectContaining({ method: 'get' }));
   });
 
+  it('should run beforeCall alone when a caller also gives the deprecated onLogged', async () => {
+    const { collection } = setup();
+    const beforeCall = jest.fn(async () => undefined);
+    const onLogged = jest.fn(async () => undefined);
+
+    await collection.update(3, { name: 'a' }, { beforeCall, onLogged });
+
+    expect(beforeCall).toHaveBeenCalledTimes(1);
+    expect(onLogged).not.toHaveBeenCalled();
+  });
+
   it('should still run the deprecated onLogged before the call', async () => {
     const { collection, query } = setup();
     const onLogged = jest.fn(async () => {
@@ -359,6 +370,7 @@ describe('activity logging inside agent-client calls', () => {
       await collection.relation('owner_id', 9).list({ search: 'hello' });
       await collection.relation('owner_id', 9).target();
       await collection.relation('owner_id', 9).get();
+      await collection.relation('owner_id', 9, { activityLogLabel: 'forced' }).target();
       await collection.relation('owner_id', 9).associate(5);
       await collection.relation('owner_id', 9).dissociate([5]);
 
@@ -366,6 +378,7 @@ describe('activity logging inside agent-client calls', () => {
         'list relation "Owner" with search',
         'list relation "Owner"',
         'list relation "Owner"',
+        'forced',
         'associate "Owner" with record 5',
         'dissociate "Owner" from 1 record(s)',
       ]);

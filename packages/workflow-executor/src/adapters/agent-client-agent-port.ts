@@ -135,7 +135,7 @@ function clientSchemaOf(entries: SchemaEntries): SchemaCollection[] {
     fields: [
       ...schema.primaryKeyFields.map(field => ({ field, isPrimaryKey: true })),
       ...schema.fields
-        .filter(field => field.isRelationship)
+        .filter(field => field.isRelationship && !schema.primaryKeyFields.includes(field.fieldName))
         .map(field => ({ field: field.fieldName, displayName: field.displayName })),
     ],
     actions: schema.actions.map(action => ({
