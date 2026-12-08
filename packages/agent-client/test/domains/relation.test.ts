@@ -1,6 +1,15 @@
 import type HttpRequester from '../../src/http-requester';
 
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
 import Relation from '../../src/domains/relation';
+
+// Read rather than imported: enabling resolveJsonModule for one fixture would change the
+// package's build config for every consumer.
+const railsBody = JSON.parse(
+  readFileSync(join(__dirname, 'fixtures/forest-rails-smart-relation.json'), 'utf8'),
+) as { data: unknown; included: { id: string }[] };
 
 describe('Relation', () => {
   let httpRequester: jest.Mocked<HttpRequester>;
@@ -427,6 +436,152 @@ describe('Relation', () => {
           },
         },
       });
+    });
+  });
+
+  describe('linkage', () => {
+    const relationOf = (name: string, parentId: unknown = 42, extra = {}) =>
+      new Relation({
+        name,
+        collectionName: 'claims',
+        parentId: parentId as never,
+        httpRequester,
+        ...extra,
+      });
+
+    const parentWithLinkage = (relation: string, data: unknown) => ({
+      data: { type: 'claims', id: '42', attributes: {}, relationships: { [relation]: { data } } },
+    });
+
+    const parentWithAttribute = (relation: string, value: unknown) => ({
+      data: { type: 'claims', id: '42', attributes: { [relation]: value }, relationships: {} },
+    });
+
+    it('reads the parent record raw, projecting the one given field of the relation', async () => {
+      httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
+
+      await relationOf('card', ['tenant-1', 5]).linkage('reference');
+
+      expect(httpRequester.query).toHaveBeenCalledWith({
+        method: 'get',
+        path: '/forest/claims/tenant-1%7C5',
+        query: { 'fields[claims]': 'card', 'fields[card]': 'reference' },
+        skipDeserialization: true,
+      });
+    });
+
+    it('returns the type and id of the linkage', async () => {
+      httpRequester.query.mockResolvedValue(
+        parentWithLinkage('commentable', { type: 'orders', id: '99' }),
+      );
+
+      await expect(relationOf('commentable').linkage('id')).resolves.toEqual({
+        type: 'orders',
+        id: '99',
+      });
+    });
+
+    it('returns a packed composite id as the agent sent it', async () => {
+      httpRequester.query.mockResolvedValue(parentWithLinkage('order', { id: 'acme|7' }));
+
+      await expect(relationOf('order').linkage('id')).resolves.toEqual({ id: 'acme|7' });
+    });
+
+    // A forest-rails smart `belongs_to` emits the linkage but never lands in `included`, so a
+    // deserialized read would drop the relation: the parent is read raw.
+    describe.each([
+      ['a linkage with no included entry', 'smart_owner', { type: 'User', id: '7' }],
+      ['a reference attribute holding the id', 'owner_ref_id', { id: '7' }],
+      ['a reference attribute holding the record', 'owner_ref_record', { id: '7' }],
+    ])('against a captured forest-rails body, %s', (_label, relation, expected) => {
+      it('returns the related record', async () => {
+        httpRequester.query.mockResolvedValue(railsBody);
+
+        const linkage = await relationOf(relation, 3).linkage('name');
+
+        // User 7 is the smart target; `included` carries only User 6, the real association.
+        expect(railsBody.included.map(i => i.id)).toEqual(['6']);
+        expect(linkage).toEqual(expected);
+      });
+    });
+
+    // A forest-rails `field ... reference:` serializes as a plain attribute whose value IS the id,
+    // or the whole record when its block returns the record instead of its id.
+    it.each([
+      ['the id', 'uuid-1', 'uuid-1'],
+      ['the record', { id: 2, name: 'Unrelated', title: null }, '2'],
+    ])('reads an attribute holding %s', async (_label, value, expectedId) => {
+      httpRequester.query.mockResolvedValue(parentWithAttribute('card', value));
+
+      await expect(relationOf('card').linkage('reference')).resolves.toEqual({ id: expectedId });
+    });
+
+    it.each(['billing_address', 'BillingAddress', 'billing-address', 'KYCEvent'])(
+      'reads the relation under its raw name (%s)',
+      async name => {
+        httpRequester.query.mockResolvedValue(parentWithLinkage(name, { id: 'ba-1' }));
+
+        await expect(relationOf(name).linkage('id')).resolves.toEqual({ id: 'ba-1' });
+      },
+    );
+
+    // `object.card&.id.to_s` is the idiomatic Ruby getter, and it answers "" for an unset
+    // association. Reading it as an id would build an id-less URL that agents route to the index.
+    it.each([
+      ['an empty linkage', () => parentWithLinkage('card', null)],
+      ['a linkage without an id', () => parentWithLinkage('card', {})],
+      ['a linkage with an empty id', () => parentWithLinkage('card', { type: 'cards', id: '' })],
+      ['no relationship nor attribute', () => ({ data: { type: 'claims', id: '42' } })],
+      ['a null attribute', () => parentWithAttribute('card', null)],
+      ['an empty-string attribute', () => parentWithAttribute('card', '')],
+    ])('returns null on %s', async (_label, parent) => {
+      httpRequester.query.mockResolvedValue(parent());
+
+      await expect(relationOf('card').linkage('id')).resolves.toBeNull();
+    });
+
+    // Some agents answer a missing composite-key record with a 200 and no record.
+    it.each([{}, { data: null }, null])(
+      'returns undefined when the agent answers without the parent (%j)',
+      async body => {
+        httpRequester.query.mockResolvedValue(body);
+
+        await expect(relationOf('card').linkage('id')).resolves.toBeUndefined();
+      },
+    );
+
+    it('logs the read as listRelatedData on the parent', async () => {
+      const activityLogger = { run: jest.fn((_entry, operation) => operation()) };
+      httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
+
+      await relationOf('card', 42, { activityLogger }).linkage('id');
+
+      expect(activityLogger.run).toHaveBeenCalledWith(
+        {
+          action: 'listRelatedData',
+          collectionName: 'claims',
+          recordIds: ['42'],
+          label: 'read relation "card"',
+        },
+        expect.any(Function),
+        undefined,
+      );
+    });
+
+    it('logs the read under the label and with the options its caller gives', async () => {
+      const activityLogger = { run: jest.fn((_entry, operation) => operation()) };
+      const onLogged = jest.fn();
+      httpRequester.query.mockResolvedValue(parentWithLinkage('card', { id: 'uuid-1' }));
+
+      await relationOf('card', 42, { activityLogger, activityLogLabel: 'Card' }).linkage('id', {
+        onLogged,
+      });
+
+      expect(activityLogger.run).toHaveBeenCalledWith(
+        expect.objectContaining({ label: 'Card' }),
+        expect.any(Function),
+        { onLogged },
+      );
     });
   });
 });

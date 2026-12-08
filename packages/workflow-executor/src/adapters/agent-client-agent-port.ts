@@ -17,6 +17,7 @@ import type { StepUser } from '../types/execution-context';
 import type { CollectionSchema, RecordData } from '../types/validated/collection';
 import type {
   ActionExecuteResult,
+  RelationLinkage,
   RemoteAgentClient,
   SchemaAction,
   SchemaCollectionWithActions,
@@ -87,13 +88,6 @@ function mapActionExecutionError(action: string, cause: unknown): unknown {
 
   return cause;
 }
-
-type RawRecordBody = {
-  data?: {
-    attributes?: Record<string, unknown>;
-    relationships?: Record<string, { data?: { id?: string } | null }>;
-  };
-};
 
 function restoreFieldNames(
   values: Record<string, unknown>,
@@ -275,11 +269,6 @@ export default class AgentClientAgentPort implements AgentPort {
     });
   }
 
-  // xToOne relations have no /relationships/<relation> route on the agent, so the relation is read
-  // off the parent record — from the RAW JSON:API body. jsonapi-serializer drops a relationship key
-  // whose linkage has no matching `included` entry, and forest-rails only compounds real
-  // ActiveRecord associations, so a Rails smart belongs_to reached us as "no relation at all".
-  // resolvePolymorphicType reads raw for the same reason.
   async getSingleRelatedData(
     { collection, id, relation, relatedSchema, fields }: GetSingleRelatedDataQuery,
     user: StepUser,
@@ -293,23 +282,15 @@ export default class AgentClientAgentPort implements AgentPort {
     };
 
     const read = async () => {
-      // The agent can't parse multiple sub-fields on one relation in a single projection
-      // (`fields[store]=id,name` is read as a single field name → ValidationError). The linkage
-      // `id` carries the (packed) related PK regardless of projection, so project at most ONE
-      // field: the requested reference field, else a single PK field just to pull the relation
-      // into the response.
       const projectedField = fields?.[0] ?? relatedSchema.primaryKeyFields[0];
 
-      let body: RawRecordBody;
+      let linkage: RelationLinkage | null | undefined;
 
       try {
-        body = await this.createClient(user)
+        linkage = await this.createClient(user)
           .collection(collection)
-          .getOne<RawRecordBody>(
-            id,
-            { fields: [`${relation}@@@${projectedField}`] },
-            { skipDeserialization: true },
-          );
+          .relation(relation, id)
+          .linkage(projectedField);
       } catch (error) {
         if (error instanceof AgentHttpError && error.status === 404) {
           throw new RecordNotFoundError(collection, id);
@@ -318,30 +299,10 @@ export default class AgentClientAgentPort implements AgentPort {
         throw error;
       }
 
-      // Some agents answer a missing composite-key record with a 200 + empty body instead of 404,
-      // like getRecord above. Reading that as an unset relation would report "nothing to load" for
-      // a parent that was never read — the exact confusion this method exists to remove.
-      if (!body?.data) throw new RecordNotFoundError(collection, id);
-
-      const node = body.data;
-      // Raw keys are the agent's own field names, so no inflection to second-guess. A linkage
-      // covers the Rails `belongs_to` DSL, forest-express references and v2 agents; the attribute
-      // covers a forest-rails `field ... reference:`, whose value IS the related id.
-      // An empty string is the idiomatic Ruby answer for an unset association (`&.id.to_s`), and it
-      // would serialize to an id-less by-id URL, which agents route to the index action instead.
-      const linkageId = node.relationships?.[relation]?.data?.id;
-      const attribute = node.attributes?.[relation];
-
-      // A `field ... reference:` block that returns the record instead of its id serializes the
-      // whole record under the attribute — captured from forest-rails, not assumed — so the id sits
-      // one level in. Any other scalar IS the id.
-      const raw =
-        linkageId ??
-        (attribute && typeof attribute === 'object'
-          ? (attribute as { id?: unknown }).id
-          : attribute);
-
-      if (raw == null || raw === '') return null;
+      // Reading a parent the agent answered without as an unset relation would report "nothing to
+      // load" for a parent that was never read.
+      if (linkage === undefined) throw new RecordNotFoundError(collection, id);
+      if (linkage === null) return null;
 
       // Only a composite key is pipe-packed, so a single-key value is never split — a smart field's
       // value is written by the client and splitting it would tear it in two. Such a value cannot
@@ -349,9 +310,7 @@ export default class AgentClientAgentPort implements AgentPort {
       // would unpack into the wrong number of key parts. That surfaces as an AgentPortError naming
       // the value, which is cryptic but loud; naming the relation too would need a domain error.
       const recordId =
-        relatedSchema.primaryKeyFields.length > 1
-          ? deserializeRecordId(String(raw))
-          : [String(raw)];
+        relatedSchema.primaryKeyFields.length > 1 ? deserializeRecordId(linkage.id) : [linkage.id];
 
       // The target is read even when the caller projected nothing, on its first PK alone. Skipping
       // the read to save the round trip also skipped the readability check below, so a relation
@@ -500,25 +459,17 @@ export default class AgentClientAgentPort implements AgentPort {
     return client;
   }
 
-  // Resolves a polymorphic relation's target from the raw JSON:API linkage. The deserializer drops
-  // relationship `type`, so we read the raw body (getOne `raw`) via a `<relation>@@@id` projection
-  // and extract the linkage here — agent-client stays generic (URL/auth/serialization).
   async resolvePolymorphicType(
     { collection, id, relation }: ResolvePolymorphicTypeQuery,
     user: StepUser,
   ): Promise<{ type: string; id: string } | null> {
     return this.callAgent('resolvePolymorphicType', async () => {
-      const body = await this.createClient(user)
+      const linkage = await this.createClient(user)
         .collection(collection)
-        .getOne<{
-          data?: {
-            relationships?: Record<string, { data?: { type?: string; id?: string } | null }>;
-          };
-        }>(id, { fields: [`${relation}@@@id`] }, { skipDeserialization: true });
+        .relation(relation, id)
+        .linkage('id');
 
-      const linkage = body?.data?.relationships?.[relation]?.data;
-
-      return linkage?.type ? { type: String(linkage.type), id: String(linkage.id) } : null;
+      return linkage?.type ? { type: linkage.type, id: linkage.id } : null;
     });
   }
 

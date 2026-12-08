@@ -140,5 +140,5 @@ export type { default as Action } from './domains/action';
 export { isApprovalRequested } from './approval-requested';
 export type { ApprovalRequestedResult } from './approval-requested';
 export type { ActivityLogCallOptions } from './activity-log';
-export type { RelationOptions } from './domains/relation';
+export type { RelationLinkage, RelationOptions } from './domains/relation';
 export type { File } from '@forestadmin/datasource-toolkit';
