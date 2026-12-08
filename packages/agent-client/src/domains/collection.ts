@@ -113,13 +113,20 @@ export default class Collection extends CollectionChart {
     return new Segment(undefined, this.name, this.httpRequester, options);
   }
 
+  /** @deprecated Pass `{ listedCollection }` instead of the bare collection name. */
+  relation(name: string, parentId: RecordId, listedCollection: string): Relation;
+  relation(name: string, parentId: RecordId, options?: RelationOptions): Relation;
+  relation(name: string, parentId: RecordId, options?: string | RelationOptions): Relation;
   relation(name: string, parentId: RecordId, options?: string | RelationOptions): Relation {
     const { listedCollection, ...relationOptions } =
       typeof options === 'string' ? { listedCollection: options } : options ?? {};
+    const relatedCollection = listedCollection ?? this.relationTargetOf(name);
 
     return new Relation({
       ...relationOptions,
-      listedCollection: listedCollection ?? this.relationTargetOf(name),
+      listedCollection: relatedCollection,
+      relatedPrimaryKeys:
+        relatedCollection && this.schema?.collection(relatedCollection).primaryKeys,
       name,
       collectionName: this.name,
       parentId,
@@ -299,7 +306,11 @@ export default class Collection extends CollectionChart {
     {
       skipDeserialization = false,
       activityLog,
-    }: { skipDeserialization?: boolean; activityLog?: ActivityLogCallOptions } = {},
+    }: {
+      /** @deprecated Read a relation with `relation(name, id).get()` or `.target()` instead. */
+      skipDeserialization?: boolean;
+      activityLog?: ActivityLogCallOptions;
+    } = {},
   ): Promise<Data> {
     const serializedId = serializeRecordId(id);
 

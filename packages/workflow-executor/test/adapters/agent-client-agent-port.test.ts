@@ -765,12 +765,10 @@ describe('AgentClientAgentPort', () => {
 
       expect(mockClient.collection).toHaveBeenCalledWith('claims');
       expect(mockCollection.relation).toHaveBeenCalledWith('card', [42], {
+        listedCollection: 'cards',
         activityLogLabel: 'list relation "card"',
       });
-      expect(mockRelation.get).toHaveBeenCalledWith({
-        target: { collection: 'cards', primaryKeys: ['id'] },
-        fields: ['card_reference'],
-      });
+      expect(mockRelation.get).toHaveBeenCalledWith({ fields: ['card_reference'] });
       expect(result).toEqual({
         collectionName: 'cards',
         recordId: ['uuid-1'],
@@ -799,10 +797,7 @@ describe('AgentClientAgentPort', () => {
         user,
       );
 
-      expect(mockRelation.get).toHaveBeenCalledWith({
-        target: { collection: 'orders', primaryKeys: ['order_id'] },
-        fields: undefined,
-      });
+      expect(mockRelation.get).toHaveBeenCalledWith({ fields: undefined });
       expect(result?.values).toEqual({ order_id: '7' });
     });
 
@@ -840,6 +835,37 @@ describe('AgentClientAgentPort', () => {
           user,
         ),
       ).rejects.toThrow(AgentPortError);
+    });
+
+    it('hands agent-client the primary keys of every collection, in their order', async () => {
+      mockRelation.get.mockResolvedValueOnce(null);
+
+      await port.getSingleRelatedData(
+        { collection: 'users', id: [42], relation: 'order', relatedSchema: cardsSchema },
+        user,
+      );
+
+      const [{ schema }] = mockedCreateRemoteAgentClient.mock.calls[0];
+      const agentSchema = jest
+        .requireActual('@forestadmin/agent-client')
+        .schemaHelpers.agentSchemaOf(schema);
+      expect(agentSchema.collection('orders').primaryKeys).toEqual(['tenantId', 'orderId']);
+      expect(agentSchema.collection('users').primaryKeys).toEqual(['id']);
+    });
+
+    it('hands agent-client the keys of the related collection when the cache no longer holds it', async () => {
+      mockRelation.get.mockResolvedValueOnce(null);
+
+      await port.getSingleRelatedData(
+        { collection: 'claims', id: [42], relation: 'card', relatedSchema: cardsSchema },
+        user,
+      );
+
+      const [{ schema }] = mockedCreateRemoteAgentClient.mock.calls[0];
+      const agentSchema = jest
+        .requireActual('@forestadmin/agent-client')
+        .schemaHelpers.agentSchemaOf(schema);
+      expect(agentSchema.collection('cards').primaryKeys).toEqual(['id']);
     });
 
     it('refuses a parent id the agent would misread before any call', async () => {
@@ -1446,6 +1472,7 @@ describe('AgentClientAgentPort', () => {
       );
 
       expect(mockCollection.relation).toHaveBeenCalledWith('author', [1], {
+        listedCollection: 'users',
         activityLogLabel: 'list relation "Author"',
       });
       expect(
@@ -1536,6 +1563,7 @@ describe('AgentClientAgentPort', () => {
           schema: [
             {
               name: 'users',
+              fields: [{ field: 'id', isPrimaryKey: true }],
               actions: [
                 {
                   id: 'refund',
@@ -1563,6 +1591,7 @@ describe('AgentClientAgentPort', () => {
           schema: expect.arrayContaining([
             {
               name: 'users',
+              fields: [{ field: 'id', isPrimaryKey: true }],
               actions: expect.arrayContaining([
                 expect.objectContaining({ name: 'sendEmail', hooks: undefined, fields: undefined }),
               ]),

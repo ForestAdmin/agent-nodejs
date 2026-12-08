@@ -19,7 +19,7 @@ import type {
   ActionExecuteResult,
   RemoteAgentClient,
   SchemaAction,
-  SchemaCollectionWithActions,
+  SchemaCollection,
   SelectOptions,
 } from '@forestadmin/agent-client';
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
@@ -132,10 +132,11 @@ function sameEntries(a: SchemaEntries, b: SchemaEntries): boolean {
   );
 }
 
-function actionSchemaOf(entries: SchemaEntries): SchemaCollectionWithActions[] {
+function clientSchemaOf(entries: SchemaEntries): SchemaCollection[] {
   // The executor's schema carries no action id, so the name stands in as smart_action_id.
   return entries.map(([name, schema]) => ({
     name,
+    fields: schema.primaryKeyFields.map(field => ({ field, isPrimaryKey: true })),
     actions: schema.actions.map(action => ({
       id: action.name,
       name: action.name,
@@ -153,14 +154,14 @@ export default class AgentClientAgentPort implements AgentPort {
   private readonly schemaCache: SchemaCache;
   private readonly schemas = new Map<
     number,
-    { entries: SchemaEntries; schema: SchemaCollectionWithActions[] }
+    { entries: SchemaEntries; schema: SchemaCollection[] }
   >();
 
   // One client per step: keyed by the step's activity logger, or by its user for the calls that
   // are not logged. agent-client derives its schema once per schema array, so the array is shared.
   private readonly clients = new WeakMap<
     ActivityLogger | StepUser,
-    { schema: SchemaCollectionWithActions[]; client: RemoteAgentClient }
+    { schema: SchemaCollection[]; client: RemoteAgentClient }
   >();
 
   constructor(params: { agentUrl: string; authSecret: string; schemaCache: SchemaCache }) {
@@ -285,10 +286,13 @@ export default class AgentClientAgentPort implements AgentPort {
 
     return this.callAgent('getSingleRelatedData', async () => {
       const { collectionName, primaryKeyFields } = relatedSchema;
-      const related = await this.createClient(user, audit)
+      const related = await this.createClient(user, audit, relatedSchema)
         .collection(collection)
-        .relation(relation, id, { activityLogLabel: relationLabelOf(relation, audit) })
-        .get({ target: { collection: collectionName, primaryKeys: primaryKeyFields }, fields })
+        .relation(relation, id, {
+          listedCollection: collectionName,
+          activityLogLabel: relationLabelOf(relation, audit),
+        })
+        .get({ fields })
         .catch(error => rethrowNotFound(error, collection, id));
 
       return (
@@ -404,9 +408,13 @@ export default class AgentClientAgentPort implements AgentPort {
     return mintStepToken(user, this.authSecret);
   }
 
-  private createClient(user: StepUser, audit?: AgentAudit): RemoteAgentClient {
+  private createClient(
+    user: StepUser,
+    audit?: AgentAudit,
+    relatedSchema?: CollectionSchema,
+  ): RemoteAgentClient {
     const activityLogger = audit?.activityLogger;
-    const schema = this.actionSchemaOf(user.renderingId);
+    const schema = this.clientSchemaOf(user.renderingId, relatedSchema);
     const held = this.clients.get(activityLogger ?? user);
 
     if (held?.schema === schema) return held.client;
@@ -461,13 +469,22 @@ export default class AgentClientAgentPort implements AgentPort {
 
   // Rebuilt only when the rendering's cached schemas changed, a collection resolved mid-step
   // included: a client built on an older array would not know that collection's actions.
-  private actionSchemaOf(renderingId: number): SchemaCollectionWithActions[] {
+  // The collection a call reads stays in it even when its cache entry expired since it was read.
+  private clientSchemaOf(
+    renderingId: number,
+    relatedSchema?: CollectionSchema,
+  ): SchemaCollection[] {
     const entries: SchemaEntries = [...this.schemaCache.entriesForRendering(renderingId)];
+
+    if (relatedSchema && !entries.some(([name]) => name === relatedSchema.collectionName)) {
+      entries.push([relatedSchema.collectionName, relatedSchema]);
+    }
+
     const held = this.schemas.get(renderingId);
 
     if (held && sameEntries(held.entries, entries)) return held.schema;
 
-    const schema = actionSchemaOf(entries);
+    const schema = clientSchemaOf(entries);
     this.schemas.set(renderingId, { entries, schema });
 
     return schema;

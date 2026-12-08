@@ -612,7 +612,6 @@ describe('Relation', () => {
   });
 
   describe('get', () => {
-    const cards = { collection: 'cards', primaryKeys: ['id'] };
     const parentWithLinkage = (data: unknown) => ({
       data: { type: 'claims', id: '42', relationships: { card: { data } } },
     });
@@ -622,6 +621,8 @@ describe('Relation', () => {
         collectionName: 'claims',
         parentId: 42,
         httpRequester,
+        listedCollection: 'cards',
+        relatedPrimaryKeys: ['id'],
         ...extra,
       });
 
@@ -630,7 +631,7 @@ describe('Relation', () => {
         .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
         .mockResolvedValueOnce({ reference: 'CARD-1' });
 
-      await expect(relationOf().get({ target: cards, fields: ['reference'] })).resolves.toEqual({
+      await expect(relationOf().get({ fields: ['reference'] })).resolves.toEqual({
         collection: 'cards',
         id: ['uuid-1'],
         values: { reference: 'CARD-1' },
@@ -655,7 +656,7 @@ describe('Relation', () => {
           .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
           .mockResolvedValueOnce({ id: 'uuid-1' });
 
-        await relationOf().get({ target: cards, fields });
+        await relationOf().get({ fields });
 
         expect(httpRequester.query).toHaveBeenNthCalledWith(
           1,
@@ -674,7 +675,7 @@ describe('Relation', () => {
         .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
         .mockResolvedValueOnce({ reference: 'CARD-1', label: 'Card' });
 
-      await relationOf().get({ target: cards, fields: ['reference', 'label'] });
+      await relationOf().get({ fields: ['reference', 'label'] });
 
       expect(httpRequester.query).toHaveBeenNthCalledWith(
         1,
@@ -693,9 +694,10 @@ describe('Relation', () => {
         .mockResolvedValueOnce(parentWithLinkage({ id: 'acme|7' }))
         .mockResolvedValueOnce({ tenantId: 'acme' });
 
-      const related = await relationOf().get({
-        target: { collection: 'orders', primaryKeys: ['tenantId', 'orderId'] },
-      });
+      const related = await relationOf({
+        listedCollection: 'orders',
+        relatedPrimaryKeys: ['tenantId', 'orderId'],
+      }).get();
 
       expect(related?.id).toEqual(['acme', '7']);
       expect(httpRequester.query).toHaveBeenNthCalledWith(
@@ -707,7 +709,7 @@ describe('Relation', () => {
     it('keeps a single-key value whole and refuses to read it when it holds a pipe', async () => {
       httpRequester.query.mockResolvedValueOnce(parentWithLinkage({ id: 'acme|corp' }));
 
-      await expect(relationOf().get({ target: cards })).rejects.toThrow(
+      await expect(relationOf().get()).rejects.toThrow(
         'Composite record id part "acme|corp" cannot contain the "|" separator',
       );
       expect(httpRequester.query).toHaveBeenCalledTimes(1);
@@ -716,7 +718,7 @@ describe('Relation', () => {
     it('returns null on an unset relation, without reading the related record', async () => {
       httpRequester.query.mockResolvedValueOnce(parentWithLinkage(null));
 
-      await expect(relationOf().get({ target: cards })).resolves.toBeNull();
+      await expect(relationOf().get()).resolves.toBeNull();
       expect(httpRequester.query).toHaveBeenCalledTimes(1);
     });
 
@@ -728,7 +730,7 @@ describe('Relation', () => {
       httpRequester.query.mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }));
       httpRequester.query.mockImplementationOnce(answer as never);
 
-      await expect(relationOf().get({ target: cards })).resolves.toBeNull();
+      await expect(relationOf().get()).resolves.toBeNull();
     });
 
     it('rethrows any other failure of the related read', async () => {
@@ -737,13 +739,13 @@ describe('Relation', () => {
         .mockResolvedValueOnce(parentWithLinkage({ id: 'uuid-1' }))
         .mockRejectedValueOnce(failure);
 
-      await expect(relationOf().get({ target: cards })).rejects.toBe(failure);
+      await expect(relationOf().get()).rejects.toBe(failure);
     });
 
     it('throws RecordNotFoundError when the agent answers without the parent', async () => {
       httpRequester.query.mockResolvedValueOnce({ data: null });
 
-      await expect(relationOf().get({ target: cards })).rejects.toThrow(RecordNotFoundError);
+      await expect(relationOf().get()).rejects.toThrow(RecordNotFoundError);
     });
 
     it('logs both reads as one listRelatedData entry on the parent, under its label', async () => {
@@ -769,9 +771,7 @@ describe('Relation', () => {
           return { id: 'uuid-1' };
         });
 
-      await relationOf({ activityLogger, activityLogLabel: 'list relation "Card"' }).get({
-        target: cards,
-      });
+      await relationOf({ activityLogger, activityLogLabel: 'list relation "Card"' }).get();
 
       expect(activityLogger.run).toHaveBeenCalledTimes(1);
       expect(activityLogger.run).toHaveBeenCalledWith(
@@ -785,6 +785,16 @@ describe('Relation', () => {
         undefined,
       );
       expect(steps).toEqual(['opened', 'parent', 'related', 'closed']);
+    });
+
+    it.each([
+      ['its collection is unknown', { listedCollection: undefined }],
+      ['its keys are unknown', { relatedPrimaryKeys: [] }],
+    ])('refuses to read a relation whose %s, before any call', async (_label, extra) => {
+      await expect(relationOf(extra).get()).rejects.toThrow(
+        'Relation "card" of "claims" cannot be read: name its collection with listedCollection and give the client its schema',
+      );
+      expect(httpRequester.query).not.toHaveBeenCalled();
     });
   });
 });

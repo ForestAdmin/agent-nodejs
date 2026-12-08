@@ -5,7 +5,7 @@ export type RelationTarget =
   | { polymorphic: true; targets: string[] };
 
 export default function relationTargetOf(
-  field: Pick<ForestSchemaField, 'reference' | 'polymorphicReferencedModels'>,
+  field: Partial<Pick<ForestSchemaField, 'reference' | 'polymorphicReferencedModels'>>,
 ): RelationTarget | null {
   if (field.polymorphicReferencedModels && field.polymorphicReferencedModels.length > 0) {
     return { polymorphic: true, targets: [...field.polymorphicReferencedModels] };

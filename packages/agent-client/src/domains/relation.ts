@@ -19,8 +19,6 @@ function refinementsOf(options?: SelectOptions): string {
 
 export type RelatedRef = { id: string; type?: string };
 
-export type RelatedCollection = { collection: string; primaryKeys: string[] };
-
 export type RelatedRecord = {
   collection: string;
   id: string[];
@@ -65,6 +63,8 @@ export default class Relation {
   private readonly httpRequester: HttpRequester;
   private readonly activityLogger?: ActivityLogger;
   private readonly listedCollectionName: string;
+  private readonly relatedCollection?: string;
+  private readonly relatedPrimaryKeys: string[];
   private readonly activityLogLabel?: string;
 
   constructor({
@@ -75,14 +75,18 @@ export default class Relation {
     activityLogger,
     listedCollection,
     activityLogLabel,
+    relatedPrimaryKeys = [],
   }: {
     name: string;
     collectionName: string;
     parentId: RecordId;
     httpRequester: HttpRequester;
     activityLogger?: ActivityLogger;
+    relatedPrimaryKeys?: string[];
   } & RelationOptions) {
     this.name = name;
+    this.relatedCollection = listedCollection;
+    this.relatedPrimaryKeys = relatedPrimaryKeys;
     this.listedCollectionName = listedCollection ?? name;
     this.activityLogLabel = activityLogLabel;
     this.collectionName = collectionName;
@@ -161,28 +165,33 @@ export default class Relation {
   }
 
   async get(
-    { target, fields }: { target: RelatedCollection; fields?: string[] },
+    { fields }: { fields?: string[] } = {},
     activityLog?: ActivityLogCallOptions,
   ): Promise<RelatedRecord | null> {
+    const collection = this.relatedCollection;
+    const keys = this.relatedPrimaryKeys;
+
+    if (!collection || keys.length === 0) {
+      throw new Error(
+        `Relation "${this.name}" of "${this.collectionName}" cannot be read: name its collection with listedCollection and give the client its schema`,
+      );
+    }
+
     return runLogged(
       this.activityLogger,
       this.readEntry,
       async () => {
-        const [firstKey] = target.primaryKeys;
+        const [firstKey] = keys;
         const ref = await this.readRef(fields?.[0] ?? firstKey);
         if (!ref) return null;
 
         // A pipe in a single-key value is data, not packing.
-        const id = target.primaryKeys.length > 1 ? deserializeRecordId(ref.id) : [ref.id];
+        const id = keys.length > 1 ? deserializeRecordId(ref.id) : [ref.id];
         // Read even when no field is asked, so whether a related record exists never turns on the
         // projection, only on whether the caller can read it.
-        const values = await this.readRelated(
-          target.collection,
-          id,
-          fields?.length ? fields : [firstKey],
-        );
+        const values = await this.readRelated(collection, id, fields?.length ? fields : [firstKey]);
 
-        return values && { collection: target.collection, id, values };
+        return values && { collection, id, values };
       },
       activityLog,
     );
