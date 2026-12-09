@@ -24,6 +24,17 @@ describe('serializeStepForWire', () => {
 
       expect(result.selectedRecordRef.recordId).toBe('order-1|42');
     });
+
+    it('serializes a Get Data that read no record without a selectedRecordRef', () => {
+      const step: StepExecutionData = {
+        type: 'read-record',
+        stepIndex: 1,
+        executionParams: { fields: [{ name: 'city', displayName: 'City' }] },
+        executionResult: { fields: [{ name: 'city', displayName: 'City', value: null }] },
+      };
+
+      expect(serializeStepForWire(step)).toEqual(step);
+    });
   });
 
   describe('load-related-record', () => {

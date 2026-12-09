@@ -123,7 +123,8 @@ export interface ReadRecordStepExecutionData extends BaseStepExecutionData {
   type: 'read-record';
   executionParams: { fields: FieldRef[] };
   executionResult: { fields: FieldReadResult[] };
-  selectedRecordRef: RecordRef;
+  // Absent when a relation path led to no record: no record was read.
+  selectedRecordRef?: RecordRef;
 }
 
 // -- Update Record --
@@ -285,6 +286,8 @@ export interface LoadRelatedRecordStepExecutionData
     | { relation: RelationRef; record: RecordRef }
     | { relation: RelationRef; records: RecordRef[] }
     | { skipped: true };
+  // What a step left empty by its relation path was to load, when its relation was pinned.
+  loadedCollectionName?: string;
 }
 
 // -- Guidance --

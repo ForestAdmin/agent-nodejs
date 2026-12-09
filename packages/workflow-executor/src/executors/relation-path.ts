@@ -29,7 +29,9 @@ function findToOneRelation(
   const field = schema.fields.find(f => f.isRelationship && f.fieldName === relationName);
   const isToMany = field?.relationType === 'HasMany' || field?.relationType === 'BelongsToMany';
 
-  if (!field?.relatedCollectionName || isToMany) {
+  // A polymorphic relation's target is read per record, so its relatedCollectionName, when the
+  // schema carries one, does not tell which collection a given record links to.
+  if (!field?.relatedCollectionName || isToMany || field.polymorphicTypeField) {
     throw new InvalidPreRecordedArgsError(
       `"${relationName}" is not a to-one relation of "${schema.collectionName}"`,
     );
@@ -60,10 +62,10 @@ async function canRead(
 
 export async function relationPathTargetSchema(
   schemaResolver: SchemaResolver,
-  root: RecordRef,
+  rootCollectionName: string,
   relationPath: readonly string[],
 ): Promise<CollectionSchema> {
-  let schema = await schemaResolver.resolve(root.collectionName);
+  let schema = await schemaResolver.resolve(rootCollectionName);
 
   for (const relationName of relationPath) {
     // eslint-disable-next-line no-await-in-loop

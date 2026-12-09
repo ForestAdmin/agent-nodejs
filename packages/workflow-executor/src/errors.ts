@@ -4,6 +4,8 @@ import type { RecordId } from './types/validated/collection';
 import type { AwaitingInputReason, ErrorKind } from './types/validated/step-outcome';
 import type { z } from 'zod';
 
+import { AgentCallError } from '@forestadmin/agent-client';
+
 export function causeMessage(error: unknown): string | undefined {
   const { cause } = (error ?? {}) as { cause?: unknown };
 
@@ -539,8 +541,7 @@ export class AgentPortError extends WorkflowExecutorError {
     );
     this.cause = cause;
 
-    const { status } = (cause ?? {}) as { status?: unknown };
-    if (typeof status === 'number') this.httpStatus = status;
+    if (cause instanceof AgentCallError) this.httpStatus = cause.httpStatus;
   }
 }
 
@@ -814,6 +815,8 @@ function emptyListMessage(sourceTitle: string | undefined, list: EmptySourceList
 }
 
 export class SourceRecordMissingError extends WorkflowExecutorError {
+  readonly emptyList?: EmptySourceList;
+
   constructor(
     sourceTitle?: string,
     options: {
@@ -831,6 +834,7 @@ export class SourceRecordMissingError extends WorkflowExecutorError {
     );
     this.errorKind = options.errorKind ?? this.errorKind;
     this.errorSourceStepIndex = options.errorSourceStepIndex;
+    this.emptyList = options.emptyList;
   }
 }
 
@@ -943,11 +947,32 @@ export class SourceRecordStepNotReachedError extends WorkflowCallSiteError {
 }
 
 export class RelationPathEmptyError extends WorkflowOperatorError {
-  constructor(stepTitle: string | undefined, recordName: string, pathLabel: string) {
+  constructor(
+    stepTitle: string | undefined,
+    recordName: string,
+    pathLabel: string,
+    readonly targetCollectionName?: string,
+  ) {
     const step = stepTitle ? `"${stepTitle}"` : 'this step';
     super(
       `No record at relation path ${pathLabel}`,
       `Couldn't run ${step}: no ${recordName} was found at ${pathLabel}.`,
+    );
+  }
+}
+
+export class RelationPathSourceEmptyError extends WorkflowOperatorError {
+  constructor(
+    stepTitle: string | undefined,
+    sourceTitle: string,
+    collectionDisplayName: string | undefined,
+    readonly targetCollectionName?: string,
+  ) {
+    const step = stepTitle ? `"${stepTitle}"` : 'this step';
+    const loaded = collectionDisplayName ?? 'record';
+    super(
+      `Source step "${sourceTitle}" of a relation path loaded no record`,
+      `Couldn't run ${step}: "${sourceTitle}" didn't load a ${loaded}.`,
     );
   }
 }

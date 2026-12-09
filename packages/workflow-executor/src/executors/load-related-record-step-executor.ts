@@ -25,6 +25,7 @@ import {
   RelatedRecordNotFoundError,
   RelationNotFoundError,
   RelationPathEmptyError,
+  RelationPathSourceEmptyError,
   StepStateError,
 } from '../errors';
 import RecordStepExecutor from './record-step-executor';
@@ -162,7 +163,12 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
 
       return await this.saveAndAwaitInput(target, sourceSchema, useAi);
     } catch (error) {
-      if (error instanceof RelationPathEmptyError) return this.persistEmptyRelationPath(error);
+      if (
+        error instanceof RelationPathEmptyError ||
+        error instanceof RelationPathSourceEmptyError
+      ) {
+        return this.persistEmptyRelationPath(error);
+      }
 
       // AI failure in any AI mode → degrade to Manual (see AiAssistUnavailableError).
       if (useAi && error instanceof AiAssistUnavailableError) {
@@ -841,22 +847,37 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
   }
 
   // No source record, so neither the record nor the relation is saved: a step pinned to this one
-  // then reads it as a step that loaded nothing.
+  // then reads it as a step that loaded nothing, told what it was to load when the relation is pinned.
   private async persistEmptyRelationPath(
-    error: RelationPathEmptyError,
+    error: RelationPathEmptyError | RelationPathSourceEmptyError,
   ): Promise<StepExecutionResult> {
     this.context.logger('Info', 'load-related-record: relation path leads to no record', {
       ...this.logCtx,
       reason: error.message,
     });
 
+    const loadedCollectionName = await this.pinnedRelationTarget(error.targetCollectionName);
+
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'load-related-record',
       stepIndex: this.context.stepIndex,
       executionResult: { skipped: true },
+      ...(loadedCollectionName && { loadedCollectionName }),
     });
 
     return this.buildOutcomeResult({ status: 'success' });
+  }
+
+  private async pinnedRelationTarget(
+    pathTargetCollectionName: string | undefined,
+  ): Promise<string | undefined> {
+    const relationName = this.context.stepDefinition.preRecordedArgs?.relationName;
+    if (!pathTargetCollectionName || relationName === undefined) return undefined;
+
+    const schema = await this.getCollectionSchema(pathTargetCollectionName);
+
+    return schema.fields.find(f => f.isRelationship && f.fieldName === relationName)
+      ?.relatedCollectionName;
   }
 
   // One record for a Single step, several for a Multiple one.

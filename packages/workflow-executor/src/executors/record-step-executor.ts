@@ -13,18 +13,32 @@ import {
   InvalidPreRecordedArgsError,
   NoRecordsError,
   RelationPathEmptyError,
+  RelationPathSourceEmptyError,
+  SourceRecordMissingError,
 } from '../errors';
 import BaseStepExecutor from './base-step-executor';
 import { isSameRecord } from './iteration-run-store';
 import {
   findPinnedLoadStep,
   isPinnedCall,
+  loadedCollectionNameOf,
   loadedRecordsOf,
   resolveStepRecordRef,
   resolveWorkflowStartRecordRef,
 } from './pinned-record';
-import followRelationPath from './relation-path';
+import followRelationPath, { relationPathTargetSchema } from './relation-path';
 import { StepType, WORKFLOW_START_STEP_ID } from '../types/validated/step-definition';
+
+type EmptySourceOfPath = {
+  status: 'source-empty';
+  sourceTitle: string;
+  sourceCollectionDisplayName?: string;
+  targetSchema?: CollectionSchema;
+};
+
+export type EmptyRelationPath =
+  | { status: 'empty'; hops: RelationPathHop[]; targetSchema: CollectionSchema }
+  | EmptySourceOfPath;
 
 export default abstract class RecordStepExecutor<
   TStep extends StepDefinition = StepDefinition,
@@ -81,14 +95,25 @@ export default abstract class RecordStepExecutor<
     relationPath?: readonly string[],
   ): Promise<RecordRef> {
     const source = await this.followSourceRecordPath(stepId, relationPath);
+    const { title } = this.context.stepDefinition;
 
     if (source.status === 'empty') {
       const missing = source.hops[source.hops.length - 1];
 
       throw new RelationPathEmptyError(
-        this.context.stepDefinition.title,
+        title,
         missing.relationDisplayName,
         this.relationPathLabel(stepId, source.hops),
+        source.targetSchema.collectionName,
+      );
+    }
+
+    if (source.status === 'source-empty') {
+      throw new RelationPathSourceEmptyError(
+        title,
+        source.sourceTitle,
+        source.sourceCollectionDisplayName,
+        source.targetSchema?.collectionName,
       );
     }
 
@@ -96,15 +121,22 @@ export default abstract class RecordStepExecutor<
   }
 
   // For the steps that read, which carry on empty where a write fails: what a path from the pin
-  // leads to, or the pinned record a path that leads to no record starts from.
+  // leads to, or, when it leads to no record, the collection it was to reach. A pinned Load step
+  // that loaded nothing is such a path only when the step has one: without, it keeps its error.
   protected async followSourceRecordPath(
     stepId: string,
     relationPath?: readonly string[],
-  ): Promise<
-    | { status: 'found'; record: RecordRef }
-    | { status: 'empty'; root: RecordRef; hops: RelationPathHop[] }
-  > {
-    const root = await this.resolvePinnedRecordRef(stepId);
+  ): Promise<{ status: 'found'; record: RecordRef } | EmptyRelationPath> {
+    let root: RecordRef;
+
+    try {
+      root = await this.resolvePinnedRecordRef(stepId);
+    } catch (error) {
+      if (!relationPath || !RecordStepExecutor.isEmptyLoadSource(error)) throw error;
+
+      return this.emptySourceOfPath(error, relationPath);
+    }
+
     if (!relationPath) return { status: 'found', record: root };
 
     const resolution = await followRelationPath(this.context, root, relationPath);
@@ -116,9 +148,58 @@ export default abstract class RecordStepExecutor<
       );
     }
 
-    if (resolution.status === 'empty') return { status: 'empty', root, hops: resolution.hops };
+    if (resolution.status === 'empty') {
+      const targetSchema = await relationPathTargetSchema(
+        this.context.schemaResolver,
+        root.collectionName,
+        relationPath,
+      );
+
+      return { status: 'empty', hops: resolution.hops, targetSchema };
+    }
 
     return { status: 'found', record: resolution.record };
+  }
+
+  private static isEmptyLoadSource(error: unknown): error is SourceRecordMissingError {
+    return (
+      error instanceof SourceRecordMissingError &&
+      !error.emptyList &&
+      error.errorSourceStepIndex !== undefined &&
+      (error.errorKind === 'empty-source' || error.errorKind === 'operator')
+    );
+  }
+
+  private async emptySourceOfPath(
+    error: SourceRecordMissingError,
+    relationPath: readonly string[],
+  ): Promise<EmptySourceOfPath> {
+    const sourceStep = this.context.previousSteps.find(
+      step => step.stepOutcome.stepIndex === error.errorSourceStepIndex,
+    );
+    if (!sourceStep) throw error;
+
+    const stepExecutions = await this.context.runStore.getStepExecutions(this.context.runId);
+    const loadedCollectionName = await loadedCollectionNameOf(
+      this.context.schemaResolver,
+      this.resolveStepExecution(sourceStep, stepExecutions),
+    );
+    const sourceTitle = sourceStep.stepDefinition.title ?? sourceStep.stepOutcome.stepId;
+
+    if (!loadedCollectionName) return { status: 'source-empty', sourceTitle };
+
+    const sourceSchema = await this.getCollectionSchema(loadedCollectionName);
+
+    return {
+      status: 'source-empty',
+      sourceTitle,
+      sourceCollectionDisplayName: sourceSchema.collectionDisplayName,
+      targetSchema: await relationPathTargetSchema(
+        this.context.schemaResolver,
+        loadedCollectionName,
+        relationPath,
+      ),
+    };
   }
 
   private relationPathLabel(stepId: string, hops: RelationPathHop[]): string {

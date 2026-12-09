@@ -1286,6 +1286,16 @@ describe('AgentClientAgentPort', () => {
       expect(error.httpStatus).toBe(403);
     });
 
+    it('carries a token refusal as a 401 that is not worth retrying', async () => {
+      mockCollection.getOne.mockRejectedValueOnce(new AgentHttpError(401, {}, ''));
+
+      const error = await port.getRelatedRecordId(query, user).catch(caught => caught);
+
+      expect(error).toBeInstanceOf(AgentPortError);
+      expect(error.httpStatus).toBe(401);
+      expect(error.userMessage).toBe('An error occurred while accessing your data.');
+    });
+
     it('logs the read as a related-data listing on the parent record', async () => {
       mockCollection.getOne.mockResolvedValueOnce({
         data: { relationships: { customer: { data: { id: '12' } } } },

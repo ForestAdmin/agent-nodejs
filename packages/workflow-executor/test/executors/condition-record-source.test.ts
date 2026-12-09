@@ -9,8 +9,11 @@ import type { ConditionStepDefinition } from '../../src/types/validated/step-def
 import type { ConditionStepOutcome } from '../../src/types/validated/step-outcome';
 import type { z } from 'zod';
 
+import { AgentHttpError } from '@forestadmin/agent-client';
+
 import activityLogContext from './activity-log-context';
-import { AgentPortError, RecordNotFoundError } from '../../src/errors';
+import { agentPortError } from '../../src/adapters/agent-errors';
+import { RecordNotFoundError } from '../../src/errors';
 import AgentWithLog from '../../src/executors/agent-with-log';
 import ConditionStepExecutor from '../../src/executors/condition-step-executor';
 import SchemaCache from '../../src/schema-cache';
@@ -54,6 +57,13 @@ const SCHEMAS: Record<string, CollectionSchema> = {
         relationType: 'HasOne',
         relatedCollectionName: 'addresses',
       },
+      {
+        fieldName: 'orders',
+        displayName: 'Orders',
+        isRelationship: true,
+        relationType: 'HasMany',
+        relatedCollectionName: 'addresses',
+      },
     ],
     actions: [],
   },
@@ -69,6 +79,9 @@ const SCHEMAS: Record<string, CollectionSchema> = {
     actions: [],
   },
 };
+
+const agentRefusal = (operation: string, status: number) =>
+  agentPortError(operation, new AgentHttpError(status, {}, ''));
 
 const ROOT: RecordRef = { collectionName: 'claims', recordId: [3], stepIndex: 0 };
 
@@ -255,6 +268,23 @@ describe('a decision on a record reached through to-one relations', () => {
       );
     });
 
+    it('fails the decision as a configuration error on a path through a to-many relation', async () => {
+      const agentPort = makeAgentPort();
+      const context = makeContext(
+        makeStep([option('In Lyon', recordCondition({ relationPath: ['customer', 'orders'] }))]),
+        { agentPort },
+      );
+
+      const outcome = await run(context);
+
+      expect(outcome).toMatchObject({
+        status: 'error',
+        error: 'The pre-configured step parameters are invalid',
+        errorKind: 'configuration',
+      });
+      expect(agentPort.getRecord).not.toHaveBeenCalled();
+    });
+
     it('reads the starting record itself when the condition has no relation path', async () => {
       const agentPort = makeAgentPort();
       const context = makeContext(
@@ -429,7 +459,7 @@ describe('a decision on a record reached through to-one relations', () => {
       const context = makeContext(makeStep([option('In Lyon', recordCondition())]), {
         agentPort: makeAgentPort({
           'claims/3/customer': ['12'],
-          'customers/12/address': new AgentPortError('getRelatedRecordId', { status: 403 }),
+          'customers/12/address': agentRefusal('getRelatedRecordId', 403),
         }),
       });
 
@@ -517,31 +547,58 @@ describe('a decision on a record reached through to-one relations', () => {
         expect(outcome.selectedOption).toBe(expected);
       });
 
-      it('leaves a record the path leads nowhere from unchecked', async () => {
-        const runStore = severalLoaded();
-        const context = makeContext(
-          makeStep([option('All in Lyon', fromLoad({ quantifier: 'every' }))]),
-          {
-            agentPort: makeAgentPort(
-              { 'customers/12/address': ['78'], 'customers/13/address': null },
-              values,
-            ),
-            previousSteps: [loadStep()],
-            runStore,
+      describe('when the path of one record leads to no record', () => {
+        it.each([
+          ['Lyon', 'any', 'In Lyon', { matched: 1, evaluated: 2 }],
+          ['Lyon', 'every', 'Other', { matched: 1, evaluated: 2 }],
+          ['Lyon', 'none', 'Other', { matched: 1, evaluated: 2 }],
+          ['Paris', 'any', 'Other', { matched: 0, evaluated: 2 }],
+          ['Paris', 'every', 'Other', { matched: 0, evaluated: 2 }],
+          ['Paris', 'none', 'Other', { matched: 0, evaluated: 2 }],
+        ])(
+          'counts that record as failing the condition (other record in %s, "%s")',
+          async (city, quantifier, expected, records) => {
+            const runStore = severalLoaded();
+            const context = makeContext(makeStep([option('In Lyon', fromLoad({ quantifier }))]), {
+              agentPort: makeAgentPort(
+                { 'customers/12/address': ['78'], 'customers/13/address': null },
+                { 'addresses/78': { city } },
+              ),
+              previousSteps: [loadStep()],
+              runStore,
+            });
+
+            const outcome = await run(context);
+
+            expect(outcome).toMatchObject({ status: 'success', selectedOption: expected });
+            expect(savedEvaluations(runStore)).toEqual([
+              expect.objectContaining({
+                conditions: [{ index: 0, met: expected === 'In Lyon', records }],
+              }),
+            ]);
           },
         );
 
-        const outcome = await run(context);
+        it.each(['any', 'every', 'none'])(
+          'routes to the fallback when no record leads anywhere ("%s")',
+          async quantifier => {
+            const context = makeContext(makeStep([option('In Lyon', fromLoad({ quantifier }))]), {
+              agentPort: makeAgentPort(
+                { 'customers/12/address': null, 'customers/13/address': null },
+                {},
+              ),
+              previousSteps: [loadStep()],
+              runStore: severalLoaded(),
+            });
 
-        expect(outcome.status).toBe('awaiting-input');
-        const [, saved] = runStore.saveStepExecution.mock.calls[0];
-        expect(
-          ((saved as { executionParams: unknown }).executionParams as { unchecked: string[] })
-            .unchecked,
-        ).toEqual(['13']);
+            const outcome = await run(context);
+
+            expect(outcome).toMatchObject({ status: 'success', selectedOption: 'Other' });
+          },
+        );
       });
 
-      it('leaves a loaded record that is gone unchecked instead of failing the decision', async () => {
+      it('counts a loaded record that is gone as failing the condition', async () => {
         const runStore = severalLoaded();
         const context = makeContext(
           makeStep([option('All in Lyon', fromLoad({ quantifier: 'every' }))]),
@@ -560,6 +617,27 @@ describe('a decision on a record reached through to-one relations', () => {
 
         const outcome = await run(context);
 
+        expect(outcome).toMatchObject({ status: 'success', selectedOption: 'Other' });
+        expect(savedEvaluations(runStore)).toEqual([
+          expect.objectContaining({
+            conditions: [{ index: 0, met: false, records: { matched: 1, evaluated: 2 } }],
+          }),
+        ]);
+      });
+
+      it('still leaves a record whose field was not read unchecked', async () => {
+        const runStore = severalLoaded();
+        const context = makeContext(
+          makeStep([option('All in Lyon', fromLoad({ quantifier: 'every' }))]),
+          {
+            agentPort: makeAgentPort(links, { 'addresses/78': { city: 'Lyon' } }),
+            previousSteps: [loadStep()],
+            runStore,
+          },
+        );
+
+        const outcome = await run(context);
+
         expect(outcome.status).toBe('awaiting-input');
         const [, saved] = runStore.saveStepExecution.mock.calls[0];
         expect(
@@ -568,7 +646,7 @@ describe('a decision on a record reached through to-one relations', () => {
         ).toEqual(['13']);
       });
 
-      it('names each record of a Load Related Record running once per record by the record it ran for', async () => {
+      it('counts a record of a Load Related Record running once per record that loaded nothing as failing the condition', async () => {
         const runStore = makeRunStore([
           {
             type: 'load-related-record',
@@ -594,12 +672,12 @@ describe('a decision on a record reached through to-one relations', () => {
 
         const outcome = await run(context);
 
-        expect(outcome.status).toBe('awaiting-input');
-        const [, saved] = runStore.saveStepExecution.mock.calls[0];
-        expect(
-          ((saved as { executionParams: unknown }).executionParams as { unchecked: string[] })
-            .unchecked,
-        ).toEqual(['2']);
+        expect(outcome).toMatchObject({ status: 'success', selectedOption: 'Other' });
+        expect(savedEvaluations(runStore)).toEqual([
+          expect.objectContaining({
+            conditions: [{ index: 0, met: false, records: { matched: 1, evaluated: 2 } }],
+          }),
+        ]);
       });
 
       it('refuses a condition without a quantifier', async () => {

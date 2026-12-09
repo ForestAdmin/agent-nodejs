@@ -1,3 +1,4 @@
+import type SchemaResolver from '../schema-resolver';
 import type { ExecutionContext } from '../types/execution-context';
 import type { StepExecutionData } from '../types/step-execution-data';
 import type { RecordRef } from '../types/validated/collection';
@@ -46,6 +47,30 @@ export function findPinnedLoadStep(
 // A call carrying a pin, "workflow start" included. A call pinning nothing has no record of its own.
 export function isPinnedCall(callScope: CallScope | undefined): boolean {
   return Boolean(callScope?.selectedRecordStepId || callScope?.isPinned);
+}
+
+// What a Load Related Record step that loaded nothing was to load: the collection its relation
+// leads to, undefined when it cannot be told (a polymorphic relation, or one never chosen).
+export async function loadedCollectionNameOf(
+  schemaResolver: SchemaResolver,
+  execution: StepExecutionData | undefined,
+): Promise<string | undefined> {
+  if (execution?.type !== 'load-related-record' || isPerRecordExecution(execution)) {
+    return undefined;
+  }
+
+  if (execution.loadedCollectionName) return execution.loadedCollectionName;
+
+  // A step the operator declined kept its relation in what it offered, not in executionParams.
+  const relationName =
+    execution.executionParams?.name ?? execution.pendingData?.suggestedField.name;
+  const { selectedRecordRef } = execution;
+  if (!selectedRecordRef || !relationName) return undefined;
+
+  const schema = await schemaResolver.resolve(selectedRecordRef.collectionName);
+
+  return schema.fields.find(f => f.isRelationship && f.fieldName === relationName)
+    ?.relatedCollectionName;
 }
 
 // Every record a load-related-record execution loaded: one, several, or one per record it ran for.
