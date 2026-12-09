@@ -73,9 +73,11 @@ interface EvaluationScope {
   readRecordSource: RecordSourceReader;
 }
 
+type RecordValue = { recordId: string; found: boolean; value?: unknown; recordMissing?: true };
+
 type ResolvedConditionValue =
   | { found: true; value: unknown }
-  | { found: 'per-record'; values: Array<{ recordId: string; found: boolean; value?: unknown }> }
+  | { found: 'per-record'; values: RecordValue[] }
   | { found: false; reason: ConditionNotLoadedReason };
 
 const GATEWAY_SYSTEM_PROMPT = `You are an AI agent selecting the correct option for a workflow gateway decision.
@@ -417,17 +419,26 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     return { met: condition.quantifier === 'none' && met !== null ? !met : met, records };
   }
 
-  // A record whose value decides nothing (not read, or read empty for a comparison) is unchecked.
+  // A record whose value decides nothing (not read, or read empty for a comparison) is unchecked;
+  // a record its path leads nowhere from fails the condition, whatever the quantifier.
   private evaluateOverRecords(
     condition: DeterministicCondition,
-    values: Array<{ recordId: string; found: boolean; value?: unknown }>,
+    values: RecordValue[],
     clock: Clock,
   ): EvaluatedCondition {
     const unchecked: string[] = [];
     let matched = 0;
     let evaluated = 0;
+    let missing = 0;
 
-    values.forEach(({ recordId, found, value }) => {
+    values.forEach(({ recordId, found, value, recordMissing }) => {
+      if (recordMissing) {
+        missing += 1;
+        evaluated += 1;
+
+        return;
+      }
+
       const met = found
         ? evaluateOperator(condition.operator, value, condition.value, clock)
         : null;
@@ -447,7 +458,7 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     const settled = {
       any: matched > 0 ? true : undefined,
       every: matched < evaluated ? false : undefined,
-      none: matched > 0 ? false : undefined,
+      none: matched > 0 || missing > 0 ? false : undefined,
     }[quantifier];
 
     if (settled !== undefined) return { met: settled, records };
@@ -549,13 +560,18 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
   ): ResolvedConditionValue {
     const valueOf = (values: Record<string, unknown> | null) =>
       values && fieldName in values ? { found: true, value: values[fieldName] } : { found: false };
+    const recordValueOf = (values: Record<string, unknown> | null) =>
+      values === null ? { found: false, recordMissing: true as const } : valueOf(values);
 
     if (read.kind === 'not-reached') return { found: false, reason: 'source-step-not-reached' };
 
     if (read.kind === 'per-record') {
       return {
         found: 'per-record',
-        values: read.records.map(({ recordId, values }) => ({ recordId, ...valueOf(values) })),
+        values: read.records.map(({ recordId, values }) => ({
+          recordId,
+          ...recordValueOf(values),
+        })),
       };
     }
 
