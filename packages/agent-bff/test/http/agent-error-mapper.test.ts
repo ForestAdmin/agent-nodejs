@@ -1,6 +1,8 @@
 import {
+  ActionOutcomeUnknownError,
   AgentHttpError,
   AgentTimeoutError,
+  AgentUnreachableError,
   InProcessStreamingUnsupportedError,
 } from '@forestadmin/agent-client';
 
@@ -285,5 +287,245 @@ describe('mapAgentError', () => {
     const result = mapAgentError(error, { logger });
 
     expect(result).toMatchObject({ type: 'invalid_request', status: 418 });
+  });
+
+  describe('pins the answer and the logs of every agent failure', () => {
+    const OUTCOME_UNKNOWN =
+      'The action was sent but the agent gave no answer, so it may have run. Check whether it ' +
+      'did before running it again.';
+
+    const rows: [string, () => unknown, number, string, string, unknown[]][] = [
+      [
+        'the in-process transport refusing a stream',
+        () => new InProcessStreamingUnsupportedError(),
+        501,
+        'streaming_unsupported',
+        'Streaming is not supported over the in-process transport',
+        [],
+      ],
+      [
+        'an action outcome unknown after a 502',
+        () => new ActionOutcomeUnknownError(new AgentHttpError(502, undefined, 'Bad Gateway')),
+        502,
+        'network_error',
+        'The agent could not be reached',
+        [['Warn', 'Agent transport failure mapped to network_error', { cause: OUTCOME_UNKNOWN }]],
+      ],
+      [
+        'an action outcome unknown after a timeout',
+        () =>
+          new ActionOutcomeUnknownError(
+            new AgentTimeoutError('Timeout of 30000ms exceeded', 30_000),
+          ),
+        504,
+        'agent_timeout',
+        'The agent did not respond in time',
+        [['Warn', 'Agent timeout mapped to agent_timeout', { cause: OUTCOME_UNKNOWN }]],
+      ],
+      [
+        'a timeout',
+        () => new AgentTimeoutError('Timeout of 10000ms exceeded', 10_000),
+        504,
+        'agent_timeout',
+        'The agent did not respond in time',
+        [
+          [
+            'Warn',
+            'Agent timeout mapped to agent_timeout',
+            { cause: 'Timeout of 10000ms exceeded' },
+          ],
+        ],
+      ],
+      [
+        'a refused connection',
+        () =>
+          new AgentUnreachableError(
+            Object.assign(new Error('ECONNREFUSED 10.0.0.4:3310'), { code: 'ECONNREFUSED' }),
+          ),
+        502,
+        'network_error',
+        'The agent could not be reached',
+        [
+          [
+            'Warn',
+            'Agent transport failure mapped to network_error',
+            { cause: 'ECONNREFUSED 10.0.0.4:3310' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP status below the valid range',
+        () => new AgentHttpError(0, undefined, 'socket hang up'),
+        502,
+        'network_error',
+        'The agent could not be reached',
+        [
+          [
+            'Warn',
+            'Agent transport failure mapped to network_error',
+            { cause: 'Agent responded with HTTP 0' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP status above the valid range',
+        () => new AgentHttpError(600, undefined, 'weird'),
+        502,
+        'network_error',
+        'The agent could not be reached',
+        [
+          [
+            'Warn',
+            'Agent transport failure mapped to network_error',
+            { cause: 'Agent responded with HTTP 600' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP 502',
+        () => new AgentHttpError(502, undefined, 'Bad Gateway'),
+        503,
+        'agent_unavailable',
+        'The agent is unavailable',
+        [
+          [
+            'Warn',
+            'Agent 5xx mapped to agent_unavailable; client message is generic',
+            { httpStatus: 502, cause: 'Bad Gateway' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP 504',
+        () => new AgentHttpError(504, undefined, 'Gateway Timeout'),
+        503,
+        'agent_unavailable',
+        'The agent is unavailable',
+        [
+          [
+            'Warn',
+            'Agent 5xx mapped to agent_unavailable; client message is generic',
+            { httpStatus: 504, cause: 'Gateway Timeout' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP 500 with a JSON:API body',
+        () => new AgentHttpError(500, jsonApiBody({ detail: 'hook crashed' })),
+        503,
+        'agent_unavailable',
+        'The agent is unavailable',
+        [
+          [
+            'Warn',
+            'Agent 5xx mapped to agent_unavailable; client message is generic',
+            { httpStatus: 500, cause: 'hook crashed' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP 400 whose body carries a 500',
+        () => new AgentHttpError(400, jsonApiBody({ detail: 'boom', status: 500 })),
+        503,
+        'agent_unavailable',
+        'The agent is unavailable',
+        [
+          [
+            'Warn',
+            'Agent 5xx mapped to agent_unavailable; client message is generic',
+            { httpStatus: 500, cause: 'boom' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP 403 with a JSON:API body',
+        () =>
+          new AgentHttpError(
+            403,
+            jsonApiBody({ name: 'ForbiddenError', detail: 'Forbidden here', status: 403 }),
+          ),
+        403,
+        'forbidden',
+        'Forbidden here',
+        [],
+      ],
+      [
+        'an HTTP 404 with a flat body',
+        () => new AgentHttpError(404, { message: 'missing' }),
+        404,
+        'not_found',
+        'missing',
+        [],
+      ],
+      [
+        'an HTTP 429 with a text body',
+        () => new AgentHttpError(429, 'Too Many Requests', 'Too Many Requests'),
+        429,
+        'too_many_requests',
+        'Unexpected error',
+        [
+          [
+            'Warn',
+            'Agent 4xx carried no structured error; client message is generic',
+            { httpStatus: 429, cause: 'Too Many Requests' },
+          ],
+        ],
+      ],
+      [
+        'an HTTP 422 with a flat body',
+        () => new AgentHttpError(422, { error: 'bad value' }),
+        422,
+        'unprocessable_entity',
+        'bad value',
+        [],
+      ],
+      [
+        'a plain error',
+        () => new Error('agent down'),
+        502,
+        'network_error',
+        'The agent could not be reached',
+        [['Warn', 'Agent transport failure mapped to network_error', { cause: 'agent down' }]],
+      ],
+      [
+        'a connection reset',
+        () =>
+          new AgentUnreachableError(
+            Object.assign(new Error('ECONNRESET 10.0.0.4:3310'), { code: 'ECONNRESET' }),
+          ),
+        502,
+        'network_error',
+        'The agent could not be reached',
+        [
+          [
+            'Warn',
+            'Agent transport failure mapped to network_error',
+            { cause: 'ECONNRESET 10.0.0.4:3310' },
+          ],
+        ],
+      ],
+      [
+        'a non-Error throw',
+        () => 'boom',
+        502,
+        'network_error',
+        'The agent could not be reached',
+        [['Warn', 'Agent transport failure mapped to network_error', { cause: 'boom' }]],
+      ],
+    ];
+
+    it.each(
+      rows.map(([label, errorOf, status, type, message, logs]) => ({
+        label,
+        errorOf,
+        status,
+        type,
+        message,
+        logs,
+      })),
+    )('maps $label to $status $type', ({ errorOf, status, type, message, logs }) => {
+      expect(mapAgentError(errorOf(), { logger })).toMatchObject({ status, type, message });
+      expect(logger.mock.calls).toEqual(logs);
+    });
   });
 });

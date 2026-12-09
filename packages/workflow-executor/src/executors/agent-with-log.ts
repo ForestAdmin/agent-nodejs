@@ -13,26 +13,22 @@ import type {
   ResolvePolymorphicTypeQuery,
   UpdateRecordQuery,
 } from '../ports/agent-port';
-import type SchemaResolver from '../schema-resolver';
 import type { StepUser } from '../types/execution-context';
 import type { RecordData } from '../types/validated/collection';
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
-type WriteOptions = { onLogged: () => Promise<void> };
+type WriteOptions = { beforeCall: () => Promise<void> };
 
 export interface AgentWithLogDeps {
   agentPort: AgentPort;
-  schemaResolver: SchemaResolver;
   user: StepUser;
   activityLogger: ActivityLogger;
 }
 
-// Idempotency stays in the executors: write methods forward an `onLogged` thunk (the executor's
+// Idempotency stays in the executors: write methods forward a `beforeCall` thunk (the executor's
 // write-ahead marker), which runs after the pending entry.
 export default class AgentWithLog {
   private readonly agentPort: AgentPort;
-
-  private readonly schemaResolver: SchemaResolver;
 
   private readonly user: StepUser;
 
@@ -40,7 +36,6 @@ export default class AgentWithLog {
 
   constructor(deps: AgentWithLogDeps) {
     this.agentPort = deps.agentPort;
-    this.schemaResolver = deps.schemaResolver;
     this.user = deps.user;
     this.activityLogger = deps.activityLogger;
   }
@@ -49,44 +44,33 @@ export default class AgentWithLog {
     return this.agentPort.getRecord(query, this.user, { activityLogger: this.activityLogger });
   }
 
-  async getRelatedData(query: GetRelatedDataQuery): Promise<RecordData[]> {
-    const relationDisplayName = await this.relationDisplayName(query.collection, query.relation);
-
-    return this.agentPort.getRelatedData(query, this.user, {
-      activityLogger: this.activityLogger,
-      relationDisplayName,
-    });
+  getRelatedData(query: GetRelatedDataQuery): Promise<RecordData[]> {
+    return this.agentPort.getRelatedData(query, this.user, { activityLogger: this.activityLogger });
   }
 
-  async getSingleRelatedData(query: GetSingleRelatedDataQuery): Promise<RecordData | null> {
-    const relationDisplayName = await this.relationDisplayName(query.collection, query.relation);
-
+  getSingleRelatedData(query: GetSingleRelatedDataQuery): Promise<RecordData | null> {
     return this.agentPort.getSingleRelatedData(query, this.user, {
       activityLogger: this.activityLogger,
-      relationDisplayName,
     });
   }
 
-  async getRelatedRecordId(query: GetRelatedRecordIdQuery): Promise<Id[] | null> {
-    const relationDisplayName = await this.relationDisplayName(query.collection, query.relation);
-
+  getRelatedRecordId(query: GetRelatedRecordIdQuery): Promise<Id[] | null> {
     return this.agentPort.getRelatedRecordId(query, this.user, {
       activityLogger: this.activityLogger,
-      relationDisplayName,
     });
   }
 
   updateRecord(query: UpdateRecordQuery, opts: WriteOptions): Promise<RecordData> {
     return this.agentPort.updateRecord(query, this.user, {
       activityLogger: this.activityLogger,
-      onLogged: opts.onLogged,
+      beforeCall: opts.beforeCall,
     });
   }
 
   executeAction(query: ExecuteActionQuery, opts: WriteOptions): Promise<ExecuteActionResult> {
     return this.agentPort.executeAction(query, this.user, {
       activityLogger: this.activityLogger,
-      onLogged: opts.onLogged,
+      beforeCall: opts.beforeCall,
     });
   }
 
@@ -108,17 +92,5 @@ export default class AgentWithLog {
     query: ResolvePolymorphicTypeQuery,
   ): Promise<{ type: string; id: string } | null> {
     return this.agentPort.resolvePolymorphicType(query, this.user);
-  }
-
-  // ISO with the browser engine, whose log names a relation by its displayName. The query carries
-  // the technical relation name; resolve its displayName from the source schema, falling back to the
-  // technical name when the field is absent (resilient to orchestrator schema drift).
-  private async relationDisplayName(collection: string, relation: string): Promise<string> {
-    const schema = await this.schemaResolver.resolve(collection);
-
-    return (
-      schema.fields.filter(f => f.isRelationship).find(f => f.fieldName === relation)
-        ?.displayName ?? relation
-    );
   }
 }

@@ -217,7 +217,7 @@ function makeContext<TStep extends StepDefinition>(
     timezone: 'UTC',
     logger: jest.fn(),
     activityLogger,
-    agent: new AgentWithLog({ agentPort, schemaResolver, user, activityLogger }),
+    agent: new AgentWithLog({ agentPort, user, activityLogger }),
   };
 }
 
@@ -278,7 +278,7 @@ describe('a record step whose source is reached through to-one relations', () =>
       );
     });
 
-    it('logs each hop as a related-data listing named after its relation', async () => {
+    it('reads each hop under the step activity logger', async () => {
       const agentPort = makeAgentPort();
       const context = makeContext(
         readStep({ selectedRecordStepId: WORKFLOW_START_STEP_ID, relationPath: ['customer'] }),
@@ -290,7 +290,7 @@ describe('a record step whose source is reached through to-one relations', () =>
       expect(agentPort.getRelatedRecordId).toHaveBeenCalledWith(
         expect.objectContaining({ relation: 'customer' }),
         expect.objectContaining({ id: 1 }),
-        expect.objectContaining({ relationDisplayName: 'Customer' }),
+        { activityLogger: context.activityLogger },
       );
     });
   });

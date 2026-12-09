@@ -141,7 +141,35 @@ function mapFlatBody(error: AgentHttpError, logger: Logger): BffHttpError {
   return new BffHttpError(status, fallbackTypeByStatus(status), message ?? DEFAULT_ERROR_MESSAGE);
 }
 
-function mapErrorWithoutHttpResponse(error: unknown, logger: Logger): BffHttpError {
+function mapHttpAnswer(error: AgentHttpError, logger: Logger): BffHttpError {
+  if (error.status >= 500) {
+    return logCauseAndReturnAgentUnavailable(
+      logger,
+      error.status,
+      error.agentError?.detail ?? error.responseText ?? DEFAULT_ERROR_MESSAGE,
+    );
+  }
+
+  const { agentError } = error;
+  if (agentError) return mapJsonApiError(agentError, error.status, logger);
+
+  return mapFlatBody(error, logger);
+}
+
+export function mapAgentError(error: unknown, { logger }: { logger: Logger }): BffHttpError {
+  // A BFF-origin error that reached here (e.g. thrown inside a caller's agent-call try/catch) keeps
+  // its own type — it must not be recategorized as a transport/agent error.
+  if (error instanceof BffHttpError) return error;
+
+  if (error instanceof InProcessStreamingUnsupportedError) {
+    return streamingUnsupported(error.message);
+  }
+
+  // A status outside 100-599 is no HTTP answer, and Koa refuses to send it back.
+  if (error instanceof AgentHttpError && error.httpStatus !== undefined) {
+    return mapHttpAnswer(error, logger);
+  }
+
   if (error instanceof AgentCallError && error.kind === 'timeout') {
     logger('Warn', 'Agent timeout mapped to agent_timeout', { cause: error.message });
 
@@ -159,29 +187,4 @@ function mapErrorWithoutHttpResponse(error: unknown, logger: Logger): BffHttpErr
   });
 
   return new BffHttpError(502, TYPE_NETWORK_ERROR, DEFAULT_NETWORK_MESSAGE);
-}
-
-export function mapAgentError(error: unknown, { logger }: { logger: Logger }): BffHttpError {
-  // A BFF-origin error that reached here (e.g. thrown inside a caller's agent-call try/catch) keeps
-  // its own type — it must not be recategorized as a transport/agent error.
-  if (error instanceof BffHttpError) return error;
-
-  if (error instanceof InProcessStreamingUnsupportedError) {
-    return streamingUnsupported(error.message);
-  }
-
-  if (!(error instanceof AgentHttpError)) return mapErrorWithoutHttpResponse(error, logger);
-
-  if (error.status >= 500) {
-    return logCauseAndReturnAgentUnavailable(
-      logger,
-      error.status,
-      error.agentError?.detail ?? error.responseText ?? DEFAULT_ERROR_MESSAGE,
-    );
-  }
-
-  const { agentError } = error;
-  if (agentError) return mapJsonApiError(agentError, error.status, logger);
-
-  return mapFlatBody(error, logger);
 }

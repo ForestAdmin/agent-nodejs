@@ -210,7 +210,7 @@ function makeContext(
     timezone: 'UTC',
     logger: jest.fn(),
     activityLogger,
-    agent: new AgentWithLog({ agentPort, schemaResolver, user, activityLogger }),
+    agent: new AgentWithLog({ agentPort, user, activityLogger }),
   };
 }
 

@@ -132,7 +132,7 @@ function makeAgentPort(overrides: Partial<AgentPort> = {}): jest.Mocked<AgentPor
         _user: unknown,
         audit?: AgentAudit,
       ) => {
-        await audit?.onLogged?.();
+        await audit?.beforeCall?.();
 
         return { collectionName: collection, recordId: id, values };
       },
@@ -889,7 +889,7 @@ describe('a step running once per record', () => {
         const agentPort = makeAgentPort();
 
         const runUpdate = async (query: { id: (string | number)[] }, audit?: AgentAudit) => {
-          await audit?.onLogged?.();
+          await audit?.beforeCall?.();
           updated.push(query.id);
 
           return { collectionName: 'ubos', recordId: query.id, values: {} };
@@ -928,7 +928,7 @@ describe('a step running once per record', () => {
       try {
         const agentPort = makeAgentPort();
         agentPort.updateRecord.mockImplementationOnce(async (_query, _user, audit) => {
-          await audit?.onLogged?.();
+          await audit?.beforeCall?.();
 
           return new Promise(() => {});
         });

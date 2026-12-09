@@ -39,19 +39,11 @@ const AGENT_NO_ANSWER_MESSAGE = 'The agent gave no answer.';
 const MAY_HAVE_RUN_ADVICE =
   'The request was sent, so it may have run. Check whether it did before running it again.';
 
-function mayHaveRunMessageOf(error: AgentCallError): string {
-  const unanswered = error.kind === 'timeout' ? AGENT_TIMEOUT_MESSAGE : AGENT_NO_ANSWER_MESSAGE;
-
-  return `${unanswered} ${MAY_HAVE_RUN_ADVICE}`;
-}
-
 // A failure without an HTTP answer names the host and port it tried; the model gets the kind only.
-function unansweredMessageOf(error: unknown): string | undefined {
-  if (!(error instanceof AgentCallError) || error instanceof ActionOutcomeUnknownError) {
+function unansweredMessageOf(error: AgentCallError): string | undefined {
+  if (error instanceof ActionOutcomeUnknownError || error.httpStatus !== undefined) {
     return undefined;
   }
-
-  if (error.httpStatus !== undefined) return undefined;
 
   switch (error.kind) {
     case 'timeout':
@@ -63,17 +55,39 @@ function unansweredMessageOf(error: unknown): string | undefined {
   }
 }
 
-function messageOf(error: unknown, isWrite: boolean): string {
+function agentCallMessageOf(error: AgentCallError, isWrite: boolean): string | undefined {
   if (error instanceof ActionOutcomeUnknownError) return error.message;
 
-  if (isWrite && error instanceof AgentCallError && error.mayHaveRun) {
-    return mayHaveRunMessageOf(error);
+  if (isWrite && error.mayHaveRun) {
+    const unanswered = error.kind === 'timeout' ? AGENT_TIMEOUT_MESSAGE : AGENT_NO_ANSWER_MESSAGE;
+
+    return `${unanswered} ${MAY_HAVE_RUN_ADVICE}`;
   }
 
+  return unansweredMessageOf(error);
+}
+
+function messageOf(error: unknown, isWrite: boolean): string {
   return (
-    unansweredMessageOf(error) ??
-    (parseAgentError(error) || (error instanceof Error ? error.message : String(error)))
+    (error instanceof AgentCallError && agentCallMessageOf(error, isWrite)) ||
+    parseAgentError(error) ||
+    (error instanceof Error ? error.message : String(error))
   );
+}
+
+function logAgentCallFailure(error: AgentCallError, logger: Logger): void {
+  if (error instanceof ActionOutcomeUnknownError) {
+    logger('Warn', `Action execute got no answer: ${error.cause.message}`);
+
+    return;
+  }
+
+  if (unansweredMessageOf(error)) {
+    logger('Warn', `Agent call failed without an answer: ${error.message}`);
+  } else if (error instanceof AgentHttpError && error.status >= 500) {
+    const detail = (error.detail ?? error.responseText)?.slice(0, LOGGED_DETAIL_MAX);
+    logger('Warn', `Agent answered HTTP ${error.status}: ${detail || 'no detail'}`);
+  }
 }
 
 export type ErrorEnhancer = (parsedMessage: string, originalError: unknown) => Promise<string>;
@@ -98,23 +112,7 @@ export default async function toToolError(
   }: { logger: Logger; errorEnhancer?: ErrorEnhancer; isWrite?: boolean },
 ): Promise<unknown> {
   if (error instanceof ActivityLogBlockedError) return blockedOperationError(error);
-
-  if (unansweredMessageOf(error)) {
-    logger('Warn', `Agent call failed without an answer: ${(error as Error).message}`);
-  }
-
-  if (error instanceof AgentHttpError && error.status >= 500) {
-    const detail = (error.detail ?? error.responseText)?.slice(0, LOGGED_DETAIL_MAX);
-    logger('Warn', `Agent answered HTTP ${error.status}: ${detail || 'no detail'}`);
-  }
-
-  if (error instanceof ActionOutcomeUnknownError) {
-    const { cause } = error;
-    logger(
-      'Warn',
-      `Action execute got no answer: ${cause instanceof Error ? cause.message : String(cause)}`,
-    );
-  }
+  if (error instanceof AgentCallError) logAgentCallFailure(error, logger);
 
   let errorMessage = messageOf(error, isWrite);
 
