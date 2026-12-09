@@ -970,6 +970,110 @@ describe('AgentClientAgentPort', () => {
     });
   });
 
+  describe('getRelatedRecordId', () => {
+    const customersSchema = {
+      collectionName: 'customers',
+      collectionId: 'col-customers',
+      collectionDisplayName: 'Customers',
+      primaryKeyFields: ['id'],
+      fields: [{ fieldName: 'id', displayName: 'id', isRelationship: false }],
+      actions: [],
+    };
+
+    const query = {
+      collection: 'claims',
+      id: [3],
+      relation: 'customer',
+      relatedSchema: customersSchema,
+    };
+
+    it('reads only what the relation points to through agent-client, on the related key', async () => {
+      mockRelation.target.mockResolvedValueOnce({ id: '12' });
+
+      const result = await port.getRelatedRecordId(query, user);
+
+      expect(result).toEqual(['12']);
+      expect(mockClient.collection).toHaveBeenCalledWith('claims');
+      expect(mockCollection.relation).toHaveBeenCalledWith('customer', [3], {
+        listedCollection: 'customers',
+      });
+      expect(mockRelation.target).toHaveBeenCalledWith('id');
+      expect(mockRelation.get).not.toHaveBeenCalled();
+    });
+
+    it('splits a composite related key', async () => {
+      mockRelation.target.mockResolvedValueOnce({ id: '1|2' });
+
+      await expect(
+        port.getRelatedRecordId(
+          { ...query, relatedSchema: { ...customersSchema, primaryKeyFields: ['a', 'b'] } },
+          user,
+        ),
+      ).resolves.toEqual(['1', '2']);
+      expect(mockRelation.target).toHaveBeenCalledWith('a');
+    });
+
+    it('keeps a pipe in a single-key value as part of the id', async () => {
+      mockRelation.target.mockResolvedValueOnce({ id: 'acme|corp' });
+
+      await expect(port.getRelatedRecordId(query, user)).resolves.toEqual(['acme|corp']);
+    });
+
+    it('returns null when the relation is unset', async () => {
+      mockRelation.target.mockResolvedValueOnce(null);
+
+      await expect(port.getRelatedRecordId(query, user)).resolves.toBeNull();
+    });
+
+    it('throws RecordNotFoundError when the parent is gone', async () => {
+      const { RecordNotFoundError: ClientRecordNotFoundError } = jest.requireActual(
+        '@forestadmin/agent-client',
+      );
+      mockRelation.target.mockRejectedValueOnce(new ClientRecordNotFoundError('claims', '3'));
+
+      await expect(port.getRelatedRecordId(query, user)).rejects.toThrow(
+        new RecordNotFoundError('claims', [3]),
+      );
+    });
+
+    it('carries the status of a refused read on the agent error', async () => {
+      mockRelation.target.mockRejectedValueOnce(new AgentHttpError(403, {}, ''));
+
+      const error = await port.getRelatedRecordId(query, user).catch(caught => caught);
+
+      expect(error).toBeInstanceOf(AgentPortError);
+      expect(error.httpStatus).toBe(403);
+    });
+
+    it('carries a token refusal as a 401 that is not worth retrying', async () => {
+      mockRelation.target.mockRejectedValueOnce(new AgentHttpError(401, {}, ''));
+
+      const error = await port.getRelatedRecordId(query, user).catch(caught => caught);
+
+      expect(error).toBeInstanceOf(AgentPortError);
+      expect(error.httpStatus).toBe(401);
+      expect(error.userMessage).toBe('An error occurred while accessing your data.');
+    });
+
+    it('hands agent-client the step activity logger, which logs the read', async () => {
+      mockRelation.target.mockResolvedValueOnce({ id: '12' });
+      const activityLogger = { run: jest.fn() };
+
+      await port.getRelatedRecordId(query, user, { activityLogger: activityLogger as never });
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({ activityLogger }),
+      );
+    });
+
+    it('refuses a parent id the agent would misread before any call', async () => {
+      await expect(
+        port.getRelatedRecordId({ ...query, id: ['acme|corp', 1] }, user),
+      ).rejects.toThrow(RecordIdSerializationError);
+      expect(mockedCreateRemoteAgentClient).not.toHaveBeenCalled();
+    });
+  });
+
   describe('executeAction', () => {
     it('should forward the RecordId array to agent-client and normalize the executed result', async () => {
       mockAction.execute.mockResolvedValue({ success: 'done' });

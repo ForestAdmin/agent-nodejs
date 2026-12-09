@@ -100,7 +100,15 @@ const VALUE_LESS_OPERATORS: readonly ConditionOperator[] = [
   'previous_year_to_date',
 ];
 
-export const CONDITION_SOURCE_TYPES = ['get-data', 'sub-workflow'] as const;
+export const MAX_RELATION_PATH_LENGTH = 3;
+
+const RelationPathSchema = z
+  .array(z.string().min(1))
+  .min(1)
+  .max(MAX_RELATION_PATH_LENGTH)
+  .optional();
+
+export const CONDITION_SOURCE_TYPES = ['get-data', 'sub-workflow', 'record'] as const;
 export type ConditionSourceType = (typeof CONDITION_SOURCE_TYPES)[number];
 
 const SUB_WORKFLOW_END_FIELD_NAME = 'end';
@@ -176,6 +184,8 @@ const DeterministicConditionSchema = z
       .transform((value): ConditionSourceType => value ?? 'get-data'),
     /** Stable BPMN id of the upstream step whose output holds the value. */
     sourceStepId: z.string().min(1),
+    /** A record source only: the to-one relations followed from the record its step names. */
+    relationPath: RelationPathSchema,
     fieldName: z.string().min(1),
     operator: z.enum(CONDITION_OPERATORS),
     value: z.unknown().optional(),
@@ -194,6 +204,14 @@ const DeterministicConditionSchema = z
     }
 
     if (condition.sourceType === 'sub-workflow') checkSubWorkflowEndCondition(condition, ctx);
+
+    if (condition.relationPath !== undefined && condition.sourceType !== 'record') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['relationPath'],
+        message: 'only a record source follows a relation path',
+      });
+    }
   });
 export type DeterministicCondition = z.infer<typeof DeterministicConditionSchema>;
 
@@ -268,6 +286,19 @@ export const isDeterministicConditionStep = (
   step: ConditionStepDefinition,
 ): step is DeterministicConditionStep => step.preRecordedArgs !== undefined;
 
+function requireRelationPathRoot(
+  args: { selectedRecordStepId?: string; relationPath?: string[] },
+  ctx: z.RefinementCtx,
+): void {
+  if (args.relationPath !== undefined && args.selectedRecordStepId === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['relationPath'],
+      message: 'a relation path needs a selectedRecordStepId to start from',
+    });
+  }
+}
+
 export const ReadRecordStepDefinitionSchema = z.object({
   ...sharedFields,
   type: z.literal(StepType.ReadRecord),
@@ -280,11 +311,13 @@ export const ReadRecordStepDefinitionSchema = z.object({
        * record. Stable across revisions, unlike the runtime stepIndex.
        */
       selectedRecordStepId: z.string().optional(),
+      relationPath: RelationPathSchema,
       // Legacy runtime index; superseded by selectedRecordStepId. Kept for back-compat.
       selectedRecordStepIndex: z.number().int().optional(),
       /** Technical names of the fields to read */
       fieldNames: z.array(z.string()).optional(),
     })
+    .superRefine(requireRelationPathRoot)
     .optional(),
 });
 export type ReadRecordStepDefinition = z.infer<typeof ReadRecordStepDefinitionSchema>;
@@ -304,6 +337,7 @@ export const UpdateRecordStepDefinitionSchema = z.object({
        * record. Stable across revisions, unlike the runtime stepIndex.
        */
       selectedRecordStepId: z.string().optional(),
+      relationPath: RelationPathSchema,
       // Legacy runtime index; superseded by selectedRecordStepId. Kept for back-compat.
       selectedRecordStepIndex: z.number().int().optional(),
       /** Technical name of the field to update */
@@ -314,6 +348,7 @@ export const UpdateRecordStepDefinitionSchema = z.object({
       /** Value to write, keyed by technical field name */
       values: z.record(z.string(), z.unknown()).optional(),
     })
+    .superRefine(requireRelationPathRoot)
     .optional(),
 });
 export type UpdateRecordStepDefinition = z.infer<typeof UpdateRecordStepDefinitionSchema>;
@@ -335,9 +370,11 @@ export const TriggerActionStepDefinitionSchema = z.object({
        * for the trigger record. Stable across revisions, unlike the runtime stepIndex.
        */
       selectedRecordStepId: z.string().optional(),
+      relationPath: RelationPathSchema,
       /** Technical name of the action to trigger */
       actionName: z.string().optional(),
     })
+    .superRefine(requireRelationPathRoot)
     .optional(),
   // Saved with an `approved` and a `rejected` branch: a request filed for approval pauses the step
   // until it is reviewed, instead of succeeding as soon as it is filed.
@@ -364,6 +401,7 @@ export const LoadRelatedRecordStepDefinitionSchema = z.object({
        * stepIndex), so the editor can write it deterministically.
        */
       selectedRecordStepId: z.string().optional(),
+      relationPath: RelationPathSchema,
       /** "From collection" — the relation to follow (technical name) */
       relationName: z.string().optional(),
       /** 1–n relation filter (conditionTree), forwarded verbatim; loosely typed as it's trusted config the agent validates. */
@@ -371,6 +409,7 @@ export const LoadRelatedRecordStepDefinitionSchema = z.object({
       /** Loads several records, and the steps sourced from it run once per record. Absent = Single. */
       multiple: z.boolean().optional(),
     })
+    .superRefine(requireRelationPathRoot)
     .optional(),
 });
 export type LoadRelatedRecordStepDefinition = z.infer<typeof LoadRelatedRecordStepDefinitionSchema>;

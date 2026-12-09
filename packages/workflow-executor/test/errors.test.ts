@@ -1,6 +1,6 @@
 import type { WorkflowExecutorError } from '../src/errors';
 
-import { AgentHttpError } from '@forestadmin/agent-client';
+import { ActionOutcomeUnknownError, AgentHttpError } from '@forestadmin/agent-client';
 
 import {
   ActionFormValidationError,
@@ -209,6 +209,22 @@ describe('AgentPortError', () => {
     const err = new AgentPortError('getActionForm', cause, 'stack trace with record data');
 
     expect(err.userMessage).toBe('An error occurred while accessing your data. Please try again.');
+  });
+
+  it('reads the HTTP status an agent call error carries, a wrapped one included', () => {
+    const cause = new ActionOutcomeUnknownError(new AgentHttpError(504, {}, ''));
+
+    expect(new AgentPortError('executeAction', cause).httpStatus).toBe(504);
+  });
+
+  it('carries no HTTP status for an agent error that never got a valid one', () => {
+    expect(
+      new AgentPortError('getRecord', new AgentHttpError(0, {}, '')).httpStatus,
+    ).toBeUndefined();
+  });
+
+  it('carries no HTTP status for a cause that is not an agent call error', () => {
+    expect(new AgentPortError('getRecord', { status: 403 }).httpStatus).toBeUndefined();
   });
 });
 
