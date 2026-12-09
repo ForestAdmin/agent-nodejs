@@ -1010,25 +1010,59 @@ describe('a record step whose source is reached through to-one relations', () =>
         });
       });
 
-      it('treats a step whose candidates the operator passed over as one that loaded nothing', async () => {
-        const options = fromEmptyLoad(
-          makeRunStore([
-            {
-              ...emptyLoadExecution,
-              pendingData: { availableRecordIds: [{ id: ['9'], label: 'Claim 9' }] },
-            },
-          ]),
-        );
-        const context = makeContext(
-          updateStep({ selectedRecordStepId: 'find-claim', relationPath: ['customer'] }),
-          options,
-        );
+      describe('whose candidates the operator passed over', () => {
+        const declinedLoad = () =>
+          fromEmptyLoad(
+            makeRunStore([
+              {
+                type: 'load-related-record',
+                stepIndex: 1,
+                selectedRecordRef: { collectionName: 'customers', recordId: ['5'], stepIndex: 0 },
+                pendingData: {
+                  availableFields: [{ name: 'latestClaim', displayName: 'Latest claim' }],
+                  suggestedField: { name: 'latestClaim', displayName: 'Latest claim' },
+                  availableRecordIds: [{ recordId: ['9'], referenceFieldValue: 'Claim 9' }],
+                },
+                userConfirmation: { userConfirmed: false },
+                executionResult: { skipped: true },
+              },
+            ]),
+          );
 
-        const result = await new UpdateRecordStepExecutor(context).execute();
+        it('refuses Update Data naming what the step was to load', async () => {
+          const context = makeContext(
+            updateStep({ selectedRecordStepId: 'find-claim', relationPath: ['customer'] }),
+            declinedLoad(),
+          );
 
-        expect(result.stepOutcome.error).toBe(
-          'Couldn\'t run "Fix city": "Find claim" didn\'t load a Claims.',
-        );
+          const result = await new UpdateRecordStepExecutor(context).execute();
+
+          expect(result.stepOutcome.error).toBe(
+            'Couldn\'t run "Fix city": "Find claim" didn\'t load a Claims.',
+          );
+        });
+
+        it('continues Get Data with every field empty', async () => {
+          const options = declinedLoad();
+          const context = makeContext(
+            readStep({
+              selectedRecordStepId: 'find-claim',
+              relationPath: ['customer'],
+              fieldNames: ['name'],
+            }),
+            options,
+          );
+
+          const result = await new ReadRecordStepExecutor(context).execute();
+
+          expect(result.stepOutcome.status).toBe('success');
+          expect(options.runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+            type: 'read-record',
+            stepIndex: 2,
+            executionParams: { fields: [{ name: 'name', displayName: 'Name' }] },
+            executionResult: { fields: [{ name: 'name', displayName: 'Name', value: null }] },
+          });
+        });
       });
 
       it('keeps the error of a step whose execution is out of shape', async () => {

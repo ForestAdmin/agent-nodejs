@@ -61,12 +61,15 @@ export async function loadedCollectionNameOf(
 
   if (execution.loadedCollectionName) return execution.loadedCollectionName;
 
-  const { selectedRecordRef, executionParams } = execution;
-  if (!selectedRecordRef || !executionParams) return undefined;
+  // A step the operator declined kept its relation in what it offered, not in executionParams.
+  const relationName =
+    execution.executionParams?.name ?? execution.pendingData?.suggestedField.name;
+  const { selectedRecordRef } = execution;
+  if (!selectedRecordRef || !relationName) return undefined;
 
   const schema = await schemaResolver.resolve(selectedRecordRef.collectionName);
 
-  return schema.fields.find(f => f.isRelationship && f.fieldName === executionParams.name)
+  return schema.fields.find(f => f.isRelationship && f.fieldName === relationName)
     ?.relatedCollectionName;
 }
 
