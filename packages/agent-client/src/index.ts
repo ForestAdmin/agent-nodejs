@@ -48,7 +48,6 @@ export type {
   PermissionsOverride,
   SmartActionPermissionsOverride,
 };
-export type { ApprovalRequestPayload, CreateApprovalRequest } from './approval-request-creator';
 
 export type AgentConnection =
   | { url: string; dispatcher?: never }
@@ -105,40 +104,24 @@ export function createRemoteAgentClient(params: {
 }
 
 export { default as toAgentTokenClaims } from './agent-token-claims';
-export type { AgentTokenClaims, AgentTokenUser } from './agent-token-claims';
 export { AGENT_DISPATCH_TIMEOUT_CODE } from './in-process-http-requester';
-export { InProcessStreamingUnsupportedError } from './errors';
+export { InProcessStreamingUnsupportedError, RecordNotFoundError } from './errors';
 export type {
   AgentDispatcher,
   AgentDispatchRequest,
   AgentDispatchResponse,
 } from './in-process-http-requester';
-export type { AgentErrorPayload, AgentFailureKind } from './errors';
-export type { RelationTarget } from './schema/relation-target';
-export type {
-  AgentSchema,
-  AgentSchemaCollection,
-  SchemaActions,
-  SchemaCollection,
-  SchemaField,
-} from './schema/agent-schema';
+export type { AgentErrorPayload } from './errors';
+export type { AgentSchema, SchemaCollection } from './schema/agent-schema';
 export type { SchemaAction, SchemaCollectionWithActions } from './schema/action-endpoints';
 export { default as serializeRecordId, deserializeRecordId } from './record-id';
 export * as schemaHelpers from './schema/helpers';
 export type { PublishedRecordKey } from './record-key';
-export type { AgentToken } from './http-requester';
-export type { RecordId, SelectOptions } from './types';
+export type { SelectOptions } from './types';
 export type { ActionExecuteResult } from './domains/action';
-export type { InvalidActionValue } from './action-fields/action-values-check';
 export type { FieldType, PrimitiveShape } from './schema/field-type';
-export type {
-  ActionFormDescription,
-  ActionFormFieldDescription,
-  AllowedValue,
-} from './action-fields/form-description';
+export type { ActionFormDescription } from './action-fields/form-description';
 export type { default as Action } from './domains/action';
 export { isApprovalRequested } from './approval-requested';
 export type { ApprovalRequestedResult } from './approval-requested';
-export type { ActivityLogCallOptions } from './activity-log';
-export type { RelationOptions } from './domains/relation';
 export type { File } from '@forestadmin/datasource-toolkit';

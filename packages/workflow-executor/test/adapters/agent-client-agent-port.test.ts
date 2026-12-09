@@ -11,9 +11,7 @@ import {
 } from '@forestadmin/agent-client';
 import describeActionForm from '@forestadmin/agent-client/dist/action-fields/form-description';
 import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
-import { readFileSync } from 'fs';
 import jsonwebtoken from 'jsonwebtoken';
-import { join } from 'path';
 
 import AgentClientAgentPort from '../../src/adapters/agent-client-agent-port';
 import {
@@ -24,15 +22,10 @@ import {
   AgentPortError,
   AgentProbeError,
   ApprovalRequestCreationError,
+  RecordIdSerializationError,
   RecordNotFoundError,
 } from '../../src/errors';
 import SchemaCache from '../../src/schema-cache';
-
-// Read rather than imported: enabling resolveJsonModule for one fixture would change the
-// package's build config for every consumer.
-const railsBody = JSON.parse(
-  readFileSync(join(__dirname, 'fixtures/forest-rails-smart-relation.json'), 'utf8'),
-) as { data: unknown; included: { id: string }[] };
 
 jest.mock('@forestadmin/agent-client', () => {
   // Semantic action errors agent-client throws from execute(); real classes so the adapter's
@@ -61,6 +54,7 @@ jest.mock('@forestadmin/agent-client', () => {
   return {
     AgentCallError: jest.requireActual('@forestadmin/agent-client').AgentCallError,
     AgentHttpError: jest.requireActual('@forestadmin/agent-client').AgentHttpError,
+    RecordNotFoundError: jest.requireActual('@forestadmin/agent-client').RecordNotFoundError,
     ActionOutcomeUnknownError: jest.requireActual('@forestadmin/agent-client')
       .ActionOutcomeUnknownError,
     ActionRequiresApprovalError: MockActionRequiresApprovalError,
@@ -93,7 +87,7 @@ function createMockClient() {
     describeForm: (overrides?: Record<string, unknown>) =>
       describeActionForm(mockAction as never, overrides),
   };
-  const mockRelation = { list: jest.fn() };
+  const mockRelation = { list: jest.fn(), target: jest.fn(), get: jest.fn() };
   const mockCollection = {
     list: jest.fn(),
     getOne: jest.fn(),
@@ -190,7 +184,7 @@ describe('AgentClientAgentPort', () => {
 
       const result = await port.getRecord({ collection: 'users', id: [42] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {});
       expect(result).toEqual({
         collectionName: 'users',
         recordId: [42],
@@ -204,7 +198,7 @@ describe('AgentClientAgentPort', () => {
       await port.getRecord({ collection: 'orders', id: [1, 2] }, user);
 
       // The id is forwarded as-is; the agent resolves the primary key column order.
-      expect(mockCollection.getOne).toHaveBeenCalledWith([1, 2], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([1, 2], {});
     });
 
     it('should throw a RecordNotFoundError when no record is found', async () => {
@@ -245,11 +239,7 @@ describe('AgentClientAgentPort', () => {
 
       await port.getRecord({ collection: 'users', id: [42], fields: ['id', 'name'] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith(
-        [42],
-        { fields: ['id', 'name'] },
-        { activityLog: undefined },
-      );
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], { fields: ['id', 'name'] });
     });
 
     it('should not pass fields to getOne when fields is an empty array', async () => {
@@ -257,7 +247,7 @@ describe('AgentClientAgentPort', () => {
 
       await port.getRecord({ collection: 'users', id: [42], fields: [] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {});
     });
 
     it('should restore snake_case field names when agent returns camelCase keys', async () => {
@@ -278,7 +268,7 @@ describe('AgentClientAgentPort', () => {
 
       await port.getRecord({ collection: 'users', id: [42] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([42], {});
     });
 
     it('works without a cached schema (no primary-key lookup needed)', async () => {
@@ -286,7 +276,7 @@ describe('AgentClientAgentPort', () => {
 
       const result = await port.getRecord({ collection: 'unknown', id: [1] }, user);
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith([1], {}, { activityLog: undefined });
+      expect(mockCollection.getOne).toHaveBeenCalledWith([1], {});
       expect(result.collectionName).toBe('unknown');
     });
   });
@@ -417,6 +407,19 @@ describe('AgentClientAgentPort', () => {
       });
     });
 
+    it("should hand agent-client the step's logger and its write-ahead hook", async () => {
+      mockCollection.update.mockResolvedValue({ id: 42 });
+      const audit = { activityLogger: {} as never, beforeCall: jest.fn() };
+
+      await port.updateRecord(
+        { collection: 'users', id: [42], values: { name: 'Bob' } },
+        user,
+        audit,
+      );
+
+      expect(mockCollection.update).toHaveBeenCalledWith([42], { name: 'Bob' }, audit);
+    });
+
     it('should forward composite PKs as arrays (agent-client handles pipe encoding)', async () => {
       mockCollection.update.mockResolvedValue({ tenantId: 1, orderId: 2 });
 
@@ -477,7 +480,6 @@ describe('AgentClientAgentPort', () => {
 
       expect(mockCollection.relation).toHaveBeenCalledWith('posts', [42], {
         listedCollection: 'posts',
-        activityLogLabel: 'list relation "posts"',
       });
       expect(result).toEqual([
         { collectionName: 'posts', recordId: [10], values: { id: 10, title: 'Post A' } },
@@ -501,29 +503,108 @@ describe('AgentClientAgentPort', () => {
 
       expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
         listedCollection: 'posts',
-        activityLogLabel: 'list relation "articles"',
       });
     });
 
-    it('labels a filtered relation list by its display name alone, as the step always did', async () => {
+    it('keeps a primary key that is also a relation a primary key', async () => {
+      const schemaCache = new SchemaCache();
+      schemaCache.set(1, 'profiles', {
+        collectionName: 'profiles',
+        collectionId: 'col-profiles',
+        collectionDisplayName: 'Profiles',
+        primaryKeyFields: ['user'],
+        fields: [
+          { fieldName: 'user', displayName: 'User', isRelationship: true },
+          { fieldName: 'avatar', displayName: 'Avatar', isRelationship: true },
+        ],
+        actions: [],
+      });
+      const customPort = new AgentClientAgentPort({
+        agentUrl: 'http://localhost:3310',
+        authSecret: 'secret',
+        schemaCache,
+      });
       mockRelation.list.mockResolvedValue([]);
 
-      await port.getRelatedData(
+      await customPort.getRelatedData(
+        {
+          collection: 'profiles',
+          id: [1],
+          relation: 'avatar',
+          relatedSchema: postsSchema,
+          limit: null,
+        },
+        user,
+      );
+
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schema: [
+            {
+              name: 'profiles',
+              fields: [
+                { field: 'user', isPrimaryKey: true },
+                { field: 'avatar', displayName: 'Avatar' },
+              ],
+              actions: [],
+            },
+          ],
+        }),
+      );
+    });
+
+    it('gives agent-client the display name of each relation, which names it in the log', async () => {
+      const schemaCache = new SchemaCache();
+      schemaCache.set(1, 'users', {
+        collectionName: 'users',
+        collectionId: 'col-users',
+        collectionDisplayName: 'Users',
+        primaryKeyFields: ['id'],
+        fields: [
+          { fieldName: 'id', displayName: 'id', isRelationship: false },
+          {
+            fieldName: 'articles',
+            displayName: 'Articles',
+            isRelationship: true,
+            relatedCollectionName: 'posts',
+          },
+        ],
+        actions: [],
+      });
+      const customPort = new AgentClientAgentPort({
+        agentUrl: 'http://localhost:3310',
+        authSecret: 'secret',
+        schemaCache,
+      });
+      mockRelation.list.mockResolvedValue([]);
+
+      await customPort.getRelatedData(
         {
           collection: 'users',
           id: [42],
           relation: 'articles',
           relatedSchema: postsSchema,
           limit: null,
-          filters: { field: 'title', operator: 'Present' } as never,
         },
         user,
-        { activityLogger: {} as never, relationDisplayName: 'Articles' },
       );
 
+      expect(mockedCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          schema: [
+            {
+              name: 'users',
+              fields: [
+                { field: 'id', isPrimaryKey: true },
+                { field: 'articles', displayName: 'Articles' },
+              ],
+              actions: [],
+            },
+          ],
+        }),
+      );
       expect(mockCollection.relation).toHaveBeenCalledWith('articles', [42], {
         listedCollection: 'posts',
-        activityLogLabel: 'list relation "Articles"',
       });
     });
 
@@ -734,18 +815,15 @@ describe('AgentClientAgentPort', () => {
   });
 
   describe('getSingleRelatedData', () => {
-    // xToOne relations don't expose /relationships/<relation> on the agent, so the port reads the
-    // relation off the parent's RAW JSON:API body. Deserializing it would be lossy: a linkage with
-    // no matching `included` entry is dropped entirely, and no agent compounds a smart relation.
-    const ordersSchema = {
-      collectionName: 'orders',
-      collectionId: 'col-orders',
-      collectionDisplayName: 'Orders',
+    const cardsSchema = {
+      collectionName: 'cards',
+      collectionId: 'col-cards',
+      collectionDisplayName: 'Cards',
       primaryKeyFields: ['id'],
       fields: [
         { fieldName: 'id', displayName: 'id', isRelationship: false, type: 'Number' as const },
         {
-          fieldName: 'reference',
+          fieldName: 'card_reference',
           displayName: 'Reference',
           isRelationship: false,
           type: 'String' as const,
@@ -754,457 +832,141 @@ describe('AgentClientAgentPort', () => {
       actions: [],
     };
 
-    const parentWithLinkage = (relation: string, data: { id?: string } | null) => ({
-      data: { type: 'users', id: '42', attributes: {}, relationships: { [relation]: { data } } },
+    it('reads the related record through agent-client, naming its collection and key', async () => {
+      mockRelation.get.mockResolvedValueOnce({
+        collection: 'cards',
+        id: ['uuid-1'],
+        values: { cardReference: 'CARD-1' },
+      });
+
+      const result = await port.getSingleRelatedData(
+        {
+          collection: 'claims',
+          id: [42],
+          relation: 'card',
+          relatedSchema: cardsSchema,
+          fields: ['card_reference'],
+        },
+        user,
+      );
+
+      expect(mockClient.collection).toHaveBeenCalledWith('claims');
+      expect(mockCollection.relation).toHaveBeenCalledWith('card', [42], {
+        listedCollection: 'cards',
+      });
+      expect(mockRelation.get).toHaveBeenCalledWith({ fields: ['card_reference'] });
+      expect(result).toEqual({
+        collectionName: 'cards',
+        recordId: ['uuid-1'],
+        values: { card_reference: 'CARD-1' },
+      });
     });
 
-    const parentWithAttribute = (relation: string, value: unknown) => ({
-      data: { type: 'users', id: '42', attributes: { [relation]: value }, relationships: {} },
-    });
+    it('projects the first primary key and restores its name when no field is asked', async () => {
+      mockRelation.get.mockResolvedValueOnce({
+        collection: 'orders',
+        id: ['7'],
+        values: { orderId: '7' },
+      });
 
-    // Captured from a live forest-rails 9.17.3 agent, verbatim: `spec/dummy` with a smart
-    // `belongs_to` and two `field ... reference:` declarations pointing at a User no real
-    // ActiveRecord association reaches. Every other test here builds its body by hand, which is
-    // what let the deserializer drop go unnoticed three times. This one pins the wire.
-    describe.each([
-      ['a linkage with no included entry', 'smart_owner'],
-      ['a reference attribute holding the id', 'owner_ref_id'],
-      ['a reference attribute holding the record', 'owner_ref_record'],
-    ])('against the captured forest-rails body, %s', (_label, relation) => {
-      it('resolves the related id and reads the target', async () => {
-        mockCollection.getOne
-          .mockResolvedValueOnce(railsBody)
-          .mockResolvedValueOnce({ name: 'Unrelated' });
-
-        const result = await port.getSingleRelatedData(
-          {
-            collection: 'Tree',
-            id: [3],
-            relation,
-            relatedSchema: { ...ordersSchema, collectionName: 'User' },
-            fields: ['name'],
+      const result = await port.getSingleRelatedData(
+        {
+          collection: 'users',
+          id: [42],
+          relation: 'order',
+          relatedSchema: {
+            ...cardsSchema,
+            collectionName: 'orders',
+            primaryKeyFields: ['order_id'],
           },
+        },
+        user,
+      );
+
+      expect(mockRelation.get).toHaveBeenCalledWith({ fields: ['order_id'] });
+      expect(result?.values).toEqual({ order_id: '7' });
+    });
+
+    it('returns null when agent-client finds no related record', async () => {
+      mockRelation.get.mockResolvedValueOnce(null);
+
+      await expect(
+        port.getSingleRelatedData(
+          { collection: 'claims', id: [42], relation: 'card', relatedSchema: cardsSchema },
           user,
-        );
-
-        // User 7 is the smart target; `included` carries only User 6, the real association.
-        expect(railsBody.included.map(i => i.id)).toEqual(['6']);
-        expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-          2,
-          ['7'],
-          { fields: ['name'] },
-          { activityLog: undefined },
-        );
-        expect(result).toEqual({
-          collectionName: 'User',
-          recordId: ['7'],
-          values: { name: 'Unrelated' },
-        });
-      });
+        ),
+      ).resolves.toBeNull();
     });
 
-    // The Qonto shape: a forest-rails smart `belongs_to` emits the linkage but never lands in
-    // `included` (only real ActiveRecord associations reach the agent's `include`), so the
-    // deserializer used to eat the key and the step reported "no record loaded".
-    it('follows a linkage that has no included entry', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
-        .mockResolvedValueOnce({ reference: 'CARD-1' });
+    it('throws RecordNotFoundError when the parent is gone', async () => {
+      const { RecordNotFoundError: ClientRecordNotFoundError } = jest.requireActual(
+        '@forestadmin/agent-client',
+      );
+      mockRelation.get.mockRejectedValueOnce(new ClientRecordNotFoundError('claims', '42'));
 
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-          fields: ['reference'],
-        },
+      await expect(
+        port.getSingleRelatedData(
+          { collection: 'claims', id: [42], relation: 'card', relatedSchema: cardsSchema },
+          user,
+        ),
+      ).rejects.toThrow(new RecordNotFoundError('claims', [42]));
+    });
+
+    it('wraps any other failure in AgentPortError', async () => {
+      mockRelation.get.mockRejectedValueOnce(new Error('boom'));
+
+      await expect(
+        port.getSingleRelatedData(
+          { collection: 'claims', id: [42], relation: 'card', relatedSchema: cardsSchema },
+          user,
+        ),
+      ).rejects.toThrow(AgentPortError);
+    });
+
+    it('hands agent-client the primary keys of every collection, in their order', async () => {
+      mockRelation.get.mockResolvedValueOnce(null);
+
+      await port.getSingleRelatedData(
+        { collection: 'users', id: [42], relation: 'order', relatedSchema: cardsSchema },
         user,
       );
 
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        1,
-        [42],
-        { fields: ['card@@@reference'] },
-        { skipDeserialization: true },
-      );
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        2,
-        ['uuid-1'],
-        {
-          fields: ['reference'],
-        },
-        { activityLog: undefined },
-      );
-      expect(mockClient.collection).toHaveBeenCalledWith('cards');
-      expect(result).toEqual({
-        collectionName: 'cards',
-        recordId: ['uuid-1'],
-        values: { reference: 'CARD-1' },
-      });
+      const [{ schema }] = mockedCreateRemoteAgentClient.mock.calls[0];
+      const agentSchema = jest
+        .requireActual('@forestadmin/agent-client')
+        .schemaHelpers.agentSchemaOf(schema);
+      expect(agentSchema.collection('orders').primaryKeys).toEqual(['tenantId', 'orderId']);
+      expect(agentSchema.collection('users').primaryKeys).toEqual(['id']);
     });
 
-    // A forest-rails `field ... reference:` serializes as a plain attribute whose value IS the id.
-    it('follows an attribute whose value is the related id', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithAttribute('card', 'uuid-1'))
-        .mockResolvedValueOnce({ reference: 'CARD-1' });
+    it('hands agent-client the keys of the related collection when the cache no longer holds it', async () => {
+      mockRelation.get.mockResolvedValueOnce(null);
 
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-          fields: ['reference'],
-        },
+      await port.getSingleRelatedData(
+        { collection: 'claims', id: [42], relation: 'card', relatedSchema: cardsSchema },
         user,
       );
 
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        2,
-        ['uuid-1'],
-        {
-          fields: ['reference'],
-        },
-        { activityLog: undefined },
-      );
-      expect(result?.recordId).toEqual(['uuid-1']);
+      const [{ schema }] = mockedCreateRemoteAgentClient.mock.calls[0];
+      const agentSchema = jest
+        .requireActual('@forestadmin/agent-client')
+        .schemaHelpers.agentSchemaOf(schema);
+      expect(agentSchema.collection('cards').primaryKeys).toEqual(['id']);
     });
 
-    // Captured from forest-rails: a `field ... reference:` block returning the record — not its id
-    // — serializes the whole record under the attribute.
-    it('follows an attribute holding the record itself, reading its id', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(
-          parentWithAttribute('card', { id: 2, name: 'Unrelated', title: null }),
-        )
-        .mockResolvedValueOnce({ reference: 'CARD-1' });
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-          fields: ['reference'],
-        },
-        user,
-      );
-
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        2,
-        ['2'],
-        { fields: ['reference'] },
-        { activityLog: undefined },
-      );
-      expect(result?.recordId).toEqual(['2']);
-    });
-
-    // Reading the target on its first PK alone still runs the readability check, so the outcome
-    // does not turn on whether the related collection happens to carry a reference field.
-    it('reads the target on its primary key when no field is projected', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
-        .mockResolvedValueOnce({ id: 'uuid-1' });
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-        },
-        user,
-      );
-
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        1,
-        [42],
-        { fields: ['card@@@id'] },
-        { skipDeserialization: true },
-      );
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        2,
-        ['uuid-1'],
-        { fields: ['id'] },
-        { activityLog: undefined },
-      );
-      expect(result).toEqual({
-        collectionName: 'cards',
-        recordId: ['uuid-1'],
-        values: { id: 'uuid-1' },
-      });
-    });
-
-    // The gap this closes: without a projected field the target read used to be skipped, so an
-    // unreadable target loaded anyway — the same relation reporting no record once its collection
-    // gained a reference field.
-    it('returns null when the target is unreadable and no field is projected', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
-        .mockRejectedValueOnce(new AgentHttpError(404, {}, ''));
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-        },
-        user,
-      );
-
-      expect(result).toBeNull();
-      expect(mockCollection.getOne).toHaveBeenCalledTimes(2);
-    });
-
-    // The by-id route intersects the caller's scope; the relation projected on the parent does not.
-    // A linkage to a record this caller cannot see is "no related record", not a broken run.
-    it('returns null when the target is unreadable, instead of failing the step', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
-        .mockRejectedValueOnce(new AgentHttpError(404, {}, ''));
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-          fields: ['reference'],
-        },
-        user,
-      );
-
-      expect(result).toBeNull();
-      expect(mockCollection.getOne).toHaveBeenCalledTimes(2);
-    });
-
-    it('rethrows a non-404 on the target read', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('card', { id: 'uuid-1' }))
-        .mockRejectedValueOnce(new Error('boom'));
-
+    it('refuses a parent id the agent would misread before any call', async () => {
       await expect(
         port.getSingleRelatedData(
           {
             collection: 'claims',
-            id: [42],
+            id: ['acme|corp', 1],
             relation: 'card',
-            relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-            fields: ['reference'],
+            relatedSchema: cardsSchema,
           },
           user,
         ),
-      ).rejects.toThrow(AgentPortError);
-    });
-
-    it('projects the caller field, not the PK, and passes it to the target read', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('order', { id: '99' }))
-        .mockResolvedValueOnce({ reference: 'ORD-2026-001' });
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'users',
-          id: [42],
-          relation: 'order',
-          relatedSchema: ordersSchema,
-          fields: ['reference'],
-        },
-        user,
-      );
-
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        1,
-        [42],
-        { fields: ['order@@@reference'] },
-        { skipDeserialization: true },
-      );
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        2,
-        ['99'],
-        { fields: ['reference'] },
-        { activityLog: undefined },
-      );
-      expect(result?.values).toEqual({ reference: 'ORD-2026-001' });
-    });
-
-    // Single sub-field only: the agent can't parse `fields[order]=id,reference`.
-    it('projects at most one sub-field even when the caller passes several', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('order', { id: '99' }))
-        .mockResolvedValueOnce({ reference: 'ORD-2026-001' });
-
-      await port.getSingleRelatedData(
-        {
-          collection: 'users',
-          id: [42],
-          relation: 'order',
-          relatedSchema: ordersSchema,
-          fields: ['reference', 'label'],
-        },
-        user,
-      );
-
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        1,
-        [42],
-        { fields: ['order@@@reference'] },
-        { skipDeserialization: true },
-      );
-    });
-
-    // Raw keys are the agent's own field names. Reading the deserialized record instead forced an
-    // inflection guess (billing_address → billingAddress, KYCEvent → kycEvent) that had to match
-    // the deserializer's exactly, or the relation silently resolved to nothing.
-    it.each(['billing_address', 'BillingAddress', 'billing-address', 'KYCEvent'])(
-      'reads the relation under its raw name (%s)',
-      async relation => {
-        mockCollection.getOne
-          .mockResolvedValueOnce(parentWithLinkage(relation, { id: 'ba-1' }))
-          .mockResolvedValueOnce({ id: 'ba-1' });
-
-        const result = await port.getSingleRelatedData(
-          {
-            collection: 'users',
-            id: [42],
-            relation,
-            relatedSchema: { ...ordersSchema, collectionName: 'addresses' },
-          },
-          user,
-        );
-
-        expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-          1,
-          [42],
-          { fields: [`${relation}@@@id`] },
-          { skipDeserialization: true },
-        );
-        expect(result?.recordId).toEqual(['ba-1']);
-      },
-    );
-
-    it('splits the packed id when the target key is composite', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithLinkage('order', { id: 'acme|7' }))
-        .mockResolvedValueOnce({ reference: 'ORD-1' });
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'users',
-          id: [42],
-          relation: 'order',
-          relatedSchema: { ...ordersSchema, primaryKeyFields: ['tenantId', 'orderId'] },
-          fields: ['reference'],
-        },
-        user,
-      );
-
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        2,
-        ['acme', '7'],
-        {
-          fields: ['reference'],
-        },
-        { activityLog: undefined },
-      );
-      expect(result?.recordId).toEqual(['acme', '7']);
-    });
-
-    // A single-key value is never split — the pipe is data, not packing. It is not loadable either:
-    // agent-client's serializeRecordId refuses a pipe in a key part (covered in its own suite), and
-    // an agent would unpack it into the wrong number of parts. This pins the no-split, not a load.
-    it('does not split a single-key value on the pipe', async () => {
-      mockCollection.getOne
-        .mockResolvedValueOnce(parentWithAttribute('card', 'acme|corp'))
-        .mockResolvedValueOnce({ reference: 'CARD-1' });
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-          fields: ['reference'],
-        },
-        user,
-      );
-
-      expect(mockCollection.getOne).toHaveBeenNthCalledWith(
-        2,
-        ['acme|corp'],
-        {
-          fields: ['reference'],
-        },
-        { activityLog: undefined },
-      );
-      expect(result?.recordId).toEqual(['acme|corp']);
-    });
-
-    // `object.card&.id.to_s` is the idiomatic Ruby getter, and it answers "" for an unset
-    // association. Reading it as an id would build an id-less URL that agents route to the index.
-    it.each([
-      ['an empty linkage', () => parentWithLinkage('card', null)],
-      ['a linkage without an id', () => parentWithLinkage('card', {})],
-      ['no relationship nor attribute', () => ({ data: { type: 'claims', id: '42' } })],
-      ['a null attribute', () => parentWithAttribute('card', null)],
-      ['an empty-string attribute', () => parentWithAttribute('card', '')],
-    ])('returns null on %s, without reading the target', async (_label, parent) => {
-      mockCollection.getOne.mockResolvedValue(parent());
-
-      const result = await port.getSingleRelatedData(
-        {
-          collection: 'claims',
-          id: [42],
-          relation: 'card',
-          relatedSchema: { ...ordersSchema, collectionName: 'cards' },
-        },
-        user,
-      );
-
-      expect(result).toBeNull();
-      expect(mockCollection.getOne).toHaveBeenCalledTimes(1);
-    });
-
-    // Some agents answer a missing composite-key record with a 200 + empty body. Returning null
-    // there would report "no record to load" for a parent nobody read.
-    it.each([{}, { data: null }])(
-      'treats a 200 with an empty parent body (%j) as RecordNotFoundError',
-      async body => {
-        mockCollection.getOne.mockResolvedValue(body);
-
-        await expect(
-          port.getSingleRelatedData(
-            { collection: 'claims', id: [42], relation: 'card', relatedSchema: ordersSchema },
-            user,
-          ),
-        ).rejects.toThrow(RecordNotFoundError);
-        expect(mockCollection.getOne).toHaveBeenCalledTimes(1);
-      },
-    );
-
-    it('maps a 404 on the parent to RecordNotFoundError', async () => {
-      mockCollection.getOne.mockRejectedValue(new AgentHttpError(404, {}, ''));
-
-      await expect(
-        port.getSingleRelatedData(
-          { collection: 'claims', id: [999], relation: 'card', relatedSchema: ordersSchema },
-          user,
-        ),
-      ).rejects.toThrow(RecordNotFoundError);
-    });
-
-    it('rethrows a non-404 on the parent instead of masking it as RecordNotFoundError', async () => {
-      mockCollection.getOne.mockRejectedValue(new Error('boom'));
-
-      await expect(
-        port.getSingleRelatedData(
-          { collection: 'claims', id: [42], relation: 'card', relatedSchema: ordersSchema },
-          user,
-        ),
-      ).rejects.toThrow(AgentPortError);
+      ).rejects.toThrow(RecordIdSerializationError);
+      expect(mockedCreateRemoteAgentClient).not.toHaveBeenCalled();
     });
   });
 
@@ -1763,37 +1525,19 @@ describe('AgentClientAgentPort', () => {
 
     it('hands the write-ahead hook of an action to agent-client', async () => {
       mockAction.execute.mockResolvedValue({ success: 'done' });
-      const onLogged = jest.fn();
+      const beforeCall = jest.fn();
 
       await port.executeAction({ collection: 'users', action: 'sendEmail', id: [1] }, user, {
         activityLogger: fakeActivityLogger() as never,
-        onLogged,
+        beforeCall,
       });
 
-      expect(mockAction.execute).toHaveBeenCalledWith(expect.anything(), { onLogged });
+      expect(mockAction.execute).toHaveBeenCalledWith(expect.anything(), { beforeCall });
     });
 
-    it('logs one listRelatedData entry around both reads of a single relation', async () => {
-      const reads: string[] = [];
+    it('hands the step logger to agent-client, which logs a single relation read', async () => {
       const activityLogger = fakeActivityLogger();
-      activityLogger.run.mockImplementationOnce(async (_entry, operation) => {
-        reads.push('entry opened');
-        const result = await operation();
-        reads.push('entry closed');
-
-        return result;
-      });
-      mockCollection.getOne
-        .mockImplementationOnce(async () => {
-          reads.push('parent');
-
-          return { data: { relationships: { author: { data: { id: '7' } } } } };
-        })
-        .mockImplementationOnce(async () => {
-          reads.push('target');
-
-          return { id: 7 };
-        });
+      mockRelation.get.mockResolvedValueOnce(null);
 
       await port.getSingleRelatedData(
         {
@@ -1810,22 +1554,16 @@ describe('AgentClientAgentPort', () => {
           },
         },
         user,
-        { activityLogger: activityLogger as never, relationDisplayName: 'Author' },
+        { activityLogger: activityLogger as never },
       );
 
-      expect(activityLogger.run).toHaveBeenCalledWith(
-        {
-          action: 'listRelatedData',
-          collectionName: 'posts',
-          recordIds: ['1'],
-          label: 'list relation "Author"',
-        },
-        expect.any(Function),
-      );
-      expect(reads).toEqual(['entry opened', 'parent', 'target', 'entry closed']);
+      expect(mockCollection.relation).toHaveBeenCalledWith('author', [1], {
+        listedCollection: 'users',
+      });
       expect(
         mockedCreateRemoteAgentClient.mock.calls.map(([options]) => options.activityLogger),
-      ).toEqual([undefined, undefined]);
+      ).toEqual([activityLogger]);
+      expect(activityLogger.run).not.toHaveBeenCalled();
     });
 
     it('turns an operation blocked by its activity log into ActivityLogCreationError', async () => {
@@ -1910,6 +1648,7 @@ describe('AgentClientAgentPort', () => {
           schema: [
             {
               name: 'users',
+              fields: [{ field: 'id', isPrimaryKey: true }],
               actions: [
                 {
                   id: 'refund',
@@ -1937,6 +1676,7 @@ describe('AgentClientAgentPort', () => {
           schema: expect.arrayContaining([
             {
               name: 'users',
+              fields: [{ field: 'id', isPrimaryKey: true }],
               actions: expect.arrayContaining([
                 expect.objectContaining({ name: 'sendEmail', hooks: undefined, fields: undefined }),
               ]),
@@ -1948,55 +1688,50 @@ describe('AgentClientAgentPort', () => {
   });
 
   describe('resolvePolymorphicType', () => {
-    function linkageBody(data: unknown) {
-      return { data: { relationships: { commentable: { data } } } };
-    }
-
-    it('reads the raw linkage via getOne and extracts { type, id }', async () => {
-      mockCollection.getOne.mockResolvedValue(linkageBody({ type: 'orders', id: '99' }));
+    it('returns the type and id the relation points to', async () => {
+      mockRelation.target.mockResolvedValue({ type: 'orders', id: '99' });
 
       const result = await port.resolvePolymorphicType(
-        { collection: 'comments', id: [7], relation: 'commentable' },
-        user,
-      );
-
-      expect(result).toEqual({ type: 'orders', id: '99' });
-      // raw projection read on the source record, parsing done here in the adapter.
-      expect(mockCollection.getOne).toHaveBeenCalledWith(
-        [7],
-        { fields: ['commentable@@@id'] },
-        { skipDeserialization: true },
-      );
-    });
-
-    it('passes composite ids through to the raw read', async () => {
-      mockCollection.getOne.mockResolvedValue(linkageBody({ type: 'orders', id: '1|2' }));
-
-      await port.resolvePolymorphicType(
         { collection: 'comments', id: ['tenant-1', 5], relation: 'commentable' },
         user,
       );
 
-      expect(mockCollection.getOne).toHaveBeenCalledWith(
-        ['tenant-1', 5],
-        { fields: ['commentable@@@id'] },
-        { skipDeserialization: true },
-      );
+      expect(result).toEqual({ type: 'orders', id: '99' });
+      expect(mockClient.collection).toHaveBeenCalledWith('comments');
+      expect(mockCollection.relation).toHaveBeenCalledWith('commentable', ['tenant-1', 5]);
+      expect(mockRelation.target).toHaveBeenCalledWith();
     });
 
-    it('returns null when the relation has no linkage', async () => {
-      mockCollection.getOne.mockResolvedValue(linkageBody(null));
+    it.each([
+      ['the relation is unset', null],
+      ['the target has no type', { id: '99' }],
+    ])('returns null when %s', async (_label, target) => {
+      mockRelation.target.mockResolvedValue(target);
 
-      const result = await port.resolvePolymorphicType(
-        { collection: 'comments', id: [7], relation: 'commentable' },
-        user,
+      await expect(
+        port.resolvePolymorphicType(
+          { collection: 'comments', id: [7], relation: 'commentable' },
+          user,
+        ),
+      ).resolves.toBeNull();
+    });
+
+    it('throws RecordNotFoundError when the parent is gone', async () => {
+      const { RecordNotFoundError: ClientRecordNotFoundError } = jest.requireActual(
+        '@forestadmin/agent-client',
       );
+      mockRelation.target.mockRejectedValue(new ClientRecordNotFoundError('comments', '7'));
 
-      expect(result).toBeNull();
+      await expect(
+        port.resolvePolymorphicType(
+          { collection: 'comments', id: [7], relation: 'commentable' },
+          user,
+        ),
+      ).rejects.toThrow(new RecordNotFoundError('comments', [7]));
     });
 
     it('wraps agent errors in AgentPortError', async () => {
-      mockCollection.getOne.mockRejectedValue(new Error('boom'));
+      mockRelation.target.mockRejectedValue(new Error('boom'));
 
       await expect(
         port.resolvePolymorphicType(

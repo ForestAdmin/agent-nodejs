@@ -168,7 +168,6 @@ function makeContext(
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
-        schemaResolver,
         user: base.user,
         activityLogger,
       }),

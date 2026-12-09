@@ -142,6 +142,13 @@ export class AgentUnreachableError extends AgentCallError {
   }
 }
 
+export class RecordNotFoundError extends Error {
+  constructor(readonly collectionName: string, readonly recordId: string) {
+    super(`Record "${recordId}" of collection "${collectionName}" was not found`);
+    this.name = 'RecordNotFoundError';
+  }
+}
+
 export class InProcessStreamingUnsupportedError extends Error {
   constructor() {
     super('Streaming is not supported over the in-process transport');

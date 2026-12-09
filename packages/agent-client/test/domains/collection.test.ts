@@ -1,4 +1,5 @@
 import type { ActionEndpointsByCollection } from '../../src/domains/action';
+import type { RelationOptions } from '../../src/domains/relation';
 import type HttpRequester from '../../src/http-requester';
 
 import FieldFormStates from '../../src/action-fields/field-form-states';
@@ -389,7 +390,63 @@ describe('Collection', () => {
           ],
           actions: [],
         },
+        {
+          name: 'posts',
+          fields: [
+            { field: 'tenantId', isPrimaryKey: true },
+            { field: 'postId', isPrimaryKey: true },
+            { field: 'title' },
+          ],
+          actions: [],
+        },
       ]);
+
+      it('should read a related record on the collection and keys the schema gives', async () => {
+        httpRequester.query
+          .mockResolvedValueOnce({
+            data: { relationships: { articles: { data: { id: 'acme|7' } } } },
+          })
+          .mockResolvedValueOnce({ title: 'Hello' });
+
+        await expect(
+          new Collection({ name: 'users', httpRequester, schema })
+            .relation('articles', 1)
+            .get({ fields: ['title'] }),
+        ).resolves.toEqual({ collection: 'posts', id: ['acme', '7'], values: { title: 'Hello' } });
+        expect(httpRequester.query).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({
+            path: '/forest/posts/acme%7C7',
+            query: { 'fields[posts]': 'title' },
+          }),
+        );
+      });
+
+      it('should read a polymorphic related record on the collection the caller names', async () => {
+        httpRequester.query
+          .mockResolvedValueOnce({
+            data: { relationships: { subject: { data: { id: 'acme|7' } } } },
+          })
+          .mockResolvedValueOnce({ title: 'Hello' });
+
+        const related = await new Collection({ name: 'users', httpRequester, schema })
+          .relation('subject', 1, { listedCollection: 'posts' })
+          .get({ fields: ['title'] });
+
+        expect(related?.id).toEqual(['acme', '7']);
+      });
+
+      it.each([
+        ['a polymorphic relation with no collection named', 'subject', undefined],
+        ['a collection the schema does not hold', 'articles', { listedCollection: 'drafts' }],
+      ])('should refuse to read %s, before any call', async (_label, name, options) => {
+        await expect(
+          new Collection({ name: 'users', httpRequester, schema }).relation(name, 1, options).get(),
+        ).rejects.toThrow(
+          'cannot be read: name its collection with listedCollection and give the client its schema',
+        );
+        expect(httpRequester.query).not.toHaveBeenCalled();
+      });
 
       it('should project a relation list on the target the schema gives', async () => {
         httpRequester.query.mockResolvedValue([]);
@@ -424,6 +481,19 @@ describe('Collection', () => {
 
         expect(httpRequester.query).toHaveBeenCalledWith(
           expect.objectContaining({ query: { 'fields[subject]': 'title' } }),
+        );
+      });
+
+      it('should take a listed collection held as a string or as options', async () => {
+        httpRequester.query.mockResolvedValue([]);
+        const options = { listedCollection: 'drafts' } as string | RelationOptions;
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1, options)
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[drafts]': 'title' } }),
         );
       });
 

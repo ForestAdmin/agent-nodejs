@@ -23,11 +23,8 @@ export type GetRelatedDataQuery = {
 } & Limit;
 
 // xToOne relations (BelongsTo / HasOne) — the agent does not serve
-// /forest/<collection>/<id>/relationships/<relation> for these; the port instead reads the parent's
-// raw JSON:API body with a `<relation>@@@<field>` projection, takes the related id from the
-// relationship linkage or from the reference attribute, then reads the target by id. Deserializing
-// the parent would lose the linkage: a key whose linkage has no matching `included` entry is
-// dropped outright, which no agent emits for a smart relation.
+// /forest/<collection>/<id>/relationships/<relation> for these; the port reads the related id off
+// the parent, then reads the target by id.
 export type GetSingleRelatedDataQuery = {
   collection: string;
   id: Id[];
@@ -98,8 +95,7 @@ export type ExecuteActionResult = ApprovalRequestedResult | { result: unknown };
 
 export type AgentAudit = {
   activityLogger: ActivityLogger;
-  onLogged?: () => Promise<void>;
-  relationDisplayName?: string;
+  beforeCall?: () => Promise<void>;
 };
 
 export interface AgentPort {
@@ -116,8 +112,7 @@ export interface AgentPort {
     user: StepUser,
     audit?: AgentAudit,
   ): Promise<RecordData | null>;
-  // Reads a polymorphic relation's target from the raw JSON:API linkage ({ type, id }), which the
-  // agent-client deserializer drops. Returns null when the record has no linked target.
+  // Returns null when the record has no linked target.
   resolvePolymorphicType(
     query: ResolvePolymorphicTypeQuery,
     user: StepUser,
