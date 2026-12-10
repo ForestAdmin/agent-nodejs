@@ -222,7 +222,7 @@ describe('runWithActivityLog', () => {
       expect(statusesOf(service)).toEqual(['completed']);
       expect(logger).toHaveBeenCalledWith(
         'Error',
-        "The 'action' activity log outcome could not be read, its default status is used",
+        "The 'action' activity log outcome could not be read, its default is used",
         { collectionName: 'books', cause: 'Error: mapper bug' },
       );
     });
@@ -253,7 +253,72 @@ describe('runWithActivityLog', () => {
       expect(statusesOf(service)).toEqual(['failed']);
       expect(logger).toHaveBeenCalledWith(
         'Error',
-        "The 'action' activity log outcome could not be read, its default status is used",
+        "The 'action' activity log outcome could not be read, its default is used",
+        { collectionName: 'books', cause: 'Error: mapper bug' },
+      );
+    });
+
+    it('should send the record ids the outcome reads from the result with its status', async () => {
+      const service = fakeService();
+
+      await runWithActivityLog(contextOf(service), WRITE, async () => ({ id: 7 }), {
+        outcome: { recordIdsOf: created => [created.id] },
+      });
+      await drainActivityLogs();
+
+      expect(service.updateActivityLogStatus).toHaveBeenCalledWith({
+        forestServerToken: SERVER_TOKEN,
+        activityLog: { id: ACTIVITY_LOG_ID, attributes: { index: ACTIVITY_LOG_INDEX } },
+        status: 'completed',
+        recordIds: ['7'],
+      });
+    });
+
+    it('should send no record ids when the operation fails', async () => {
+      const service = fakeService();
+      const recordIdsOf = jest.fn(() => ['7']);
+
+      await expect(
+        runWithActivityLog(
+          contextOf(service),
+          WRITE,
+          async () => {
+            throw new Error('agent down');
+          },
+          { outcome: { recordIdsOf } },
+        ),
+      ).rejects.toThrow('agent down');
+      await drainActivityLogs();
+
+      expect(recordIdsOf).not.toHaveBeenCalled();
+      expect(service.updateActivityLogStatus.mock.calls[0][0]).toMatchObject({
+        status: 'failed',
+        recordIds: undefined,
+      });
+    });
+
+    it('should keep the result and mark the entry completed without ids when reading them throws', async () => {
+      const service = fakeService();
+      const logger = jest.fn();
+
+      await expect(
+        runWithActivityLog(contextOf(service, { logger }), WRITE, async () => 'done', {
+          outcome: {
+            recordIdsOf: () => {
+              throw new Error('mapper bug');
+            },
+          },
+        }),
+      ).resolves.toBe('done');
+      await drainActivityLogs();
+
+      expect(service.updateActivityLogStatus.mock.calls[0][0]).toMatchObject({
+        status: 'completed',
+        recordIds: undefined,
+      });
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        "The 'action' activity log outcome could not be read, its default is used",
         { collectionName: 'books', cause: 'Error: mapper bug' },
       );
     });
@@ -801,6 +866,35 @@ describe('runWithActivityLog', () => {
     });
 
     it.each([
+      [
+        'refused ids then a missing document',
+        [new HttpError('bad request', 400), new NotFoundError()],
+        [['7'], undefined, undefined],
+      ],
+      [
+        'a missing document then refused ids',
+        [new NotFoundError(), new HttpError('bad request', 400)],
+        [['7'], ['7'], undefined],
+      ],
+    ])('should still land the status alone after %s', async (_, failures, sentIds) => {
+      const updateActivityLogStatus = jest.fn();
+      failures.forEach(failure => updateActivityLogStatus.mockRejectedValueOnce(failure));
+      updateActivityLogStatus.mockResolvedValueOnce(undefined);
+      const service = fakeService({ updateActivityLogStatus });
+
+      await runWithActivityLog(contextOf(service), WRITE, async () => ({ id: 7 }), {
+        outcome: { recordIdsOf: created => [created.id] },
+      });
+      await jest.advanceTimersByTimeAsync(RETRY_DELAY_MS);
+      await drainActivityLogs();
+
+      expect(updateActivityLogStatus.mock.calls.map(([params]) => params.recordIds)).toEqual(
+        sentIds,
+      );
+      expect(statusesOf(service)).toEqual(['completed', 'completed', 'completed']);
+    });
+
+    it.each([
       ['a 500', new HttpError('the audit store is down', 500)],
       ['a 408', new HttpError('timeout', 408)],
       ['a 429', new HttpError('throttled', 429)],
@@ -823,6 +917,66 @@ describe('runWithActivityLog', () => {
   });
 
   describe('when the status transition is refused', () => {
+    it('should not retry a 400 on a status sent without record ids', async () => {
+      const service = fakeService({
+        updateActivityLogStatus: jest.fn().mockRejectedValue(new HttpError('bad request', 400)),
+      });
+
+      await runWithActivityLog(contextOf(service), WRITE, async () => ({ id: 7 }));
+      await drainActivityLogs();
+
+      expect(service.updateActivityLogStatus).toHaveBeenCalledTimes(1);
+    });
+
+    it('should send the status alone once a Forest server refuses the record ids', async () => {
+      const service = fakeService({
+        updateActivityLogStatus: jest
+          .fn()
+          .mockRejectedValueOnce(new HttpError('"records" is not allowed', 400))
+          .mockResolvedValueOnce(undefined),
+      });
+      const context = contextOf(service);
+
+      await runWithActivityLog(context, WRITE, async () => ({ id: 7 }), {
+        outcome: { recordIdsOf: created => [created.id] },
+      });
+      await drainActivityLogs();
+
+      expect(service.updateActivityLogStatus.mock.calls.map(([params]) => params)).toEqual([
+        expect.objectContaining({ status: 'completed', recordIds: ['7'] }),
+        expect.objectContaining({ status: 'completed', recordIds: undefined }),
+      ]);
+      expect(context.logger).toHaveBeenCalledWith(
+        'Warn',
+        'The activity log status update with record ids got a 400, the status is sent alone',
+        { activityLogId: ACTIVITY_LOG_ID, cause: 'HttpError: "records" is not allowed' },
+      );
+      expect(context.logger).not.toHaveBeenCalledWith(
+        'Error',
+        expect.any(String),
+        expect.anything(),
+      );
+    });
+
+    it('should report a refusal of the status alone without another attempt', async () => {
+      const service = fakeService({
+        updateActivityLogStatus: jest.fn().mockRejectedValue(new HttpError('bad request', 400)),
+      });
+      const context = contextOf(service);
+
+      await runWithActivityLog(context, WRITE, async () => ({ id: 7 }), {
+        outcome: { recordIdsOf: created => [created.id] },
+      });
+      await drainActivityLogs();
+
+      expect(service.updateActivityLogStatus).toHaveBeenCalledTimes(2);
+      expect(context.logger).toHaveBeenCalledWith(
+        'Error',
+        "Failed to mark the activity log as 'completed'",
+        expect.objectContaining({ activityLogId: ACTIVITY_LOG_ID }),
+      );
+    });
+
     it('should report it without retrying, since a retry recovers nothing', async () => {
       const service = fakeService({
         updateActivityLogStatus: jest
