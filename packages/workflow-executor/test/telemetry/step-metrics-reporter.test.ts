@@ -3,6 +3,8 @@ import type { TelemetryPort } from '../../src/ports/telemetry-port';
 import type { StepSample } from '../../src/telemetry/step-metrics-aggregator';
 import type { StepMetricsSnapshot } from '../../src/types/validated/step-metrics';
 
+import { HttpError } from '@forestadmin/forestadmin-client';
+
 import StepMetricsAggregator from '../../src/telemetry/step-metrics-aggregator';
 import StepMetricsReporter, {
   STEP_METRICS_REPORT_INTERVAL_MS,
@@ -208,7 +210,7 @@ describe('StepMetricsReporter', () => {
   it('drops a timed-out window the same way', async () => {
     const { aggregator, reporter, telemetryPort, logger } = setup();
     telemetryPort.sendStepMetrics.mockRejectedValueOnce(
-      Object.assign(new Error('Timeout of 5000ms exceeded'), { timeout: 5000 }),
+      new HttpError('The request to Forest Admin server has timed out', 408),
     );
     reporter.start();
     aggregator.record(sample());
@@ -218,8 +220,8 @@ describe('StepMetricsReporter', () => {
 
     expect(telemetryPort.sendStepMetrics).toHaveBeenCalledTimes(1);
     expect(logger).toHaveBeenCalledWith('Debug', 'Step telemetry window dropped: send failed', {
-      httpStatus: undefined,
-      error: 'Timeout of 5000ms exceeded',
+      httpStatus: 408,
+      error: 'The request to Forest Admin server has timed out',
     });
   });
 
