@@ -774,12 +774,21 @@ describe('a step running once per record', () => {
         status: 'error',
         error: '1 of 3 records failed.',
       });
+      expect(crashed.failure).toEqual({
+        errorClass: 'RecordChangeInterruptedError',
+        unexpected: false,
+      });
       expect(harness.agentPort.updateRecord.mock.calls.map(([args]) => args.id)).toStrictEqual([
         [3],
       ]);
-      expect((await harness.row()).iterations?.[1].error).toBe(
+      const crashedIteration = (await harness.row()).iterations?.[1];
+      expect(crashedIteration?.error).toBe(
         'The change on this record was cut off after it started and may already be applied. Check the record before you retry.',
       );
+      expect(crashedIteration?.failure).toEqual({
+        errorClass: 'RecordChangeInterruptedError',
+        unexpected: false,
+      });
 
       harness.agentPort.updateRecord.mockClear();
       const retried = await harness.run({ failedRecords: 'retry' });
@@ -954,12 +963,20 @@ describe('a step running once per record', () => {
 
         const pending = run();
         await jest.advanceTimersByTimeAsync(1_000);
-        await pending;
+        const result = await pending;
 
+        expect(result.failure).toEqual({
+          errorClass: 'RecordChangeInterruptedError',
+          unexpected: false,
+        });
         const { iterations } = await row();
         expect(iterations?.[0].error).toBe(
           'The change on this record was cut off after it started and may already be applied. Check the record before you retry.',
         );
+        expect(iterations?.[0].failure).toEqual({
+          errorClass: 'RecordChangeInterruptedError',
+          unexpected: false,
+        });
         expect(logger).toHaveBeenCalledWith(
           'Error',
           'Step execution exceeded timeout of 1s',
