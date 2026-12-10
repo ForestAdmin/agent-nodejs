@@ -587,12 +587,18 @@ export default class Runner {
         ...outcome,
       });
     } catch (error) {
-      this.logger('Warn', 'Failed to record step telemetry', {
-        runId: step.runId,
-        stepId: step.stepId,
-        stepIndex: step.stepIndex,
-        error: extractErrorMessage(error),
-      });
+      // Best-effort: the sample is dropped and the step outcome is still reported, even when the
+      // host logger throws while warning about it.
+      try {
+        this.logger('Warn', 'Failed to record step telemetry', {
+          runId: step.runId,
+          stepId: step.stepId,
+          stepIndex: step.stepIndex,
+          error: extractErrorMessage(error),
+        });
+      } catch {
+        /* empty */
+      }
     }
   }
 

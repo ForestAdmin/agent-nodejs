@@ -499,6 +499,20 @@ describe('Runner step telemetry', () => {
     });
   });
 
+  it('still reports the outcome when the aggregator and the host logger both throw', async () => {
+    const outcome = recordOutcome('success');
+    executorReturning({ stepOutcome: outcome });
+    const ctx = await setup({ stepMetrics: throwingRecorder });
+    ({ runner } = ctx);
+    ctx.logger.mockImplementation((_level, message) => {
+      if (message === 'Failed to record step telemetry') throw new Error('logger broke');
+    });
+
+    await ctx.dispatch();
+
+    expect(ctx.workflowPort.updateStepExecution).toHaveBeenCalledWith(RUN_ID, outcome);
+  });
+
   it('still reports the synthetic error outcome when the aggregator throws on a broken contract', async () => {
     executorRejecting(new TypeError('boom'));
     const ctx = await setup({ stepMetrics: throwingRecorder });
