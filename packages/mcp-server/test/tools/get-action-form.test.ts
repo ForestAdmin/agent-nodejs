@@ -26,7 +26,7 @@ function withDescribeForm<T extends object>(
 const mockLogger: Logger = jest.fn();
 const mockForestServerClient: ForestServerClient = {
   forestServerUrl: 'https://api.forestadmin.com',
-  fetchSchema: jest.fn(),
+  fetchSchema: jest.fn().mockResolvedValue([]),
   listMcpEnabledWorkflows: jest.fn(),
   getMcpWorkflowById: jest.fn(),
   triggerMcpWorkflow: jest.fn(),

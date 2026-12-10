@@ -49,6 +49,13 @@ export async function fetchForestSchema(
 
   const collections = await forestServerClient.fetchSchema();
 
+  if (!Array.isArray(collections)) {
+    throw new Error(
+      'Forest Admin has no schema stored for this environment yet. Start the agent so it sends ' +
+        'its schema to Forest Admin, then retry: the schema is fetched again on the next call.',
+    );
+  }
+
   // Update cache
   schemaCache = {
     schema: { collections },

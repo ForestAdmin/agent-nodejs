@@ -89,6 +89,20 @@ describe('schema-fetcher', () => {
         'Failed to fetch forest schema: Server error message',
       );
     });
+
+    it('fetches again on the next call when the server returned no collections yet', async () => {
+      mockForestServerClient.fetchSchema
+        .mockResolvedValueOnce({} as any)
+        .mockResolvedValueOnce(mockCollections as any);
+
+      await expect(fetchForestSchema(mockForestServerClient)).rejects.toThrow(
+        'Forest Admin has no schema stored for this environment yet.',
+      );
+      const result = await fetchForestSchema(mockForestServerClient);
+
+      expect(mockForestServerClient.fetchSchema).toHaveBeenCalledTimes(2);
+      expect(result.collections.map(collection => collection.name)).toEqual(['users', 'products']);
+    });
   });
 
   describe('getCollectionNames', () => {
