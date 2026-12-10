@@ -37,6 +37,7 @@ import customizeSepaDisputes from './customizations/sepa_disputes';
 import { addLinks } from './customizations/shared/links';
 import { addReadableNames } from './customizations/shared/names';
 import { addParentLists } from './customizations/shared/parent-lists';
+import { addCaseSearches } from './customizations/shared/search';
 import { DEFAULT_PORTAL_ORIGINS } from './customizations/shared/uploads';
 import { seed } from './seed/index';
 import { tables } from './seed/schema';
@@ -108,6 +109,7 @@ export function createDemoBankDataSource(options: DemoBankOptions = {}): DataSou
   customizer.customizeCollection('dispute_requests', customizeDisputeRequests);
   customizer.customizeCollection('sepa_disputes', customizeSepaDisputes);
   customizer.customizeCollection('businesses', customizeBusinesses);
+  addCaseSearches(customizer);
 
   addCharts(customizer);
 

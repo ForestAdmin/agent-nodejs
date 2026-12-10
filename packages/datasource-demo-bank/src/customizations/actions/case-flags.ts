@@ -145,6 +145,25 @@ const caseInProgress = {
   can_be_approved: async (d, kyc, parties) => !(await approvalBlocker(d, kyc, parties)),
 };
 
+async function inProgressValueOf(flag, kyc, { d, parties }) {
+  if (CLOSED_CASE.includes(kyc.status)) return false;
+  if (!parties.has(kyc.id)) parties.set(kyc.id, partiesOf(d, kyc));
+  const found = await parties.get(kyc.id);
+
+  return Boolean(found) && caseInProgress[flag](d, kyc, found);
+}
+
+const FLAG_VALUES = {
+  is_business: (kyc, { d }) => isBusiness(d, kyc),
+  ...Object.fromEntries(
+    Object.keys(caseInProgress).map(flag => [
+      flag,
+      (kyc, read) => inProgressValueOf(flag, kyc, read),
+    ]),
+  ),
+};
+const FLAGS = Object.keys(FLAG_VALUES);
+
 export default function addCaseFlags(collection) {
   const reads = new WeakMap();
 
@@ -156,26 +175,14 @@ export default function addCaseFlags(collection) {
     return reads.get(context);
   };
 
-  const inProgressValueOf = async (flag, kyc, context) => {
-    if (CLOSED_CASE.includes(kyc.status)) return false;
-    const { d, parties } = readOf(context);
-    if (!parties.has(kyc.id)) parties.set(kyc.id, partiesOf(d, kyc));
-    const found = await parties.get(kyc.id);
-
-    return Boolean(found) && caseInProgress[flag](d, kyc, found);
-  };
-
-  const addFlag = (flag, valueOf) => {
+  FLAGS.forEach(flag => {
     collection.addField(flag, {
       columnType: 'Boolean',
       dependencies: FLAG_DEPENDENCIES,
-      getValues: (records, context) => records.map(kyc => valueOf(kyc, context)),
+      getValues: (records, context) => records.map(kyc => FLAG_VALUES[flag](kyc, readOf(context))),
     });
     collection.emulateFieldFiltering(flag);
-  };
-
-  addFlag('is_business', (kyc, context) => isBusiness(readOf(context).d, kyc));
-  Object.keys(caseInProgress).forEach(flag =>
-    addFlag(flag, (kyc, context) => inProgressValueOf(flag, kyc, context)),
-  );
+  });
 }
+
+export { FLAGS };
