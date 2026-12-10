@@ -88,7 +88,7 @@ export interface PausedConditionExecutionParams {
 export interface ConditionStepExecutionData extends BaseStepExecutionData {
   type: 'condition';
   executionParams:
-    | { answer: string | null; reasoning?: string }
+    | { answer: string | null; reasoning?: string; precedents?: unknown }
     | DeterministicConditionExecutionParams
     | PausedConditionExecutionParams;
   executionResult?: { answer: string };

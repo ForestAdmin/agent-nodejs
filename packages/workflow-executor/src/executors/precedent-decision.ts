@@ -44,6 +44,20 @@ export interface PrecedentDecision {
   proposedValue?: string;
   confidence: number | null;
   reasoning: string;
+  // POC: structured copy of the vote for the demo front's panel
+  summary?: PrecedentSummary;
+}
+
+export interface PrecedentSummary {
+  mode: 'decided' | 'proposed' | 'too-few';
+  option: string | null;
+  confidence: number | null;
+  similarCount: number;
+  needed: number;
+  autoConfidence: number;
+  group?: string;
+  votes: { option: string; share: number; count: number }[];
+  cited: { option: string; decidedBy: string; similarity: number; text: string; reason?: string; decidedAt?: string }[];
 }
 
 const clip = (t: unknown, n: number) => {
@@ -77,7 +91,7 @@ export default async function decideFromPrecedents(
   const group = config.recordGroupField ? values[config.recordGroupField] : undefined;
   const memory = await agent.listRecords({
     collection: config.memoryCollection,
-    fields: [config.textField, config.decisionField, 'decided_by', 'decision_reason'].filter(
+    fields: [config.textField, config.decisionField, 'decided_by', 'decision_reason', 'decided_at'].filter(
       (f, i, a) => a.indexOf(f) === i,
     ),
     filters:
@@ -97,9 +111,25 @@ export default async function decideFromPrecedents(
     .filter(p => p.distance <= config.maxDistance)
     .slice(0, config.k);
 
-  const cited = near
+  const distinct = near
     .filter((p, i) => near.findIndex(q => q.m[config.textField] === p.m[config.textField]) === i)
-    .slice(0, 3)
+    .slice(0, 3);
+  const summaryCited = distinct.map(({ m, distance }) => ({
+    option: label(m[config.decisionField]),
+    decidedBy: String(m.decided_by ?? 'unknown'),
+    similarity: 1 - distance,
+    text: String(m[config.textField]),
+    reason: m.decision_reason ? String(m.decision_reason) : undefined,
+    decidedAt: m.decided_at ? String(m.decided_at) : undefined,
+  }));
+  const base = {
+    similarCount: near.length,
+    needed: config.minPrecedents,
+    autoConfidence: config.autoConfidence,
+    group: group !== undefined && group !== null ? String(group) : undefined,
+    cited: summaryCited,
+  };
+  const cited = distinct
     .map(
       ({ m, distance }) =>
         `- ${label(m[config.decisionField])} (${clip(m.decided_by, 24) || 'unknown'}, distance ${distance.toFixed(2)}): "${clip(m[config.textField], 70)}"${m.decision_reason ? ` (${clip(m.decision_reason, 60)})` : ''}`,
@@ -113,15 +143,19 @@ export default async function decideFromPrecedents(
       proposedOption: null,
       confidence: null,
       reasoning: [`${found}, ${config.minPrecedents} needed to propose one: a person decides.`, ...cited].join('\n'),
+      summary: { ...base, mode: 'too-few', option: null, confidence: null, votes: [] },
     };
   }
 
   // every past decision votes, even one no branch maps to (it then proposes nothing on its own)
   const weights = new Map<string, number>();
+  const counts = new Map<string, number>();
   near.forEach(({ m, distance }) => {
     const value = String(m[config.decisionField]);
     weights.set(value, (weights.get(value) ?? 0) + (1 - distance));
+    counts.set(value, (counts.get(value) ?? 0) + 1);
   });
+  const total = [...weights.values()].reduce((s, w) => s + w, 0);
   const [value, weight] = [...weights].sort((a, b) => b[1] - a[1])[0];
   const option = valueToOption.get(value) ?? null;
   const confidence = weight / [...weights.values()].reduce((s, w) => s + w, 0);
@@ -134,6 +168,15 @@ export default async function decideFromPrecedents(
     proposedValue: value,
     confidence,
     reasoning: [head, ...cited].join('\n'),
+    summary: {
+      ...base,
+      mode: auto ? 'decided' : 'proposed',
+      option: label(value),
+      confidence,
+      votes: [...weights]
+        .sort((a, b) => b[1] - a[1])
+        .map(([v, w]) => ({ option: label(v), share: w / total, count: counts.get(v) ?? 0 })),
+    },
   };
 }
 

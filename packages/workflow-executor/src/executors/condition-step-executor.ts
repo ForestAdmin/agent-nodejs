@@ -152,10 +152,25 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
         ? this.readUserChoice(step, incomingPendingData)
         : await this.askAi(step);
 
+    // POC: a person's pick keeps the vote they decided from on screen
+    const previous = precedents
+      ? (await this.context.runStore.getStepExecutions(this.context.runId)).find(
+          e => e.stepIndex === this.context.stepIndex,
+        )
+      : undefined;
+    const kept = (previous?.type === 'condition' ? previous.executionParams : {}) as {
+      reasoning?: string;
+      precedents?: unknown;
+    };
+
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'condition',
       stepIndex: this.context.stepIndex,
-      executionParams: { answer: selectedOption, reasoning },
+      executionParams: {
+        answer: selectedOption,
+        reasoning: kept.reasoning ?? reasoning,
+        ...(kept.precedents ? { precedents: kept.precedents } : {}),
+      },
       executionResult: selectedOption ? { answer: selectedOption } : undefined,
     });
 
@@ -182,7 +197,11 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'condition',
       stepIndex: this.context.stepIndex,
-      executionParams: { answer: decision.selectedOption, reasoning: decision.reasoning },
+      executionParams: {
+        answer: decision.selectedOption,
+        reasoning: decision.reasoning,
+        precedents: decision.summary,
+      },
       executionResult: decision.selectedOption ? { answer: decision.selectedOption } : undefined,
     });
 
