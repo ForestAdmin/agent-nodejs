@@ -306,4 +306,47 @@ describe('StepMetricsReporter', () => {
       { error: 'boom' },
     );
   });
+
+  it('keeps a tick from rejecting when the logger throws on its failed send', async () => {
+    const { aggregator, reporter, telemetryPort, logger, sent } = setup();
+    let rejectSend!: (error: Error) => void;
+    telemetryPort.sendStepMetrics.mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectSend = reject;
+        }),
+    );
+    logger.mockImplementation(() => {
+      throw new Error('logger down');
+    });
+    reporter.start();
+    aggregator.record(sample());
+    jest.advanceTimersByTime(STEP_METRICS_REPORT_INTERVAL_MS);
+    await flushPromises();
+    aggregator.record(sample());
+
+    const stopping = reporter.stop();
+    rejectSend(new Error('Service Unavailable'));
+
+    await expect(stopping).resolves.toBeUndefined();
+    expect(logger).toHaveBeenCalledWith('Debug', 'Step telemetry window dropped: send failed', {
+      httpStatus: undefined,
+      error: 'Service Unavailable',
+    });
+    expect(sent).toEqual([
+      expect.objectContaining({ entries: [expect.objectContaining({ count: 1 })] }),
+    ]);
+  });
+
+  it('resolves stop when the logger throws while the last window is dropped', async () => {
+    const { aggregator, reporter, telemetryPort, logger } = setup();
+    telemetryPort.sendStepMetrics.mockRejectedValueOnce(new Error('Service Unavailable'));
+    logger.mockImplementation(() => {
+      throw new Error('logger down');
+    });
+    aggregator.record(sample());
+
+    await expect(reporter.stop()).resolves.toBeUndefined();
+    expect(telemetryPort.sendStepMetrics).toHaveBeenCalledTimes(1);
+  });
 });

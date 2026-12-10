@@ -36,7 +36,7 @@ export default class StepMetricsReporter {
     if (this.timer || this.stopped) return;
 
     this.timer = setInterval(() => {
-      this.track(this.reportWindow());
+      this.track(this.reportWindowNeverRejecting());
     }, STEP_METRICS_REPORT_INTERVAL_MS);
     this.timer.unref();
   }
@@ -52,12 +52,16 @@ export default class StepMetricsReporter {
     }
 
     await Promise.all(this.inFlight);
-    await this.reportWindow();
+    await this.reportWindowNeverRejecting();
   }
 
   private track(sending: Promise<void>): void {
     this.inFlight.add(sending);
     sending.finally(() => this.inFlight.delete(sending));
+  }
+
+  private reportWindowNeverRejecting(): Promise<void> {
+    return this.reportWindow().catch(() => undefined);
   }
 
   private async reportWindow(): Promise<void> {
