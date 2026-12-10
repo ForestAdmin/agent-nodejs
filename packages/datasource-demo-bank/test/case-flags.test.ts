@@ -12,6 +12,7 @@ import {
   Filter,
   PaginatedFilter,
   Projection,
+  Sort,
 } from '@forestadmin/datasource-toolkit';
 import { randomUUID } from 'crypto';
 import { mkdtempSync, rmSync } from 'fs';
@@ -72,11 +73,36 @@ describe('kyc_cases state flags', () => {
   const list = (tree: ConditionTree, fields: string[]) =>
     kycCases().list(
       caller,
-      new PaginatedFilter({ conditionTree: tree }),
+      new PaginatedFilter({
+        conditionTree: tree,
+        sort: new Sort({ field: 'reference', ascending: true }),
+      }),
       new Projection(...fields),
     );
-  const caseOf = async (reference: string) =>
-    (await list(leaf('reference', 'Equal', reference), ['id', ...FLAGS]))[0];
+
+  const firstOf = async (tree: ConditionTree, fields: string[]) => {
+    const [kyc] = await list(tree, ['id', 'reference', ...fields]);
+    expect(kyc).toBeDefined();
+
+    return kyc;
+  };
+
+  const caseReader = () => {
+    const d = {
+      list: reader({
+        getCollection: name => ({
+          list: (filter, fields) =>
+            dataSource.getCollection(name).list(caller, filter, new Projection(...fields)),
+        }),
+      }),
+      one: async (name, id, fields) =>
+        id ? (await d.list(name, [leaf('id', 'Equal', id)], fields))[0] : null,
+    };
+
+    return d;
+  };
+
+  const inProgress = (...trees: ConditionTree[]) => both(leaf('status', 'NotIn', CLOSED), ...trees);
   const flagsOf = async (id: unknown) => (await list(leaf('id', 'Equal', id), FLAGS))[0];
   const run = (action: string, id: unknown, values: RecordData = {}) =>
     kycCases().execute(caller, action, values, byId(id));
@@ -121,16 +147,7 @@ describe('kyc_cases state flags', () => {
   });
 
   it('should give each case in progress the answer of the action helpers read case by case', async () => {
-    const d = {
-      list: reader({
-        getCollection: name => ({
-          list: (filter, fields) =>
-            dataSource.getCollection(name).list(caller, filter, new Projection(...fields)),
-        }),
-      }),
-      one: async (name, id, fields) =>
-        id ? (await d.list(name, [leaf('id', 'Equal', id)], fields))[0] : null,
-    };
+    const d = caseReader();
     const cases = await list(leaf('status', 'NotIn', CLOSED), [
       'id',
       'customer_id',
@@ -166,63 +183,165 @@ describe('kyc_cases state flags', () => {
     expect(cases.map(kyc => Object.fromEntries(FLAGS.map(f => [f, kyc[f]])))).toEqual(expected);
   });
 
-  describe('on KYC-DEMO-0001, the happy path', () => {
-    let id: unknown;
+  it('should walk KYC-DEMO-0001 from its unverified ID to its approval', async () => {
+    const kyc = await firstOf(leaf('reference', 'Equal', 'KYC-DEMO-0001'), [
+      'customer_id',
+      'type',
+      'status',
+    ]);
+    const { id } = kyc;
     const approvable = () =>
       count(both(leaf('id', 'In', [id]), leaf('can_be_approved', 'Equal', true)));
+    const d = caseReader();
+    const blocker = await approvalBlocker(d, kyc, await caseParties(d, kyc));
 
-    beforeAll(async () => {
-      ({ id } = await caseOf('KYC-DEMO-0001'));
+    expect(await flagsOf(id)).toEqual({
+      is_business: false,
+      can_verify_document: true,
+      can_request_company_documents: false,
+      can_park_for_screening: false,
+      can_be_approved: false,
+    });
+    expect(await approvable()).toBe(0);
+    expect(blocker).toMatch(/ is not verified yet: run "Verify document"\.$/);
+    expect(await run('Approve KYC', id)).toMatchObject({
+      type: 'Error',
+      message: `Cannot approve KYC-DEMO-0001: ${blocker}`,
+    });
+    expect(await run('Request company documents', id)).toMatchObject({
+      type: 'Error',
+      message: 'KYC-DEMO-0001 is not a company case.',
     });
 
-    it('should not be approvable while its ID is not verified, and Approve KYC refuses it', async () => {
-      expect(await flagsOf(id)).toEqual({
-        is_business: false,
-        can_verify_document: true,
-        can_request_company_documents: false,
-        can_park_for_screening: false,
-        can_be_approved: false,
-      });
-      expect(await approvable()).toBe(0);
-      expect(await run('Approve KYC', id)).toMatchObject({
-        type: 'Error',
-        message: expect.stringMatching(/^Cannot approve KYC-DEMO-0001: /),
-      });
+    expect(await run('Verify document', id)).toMatchObject({ type: 'Success' });
+    expect(await approvable()).toBe(1);
+
+    expect(await run('Approve KYC', id)).toMatchObject({
+      type: 'Success',
+      message: expect.stringMatching(/^KYC-DEMO-0001 approved\. /),
     });
-
-    it('should become approvable once Verify document passed its ID', async () => {
-      expect(await run('Verify document', id)).toMatchObject({ type: 'Success' });
-
-      expect(await approvable()).toBe(1);
-      expect(
-        await count(
-          both(
-            leaf('id', 'In', [id]),
-            leaf('status', 'In', ['OPEN', 'IN_REVIEW']),
-            leaf('can_verify_document', 'Equal', true),
-          ),
-        ),
-      ).toBe(1);
+    expect(await flagsOf(id)).toEqual({
+      is_business: false,
+      can_verify_document: false,
+      can_request_company_documents: false,
+      can_park_for_screening: false,
+      can_be_approved: false,
     });
+    expect(await approvable()).toBe(0);
+  });
 
-    it('should drop every in-progress flag once approved', async () => {
-      expect(await run('Approve KYC', id)).toMatchObject({ type: 'Success' });
+  it('should refuse Verify document on a case in progress with no ID document', async () => {
+    const kyc = await firstOf(inProgress(leaf('can_verify_document', 'Equal', false)), []);
 
-      expect(await flagsOf(id)).toEqual({
-        is_business: false,
-        can_verify_document: false,
-        can_request_company_documents: false,
-        can_park_for_screening: false,
-        can_be_approved: false,
-      });
-      expect(await approvable()).toBe(0);
+    expect(await run('Verify document', kyc.id)).toMatchObject({
+      type: 'Error',
+      message: `No ID document on ${kyc.reference}: run "Request ID document".`,
     });
   });
 
+  it('should approve a company case once its company file is complete, not before', async () => {
+    const businessId = randomUUID();
+    const customerId = randomUUID();
+    const kyc = {
+      id: randomUUID(),
+      reference: 'KYC-TEST-BUSINESS',
+      customer_id: customerId,
+      status: 'IN_REVIEW',
+      type: 'PERIODIC_REVIEW',
+    };
+    await dataSource
+      .getCollection('businesses')
+      .create(caller, [{ id: businessId, legal_name: 'Jest Test SAS', is_sanctioned: false }]);
+    await dataSource.getCollection('customers').create(caller, [
+      {
+        id: customerId,
+        business_id: businessId,
+        customer_type: 'BUSINESS',
+        status: 'ACTIVE',
+        display_name: 'Jest Test SAS',
+      },
+    ]);
+    await kycCases().create(caller, [kyc]);
+    const d = caseReader();
+    const blocker = await approvalBlocker(d, kyc, await caseParties(d, kyc));
+
+    expect(blocker).toMatch(/^the company file is not complete: /);
+    expect(await flagsOf(kyc.id)).toMatchObject({ is_business: true, can_be_approved: false });
+    expect(await run('Approve KYC', kyc.id)).toMatchObject({
+      type: 'Error',
+      message: `Cannot approve KYC-TEST-BUSINESS: ${blocker}`,
+    });
+
+    const fresh = new Date().toISOString();
+    await dataSource.getCollection('documents').create(
+      caller,
+      ['COMPANY_REGISTRATION', 'ARTICLES_OF_ASSOCIATION', 'UBO_DECLARATION'].map(type => ({
+        id: randomUUID(),
+        kyc_case_id: kyc.id,
+        business_id: businessId,
+        document_type: type,
+        issued_at: fresh,
+        uploaded_at: fresh,
+        check_result: 'PASSED',
+      })),
+    );
+
+    expect(await flagsOf(kyc.id)).toMatchObject({ is_business: true, can_be_approved: true });
+    expect(await run('Approve KYC', kyc.id)).toMatchObject({
+      type: 'Success',
+      message: 'KYC-TEST-BUSINESS approved.',
+    });
+  });
+
+  it('should leave every flag false on a case with no customer or an unknown one', async () => {
+    const ids = [randomUUID(), randomUUID()];
+    await kycCases().create(
+      caller,
+      [null, randomUUID()].map((customerId, i) => ({
+        id: ids[i],
+        customer_id: customerId,
+        status: 'IN_REVIEW',
+        type: 'ONBOARDING',
+      })),
+    );
+
+    try {
+      const cases = await list(leaf('id', 'In', ids), FLAGS);
+
+      expect(cases).toEqual(ids.map(() => Object.fromEntries(FLAGS.map(f => [f, false]))));
+      expect(
+        await count(both(leaf('id', 'In', ids), leaf('can_be_approved', 'Equal', false))),
+      ).toBe(2);
+      expect(await count(leaf('can_park_for_screening', 'Equal', true))).toBeGreaterThan(0);
+    } finally {
+      await kycCases().delete(caller, new Filter({ conditionTree: leaf('id', 'In', ids) }));
+    }
+  });
+
+  it('should read screening hits by subject, never the whole table', async () => {
+    let collection = dataSource.getCollection('screening_hits') as unknown as {
+      childCollection?: unknown;
+      list: (...args: unknown[]) => unknown;
+    };
+    while (collection.childCollection) collection = collection.childCollection as typeof collection;
+    const reads = jest.spyOn(collection, 'list');
+
+    try {
+      await list(inProgress(leaf('is_business', 'Equal', true)), FLAGS);
+
+      expect(reads).toHaveBeenCalled();
+      reads.mock.calls.forEach(([, filter]) =>
+        expect((filter as Filter).conditionTree).toBeTruthy(),
+      );
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
   it('should let a case be parked for screening once an open hit lands on its holder', async () => {
-    const [kyc] = await list(
+    const kyc = await firstOf(
       both(leaf('status', 'Equal', 'IN_REVIEW'), leaf('can_park_for_screening', 'Equal', false)),
-      ['id', 'customer_id'],
+      ['customer_id'],
     );
     const [member] = await dataSource.getCollection('customer_members').list(
       caller,
@@ -231,38 +350,51 @@ describe('kyc_cases state flags', () => {
           leaf('customer_id', 'Equal', kyc.customer_id),
           leaf('until', 'Missing'),
         ),
+        sort: new Sort({ field: 'individual_id', ascending: true }),
       }),
       new Projection('individual_id'),
     );
-    const [hit] = await dataSource
-      .getCollection('screening_hits')
-      .list(
-        caller,
-        new PaginatedFilter({ conditionTree: leaf('status', 'Equal', 'OPEN') }),
-        new Projection('id'),
-      );
-    expect(await run('Park for screening', kyc.id)).toMatchObject({ type: 'Error' });
+    expect(member).toBeDefined();
+    expect(await run('Park for screening', kyc.id)).toMatchObject({
+      type: 'Error',
+      message: `${kyc.reference} has no open screening hit: nothing to park it for.`,
+    });
 
-    await dataSource
-      .getCollection('screening_hits')
-      .update(caller, byId(hit.id), { individual_id: member.individual_id });
+    await dataSource.getCollection('screening_hits').create(caller, [
+      {
+        id: randomUUID(),
+        individual_id: member.individual_id,
+        status: 'OPEN',
+        reference: `HIT-TEST-${kyc.reference}`,
+        screened_name: 'Jest Tester',
+      },
+    ]);
 
     expect((await flagsOf(kyc.id)).can_park_for_screening).toBe(true);
-    expect(await run('Park for screening', kyc.id)).toMatchObject({ type: 'Success' });
+    expect(await run('Park for screening', kyc.id)).toMatchObject({
+      type: 'Success',
+      message: `${kyc.reference} is parked until the screening team decides on the hit.`,
+    });
   });
 
-  it('should stop offering company documents once a company case has them all', async () => {
-    const [kyc] = await list(leaf('can_request_company_documents', 'Equal', true), [
-      'id',
+  it('should request company documents until a company case has them all', async () => {
+    const kyc = await firstOf(leaf('can_request_company_documents', 'Equal', true), [
       'customer:business_id',
     ]);
+    const businessId = (kyc.customer as RecordData).business_id;
+    const [business] = await dataSource
+      .getCollection('businesses')
+      .list(caller, byId(businessId) as PaginatedFilter, new Projection('legal_name'));
+
+    expect(await run('Request company documents', kyc.id)).toMatchObject({ type: 'Success' });
+
     const fresh = new Date().toISOString();
     await dataSource.getCollection('documents').create(
       caller,
       ['COMPANY_REGISTRATION', 'ARTICLES_OF_ASSOCIATION', 'UBO_DECLARATION'].map(type => ({
         id: randomUUID(),
         kyc_case_id: kyc.id,
-        business_id: (kyc.customer as RecordData).business_id,
+        business_id: businessId,
         document_type: type,
         issued_at: fresh,
         uploaded_at: fresh,
@@ -273,7 +405,7 @@ describe('kyc_cases state flags', () => {
     expect((await flagsOf(kyc.id)).can_request_company_documents).toBe(false);
     expect(await run('Request company documents', kyc.id)).toMatchObject({
       type: 'Error',
-      message: expect.stringMatching(/are on file and valid\.$/),
+      message: `All company documents of ${business.legal_name} are on file and valid.`,
     });
   });
 });
