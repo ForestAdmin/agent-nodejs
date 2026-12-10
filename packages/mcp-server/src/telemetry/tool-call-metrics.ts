@@ -11,22 +11,25 @@ export const UNEXPECTED_ERROR_CLASS = 'Unexpected';
 
 export const ERROR_CLASS_PATTERN = /^[A-Z][A-Za-z]+Error$/;
 
-export const TELEMETRY_TOOL_NAMES = [
-  'describeCollection',
-  'list',
-  'listRelated',
-  'create',
-  'update',
-  'delete',
-  'associate',
-  'dissociate',
-  'getActionForm',
-  'executeAction',
-  'listWorkflows',
-  'triggerWorkflow',
-  'getWorkflowRun',
-  'requestActionFileUpload',
-] as const satisfies readonly ToolName[];
+// A Record keyed by ToolName fails to compile when a tool is added without being listed here.
+const TELEMETRY_TOOLS: Record<ToolName, true> = {
+  describeCollection: true,
+  list: true,
+  listRelated: true,
+  create: true,
+  update: true,
+  delete: true,
+  associate: true,
+  dissociate: true,
+  getActionForm: true,
+  executeAction: true,
+  listWorkflows: true,
+  triggerWorkflow: true,
+  getWorkflowRun: true,
+  requestActionFileUpload: true,
+};
+
+export const TELEMETRY_TOOL_NAMES = Object.keys(TELEMETRY_TOOLS) as [ToolName, ...ToolName[]];
 
 const DurationBucketsSchema = z
   .array(z.number().int().nonnegative())

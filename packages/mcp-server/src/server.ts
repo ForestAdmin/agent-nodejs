@@ -9,11 +9,7 @@ import type { ToolContext } from './tool-context';
 import type { TokenTtlOptions } from './utils/token-ttl';
 import type { Express } from 'express';
 
-import {
-  TelemetryReporter,
-  normalizeDomainList,
-  sendTelemetryWindow,
-} from '@forestadmin/forestadmin-client';
+import { normalizeDomainList } from '@forestadmin/forestadmin-client';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { tokenHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/token.js';
@@ -49,8 +45,8 @@ import declareListWorkflowsTool from './tools/list-workflows';
 import declareRequestActionFileUploadTool from './tools/request-action-file-upload';
 import declareTriggerWorkflowTool from './tools/trigger-workflow';
 import declareUpdateTool from './tools/update';
-import { ToolCallMetricsSnapshotSchema } from './telemetry/tool-call-metrics';
 import ToolCallMetricsAggregator from './telemetry/tool-call-metrics-aggregator';
+import ToolCallMetricsReporter from './telemetry/tool-call-metrics-reporter';
 import normalizeAgentUrl from './utils/normalize-agent-url';
 import { fetchForestSchema, getCollectionNames } from './utils/schema-fetcher';
 import interceptResponseForErrorLogging from './utils/sse-error-logger';
@@ -223,7 +219,7 @@ export default class ForestMCPServer {
   private fileUploads?: ResolvedFileUploads;
   private ephemeralStorage?: EphemeralStorage;
   private toolCallMetrics?: ToolCallMetricsAggregator;
-  private toolCallReporter?: TelemetryReporter<object>;
+  private toolCallReporter?: ToolCallMetricsReporter;
 
   constructor(options?: ForestMCPServerOptions) {
     this.forestServerUrl = options?.forestServerUrl || 'https://api.forestadmin.com';
@@ -266,38 +262,11 @@ export default class ForestMCPServer {
   }
 
   private setUpToolCallTelemetry(): void {
-    const aggregator = new ToolCallMetricsAggregator({ mcpServerVersion: VERSION });
-    this.toolCallMetrics = aggregator;
-    this.toolCallReporter = new TelemetryReporter({
-      label: 'Tool',
-      takeWindow: () => {
-        const snapshot = aggregator.takeSnapshot();
-
-        if (snapshot.entries.length === 0) return null;
-
-        const parsed = ToolCallMetricsSnapshotSchema.safeParse(snapshot);
-
-        if (!parsed.success) {
-          this.logger(
-            'Warn',
-            `Tool telemetry window dropped: it does not match the allowlist (${parsed.error.issues
-              .map(({ path, code }) => `${path.join('.')}: ${code}`)
-              .join(', ')})`,
-          );
-
-          return null;
-        }
-
-        return parsed.data;
-      },
-      send: window =>
-        sendTelemetryWindow(
-          { envSecret: this.envSecret as string, forestServerUrl: this.forestServerUrl },
-          'mcp-server',
-          window,
-        ),
-      logger: (level, message, context) =>
-        this.logger(level, context ? `${message} ${JSON.stringify(context)}` : message),
+    this.toolCallMetrics = new ToolCallMetricsAggregator({ mcpServerVersion: VERSION });
+    this.toolCallReporter = new ToolCallMetricsReporter({
+      aggregator: this.toolCallMetrics,
+      httpOptions: { envSecret: this.envSecret as string, forestServerUrl: this.forestServerUrl },
+      logger: this.logger,
     });
   }
 

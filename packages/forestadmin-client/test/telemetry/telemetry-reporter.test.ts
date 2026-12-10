@@ -58,7 +58,7 @@ describe('TelemetryReporter', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('drops a rejected window at debug level without throwing, and sends the next one', async () => {
+  it('drops a rejected window with a warning, without throwing, and sends the next one', async () => {
     const { reporter, send, logger } = setup([{ calls: 1 }, { calls: 2 }]);
     send.mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { status: 503 }));
     reporter.start();
@@ -66,7 +66,7 @@ describe('TelemetryReporter', () => {
     jest.advanceTimersByTime(TELEMETRY_REPORT_INTERVAL_MS);
     await flushPromises();
 
-    expect(logger).toHaveBeenCalledWith('Debug', 'Tool telemetry window dropped: send failed', {
+    expect(logger).toHaveBeenCalledWith('Warn', 'Tool telemetry window dropped: send failed', {
       httpStatus: 503,
       error: 'Service Unavailable',
     });
@@ -96,7 +96,8 @@ describe('TelemetryReporter', () => {
     );
   });
 
-  it('keeps a tick from rejecting when the logger throws on a failed send', async () => {
+  it('keeps a tick from rejecting when the logger throws, and emits a process warning instead', async () => {
+    const emitWarning = jest.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     const { reporter, send, logger } = setup();
     send.mockRejectedValueOnce(new Error('down'));
     logger.mockImplementation(() => {
@@ -107,6 +108,22 @@ describe('TelemetryReporter', () => {
     jest.advanceTimersByTime(TELEMETRY_REPORT_INTERVAL_MS);
 
     await expect(flushPromises()).resolves.toBeUndefined();
+    expect(emitWarning).toHaveBeenCalledWith('Tool telemetry reporter failed: logger down');
+    emitWarning.mockRestore();
+  });
+
+  it('logs a send rejected with no error value without failing the tick', async () => {
+    const { reporter, send, logger } = setup();
+    send.mockRejectedValueOnce(null);
+    reporter.start();
+
+    jest.advanceTimersByTime(TELEMETRY_REPORT_INTERVAL_MS);
+    await flushPromises();
+
+    expect(logger).toHaveBeenCalledWith('Warn', 'Tool telemetry window dropped: send failed', {
+      httpStatus: undefined,
+      error: 'null',
+    });
   });
 
   it('flushes the last window once when stopped, and sends nothing afterwards', async () => {

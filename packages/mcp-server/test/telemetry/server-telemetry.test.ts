@@ -165,7 +165,7 @@ describe('MCP server tool-call telemetry', () => {
     expect(JSON.stringify(window)).not.toMatch(/socket hang up|not found|404|boom/);
   });
 
-  it('answers the tool calls the same way when the send fails or hangs', async () => {
+  it('keeps answering tool calls after a send that hangs and one that fails', async () => {
     mockSend.mockReturnValue(new Promise(() => undefined));
     const app = await buildApp({ telemetry: true });
 

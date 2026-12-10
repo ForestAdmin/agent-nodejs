@@ -171,7 +171,7 @@ describe('StepMetricsReporter', () => {
     ]);
   });
 
-  it('drops a rejected window without throwing or retrying, logs at debug level, and sends the next window normally', async () => {
+  it('drops a rejected window without throwing or retrying, logs a warning, and sends the next window normally', async () => {
     const { aggregator, reporter, telemetryPort, logger, sent } = setup();
     telemetryPort.sendStepMetrics.mockRejectedValueOnce(
       Object.assign(new Error('Service Unavailable'), { status: 503 }),
@@ -183,7 +183,7 @@ describe('StepMetricsReporter', () => {
     await flushPromises();
 
     expect(telemetryPort.sendStepMetrics).toHaveBeenCalledTimes(1);
-    expect(logger).toHaveBeenCalledWith('Debug', 'Step telemetry window dropped: send failed', {
+    expect(logger).toHaveBeenCalledWith('Warn', 'Step telemetry window dropped: send failed', {
       httpStatus: 503,
       error: 'Service Unavailable',
     });
@@ -219,7 +219,7 @@ describe('StepMetricsReporter', () => {
     await flushPromises();
 
     expect(telemetryPort.sendStepMetrics).toHaveBeenCalledTimes(1);
-    expect(logger).toHaveBeenCalledWith('Debug', 'Step telemetry window dropped: send failed', {
+    expect(logger).toHaveBeenCalledWith('Warn', 'Step telemetry window dropped: send failed', {
       httpStatus: 408,
       error: 'The request to Forest Admin server has timed out',
     });
@@ -362,7 +362,7 @@ describe('StepMetricsReporter', () => {
     rejectSend(new Error('Service Unavailable'));
 
     await expect(stopping).resolves.toBeUndefined();
-    expect(logger).toHaveBeenCalledWith('Debug', 'Step telemetry window dropped: send failed', {
+    expect(logger).toHaveBeenCalledWith('Warn', 'Step telemetry window dropped: send failed', {
       httpStatus: undefined,
       error: 'Service Unavailable',
     });

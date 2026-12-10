@@ -131,11 +131,14 @@ describe('declareTriggerWorkflowTool', () => {
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
+    const toolCallRecorder = { record: jest.fn() };
+
     beforeEach(() => {
       declareTriggerWorkflowTool(mcpServer, {
         forestServerClient: mockForestServerClient,
         logger: mockLogger,
         collectionNames: [],
+        toolCallRecorder,
       });
       mockForestServerClient.getMcpWorkflowById.mockResolvedValue({
         workflowId: 'wf-1',
@@ -478,6 +481,39 @@ describe('declareTriggerWorkflowTool', () => {
       });
       expect(mockForestServerClient.triggerMcpWorkflow).not.toHaveBeenCalled();
       expect(activityLogs.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'an MCP-disabled workflow',
+        { workflowId: 'wf-1', name: 'Refund order', collectionName: 'orders', mcpEnabled: false },
+      ],
+      [
+        'a workflow whose collection is unavailable',
+        { workflowId: 'wf-1', name: 'Refund order', collectionName: null, mcpEnabled: true },
+      ],
+    ])('records the refusal of %s as a ToolRefusalError, not as unexpected', async (_, workflow) => {
+      mockForestServerClient.getMcpWorkflowById.mockResolvedValue(workflow);
+
+      await registeredToolHandler({ workflowId: 'wf-1', recordId: '42' }, mockExtra);
+
+      expect(toolCallRecorder.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tool: 'triggerWorkflow',
+          outcome: 'error',
+          errorClass: 'ToolRefusalError',
+        }),
+      );
+    });
+
+    it('records a workflow Forest does not know as a NotFoundError', async () => {
+      mockForestServerClient.getMcpWorkflowById.mockRejectedValue(new NotFoundError('no such workflow'));
+
+      await registeredToolHandler({ workflowId: 'wf-1', recordId: '42' }, mockExtra);
+
+      expect(toolCallRecorder.record).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'error', errorClass: 'NotFoundError' }),
+      );
     });
 
     it('should reject a workflow whose collection is unavailable without auditing or triggering', async () => {

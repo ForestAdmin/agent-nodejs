@@ -57,7 +57,6 @@ export default class ToolCallMetricsAggregator implements ToolCallRecorder {
     addToDurationBuckets(entry.durationBuckets, durationMs);
   }
 
-  // The tool name is checked against the allowlist by the reporter, before anything is sent.
   takeSnapshot(): ToolCallMetricsSnapshot {
     const windowEnd = this.now();
     const snapshot = {

@@ -79,7 +79,11 @@ export default class TelemetryReporter<Window extends object> {
   }
 
   private reportWindowNeverRejecting(): Promise<void> {
-    return this.reportWindow().catch(() => undefined);
+    // Reached only when the runtime's logger itself threw: a tick must never reject, and that
+    // logger cannot report its own failure, so Node's warning channel carries it instead.
+    return this.reportWindow().catch(error => {
+      process.emitWarning(`${this.options.label} telemetry reporter failed: ${messageOf(error)}`);
+    });
   }
 
   private async reportWindow(): Promise<void> {
@@ -89,6 +93,7 @@ export default class TelemetryReporter<Window extends object> {
     try {
       window = takeWindow();
     } catch (error) {
+      // Telemetry never fails the runtime: this window is dropped and the next one is built anew.
       logger('Warn', `${label} telemetry window dropped: it could not be built`, {
         error: messageOf(error),
       });
@@ -101,8 +106,9 @@ export default class TelemetryReporter<Window extends object> {
     try {
       await send(window);
     } catch (error) {
-      logger('Debug', `${label} telemetry window dropped: send failed`, {
-        httpStatus: (error as { status?: number }).status,
+      // No retry: this window is dropped and the next tick sends a fresh one.
+      logger('Warn', `${label} telemetry window dropped: send failed`, {
+        httpStatus: (error as { status?: number } | null)?.status,
         error: messageOf(error),
       });
     }

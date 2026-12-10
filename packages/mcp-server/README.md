@@ -84,7 +84,7 @@ yarn start:dev       # Development (loads .env file automatically)
 | `FOREST_MCP_REFRESH_TOKEN_TTL_SECONDS` | No | unbounded | Maximum time between two interactive logins (`tokenTtl.refreshTokenSeconds`). Unset, a client that keeps refreshing never signs in again. Minimum `60` |
 | `FOREST_MCP_FILE_UPLOADS` | No | - | `false` turns action file uploads off (they are **on** by default, in memory). Any other value than `true`/`false` fails at startup |
 | `FOREST_MCP_UPLOAD_STORAGE_MODULE` | No | - | Path to a module providing the `fileUploads` options, for a real storage backend. `FOREST_MCP_FILE_UPLOADS=false` wins over it |
-| `FOREST_MCP_TELEMETRY` | No | off | `true` sends Forest, once a minute, how many times each tool was called, how many calls failed and how long they took (`telemetry` option). Only tool names, Forest error class names and counts are sent: never arguments, records or messages |
+| `FOREST_MCP_TELEMETRY` | No | off | `true` sends Forest, once a minute, how many times each tool was called, how many calls failed and how long they took (`telemetry` option). Only tool names, Forest error class names and counts are sent: never arguments, records or messages. Any value other than `true` or `false` fails startup |
 
 #### Example Configuration
 
