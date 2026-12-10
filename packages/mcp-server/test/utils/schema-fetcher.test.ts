@@ -1,4 +1,5 @@
 import type { ForestServerClient } from '../../src/http-client';
+import type { ForestSchemaCollection } from '@forestadmin/forestadmin-client';
 
 import {
   type ForestSchema,
@@ -92,11 +93,13 @@ describe('schema-fetcher', () => {
 
     it('fetches again on the next call when the server returned no collections yet', async () => {
       mockForestServerClient.fetchSchema
-        .mockResolvedValueOnce({} as any)
-        .mockResolvedValueOnce(mockCollections as any);
+        .mockResolvedValueOnce({} as unknown as ForestSchemaCollection[])
+        .mockResolvedValueOnce(mockCollections as unknown as ForestSchemaCollection[]);
 
       await expect(fetchForestSchema(mockForestServerClient)).rejects.toThrow(
-        'Forest Admin has no schema stored for this environment yet.',
+        'Forest Admin has no schema for this environment, and will not until the developer ' +
+          'starts the agent with schema upload enabled; this call works again once Forest Admin ' +
+          'has the schema.',
       );
       const result = await fetchForestSchema(mockForestServerClient);
 

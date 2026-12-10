@@ -11,6 +11,7 @@ import describeActionForm from '@forestadmin/agent-client/dist/action-fields/for
 
 import declareGetActionFormTool from '../../src/tools/get-action-form';
 import { buildClientWithActions } from '../../src/utils/agent-caller';
+import { clearSchemaCache } from '../../src/utils/schema-fetcher';
 
 jest.mock('../../src/utils/agent-caller');
 
@@ -1237,6 +1238,42 @@ describe('declareGetActionFormTool', () => {
 
       expect(result).toEqual({
         content: [{ type: 'text', text: JSON.stringify(expectedResponse) }],
+      });
+    });
+
+    it('should tell the developer to upload the schema when Forest Admin has none yet', async () => {
+      clearSchemaCache();
+      jest
+        .mocked(mockForestServerClient.fetchSchema)
+        .mockResolvedValueOnce(
+          {} as unknown as Awaited<ReturnType<ForestServerClient['fetchSchema']>>,
+        );
+      const mockAction = jest
+        .fn()
+        .mockResolvedValue(
+          withDescribeForm({ getFields: jest.fn().mockReturnValue([]), tryToSetFields: jest.fn() }),
+        );
+      mockBuildClientWithActions.mockResolvedValue({
+        rpcClient: { collection: jest.fn().mockReturnValue({ action: mockAction }) },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClientWithActions>);
+
+      const result = await registeredToolHandler(
+        { collectionName: 'users', actionName: 'sendEmail', recordIds: [1] },
+        mockExtra,
+      );
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: 'text',
+            text:
+              'Forest Admin has no schema for this environment, and will not until the developer ' +
+              'starts the agent with schema upload enabled; this call works again once Forest ' +
+              'Admin has the schema.',
+          },
+        ],
+        isError: true,
       });
     });
 

@@ -51,8 +51,9 @@ export async function fetchForestSchema(
 
   if (!Array.isArray(collections)) {
     throw new Error(
-      'Forest Admin has no schema stored for this environment yet. Start the agent so it sends ' +
-        'its schema to Forest Admin, then retry: the schema is fetched again on the next call.',
+      'Forest Admin has no schema for this environment, and will not until the developer ' +
+        'starts the agent with schema upload enabled; this call works again once Forest Admin ' +
+        'has the schema.',
     );
   }
 
