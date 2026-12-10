@@ -3851,6 +3851,7 @@ describe('enabledTools', () => {
         'associate',
         'dissociate',
         'getActionForm',
+        'getAvailableActions',
         'executeAction',
         'listWorkflows',
         'triggerWorkflow',

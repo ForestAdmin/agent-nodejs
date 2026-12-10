@@ -7,7 +7,7 @@ import type { UploadOrigins } from './apps/upload-origins';
 import type { FileUploadsOptions, ResolvedFileUploads } from './file-uploads/types';
 import type { ForestServerClient } from './http-client';
 import type { InProcessAgentDispatcher } from './in-process-agent-dispatcher';
-import type { ToolContext } from './tool-context';
+import type { PermissionService, ToolContext } from './tool-context';
 import type { TokenTtlOptions } from './utils/token-ttl';
 import type { Express } from 'express';
 
@@ -42,6 +42,7 @@ import declareDescribeCollectionTool from './tools/describe-collection';
 import declareDissociateTool from './tools/dissociate';
 import declareExecuteActionTool from './tools/execute-action';
 import declareGetActionFormTool from './tools/get-action-form';
+import declareGetAvailableActionsTool from './tools/get-available-actions';
 import declareGetWorkflowRunTool from './tools/get-workflow-run';
 import declareListTool from './tools/list';
 import declareListRelatedTool from './tools/list-related';
@@ -103,6 +104,7 @@ const SAFE_ARGUMENTS_FOR_LOGGING: Record<string, string[]> = {
   delete: ['collectionName', 'recordIds'],
   describeCollection: ['collectionName'],
   getActionForm: ['collectionName', 'actionName', 'recordIds'],
+  getAvailableActions: ['collectionName'],
   executeAction: ['collectionName', 'actionName', 'recordIds'],
   requestActionFileUpload: ['mimeType'],
   associate: ['collectionName', 'relationName', 'parentRecordId', 'targetRecordId'],
@@ -122,6 +124,7 @@ export type ToolName =
   | 'associate'
   | 'dissociate'
   | 'getActionForm'
+  | 'getAvailableActions'
   | 'executeAction'
   | 'listWorkflows'
   | 'triggerWorkflow'
@@ -218,6 +221,7 @@ export default class ForestMCPServer {
   private apps?: McpApps;
   private uploadOrigins?: UploadOrigins;
   private ephemeralStorage?: EphemeralStorage;
+  private permissionService?: PermissionService;
 
   constructor(options?: ForestMCPServerOptions) {
     this.forestServerUrl = options?.forestServerUrl || 'https://api.forestadmin.com';
@@ -294,6 +298,7 @@ export default class ForestMCPServer {
       enabledTools: this.enabledTools,
       recordsView: Boolean(this.apps),
       uploadOrigins: this.uploadOrigins,
+      permissionService: this.permissionService,
     };
 
     const allTools: Array<{ name: ToolName; register: () => string }> = [
@@ -306,6 +311,10 @@ export default class ForestMCPServer {
       { name: 'associate', register: () => declareAssociateTool(mcpServer, ctx) },
       { name: 'dissociate', register: () => declareDissociateTool(mcpServer, ctx) },
       { name: 'getActionForm', register: () => declareGetActionFormTool(mcpServer, ctx) },
+      {
+        name: 'getAvailableActions',
+        register: () => declareGetAvailableActionsTool(mcpServer, ctx),
+      },
       { name: 'executeAction', register: () => declareExecuteActionTool(mcpServer, ctx) },
       { name: 'listWorkflows', register: () => declareListWorkflowsTool(mcpServer, ctx) },
       { name: 'triggerWorkflow', register: () => declareTriggerWorkflowTool(mcpServer, ctx) },
@@ -358,6 +367,7 @@ export default class ForestMCPServer {
       'associate',
       'dissociate',
       'getActionForm',
+      'getAvailableActions',
       'executeAction',
       'listWorkflows',
       'triggerWorkflow',
@@ -577,6 +587,7 @@ export default class ForestMCPServer {
       allowedOAuthClients: this.allowedOAuthClients,
     });
     await oauthProvider.initialize();
+    this.permissionService = oauthProvider.permissionService;
 
     // Use provided baseUrl or get it from the OAuth provider (environmentApiEndpoint)
     const effectiveBaseUrl = baseUrl || oauthProvider.getBaseUrl();
