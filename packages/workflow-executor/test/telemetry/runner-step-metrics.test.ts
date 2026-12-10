@@ -310,6 +310,7 @@ describe('Runner step telemetry', () => {
 
     expect(ctx.record).toHaveBeenCalledTimes(1);
     expect(ctx.record).toHaveBeenCalledWith({
+      runId: RUN_ID,
       stepType: StepType.ReadRecord,
       status: 'success',
       unexpected: false,
@@ -328,6 +329,7 @@ describe('Runner step telemetry', () => {
     await ctx.dispatch();
 
     expect(ctx.record).toHaveBeenCalledWith({
+      runId: RUN_ID,
       stepType: StepType.ReadRecord,
       status: 'error',
       errorKind: 'operator',
@@ -348,6 +350,7 @@ describe('Runner step telemetry', () => {
     await ctx.dispatch();
 
     expect(ctx.record).toHaveBeenCalledWith({
+      runId: RUN_ID,
       stepType: StepType.ReadRecord,
       status: 'error',
       errorClass: 'Unexpected',
@@ -364,6 +367,7 @@ describe('Runner step telemetry', () => {
     await ctx.dispatch();
 
     expect(ctx.record).toHaveBeenCalledWith({
+      runId: RUN_ID,
       stepType: StepType.ReadRecord,
       status: 'awaiting-input',
       unexpected: false,
@@ -380,6 +384,7 @@ describe('Runner step telemetry', () => {
 
     expect(ctx.record).toHaveBeenCalledTimes(1);
     expect(ctx.record).toHaveBeenCalledWith({
+      runId: RUN_ID,
       stepType: StepType.ReadRecord,
       status: 'error',
       errorClass: 'Unexpected',
@@ -397,6 +402,7 @@ describe('Runner step telemetry', () => {
 
     expect(ctx.record).toHaveBeenCalledTimes(1);
     expect(ctx.record).toHaveBeenCalledWith({
+      runId: RUN_ID,
       stepType: StepType.ReadRecord,
       status: 'error',
       errorClass: 'Unexpected',
@@ -441,6 +447,7 @@ describe('Runner step telemetry', () => {
     expect(ctx.agentPort.updateRecord).not.toHaveBeenCalled();
     expect(ctx.record).toHaveBeenCalledTimes(1);
     expect(ctx.record).toHaveBeenCalledWith({
+      runId: RUN_ID,
       stepType: StepType.UpdateRecord,
       status: 'success',
       unexpected: false,

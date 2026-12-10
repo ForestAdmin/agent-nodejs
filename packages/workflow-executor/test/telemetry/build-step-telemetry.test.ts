@@ -83,6 +83,7 @@ describe('buildStepTelemetry', () => {
         status: 'success',
         unexpected: false,
         durationMs: 5,
+        runId: '1',
       });
       await telemetry.stepMetricsReporter?.stop();
 

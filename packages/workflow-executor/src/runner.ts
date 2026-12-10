@@ -66,7 +66,7 @@ export interface RunnerConfig {
   stepMetricsReporter?: StepMetricsReporter;
 }
 
-type StepSampleOutcome = Omit<StepSample, 'stepType' | 'durationMs'>;
+type StepSampleOutcome = Omit<StepSample, 'stepType' | 'durationMs' | 'runId'>;
 
 const CONTRACT_VIOLATION_SAMPLE: StepSampleOutcome = {
   status: 'error',
@@ -591,6 +591,7 @@ export default class Runner {
       this.config.stepMetrics.record({
         stepType: step.stepDefinition.type,
         durationMs: performance.now() - startedAt,
+        runId: step.runId,
         ...outcome,
       });
     } catch (error) {

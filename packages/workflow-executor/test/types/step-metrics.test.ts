@@ -106,6 +106,39 @@ describe('StepMetricsSnapshotSchema', () => {
     expect(accepts(snapshot({ count: 0 }))).toBe(false);
   });
 
+  describe('run ids', () => {
+    it('accepts 1 to 3 distinct Forest run ids on an error entry', () => {
+      expect(accepts(snapshot({ runIds: ['48213'] }))).toBe(true);
+      expect(accepts(snapshot({ runIds: ['1', '2', '3'] }))).toBe(true);
+    });
+
+    it.each(['success', 'awaiting-input'])('refuses run ids on a %s entry', status => {
+      expect(
+        accepts(snapshot({ status, errorKind: undefined, errorClass: undefined, runIds: ['1'] })),
+      ).toBe(false);
+    });
+
+    it.each([
+      ['more than 3 run ids', ['1', '2', '3', '4']],
+      ['an empty list', []],
+      ['a duplicated run id', ['42', '42']],
+      ['a run id that is not a positive integer', ['run-42']],
+      ['a zero run id', ['0']],
+      ['a run id with a leading zero', ['042']],
+      ['a run id sent as a number', [42]],
+    ])('refuses %s', (_, runIds) => {
+      expect(accepts(snapshot({ runIds }))).toBe(false);
+    });
+
+    it('refuses run ids on the overflow counter', () => {
+      expect(
+        accepts(
+          snapshot({}, { overflow: { count: 1, durationBuckets: buckets(), runIds: ['1'] } }),
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe('overflow', () => {
     it('accepts an overflow holding samples', () => {
       expect(accepts(snapshot({}, { overflow: { count: 3, durationBuckets: buckets() } }))).toBe(

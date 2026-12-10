@@ -6,7 +6,9 @@ import type {
 
 import * as executorErrors from '../errors';
 import {
+  ForestRunIdSchema,
   KNOWN_AI_MODELS,
+  MAX_RUN_IDS_PER_ENTRY,
   OTHER_AI_MODEL,
   STEP_DURATION_BUCKETS_MS,
   StepErrorClassSchema,
@@ -15,8 +17,9 @@ import {
 
 export const MAX_DISTINCT_KEYS = 200;
 
-export type StepSample = Omit<StepMetricsEntry, 'count' | 'durationBuckets'> & {
+export type StepSample = Omit<StepMetricsEntry, 'count' | 'durationBuckets' | 'runIds'> & {
   durationMs: number;
+  runId: string;
 };
 
 // `model` is the raw name the AI call used: only its known-list form ever leaves the aggregator.
@@ -33,7 +36,8 @@ export interface StepMetricsAggregatorOptions {
 }
 
 type Counter = { count: number; durationBuckets: number[] };
-type Key = Omit<StepMetricsEntry, 'count' | 'durationBuckets'>;
+type Key = Omit<StepMetricsEntry, 'count' | 'durationBuckets' | 'runIds'>;
+type Entry = { key: Key; counter: Counter; runIds: string[] };
 
 const SLOWER_THAN_LAST_BOUND_BUCKET = STEP_DURATION_BUCKETS_MS.length;
 
@@ -73,6 +77,13 @@ function addTo(counter: Counter, durationMs: number): void {
   counter.durationBuckets[bucketIndexUpperBoundInclusive(durationMs)] += 1;
 }
 
+function keepRunId(entry: Entry, { status, runId }: StepSample): void {
+  if (status !== 'error' || entry.runIds.length >= MAX_RUN_IDS_PER_ENTRY) return;
+  if (entry.runIds.includes(runId) || !ForestRunIdSchema.safeParse(runId).success) return;
+
+  entry.runIds.push(runId);
+}
+
 function toKey({ stepType, status, errorKind, errorClass, unexpected }: StepSample): Key {
   const key: Key = { stepType, status, unexpected };
 
@@ -91,7 +102,7 @@ export default class StepMetricsAggregator implements StepMetricsRecorder {
   private readonly executorVersion: string;
   private readonly now: () => Date;
   private windowStart: Date;
-  private entries = new Map<string, { key: Key; counter: Counter }>();
+  private entries = new Map<string, Entry>();
   private overflow = emptyCounter();
   private tokens = new Map<string, TokenUsageEntry>();
 
@@ -113,10 +124,11 @@ export default class StepMetricsAggregator implements StepMetricsRecorder {
     let entry = this.entries.get(id);
 
     if (!entry && this.entries.size < MAX_DISTINCT_KEYS) {
-      entry = { key, counter: emptyCounter() };
+      entry = { key, counter: emptyCounter(), runIds: [] };
       this.entries.set(id, entry);
     }
 
+    if (entry) keepRunId(entry, sample);
     addTo(entry ? entry.counter : this.overflow, sample.durationMs);
   }
 
@@ -149,7 +161,11 @@ export default class StepMetricsAggregator implements StepMetricsRecorder {
       windowStart: this.windowStart.toISOString(),
       windowEnd: windowEnd.toISOString(),
       executorVersion: this.executorVersion,
-      entries: [...this.entries.values()].map(({ key, counter }) => ({ ...key, ...counter })),
+      entries: [...this.entries.values()].map(({ key, counter, runIds }) => ({
+        ...key,
+        ...counter,
+        ...(runIds.length > 0 && { runIds }),
+      })),
       overflow: this.overflow,
       tokens: [...this.tokens.values()],
     };
