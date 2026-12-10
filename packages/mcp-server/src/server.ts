@@ -454,6 +454,8 @@ export default class ForestMCPServer {
     this.logToolCallIfPresent(req);
     interceptResponseForErrorLogging(res, this.logger);
 
+    if (this.collectionNames.length === 0) await this.fetchCollectionNames();
+
     const server = this.createMcpServer();
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 

@@ -2665,6 +2665,55 @@ describe('buildExpressApp edge cases', () => {
     );
   });
 
+  it('offers the collection names once the schema the boot missed becomes available', async () => {
+    clearSchemaCache();
+
+    const lateClient = createMockForestServerClient({
+      fetchSchema: jest
+        .fn()
+        .mockResolvedValueOnce({})
+        .mockResolvedValue([{ name: 'users', fields: [{ field: 'id', type: 'Number' }] }]),
+    });
+
+    const mockFetchServer = new MockServer();
+    mockFetchServer
+      .get('/liana/environment', {
+        data: { id: '12345', attributes: { api_endpoint: 'https://api.example.com' } },
+      })
+      .get(/\/oauth\/register\//, { error: 'Client not found' }, 404);
+
+    global.fetch = mockFetchServer.fetch;
+
+    const server = new ForestMCPServer({
+      envSecret: 'ENV_SECRET',
+      authSecret: 'AUTH_SECRET',
+      forestServerClient: lateClient,
+      logger: jest.fn(),
+    });
+
+    const app = await server.buildExpressApp(new URL('http://localhost:3000'));
+    const token = jsonwebtoken.sign(
+      { id: 123, email: 'user@example.com', renderingId: 456, ...MCP_ACCESS_CLAIMS },
+      'AUTH_SECRET',
+      { expiresIn: '1h' },
+    );
+
+    const response = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Content-Type', 'application/json')
+      .set('Accept', 'application/json, text/event-stream')
+      .send({ jsonrpc: '2.0', method: 'tools/list', id: 1 });
+
+    const dataLine = response.text.split('\n').find(line => line.startsWith('data: '));
+    const { result } = JSON.parse((dataLine as string).replace('data: ', ''));
+    const describeTool = result.tools.find(
+      (tool: { name: string }) => tool.name === 'describeCollection',
+    );
+
+    expect(describeTool.inputSchema.properties.collectionName.enum).toEqual(['users']);
+  });
+
   it('should throw when no baseUrl is provided and provider returns no URL', async () => {
     const mockFetchServer = new MockServer();
     mockFetchServer
