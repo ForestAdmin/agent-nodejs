@@ -700,9 +700,16 @@ function idPaper(p, doc) {
     };
   }
 
+  const facts = `${what}${doc.document_number ? ` no. ${doc.document_number}` : ''}${
+    doc.expires_at ? `, valid until ${frDate(doc.expires_at)}` : ''
+  }`;
+  if (doc.check_result === 'PASSED') return { ok: true, line: `${OK} ${facts}` };
+
   return {
     ok: true,
-    line: `${OK} ${what} no. ${doc.document_number}, valid until ${frDate(doc.expires_at)}`,
+    line: doc.check_result
+      ? `${LOOK} ${facts}: needs a closer look`
+      : `○ ${facts}: waiting for its check`,
   };
 }
 
@@ -1219,6 +1226,7 @@ export {
   caseFile,
   companyDocuments,
   documentCheck,
+  idPaper,
   owners,
   reader,
   registerOf,
