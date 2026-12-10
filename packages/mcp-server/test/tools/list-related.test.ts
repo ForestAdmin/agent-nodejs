@@ -101,6 +101,23 @@ describe('declareListRelatedTool', () => {
       expect(registeredToolConfig.inputSchema).toHaveProperty('sort');
     });
 
+    it('should describe fields without the list rule on guessed names, which it does not apply', () => {
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      const { fields } = registeredToolConfig.inputSchema as Record<
+        string,
+        { unwrap: () => { meta: () => { description: string } } }
+      >;
+
+      expect(fields.unwrap().meta().description).toBe(
+        'Fields to include in the list. Reduces the amount of data returned. For sub fields, use "@@@" to separate relations, e.g. "relationName@@@fieldName".',
+      );
+    });
+
     it('should use string type for collectionName when no collection names provided', () => {
       declareListRelatedTool(mcpServer, {
         forestServerClient: mockForestServerClient,

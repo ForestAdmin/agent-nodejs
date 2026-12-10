@@ -778,7 +778,7 @@ describe('ForestMCPServer Instance', () => {
       });
     });
 
-    it('should accept the access token it issued as a bearer on /mcp', async () => {
+    async function initializeWithIssuedToken() {
       mcpMockServer.clear();
 
       const tokenResponse = await request(mcpHttpServer).post('/oauth/token').type('form').send({
@@ -805,8 +805,23 @@ describe('ForestMCPServer Instance', () => {
           id: 1,
         });
 
+      return { tokenResponse, response };
+    }
+
+    it('should accept the access token it issued as a bearer on /mcp', async () => {
+      const { tokenResponse, response } = await initializeWithIssuedToken();
+
       expect(tokenResponse.status).toBe(200);
       expect(response.status).toBe(200);
+    });
+
+    it('should tell the model to read field names from describeCollection', async () => {
+      const { response } = await initializeWithIssuedToken();
+
+      const dataLine = response.text.split('\n').find(line => line.startsWith('data: '));
+      const initialized = JSON.parse((dataLine as string).slice('data: '.length));
+
+      expect(initialized.result.instructions).toMatch(/describeCollection[\s\S]*never guess/i);
     });
 
     it('should exchange refresh token for new tokens', async () => {
@@ -1155,7 +1170,15 @@ describe('ForestMCPServer Instance', () => {
       listMockForestServerClient = createMockForestServerClient({
         forestServerUrl: 'https://test.forestadmin.com',
         fetchSchema: jest.fn().mockResolvedValue([
-          { name: 'users', fields: [{ field: 'id', type: 'Number' }] },
+          {
+            name: 'users',
+            fields: [
+              { field: 'id', type: 'Number' },
+              { field: 'name', type: 'String' },
+              { field: 'email', type: 'String' },
+              { field: 'company', type: 'Number', reference: 'companies.id' },
+            ],
+          },
           { name: 'products', fields: [{ field: 'name', type: 'String' }] },
         ]),
       });
@@ -1516,7 +1539,6 @@ describe('ForestMCPServer Instance', () => {
           { expiresIn: '1h' },
         );
 
-        // Reset captured params
         capturedQueryParams = {};
 
         // Reset mock server and capture query parameters from GET requests to /forest/*
@@ -1537,6 +1559,12 @@ describe('ForestMCPServer Instance', () => {
                     { field: 'name', type: 'String', isSortable: true },
                     { field: 'email', type: 'String', isSortable: true },
                     { field: 'createdAt', type: 'Date', isSortable: true },
+                    {
+                      field: 'company',
+                      type: 'Number',
+                      reference: 'companies.id',
+                      relationship: 'BelongsTo',
+                    },
                   ],
                 },
               },

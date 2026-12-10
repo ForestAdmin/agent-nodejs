@@ -1,4 +1,6 @@
 import type { ToolContext } from '../tool-context';
+import type { SplitFields } from '../utils/projection';
+import type { ForestSchema } from '../utils/schema-fetcher';
 import type { SelectOptions } from '@forestadmin/agent-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
@@ -7,6 +9,7 @@ import { z } from 'zod';
 import { recordsResultContent, recordsToolConfig } from '../apps/records-view';
 import filterSchema from '../schemas/filter';
 import buildClient from '../utils/agent-caller';
+import { ignoredFieldsNote, noKnownFieldError, splitKnownFields } from '../utils/projection';
 import { fetchForestSchema, getFieldsOfCollection } from '../utils/schema-fetcher';
 import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
@@ -49,7 +52,7 @@ const listArgumentSchema = z.object({
   fields: z
     .array(z.string())
     .describe(
-      'Fields to include in the list. Reduces the amount of data returned. For sub fields, use "@@@" to separate relations, e.g. "relationName@@@fieldName".',
+      'Fields to include in the list. Reduces the amount of data returned. For sub fields, use "@@@" to separate relations, e.g. "relationName@@@fieldName". Use only names returned by describeCollection (on the related collection for sub fields); never guess them.',
     )
     .optional(),
   pagination: z
@@ -77,6 +80,60 @@ export function createListArgumentShape(collectionNames: string[]) {
 
 const LIST_DESCRIPTION =
   'Retrieve a list of records from the specified collection. Send schema field names; read each value under its `recordKey` when describeCollection publishes one. Never read a field whose `recordKey` is null; project a field listing `sharesRecordKeyWith` without the fields it lists.';
+
+type RpcClient = ReturnType<typeof buildClient>['rpcClient'];
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function splitRequestedFields(
+  options: ListArgument,
+  { forestServerClient, logger }: Pick<ToolContext, 'forestServerClient' | 'logger'>,
+  rpcClient: RpcClient,
+): Promise<SplitFields> {
+  const keepAll = (reason: string, error: unknown): SplitFields => {
+    logger(
+      'Warn',
+      `Keeping every requested field of "${options.collectionName}": ${reason}: ${messageOf(
+        error,
+      )}`,
+    );
+
+    return { known: options.fields, unknown: [] };
+  };
+
+  let schema: ForestSchema;
+
+  try {
+    schema = await fetchForestSchema(forestServerClient);
+  } catch (error) {
+    return keepAll('the schema could not be fetched', error);
+  }
+
+  try {
+    return await splitKnownFields(schema, options.collectionName, options.fields, async name =>
+      (await rpcClient.collection(name).capabilities()).fields.map(field => field.name),
+    );
+  } catch (error) {
+    return keepAll("the agent's field list could not be read", error);
+  }
+}
+
+async function dropUnknownFields(
+  options: ListArgument,
+  ctx: Pick<ToolContext, 'forestServerClient' | 'logger'>,
+  rpcClient: RpcClient,
+): Promise<{ listOptions: ListArgument; ignored: string[] }> {
+  if (!options.fields?.length) return { listOptions: options, ignored: [] };
+
+  const { known, unknown } = await splitRequestedFields(options, ctx, rpcClient);
+
+  if (unknown.length === 0) return { listOptions: options, ignored: [] };
+  if (known.length === 0) throw noKnownFieldError(options.collectionName, unknown);
+
+  return { listOptions: { ...options, fields: known }, ignored: unknown };
+}
 
 export default function declareListTool(mcpServer: McpServer, ctx: ToolContext): string {
   const { forestServerClient, logger, collectionNames } = ctx;
@@ -117,13 +174,22 @@ export default function declareListTool(mcpServer: McpServer, ctx: ToolContext):
       };
 
       try {
+        const { listOptions, ignored } = await dropUnknownFields(options, ctx, rpcClient);
         const collection = rpcClient.collection(options.collectionName);
 
-        const response = options.enableCount
-          ? await collection.listAndCount(options as SelectOptions)
-          : { records: await collection.list(options as SelectOptions) };
+        const response = listOptions.enableCount
+          ? await collection.listAndCount(listOptions as SelectOptions)
+          : { records: await collection.list(listOptions as SelectOptions) };
+        const content = recordsResultContent(response, ctx.recordsView);
 
-        return { content: recordsResultContent(response, ctx.recordsView) };
+        if (ignored.length === 0) return { content };
+
+        return {
+          content: [
+            ...content,
+            { type: 'text' as const, text: ignoredFieldsNote(options.collectionName, ignored) },
+          ],
+        };
       } catch (error) {
         throw await toToolError(error, { logger, errorEnhancer });
       }
