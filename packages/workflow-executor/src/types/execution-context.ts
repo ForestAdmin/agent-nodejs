@@ -19,11 +19,19 @@ import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 // Re-export the runtime result types alongside the context they flow with.
 export type { AvailableStepExecution, CallScope, Step, StepUser, SubWorkflowEnd };
 
+// Names a failure without its message, so telemetry can tell a runtime bug (unexpected) from a
+// known failure. It stays inside the executor: the outcome sent to the orchestrator never carries it.
+export interface StepFailure {
+  errorClass: string;
+  unexpected: boolean;
+}
+
 export interface StepExecutionResult {
   stepOutcome: StepOutcome;
   // Set when a step running once per record stopped before its next record: 'stopped' when the run
   // was aborted or its lock lost (nothing to report), 'yielded' when the runtime hands it back.
   interrupted?: 'stopped' | 'yielded';
+  failure?: StepFailure;
 }
 
 // Asked before each record of a step running once per record.

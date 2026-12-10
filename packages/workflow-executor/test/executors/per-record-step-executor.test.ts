@@ -356,6 +356,7 @@ describe('a step running once per record', () => {
         errorSourceStepIndex: 1,
         error: expect.stringMatching(/^".+" loaded no UBOs, so this step has none to run for\.$/),
       });
+      expect(result.failure).toEqual({ errorClass: 'SourceRecordMissingError', unexpected: false });
       expect(agentPort.getRecord).not.toHaveBeenCalled();
     });
 
@@ -393,6 +394,7 @@ describe('a step running once per record', () => {
         status: 'error',
         error: '1 of 3 records failed.',
       });
+      expect(result.failure).toEqual({ errorClass: 'RecordsFailed', unexpected: false });
       expect(recordsCalled(agentPort.getRecord)).toStrictEqual(readAs(1, 2, 3));
       const { iterations } = await row();
       expect(
@@ -1047,6 +1049,16 @@ describe('a step running once per record', () => {
         status: 'error',
         error: 'Unexpected error during step execution',
       });
+    });
+
+    it('names an unexpected whole-step failure Unexpected, as unexpected', async () => {
+      const harness = await setup({ stepDefinition: readUbos() });
+      jest.spyOn(harness.runStore, 'saveStepExecution').mockRejectedValue(new Error('disk full'));
+
+      const result = await harness.run();
+
+      expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+      expect(result.stepOutcome).not.toHaveProperty('failure');
     });
   });
 

@@ -26,6 +26,7 @@ import {
   InvalidAiRequestError,
   MalformedToolCallError,
   MissingToolCallError,
+  NoReadableFieldsError,
   NoRecordsError,
   RunStorePortError,
   SourceRecordMissingError,
@@ -451,6 +452,50 @@ describe('BaseStepExecutor', () => {
       expect(result.stepOutcome).not.toHaveProperty('errorKind');
     });
 
+    describe('failure attribution', () => {
+      it('names a configuration error by its class, as expected', async () => {
+        const executor = new TestableExecutor(makeContext(), new NoReadableFieldsError('orders'));
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({ errorClass: 'NoReadableFieldsError', unexpected: false });
+      });
+
+      it('names a thrown TypeError Unexpected, as unexpected', async () => {
+        const executor = new TestableExecutor(
+          makeContext(),
+          new TypeError("Cannot read properties of undefined (reading 'id')"),
+        );
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+      });
+
+      it('keeps the failure off the outcome sent to the orchestrator', async () => {
+        const executor = new TestableExecutor(makeContext(), new NoReadableFieldsError('orders'));
+
+        const result = await executor.execute();
+
+        expect(result.stepOutcome).toEqual({
+          type: 'record',
+          stepId: 'step-0',
+          stepIndex: 0,
+          status: 'error',
+          error: 'This record type has no readable fields configured in Forest Admin.',
+          errorKind: 'configuration',
+        });
+      });
+
+      it('carries no failure when the step succeeds', async () => {
+        const executor = new TestableExecutor(makeContext());
+
+        const result = await executor.execute();
+
+        expect(result).not.toHaveProperty('failure');
+      });
+    });
+
     describe('unexpected error handling', () => {
       // A thrown non-WorkflowExecutorError has no kind to carry — it keeps today's framing.
       it('returns error outcome instead of rethrowing', async () => {
@@ -687,6 +732,22 @@ describe('BaseStepExecutor', () => {
         expect((result.stepOutcome as { error?: string }).error).toBe(
           'The step took too long to complete. Please try again, or contact your administrator if the problem persists.',
         );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('names a timed-out step StepTimeoutError, as expected', async () => {
+      jest.useFakeTimers();
+
+      try {
+        const executor = new SlowExecutor(makeContext({ stepTimeoutS: 0.05 }), 10_000);
+        const resultPromise = executor.execute();
+        await Promise.resolve();
+        jest.advanceTimersByTime(60);
+        const result = await resultPromise;
+
+        expect(result.failure).toEqual({ errorClass: 'StepTimeoutError', unexpected: false });
       } finally {
         jest.useRealTimers();
       }

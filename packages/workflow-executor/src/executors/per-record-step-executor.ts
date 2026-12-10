@@ -22,6 +22,7 @@ import {
   WorkflowExecutorError,
   extractErrorMessage,
   toErrorOutcome,
+  toStepFailure,
 } from '../errors';
 import { findStepExecution } from './base-step-executor';
 import IterationRunStore, { isSameRecord } from './iteration-run-store';
@@ -84,11 +85,16 @@ export default class PerRecordStepExecutor implements IStepExecutor {
         error: extractErrorMessage(error),
       });
 
+      const failure = toStepFailure(error);
+
       if (error instanceof WorkflowExecutorError) {
-        return this.outcome('error', toErrorOutcome(error));
+        return { ...this.outcome('error', toErrorOutcome(error)), failure };
       }
 
-      return this.outcome('error', { error: 'Unexpected error during step execution' });
+      return {
+        ...this.outcome('error', { error: 'Unexpected error during step execution' }),
+        failure,
+      };
     }
   }
 
@@ -130,10 +136,14 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     const kinds = new Set(failed.map(iteration => iteration.errorKind));
     const [errorKind] = kinds.size === 1 ? [...kinds] : [];
 
-    return this.outcome('error', {
-      error: `${failed.length} of ${row.iterations.length} records failed.`,
-      ...(errorKind !== undefined && { errorKind }),
-    });
+    return {
+      ...this.outcome('error', {
+        error: `${failed.length} of ${row.iterations.length} records failed.`,
+        ...(errorKind !== undefined && { errorKind }),
+      }),
+      // Each record's own failure is already named by the single-record step that ran it.
+      failure: { errorClass: 'RecordsFailed', unexpected: false },
+    };
   }
 
   // Every record is listed when the step starts, so the run view shows the ones still to come.

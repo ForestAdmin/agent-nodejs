@@ -1,5 +1,6 @@
 /* eslint-disable max-classes-per-file */
 import type { MalformedRunInfo } from './ports/workflow-port';
+import type { StepFailure } from './types/execution-context';
 import type { RecordId } from './types/validated/collection';
 import type { AwaitingInputReason, ErrorKind } from './types/validated/step-outcome';
 import type { z } from 'zod';
@@ -1065,6 +1066,12 @@ export function toErrorOutcome(error: WorkflowExecutorError) {
       errorSourceStepIndex: error.errorSourceStepIndex,
     }),
   };
+}
+
+export function toStepFailure(error: unknown): StepFailure {
+  if (error instanceof WorkflowExecutorError) return { errorClass: error.name, unexpected: false };
+
+  return { errorClass: 'Unexpected', unexpected: true };
 }
 
 // Carries MalformedRunInfo so the Runner can report the run without re-parsing the message.
