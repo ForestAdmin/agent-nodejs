@@ -1157,7 +1157,15 @@ describe('ForestMCPServer Instance', () => {
       listMockForestServerClient = createMockForestServerClient({
         forestServerUrl: 'https://test.forestadmin.com',
         fetchSchema: jest.fn().mockResolvedValue([
-          { name: 'users', fields: [{ field: 'id', type: 'Number' }] },
+          {
+            name: 'users',
+            fields: [
+              { field: 'id', type: 'Number' },
+              { field: 'name', type: 'String' },
+              { field: 'email', type: 'String' },
+              { field: 'company', type: 'Number', reference: 'companies.id' },
+            ],
+          },
           { name: 'products', fields: [{ field: 'name', type: 'String' }] },
         ]),
       });
@@ -1518,7 +1526,6 @@ describe('ForestMCPServer Instance', () => {
           { expiresIn: '1h' },
         );
 
-        // Reset captured params
         capturedQueryParams = {};
 
         // Reset mock server and capture query parameters from GET requests to /forest/*
@@ -1539,6 +1546,12 @@ describe('ForestMCPServer Instance', () => {
                     { field: 'name', type: 'String', isSortable: true },
                     { field: 'email', type: 'String', isSortable: true },
                     { field: 'createdAt', type: 'Date', isSortable: true },
+                    {
+                      field: 'company',
+                      type: 'Number',
+                      reference: 'companies.id',
+                      relationship: 'BelongsTo',
+                    },
                   ],
                 },
               },

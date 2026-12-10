@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { recordsResultContent, recordsToolConfig } from '../apps/records-view';
 import filterSchema from '../schemas/filter';
 import buildClient from '../utils/agent-caller';
+import { ignoredFieldsNote, splitKnownFields } from '../utils/projection';
 import { fetchForestSchema, getFieldsOfCollection } from '../utils/schema-fetcher';
 import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
@@ -78,6 +79,22 @@ export function createListArgumentShape(collectionNames: string[]) {
 const LIST_DESCRIPTION =
   'Retrieve a list of records from the specified collection. Send schema field names; read each value under its `recordKey` when describeCollection publishes one. Never read a field whose `recordKey` is null; project a field listing `sharesRecordKeyWith` without the fields it lists.';
 
+async function dropUnknownFields(
+  options: ListArgument,
+  forestServerClient: ToolContext['forestServerClient'],
+): Promise<{ listOptions: ListArgument; ignored: string[] }> {
+  if (!options.fields?.length) return { listOptions: options, ignored: [] };
+
+  const schema = await fetchForestSchema(forestServerClient).catch(() => undefined);
+  const { known, unknown } = splitKnownFields(schema, options.collectionName, options.fields);
+
+  if (unknown.length === 0) return { listOptions: options, ignored: [] };
+
+  const { fields, ...rest } = options;
+
+  return { listOptions: known.length ? { ...rest, fields: known } : rest, ignored: unknown };
+}
+
 export default function declareListTool(mcpServer: McpServer, ctx: ToolContext): string {
   const { forestServerClient, logger, collectionNames } = ctx;
   const listArgumentShape = createListArgumentShape(collectionNames);
@@ -117,13 +134,22 @@ export default function declareListTool(mcpServer: McpServer, ctx: ToolContext):
       };
 
       try {
+        const { listOptions, ignored } = await dropUnknownFields(options, forestServerClient);
         const collection = rpcClient.collection(options.collectionName);
 
-        const response = options.enableCount
-          ? await collection.listAndCount(options as SelectOptions)
-          : { records: await collection.list(options as SelectOptions) };
+        const response = listOptions.enableCount
+          ? await collection.listAndCount(listOptions as SelectOptions)
+          : { records: await collection.list(listOptions as SelectOptions) };
+        const content = recordsResultContent(response, ctx.recordsView);
 
-        return { content: recordsResultContent(response, ctx.recordsView) };
+        if (ignored.length === 0) return { content };
+
+        return {
+          content: [
+            ...content,
+            { type: 'text' as const, text: ignoredFieldsNote(options.collectionName, ignored) },
+          ],
+        };
       } catch (error) {
         throw await toToolError(error, { logger, errorEnhancer });
       }

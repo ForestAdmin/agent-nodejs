@@ -501,6 +501,42 @@ describe('declareListTool', () => {
           });
         });
 
+        it('should drop guessed fields instead of failing and tell the model which ones', async () => {
+          const field = (name: string, reference: string | null = null) => ({
+            field: name,
+            type: reference ? 'Number' : 'String',
+            isSortable: true,
+            enums: null,
+            reference,
+            isReadOnly: false,
+            isRequired: false,
+            isPrimaryKey: name === 'id',
+            ...(reference && { relationship: 'BelongsTo' as const }),
+          });
+          mockFetchForestSchema.mockResolvedValue({
+            collections: [
+              { name: 'users', fields: [field('id'), field('name'), field('team', 'teams.id')] },
+              { name: 'teams', fields: [field('id'), field('title')] },
+            ],
+          } as schemaFetcher.ForestSchema);
+
+          const result = (await registeredToolHandler(
+            {
+              collectionName: 'users',
+              fields: ['name', 'nickname', 'team@@@title', 'team@@@color', 'ghost@@@x'],
+            },
+            mockExtra,
+          )) as { content: Array<{ type: string; text: string }> };
+
+          expect(mockList).toHaveBeenCalledWith({
+            collectionName: 'users',
+            fields: ['name', 'team@@@title'],
+          });
+          const note = result.content.map(block => block.text).join('\n');
+          expect(note).toContain('nickname, team@@@color, ghost@@@x');
+          expect(note).toContain('describeCollection');
+        });
+
         it('should pass fields with other parameters', async () => {
           // Mock schema for field validation
           const mockSchema: schemaFetcher.ForestSchema = {
