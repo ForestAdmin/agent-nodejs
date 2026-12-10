@@ -5,6 +5,7 @@ import type { AiModelPort } from '../src/ports/ai-model-port';
 import type { Logger } from '../src/ports/logger-port';
 import type { RunStore } from '../src/ports/run-store';
 import type { AvailableRunDispatch, WorkflowPort } from '../src/ports/workflow-port';
+import type { StepMetricsReporterLifecycle } from '../src/telemetry/step-metrics-reporter';
 import type { AvailableStepExecution } from '../src/types/execution-context';
 import type { StepDefinition } from '../src/types/validated/step-definition';
 import type { BaseChatModel } from '@forestadmin/ai-proxy';
@@ -108,6 +109,7 @@ function createRunnerConfig(
     schemaCache: SchemaCache;
     stopTimeoutS: number;
     maxChainDepth: number;
+    stepMetricsReporter: StepMetricsReporterLifecycle;
   }> = {},
 ) {
   return {
@@ -649,6 +651,160 @@ describe('graceful shutdown', () => {
       runs: ['run-1'],
     });
     expect(logger).toHaveBeenCalledWith('Info', 'All in-flight runs drained', {});
+  });
+});
+
+describe('step telemetry', () => {
+  function createReporter(): jest.Mocked<StepMetricsReporterLifecycle> {
+    return { start: jest.fn(), stop: jest.fn().mockResolvedValue(undefined) };
+  }
+
+  it('starts the reporter when the runner starts', async () => {
+    const stepMetricsReporter = createReporter();
+    runner = new Runner(createRunnerConfig({ stepMetricsReporter }));
+
+    await runner.start();
+
+    expect(stepMetricsReporter.start).toHaveBeenCalledTimes(1);
+    expect(stepMetricsReporter.stop).not.toHaveBeenCalled();
+  });
+
+  it('does not start the reporter when the agent probe fails', async () => {
+    const stepMetricsReporter = createReporter();
+    const agentPort = {
+      probe: jest.fn().mockRejectedValue(new Error('unreachable')),
+    } as unknown as AgentPort;
+    runner = new Runner(createRunnerConfig({ agentPort, stepMetricsReporter }));
+
+    await expect(runner.start()).rejects.toThrow('unreachable');
+
+    expect(stepMetricsReporter.start).not.toHaveBeenCalled();
+  });
+
+  it('starts even when the reporter throws on start, and warns', async () => {
+    const stepMetricsReporter = createReporter();
+    stepMetricsReporter.start.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const logger = createMockLogger();
+    runner = new Runner(createRunnerConfig({ stepMetricsReporter, logger }));
+
+    await runner.start();
+
+    expect(runner.state).toBe('running');
+    expect(logger).toHaveBeenCalledWith('Warn', 'Failed to start step telemetry', {
+      error: 'boom',
+    });
+  });
+
+  it('flushes the reporter once on stop, after the in-flight runs drained', async () => {
+    const calls: string[] = [];
+    let resolveStep!: () => void;
+    const stepPromise = new Promise<void>(resolve => {
+      resolveStep = resolve;
+    });
+    const workflowPort = createMockWorkflowPort();
+    workflowPort.getAvailableRuns.mockResolvedValueOnce({
+      pending: [makePendingDispatch({ runId: 'run-1', stepId: 'step-1' })],
+      malformed: [],
+    });
+    jest.spyOn(StepExecutorFactory, 'create').mockResolvedValueOnce({
+      execute: () =>
+        stepPromise.then(() => {
+          calls.push('step');
+
+          return {
+            stepOutcome: { type: 'condition', stepId: 'step-1', stepIndex: 0, status: 'success' },
+          };
+        }),
+    } as never);
+    const stepMetricsReporter = createReporter();
+    stepMetricsReporter.stop.mockImplementation(async () => {
+      calls.push('flush');
+    });
+    runner = new Runner(createRunnerConfig({ workflowPort, stepMetricsReporter }));
+    await runner.start();
+    jest.advanceTimersByTime(POLLING_INTERVAL_MS);
+    await flushPromises();
+
+    const stopping = runner.stop();
+    await flushPromises();
+    expect(calls).toEqual([]);
+
+    resolveStep();
+    await stopping;
+    await runner.stop();
+
+    expect(calls).toEqual(['step', 'flush']);
+    expect(stepMetricsReporter.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('flushes alongside the activity log drain, before closing resources', async () => {
+    const stepMetricsReporter = createReporter();
+    const config = createRunnerConfig({ stepMetricsReporter });
+    const callOrder: string[] = [];
+    let releaseDrain!: () => void;
+    (drainActivityLogs as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise<string[]>(resolve => {
+          releaseDrain = () => resolve([]);
+        }),
+    );
+    stepMetricsReporter.stop.mockImplementation(async () => {
+      callOrder.push('flush');
+    });
+    (config.runStore.close as jest.Mock).mockImplementation(async () => {
+      callOrder.push('runStoreClose');
+    });
+    runner = new Runner(config);
+    await runner.start();
+
+    const stopping = runner.stop();
+    await flushPromises();
+    expect(callOrder).toEqual(['flush']);
+
+    releaseDrain();
+    await stopping;
+
+    expect(callOrder).toEqual(['flush', 'runStoreClose']);
+  });
+
+  it('stops within stopTimeoutS when the flush never ends', async () => {
+    const stepMetricsReporter = createReporter();
+    stepMetricsReporter.stop.mockReturnValue(new Promise(() => {}));
+    const runStore = createMockRunStore();
+    const logger = createMockLogger();
+    runner = new Runner(
+      createRunnerConfig({ stepMetricsReporter, runStore, logger, stopTimeoutS: 0.05 }),
+    );
+    await runner.start();
+
+    const stopping = runner.stop();
+    await jest.advanceTimersByTimeAsync(50);
+    await stopping;
+
+    expect(runner.state).toBe('stopped');
+    expect(runStore.close).toHaveBeenCalledWith(logger);
+    expect(logger).toHaveBeenCalledWith(
+      'Debug',
+      'Step telemetry flush cut short by the stop timeout',
+      { timeoutS: 0.05 },
+    );
+  });
+
+  it('closes resources when the flush rejects, and logs it at debug level', async () => {
+    const stepMetricsReporter = createReporter();
+    stepMetricsReporter.stop.mockRejectedValue(new Error('boom'));
+    const runStore = createMockRunStore();
+    const logger = createMockLogger();
+    runner = new Runner(createRunnerConfig({ stepMetricsReporter, runStore, logger }));
+    await runner.start();
+
+    await runner.stop();
+
+    expect(runner.state).toBe('stopped');
+    expect(runStore.close).toHaveBeenCalledWith(logger);
+    expect(logger).toHaveBeenCalledWith('Debug', 'Step telemetry flush failed', { error: 'boom' });
   });
 });
 
