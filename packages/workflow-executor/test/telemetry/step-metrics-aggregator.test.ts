@@ -26,6 +26,7 @@ function sample(overrides: Partial<StepSample> = {}): StepSample {
     errorClass: 'StepTimeoutError',
     unexpected: false,
     durationMs: 5,
+    runId: '1',
     ...overrides,
   };
 }
@@ -73,6 +74,7 @@ describe('StepMetricsAggregator', () => {
         unexpected: false,
         count: 2,
         durationBuckets: bucketsWith({ 0: 1, 2: 1 }),
+        runIds: ['1'],
       },
     ]);
   });
@@ -101,6 +103,7 @@ describe('StepMetricsAggregator', () => {
       status: 'success',
       unexpected: false,
       durationMs: 120,
+      runId: '1',
     });
 
     expect(aggregator.takeSnapshot().entries).toEqual([
@@ -269,6 +272,73 @@ describe('StepMetricsAggregator', () => {
     });
   });
 
+  describe('run ids', () => {
+    const entryOf = (aggregator: StepMetricsAggregator) => aggregator.takeSnapshot().entries[0];
+
+    it('keeps the run id of a failed step on its entry', () => {
+      const { aggregator } = setup();
+
+      aggregator.record(sample({ runId: '48213' }));
+
+      expect(entryOf(aggregator).runIds).toEqual(['48213']);
+    });
+
+    it('keeps the first 3 distinct run ids of the window, however many runs failed', () => {
+      const { aggregator } = setup();
+
+      ['1', '2', '2', '3', '4', '5'].forEach(runId => aggregator.record(sample({ runId })));
+      const entry = entryOf(aggregator);
+
+      expect(entry.runIds).toEqual(['1', '2', '3']);
+      expect(entry.count).toBe(6);
+    });
+
+    it.each(['success', 'awaiting-input'] as const)('carries no run id on a %s entry', status => {
+      const { aggregator } = setup();
+
+      aggregator.record(
+        sample({ status, errorKind: undefined, errorClass: undefined, runId: '48213' }),
+      );
+
+      expect(entryOf(aggregator)).not.toHaveProperty('runIds');
+    });
+
+    it.each(['run-1', '0', '042', ''])(
+      'leaves out %p, which is not a Forest run id, and still counts the step',
+      runId => {
+        const { aggregator } = setup();
+
+        aggregator.record(sample({ runId }));
+        const entry = entryOf(aggregator);
+
+        expect(entry).not.toHaveProperty('runIds');
+        expect(entry.count).toBe(1);
+      },
+    );
+
+    it('carries no run id on the overflow counter', () => {
+      const { aggregator } = setup();
+
+      for (let i = 0; i < MAX_DISTINCT_KEYS; i += 1) aggregator.record(distinctSample(i));
+      aggregator.record(sample({ errorClass: 'Unexpected', runId: '7' }));
+
+      expect(aggregator.takeSnapshot().overflow).toEqual({
+        count: 1,
+        durationBuckets: bucketsWith({ 0: 1 }),
+      });
+    });
+
+    it('starts each window with no run id', () => {
+      const { aggregator } = setup();
+
+      aggregator.record(sample({ runId: '1' }));
+      aggregator.takeSnapshot();
+      aggregator.record(sample({ runId: '2' }));
+
+      expect(entryOf(aggregator).runIds).toEqual(['2']);
+    });
+  });
+
   it('produces snapshots that pass the allowlist schema', () => {
     const { aggregator } = setup();
 
@@ -282,6 +352,7 @@ describe('StepMetricsAggregator', () => {
       status: 'success',
       unexpected: false,
       durationMs: -1,
+      runId: '1',
     });
 
     const full = aggregator.takeSnapshot();

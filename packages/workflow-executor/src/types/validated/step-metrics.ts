@@ -23,15 +23,29 @@ const DurationBucketsSchema = z
   .array(z.number().int().nonnegative())
   .length(STEP_DURATION_BUCKETS_MS.length + 1);
 
-export const StepMetricsEntrySchema = z.strictObject({
-  stepType: z.enum(StepType),
-  status: z.union([BaseStepStatusSchema, RecordStepStatusSchema]),
-  errorKind: ErrorKindSchema.optional(),
-  errorClass: StepErrorClassSchema.optional(),
-  unexpected: z.boolean(),
-  count: z.number().int().positive(),
-  durationBuckets: DurationBucketsSchema,
-});
+export const MAX_RUN_IDS_PER_ENTRY = 3;
+
+// The decimal string of a Forest workflow run's integer id, never a value the client typed.
+export const ForestRunIdSchema = z.string().regex(/^[1-9]\d*$/);
+
+const RunIdsSchema = z
+  .array(ForestRunIdSchema)
+  .min(1)
+  .max(MAX_RUN_IDS_PER_ENTRY)
+  .refine(runIds => new Set(runIds).size === runIds.length);
+
+export const StepMetricsEntrySchema = z
+  .strictObject({
+    stepType: z.enum(StepType),
+    status: z.union([BaseStepStatusSchema, RecordStepStatusSchema]),
+    errorKind: ErrorKindSchema.optional(),
+    errorClass: StepErrorClassSchema.optional(),
+    unexpected: z.boolean(),
+    count: z.number().int().positive(),
+    durationBuckets: DurationBucketsSchema,
+    runIds: RunIdsSchema.optional(),
+  })
+  .refine(entry => entry.status === 'error' || entry.runIds === undefined);
 export type StepMetricsEntry = z.infer<typeof StepMetricsEntrySchema>;
 
 // Exact ids only: a pattern such as gpt-* would let an Azure deployment name the client typed

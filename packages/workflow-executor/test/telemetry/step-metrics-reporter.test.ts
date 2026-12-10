@@ -21,6 +21,7 @@ function sample(overrides: Partial<StepSample> = {}): StepSample {
     errorClass: 'StepTimeoutError',
     unexpected: false,
     durationMs: 5,
+    runId: '1',
     ...overrides,
   };
 }
@@ -112,6 +113,7 @@ describe('StepMetricsReporter', () => {
             unexpected: false,
             count: 1,
             durationBuckets: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            runIds: ['1'],
           },
         ],
         overflow: { count: 0, durationBuckets: EMPTY_BUCKETS },
