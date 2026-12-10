@@ -82,11 +82,21 @@ const LIST_DESCRIPTION =
 async function dropUnknownFields(
   options: ListArgument,
   forestServerClient: ToolContext['forestServerClient'],
+  rpcClient: ReturnType<typeof buildClient>['rpcClient'],
 ): Promise<{ listOptions: ListArgument; ignored: string[] }> {
   if (!options.fields?.length) return { listOptions: options, ignored: [] };
 
   const schema = await fetchForestSchema(forestServerClient).catch(() => undefined);
-  const { known, unknown } = splitKnownFields(schema, options.collectionName, options.fields);
+  const { known, unknown } = await splitKnownFields(
+    schema,
+    options.collectionName,
+    options.fields,
+    async name => {
+      const capabilities = await rpcClient.collection(name).capabilities();
+
+      return capabilities.fields.map(field => field.name);
+    },
+  );
 
   if (unknown.length === 0) return { listOptions: options, ignored: [] };
 
@@ -134,7 +144,11 @@ export default function declareListTool(mcpServer: McpServer, ctx: ToolContext):
       };
 
       try {
-        const { listOptions, ignored } = await dropUnknownFields(options, forestServerClient);
+        const { listOptions, ignored } = await dropUnknownFields(
+          options,
+          forestServerClient,
+          rpcClient,
+        );
         const collection = rpcClient.collection(options.collectionName);
 
         const response = listOptions.enableCount

@@ -7,36 +7,62 @@ export interface SplitFields {
   unknown: string[];
 }
 
-export function splitKnownFields(
+/** Names the agent exposes beyond the Forest schema (e.g. non-primary foreign keys). */
+export type ExtraFieldNames = (collectionName: string) => Promise<string[]>;
+
+export async function splitKnownFields(
   schema: ForestSchema | undefined,
   collectionName: string,
   fields: string[],
-): SplitFields {
+  extraFieldNames: ExtraFieldNames = async () => [],
+): Promise<SplitFields> {
   const fieldsOf = (name: string) =>
     schema?.collections?.find(collection => collection.name === name)?.fields;
   const own = fieldsOf(collectionName);
 
   if (!own) return { known: fields, unknown: [] };
 
-  const isKnown = (path: string): boolean => {
-    const [head, sub, ...deeper] = path.split(RELATION_SEPARATOR);
+  const extraCache = new Map<string, Promise<string[]>>();
+
+  const extraOf = (name: string) => {
+    if (!extraCache.has(name)) {
+      extraCache.set(
+        name,
+        extraFieldNames(name).catch(() => []),
+      );
+    }
+
+    return extraCache.get(name) as Promise<string[]>;
+  };
+
+  const hasField = async (name: string, field: string, declared: { field: string }[]) =>
+    declared.some(candidate => candidate.field === field) || (await extraOf(name)).includes(field);
+
+  const isKnown = async (path: string): Promise<boolean> => {
+    const [head, sub, ...deeper] = path.split(RELATION_SEPARATOR).map(part => part.trim());
+
+    if (!(await hasField(collectionName, head, own))) return false;
+
     const field = own.find(candidate => candidate.field === head);
 
-    if (!field) return false;
     if (sub === undefined || deeper.length > 0) return true;
 
-    const target = field.reference?.split('.')[0];
+    // reference is `${collection}.${key}` and the collection name may itself contain dots
+    const keyStart = field?.reference?.lastIndexOf('.') ?? -1;
+    const target = keyStart > 0 ? field?.reference?.slice(0, keyStart) : field?.reference;
 
     if (!target) return false;
 
     const targetFields = fieldsOf(target);
 
-    return !targetFields || targetFields.some(candidate => candidate.field === sub);
+    return !targetFields || hasField(target, sub, targetFields);
   };
 
+  const verdicts = await Promise.all(fields.map(isKnown));
+
   return {
-    known: fields.filter(isKnown),
-    unknown: fields.filter(path => !isKnown(path)),
+    known: fields.filter((_, index) => verdicts[index]),
+    unknown: fields.filter((_, index) => !verdicts[index]),
   };
 }
 
