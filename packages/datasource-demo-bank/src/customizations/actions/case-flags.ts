@@ -121,6 +121,12 @@ async function isBusiness(d, kyc) {
   return Boolean(await d.one('businesses', customer?.business_id, ['id']));
 }
 
+async function partiesOf(d, kyc) {
+  const customer = await d.one('customers', kyc.customer_id, ['id']);
+
+  return customer ? caseParties(d, kyc) : null;
+}
+
 const caseInProgress = {
   can_verify_document: async (d, kyc) =>
     (
@@ -151,9 +157,10 @@ export default function addCaseFlags(collection) {
   const inProgressValueOf = async (flag, kyc, context) => {
     if (CLOSED_CASE.includes(kyc.status)) return false;
     const { d, parties } = readOf(context);
-    if (!parties.has(kyc.id)) parties.set(kyc.id, caseParties(d, kyc));
+    if (!parties.has(kyc.id)) parties.set(kyc.id, partiesOf(d, kyc));
+    const found = await parties.get(kyc.id);
 
-    return caseInProgress[flag](d, kyc, await parties.get(kyc.id));
+    return Boolean(found) && caseInProgress[flag](d, kyc, found);
   };
 
   const addFlag = (flag, valueOf) => {

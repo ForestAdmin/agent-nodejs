@@ -293,6 +293,31 @@ describe('kyc_cases state flags', () => {
     });
   });
 
+  it('should leave every flag false on a case with no customer or an unknown one', async () => {
+    const ids = [randomUUID(), randomUUID()];
+    await kycCases().create(
+      caller,
+      [null, randomUUID()].map((customerId, i) => ({
+        id: ids[i],
+        customer_id: customerId,
+        status: 'IN_REVIEW',
+        type: 'ONBOARDING',
+      })),
+    );
+
+    try {
+      const cases = await list(leaf('id', 'In', ids), FLAGS);
+
+      expect(cases).toEqual(ids.map(() => Object.fromEntries(FLAGS.map(f => [f, false]))));
+      expect(
+        await count(both(leaf('id', 'In', ids), leaf('can_be_approved', 'Equal', false))),
+      ).toBe(2);
+      expect(await count(leaf('can_park_for_screening', 'Equal', true))).toBeGreaterThan(0);
+    } finally {
+      await kycCases().delete(caller, new Filter({ conditionTree: leaf('id', 'In', ids) }));
+    }
+  });
+
   it('should let a case be parked for screening once an open hit lands on its holder', async () => {
     const kyc = await firstOf(
       both(leaf('status', 'Equal', 'IN_REVIEW'), leaf('can_park_for_screening', 'Equal', false)),
