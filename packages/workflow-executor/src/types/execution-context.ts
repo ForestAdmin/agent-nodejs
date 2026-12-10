@@ -1,8 +1,8 @@
 import type AgentWithLog from '../executors/agent-with-log';
 import type { Logger } from '../ports/logger-port';
 import type { RunStore } from '../ports/run-store';
-import type { TokenUsageSample } from '../telemetry/step-metrics-aggregator';
 import type SchemaResolver from '../schema-resolver';
+import type { TokenUsageSample } from '../telemetry/step-metrics-aggregator';
 import type { RecordRef } from './validated/collection';
 import type {
   ApprovalRequestReview,

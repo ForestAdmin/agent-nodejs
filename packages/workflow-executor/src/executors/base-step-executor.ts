@@ -31,8 +31,8 @@ import {
   toStepFailure,
 } from '../errors';
 import patchBodySchemas from '../http/pending-data-validators';
-import { type TokenUsageEntry, TokenUsageEntrySchema } from '../types/validated/step-metrics';
 import StepSummaryBuilder from './summary/step-summary-builder';
+import { type TokenUsageEntry, TokenUsageEntrySchema } from '../types/validated/step-metrics';
 
 // The latest step of that type with that id, because a loop repeats ids, and only inside the frame
 // when one is given, since step ids are unique only per workflow and every call repeats them.
