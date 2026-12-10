@@ -18,6 +18,12 @@ import registerToolWithLogging from '../utils/tool-with-logging';
 function createHasManyArgumentShape(collectionNames: string[]) {
   return {
     ...createListArgumentShape(collectionNames),
+    fields: z
+      .array(z.string())
+      .describe(
+        'Fields to include in the list. Reduces the amount of data returned. For sub fields, use "@@@" to separate relations, e.g. "relationName@@@fieldName".',
+      )
+      .optional(),
     relationName: z.string(),
     parentRecordId: z.union([z.string(), z.number()]),
   };
