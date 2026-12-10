@@ -28,6 +28,7 @@ import {
   extractErrorMessage,
   isAiConfigurationError,
   toErrorOutcome,
+  toStepFailure,
 } from '../errors';
 import patchBodySchemas from '../http/pending-data-validators';
 import StepSummaryBuilder from './summary/step-summary-builder';
@@ -135,17 +136,23 @@ export default abstract class BaseStepExecutor<TStep extends StepDefinition = St
         stack: error instanceof Error ? error.stack : undefined,
       });
 
-      return this.buildOutcomeResult({
-        status: 'error',
-        error: 'Unexpected error during step execution',
-      });
+      return {
+        ...this.buildOutcomeResult({
+          status: 'error',
+          error: 'Unexpected error during step execution',
+        }),
+        failure: toStepFailure(error),
+      };
     }
   }
 
   // Both catch branches below route through here, so neither can drop the classification. The
   // factory's own catch (step-executor-factory.ts) builds its outcome separately and keeps the kind.
   private buildErrorOutcome(error: WorkflowExecutorError): StepExecutionResult {
-    return this.buildOutcomeResult({ status: 'error', ...toErrorOutcome(error) });
+    return {
+      ...this.buildOutcomeResult({ status: 'error', ...toErrorOutcome(error) }),
+      failure: toStepFailure(error),
+    };
   }
 
   protected abstract doExecute(): Promise<StepExecutionResult>;

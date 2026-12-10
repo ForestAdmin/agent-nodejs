@@ -162,6 +162,29 @@ describe('serializeStepForWire', () => {
       expect(result.executionResult.records.map(r => r.recordId)).toStrictEqual(['a|1', '2']);
     });
 
+    it("keeps a record's failure attribution out of the run view", () => {
+      const step = {
+        type: 'read-record',
+        stepIndex: 2,
+        iterations: [
+          {
+            sourceRecordRef: makeRecordRef([2], 1),
+            attempt: 1,
+            error: 'The record no longer exists. It may have been deleted.',
+            failure: { errorClass: 'RecordNotFoundError', unexpected: false },
+          },
+        ],
+      } as unknown as StepExecutionData;
+
+      const result = serializeStepForWire(step) as { iterations: Array<Record<string, unknown>> };
+
+      expect(result.iterations[0]).toStrictEqual({
+        sourceRecordRef: { collectionName: 'orders', recordId: '2', stepIndex: 1 },
+        attempt: 1,
+        error: 'The record no longer exists. It may have been deleted.',
+      });
+    });
+
     it("serializes each iteration's records the way the step's own fields would be", () => {
       const step = {
         type: 'load-related-record',

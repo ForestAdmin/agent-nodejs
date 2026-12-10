@@ -1,5 +1,6 @@
 /* eslint-disable max-classes-per-file */
 import type { MalformedRunInfo } from './ports/workflow-port';
+import type { StepFailure } from './types/execution-context';
 import type { RecordId } from './types/validated/collection';
 import type { AwaitingInputReason, ErrorKind } from './types/validated/step-outcome';
 import type { z } from 'zod';
@@ -1065,6 +1066,36 @@ export function toErrorOutcome(error: WorkflowExecutorError) {
       errorSourceStepIndex: error.errorSourceStepIndex,
     }),
   };
+}
+
+// Agent and AI calls wrap whatever they throw, so a bug in the executor's own code inside one would
+// read as a known failure. Transport failures arrive as AgentCallError or a provider SDK error,
+// never as one of these.
+function isWrappedRuntimeError(error: unknown): boolean {
+  let wrapped: unknown;
+  if (error instanceof AgentPortError) wrapped = error.cause;
+  if (error instanceof AiAssistUnavailableError) wrapped = error.reason;
+
+  return (
+    wrapped instanceof TypeError ||
+    wrapped instanceof ReferenceError ||
+    wrapped instanceof RangeError
+  );
+}
+
+// The encryption key error extends plain Error for its HTTP mapping, yet a step meets it while
+// loading MCP tools, where it is an operator's misconfiguration rather than a runtime bug.
+export function toStepFailure(error: unknown): StepFailure {
+  if (isWrappedRuntimeError(error)) return { errorClass: 'Unexpected', unexpected: true };
+
+  if (
+    error instanceof WorkflowExecutorError ||
+    error instanceof ExecutorEncryptionKeyMissingError
+  ) {
+    return { errorClass: error.name, unexpected: false };
+  }
+
+  return { errorClass: 'Unexpected', unexpected: true };
 }
 
 // Carries MalformedRunInfo so the Runner can report the run without re-parsing the message.

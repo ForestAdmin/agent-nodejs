@@ -41,6 +41,7 @@ import {
   causeMessage,
   extractErrorMessage,
   toErrorOutcome,
+  toStepFailure,
 } from '../errors';
 import SchemaResolver from '../schema-resolver';
 import AgentWithLog from './agent-with-log';
@@ -290,6 +291,7 @@ export default class StepExecutorFactory {
               ? toErrorOutcome(error)
               : { error: 'An unexpected error occurred.' }),
           },
+          failure: toStepFailure(error),
         }),
       };
     }

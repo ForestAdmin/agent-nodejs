@@ -110,6 +110,20 @@ describe('StepExecutorFactory.create', () => {
     expect(result.stepOutcome).not.toHaveProperty('awaitingInputReason');
   });
 
+  it('names a step it could not build Unexpected when the error is not a runtime one', async () => {
+    const fetchRemoteTools = jest.fn().mockRejectedValue(new TypeError('kaboom'));
+
+    const executor = await StepExecutorFactory.create(
+      makeStep(),
+      makeContextConfig(),
+      fetchRemoteTools,
+    );
+    const result = await executor.execute();
+
+    expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+    expect(result.stepOutcome).not.toHaveProperty('failure');
+  });
+
   // The only seam between the mapper that builds the call scope and the executor that reads it: a
   // pin the executor can see is one it resolves, and here it names a step the run never took.
   it('hands the sub-workflow call scope to the executor it builds', async () => {
@@ -521,6 +535,7 @@ describe('StepExecutorFactory.create', () => {
           errorKind: 'configuration',
           error: expect.stringContaining('approval branches are not supported'),
         }),
+        failure: { errorClass: 'ApprovalOutcomesPerRecordError', unexpected: false },
       });
     });
 

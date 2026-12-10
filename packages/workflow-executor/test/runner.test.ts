@@ -2982,6 +2982,36 @@ describe('StepExecutorFactory.create — factory', () => {
 // ---------------------------------------------------------------------------
 
 describe('error handling', () => {
+  it("reports a failed step's outcome without its failure attribution", async () => {
+    const workflowPort = createMockWorkflowPort();
+    workflowPort.getAvailableRuns.mockResolvedValueOnce({
+      pending: [makePendingDispatch({ runId: 'run-1', stepId: 'step-1' })],
+      malformed: [],
+    });
+    const stepOutcome = {
+      type: 'record',
+      stepId: 'step-1',
+      stepIndex: 0,
+      status: 'error',
+      error: 'No records available',
+      errorKind: 'operator',
+    };
+    jest.spyOn(StepExecutorFactory, 'create').mockResolvedValueOnce({
+      execute: jest.fn().mockResolvedValue({
+        stepOutcome,
+        failure: { errorClass: 'NoRecordsError', unexpected: false },
+      }),
+    } as never);
+
+    runner = new Runner(createRunnerConfig({ workflowPort }));
+    await runner.start();
+    jest.advanceTimersByTime(POLLING_INTERVAL_MS);
+    await flushPromises();
+    await flushPromises();
+
+    expect(workflowPort.updateStepExecution).toHaveBeenCalledWith('run-1', stepOutcome);
+  });
+
   it('reports a fallback error outcome when buildContext throws (getModel throws)', async () => {
     const workflowPort = createMockWorkflowPort();
     const mockLogger = createMockLogger();

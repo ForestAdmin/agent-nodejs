@@ -7,6 +7,7 @@ import type { CollectionSchema, RecordRef } from '../../src/types/validated/coll
 import type { Step } from '../../src/types/validated/execution';
 import type { StepDefinition } from '../../src/types/validated/step-definition';
 
+import { RecordNotFoundError } from '../../src/errors';
 import StepExecutorFactory from '../../src/executors/step-executor-factory';
 import SchemaCache from '../../src/schema-cache';
 import InMemoryStore from '../../src/stores/in-memory-store';
@@ -356,6 +357,7 @@ describe('a step running once per record', () => {
         errorSourceStepIndex: 1,
         error: expect.stringMatching(/^".+" loaded no UBOs, so this step has none to run for\.$/),
       });
+      expect(result.failure).toEqual({ errorClass: 'SourceRecordMissingError', unexpected: false });
       expect(agentPort.getRecord).not.toHaveBeenCalled();
     });
 
@@ -393,6 +395,7 @@ describe('a step running once per record', () => {
         status: 'error',
         error: '1 of 3 records failed.',
       });
+      expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
       expect(recordsCalled(agentPort.getRecord)).toStrictEqual(readAs(1, 2, 3));
       const { iterations } = await row();
       expect(
@@ -404,6 +407,41 @@ describe('a step running once per record', () => {
         [false, true],
         [true, true],
         [false, true],
+      ]);
+    });
+
+    it('names the step by the class its failed records share, as expected', async () => {
+      const agentPort = makeAgentPort();
+      agentPort.getRecord.mockImplementation(async ({ id }) => {
+        if (id[0] !== 1) throw new RecordNotFoundError('ubos', id);
+
+        return { collectionName: 'ubos', recordId: id, values: { pep: true } };
+      });
+      const { run } = await setup({ stepDefinition: readUbos(), agentPort });
+
+      const result = await run();
+
+      expect(result.failure).toEqual({ errorClass: 'RecordNotFoundError', unexpected: false });
+    });
+
+    it('names the step RecordsFailed, as unexpected, when its records failed on a mix including a bug', async () => {
+      const agentPort = makeAgentPort();
+      agentPort.getRecord.mockImplementation(async ({ id }) => {
+        if (id[0] === 2) throw new RecordNotFoundError('ubos', id);
+        if (id[0] === 3) throw new TypeError('kaboom');
+
+        return { collectionName: 'ubos', recordId: id, values: { pep: true } };
+      });
+      const { run, row } = await setup({ stepDefinition: readUbos(), agentPort });
+
+      const result = await run();
+
+      expect(result.failure).toEqual({ errorClass: 'RecordsFailed', unexpected: true });
+      const { iterations } = await row();
+      expect(iterations?.map(iteration => iteration.failure)).toStrictEqual([
+        undefined,
+        { errorClass: 'RecordNotFoundError', unexpected: false },
+        { errorClass: 'Unexpected', unexpected: true },
       ]);
     });
   });
@@ -736,12 +774,21 @@ describe('a step running once per record', () => {
         status: 'error',
         error: '1 of 3 records failed.',
       });
+      expect(crashed.failure).toEqual({
+        errorClass: 'RecordChangeInterruptedError',
+        unexpected: false,
+      });
       expect(harness.agentPort.updateRecord.mock.calls.map(([args]) => args.id)).toStrictEqual([
         [3],
       ]);
-      expect((await harness.row()).iterations?.[1].error).toBe(
+      const crashedIteration = (await harness.row()).iterations?.[1];
+      expect(crashedIteration?.error).toBe(
         'The change on this record was cut off after it started and may already be applied. Check the record before you retry.',
       );
+      expect(crashedIteration?.failure).toEqual({
+        errorClass: 'RecordChangeInterruptedError',
+        unexpected: false,
+      });
 
       harness.agentPort.updateRecord.mockClear();
       const retried = await harness.run({ failedRecords: 'retry' });
@@ -787,7 +834,9 @@ describe('a step running once per record', () => {
         expect(iterations?.[0]).toMatchObject({
           error:
             'The step took too long to complete. Please try again, or contact your administrator if the problem persists.',
+          failure: { errorClass: 'StepTimeoutError', unexpected: false },
         });
+        expect(result.failure).toEqual({ errorClass: 'StepTimeoutError', unexpected: false });
         expect(iterations?.[0]).not.toHaveProperty('executionResult');
         expect(iterations?.[2]).toHaveProperty('executionResult');
         expect(logger).toHaveBeenCalledWith('Error', 'Step execution exceeded timeout of 1s', {
@@ -914,12 +963,20 @@ describe('a step running once per record', () => {
 
         const pending = run();
         await jest.advanceTimersByTimeAsync(1_000);
-        await pending;
+        const result = await pending;
 
+        expect(result.failure).toEqual({
+          errorClass: 'RecordChangeInterruptedError',
+          unexpected: false,
+        });
         const { iterations } = await row();
         expect(iterations?.[0].error).toBe(
           'The change on this record was cut off after it started and may already be applied. Check the record before you retry.',
         );
+        expect(iterations?.[0].failure).toEqual({
+          errorClass: 'RecordChangeInterruptedError',
+          unexpected: false,
+        });
         expect(logger).toHaveBeenCalledWith(
           'Error',
           'Step execution exceeded timeout of 1s',
@@ -1047,6 +1104,16 @@ describe('a step running once per record', () => {
         status: 'error',
         error: 'Unexpected error during step execution',
       });
+    });
+
+    it('names an unexpected whole-step failure Unexpected, as unexpected', async () => {
+      const harness = await setup({ stepDefinition: readUbos() });
+      jest.spyOn(harness.runStore, 'saveStepExecution').mockRejectedValue(new Error('disk full'));
+
+      const result = await harness.run();
+
+      expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+      expect(result.stepOutcome).not.toHaveProperty('failure');
     });
   });
 
