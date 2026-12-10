@@ -27,6 +27,7 @@ const snapshot: StepMetricsSnapshot = {
     },
   ],
   overflow: { count: 0, durationBuckets: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  tokens: [],
 };
 
 function makePort() {

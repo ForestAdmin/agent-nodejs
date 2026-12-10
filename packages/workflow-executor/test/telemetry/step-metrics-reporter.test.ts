@@ -30,6 +30,7 @@ function snapshotWith(overrides: Partial<StepMetricsSnapshot>): StepMetricsSnaps
     executorVersion: '1.47.0',
     entries: [],
     overflow: { count: 0, durationBuckets: EMPTY_BUCKETS },
+    tokens: [],
     ...overrides,
   };
 }
@@ -112,6 +113,7 @@ describe('StepMetricsReporter', () => {
           },
         ],
         overflow: { count: 0, durationBuckets: EMPTY_BUCKETS },
+        tokens: [],
       },
     ]);
   });
@@ -136,6 +138,35 @@ describe('StepMetricsReporter', () => {
     await reporter.stop();
 
     expect(sent).toEqual([overflowOnly]);
+  });
+
+  it('sends a window that only holds token counts', async () => {
+    const { aggregator, reporter, sent } = setup();
+    aggregator.recordTokenUsage({
+      stepType: StepType.Condition,
+      model: 'gpt-4o',
+      inputTokens: 120,
+      outputTokens: 30,
+      cachedTokens: 0,
+    });
+
+    await reporter.stop();
+
+    expect(sent).toEqual([
+      expect.objectContaining({
+        entries: [],
+        overflow: { count: 0, durationBuckets: EMPTY_BUCKETS },
+        tokens: [
+          {
+            stepType: StepType.Condition,
+            model: 'gpt-4o',
+            inputTokens: 120,
+            outputTokens: 30,
+            cachedTokens: 0,
+          },
+        ],
+      }),
+    ]);
   });
 
   it('drops a rejected window without throwing or retrying, logs at debug level, and sends the next window normally', async () => {

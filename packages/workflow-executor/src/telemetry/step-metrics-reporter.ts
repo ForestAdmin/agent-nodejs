@@ -15,7 +15,9 @@ export interface StepMetricsReporterOptions {
 }
 
 function isEmpty(snapshot: StepMetricsSnapshot): boolean {
-  return snapshot.entries.length === 0 && snapshot.overflow.count === 0;
+  return (
+    snapshot.entries.length === 0 && snapshot.overflow.count === 0 && snapshot.tokens.length === 0
+  );
 }
 
 export default class StepMetricsReporter {
