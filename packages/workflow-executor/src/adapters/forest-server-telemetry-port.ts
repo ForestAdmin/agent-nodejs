@@ -2,13 +2,7 @@ import type { TelemetryPort } from '../ports/telemetry-port';
 import type { StepMetricsSnapshot } from '../types/validated/step-metrics';
 import type { HttpOptions } from '@forestadmin/forestadmin-client';
 
-import { ServerUtils } from '@forestadmin/forestadmin-client';
-
-const ROUTES = {
-  stepMetrics: '/api/telemetry/workflow-executor',
-};
-
-const SEND_TIMEOUT_MS = 5_000;
+import { sendTelemetryWindow } from '@forestadmin/forestadmin-client';
 
 export default class ForestServerTelemetryPort implements TelemetryPort {
   private readonly options: HttpOptions;
@@ -18,13 +12,6 @@ export default class ForestServerTelemetryPort implements TelemetryPort {
   }
 
   async sendStepMetrics(snapshot: StepMetricsSnapshot): Promise<void> {
-    await ServerUtils.query<void>(
-      this.options,
-      'post',
-      ROUTES.stepMetrics,
-      {},
-      snapshot,
-      SEND_TIMEOUT_MS,
-    );
+    await sendTelemetryWindow(this.options, 'workflow-executor', snapshot);
   }
 }

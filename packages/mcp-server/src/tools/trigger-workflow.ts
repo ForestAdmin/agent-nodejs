@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { activityLoggerOf } from '../utils/agent-caller';
 import getAuthContext from '../utils/auth-context';
 import toToolError from '../utils/tool-error';
+import { ToolRefusalError, withOriginalError } from '../utils/tool-error-class';
 import registerToolWithLogging from '../utils/tool-with-logging';
 import { RETRY_WILL_NOT_HELP, carriesTransportDetail, isRetryable } from '../utils/workflow-error';
 
@@ -128,7 +129,7 @@ export default function declareTriggerWorkflowTool(mcpServer: McpServer, ctx: To
         // A 404 keeps the uniform wording on purpose: unknown, MCP-disabled and out-of-rendering
         // must stay indistinguishable, or the contract leaks whether a given workflow exists.
         if (error instanceof NotFoundError) {
-          throw new Error(notMcpEnabledMessage(args.workflowId));
+          throw withOriginalError(new Error(notMcpEnabledMessage(args.workflowId)), error);
         }
 
         // Any other non-retryable refusal (a 400 on a malformed id, a 401/403 on the identity, a
@@ -136,29 +137,32 @@ export default function declareTriggerWorkflowTool(mcpServer: McpServer, ctx: To
         // down the "retry later" path is what made a model loop forever on a request that can
         // never succeed — typically a workflow *name* it guessed instead of the id.
         if (!isRetryable(error)) {
-          throw new Error(
-            terminalLookupMessage(
-              args.workflowId,
-              error instanceof Error ? error.message : String(error),
+          throw withOriginalError(
+            new Error(
+              terminalLookupMessage(
+                args.workflowId,
+                error instanceof Error ? error.message : String(error),
+              ),
             ),
+            error,
           );
         }
 
         // Retryable (5xx, timeout, ECONNREFUSED). Its message carries transport detail — the Forest
         // server URL, an internal host and port — that has no business in a model's context, so
         // only the fixed sentence travels. The full error is in the operator log above.
-        throw new Error(lookupUnavailableMessage(args.workflowId));
+        throw withOriginalError(new Error(lookupUnavailableMessage(args.workflowId)), error);
       }
 
       if (!workflow.mcpEnabled) {
-        throw new Error(notMcpEnabledMessage(args.workflowId));
+        throw new ToolRefusalError(notMcpEnabledMessage(args.workflowId));
       }
 
       // A renamed/deleted collection leaves collectionName null, which the audit route rejects
       // (collectionModelName is required). Fail-closed would then block with a misleading message,
       // so reject up front with one that names the actual problem.
       if (workflow.collectionName == null) {
-        throw new Error(unavailableCollectionMessage(args.workflowId));
+        throw new ToolRefusalError(unavailableCollectionMessage(args.workflowId));
       }
 
       // One trigger writes two Activity Logs rows, and this is the first: it records the
@@ -226,5 +230,6 @@ export default function declareTriggerWorkflowTool(mcpServer: McpServer, ctx: To
       };
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

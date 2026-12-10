@@ -136,6 +136,19 @@ export {
   resolveServerToken,
 } from './activity-logs/activity-logger';
 export {
+  default as TelemetryReporter,
+  TELEMETRY_REPORT_INTERVAL_MS,
+  TelemetryLogger,
+  TelemetryReporterOptions,
+  TelemetryRuntime,
+  sendTelemetryWindow,
+} from './telemetry/telemetry-reporter';
+export {
+  TELEMETRY_DURATION_BUCKETS_MS,
+  addToDurationBuckets,
+  emptyDurationBuckets,
+} from './telemetry/duration-buckets';
+export {
   default as ActivityLogBlockedError,
   ActivityLogBlockedReason,
 } from './activity-logs/activity-log-blocked-error';

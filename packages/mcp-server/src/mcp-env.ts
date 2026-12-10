@@ -34,6 +34,7 @@ export type ParsedMcpEnv = {
     | 'allowedOAuthClients'
     | 'agentUrl'
     | 'tokenTtl'
+    | 'telemetry'
   > & { fileUploads?: false };
   listener: McpListenerSettings;
   uploadStorageModule?: string;
@@ -160,6 +161,7 @@ export default function parseMcpEnv(env: McpEnv, labels: Partial<McpEnvLabels> =
         ),
       },
       ...(fileUploadsOff && { fileUploads: false as const }),
+      ...(env.FOREST_MCP_TELEMETRY === 'true' && { telemetry: true }),
     },
     listener: parseMcpListenerEnv(env, label),
     uploadStorageModule: fileUploadsOff ? undefined : env.FOREST_MCP_UPLOAD_STORAGE_MODULE,

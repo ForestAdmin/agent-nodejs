@@ -253,4 +253,106 @@ describe('registerToolWithLogging', () => {
       expect(handler).toHaveBeenCalledWith({ name: 'test' }, {});
     });
   });
+
+  describe('tool-call telemetry', () => {
+    function register(handler: jest.Mock, toolCallRecorder?: { record: jest.Mock }) {
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'list',
+        toolConfig,
+        handler,
+        mockLogger,
+        toolCallRecorder,
+      );
+    }
+
+    it('records a successful call under its tool name, with its duration and nothing else', async () => {
+      const record = jest.fn();
+      const result = { content: [{ type: 'text', text: 'ok' }] };
+      register(jest.fn().mockResolvedValue(result), { record });
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toBe(result);
+
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(record).toHaveBeenCalledWith({
+        tool: 'list',
+        outcome: 'success',
+        durationMs: expect.any(Number),
+      });
+    });
+
+    it('records a failed call with the class of the error it started from', async () => {
+      const record = jest.fn();
+      register(jest.fn().mockRejectedValue(new AgentHttpError(500, {})), { record });
+
+      const result = await registeredHandler({ name: 'users', count: 1 }, {});
+
+      expect(result).toMatchObject({ isError: true });
+      expect(record).toHaveBeenCalledWith({
+        tool: 'list',
+        outcome: 'error',
+        errorClass: 'AgentHttpError',
+        durationMs: expect.any(Number),
+      });
+    });
+
+    it('records an error it does not know as Unexpected', async () => {
+      const record = jest.fn();
+      register(jest.fn().mockRejectedValue(new Error('boom')), { record });
+
+      await registeredHandler({ name: 'users', count: 1 }, {});
+
+      expect(record).toHaveBeenCalledWith({
+        tool: 'list',
+        outcome: 'error',
+        errorClass: 'Unexpected',
+        durationMs: expect.any(Number),
+      });
+    });
+
+    it('measures the time the handler took', async () => {
+      const record = jest.fn();
+      const now = jest.spyOn(Date, 'now').mockReturnValueOnce(1_000).mockReturnValueOnce(1_250);
+      register(jest.fn().mockResolvedValue({ content: [] }), { record });
+
+      await registeredHandler({ name: 'users', count: 1 }, {});
+
+      expect(record).toHaveBeenCalledWith({ tool: 'list', outcome: 'success', durationMs: 250 });
+      now.mockRestore();
+    });
+
+    it('still answers a successful write as a success when recording throws', async () => {
+      const record = jest.fn(() => {
+        throw new Error('telemetry down');
+      });
+      const result = { content: [{ type: 'text', text: 'created' }] };
+      register(jest.fn().mockResolvedValue(result), { record });
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toBe(result);
+      expect(mockLogger).toHaveBeenCalledWith(
+        'Warn',
+        'Tool telemetry could not record the call to "list": telemetry down',
+      );
+    });
+
+    it('answers the tool error unchanged when recording a failure throws', async () => {
+      const record = jest.fn(() => {
+        throw new Error('telemetry down');
+      });
+      register(jest.fn().mockRejectedValue(new Error('Collection not found')), { record });
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toEqual({
+        content: [{ type: 'text', text: 'Collection not found' }],
+        isError: true,
+      });
+    });
+
+    it('records nothing and answers as before when telemetry is off', async () => {
+      const result = { content: [{ type: 'text', text: 'ok' }] };
+      register(jest.fn().mockResolvedValue(result));
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toBe(result);
+    });
+  });
 });
+

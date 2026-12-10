@@ -126,5 +126,6 @@ export default function declareListTool(mcpServer: McpServer, ctx: ToolContext):
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

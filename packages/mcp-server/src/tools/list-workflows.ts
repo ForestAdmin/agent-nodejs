@@ -93,5 +93,6 @@ export default function declareListWorkflowsTool(mcpServer: McpServer, ctx: Tool
       return { content: [{ type: 'text', text: JSON.stringify(triggerable) }] };
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }
