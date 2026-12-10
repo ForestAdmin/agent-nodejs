@@ -143,6 +143,8 @@ export interface ServerWorkflowCondition extends ServerWorkflowStepBase {
     }>;
     fallbackOption: string;
   };
+  // POC: parsed server-side from `forest:precedents`.
+  precedents?: unknown;
 }
 
 export interface ServerWorkflowEscalation extends ServerWorkflowStepBase {

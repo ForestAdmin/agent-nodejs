@@ -94,8 +94,12 @@ export type ExecuteActionResult =
 // Kept off StepUser: mintToken splats StepUser into the agent JWT, a token there would leak.
 export type ActionCaller = { user: StepUser; forestServerToken?: string };
 
+export type ListRecordsQuery = { collection: string; fields: string[]; filters?: unknown; limit: number };
+
 export interface AgentPort {
   getRecord(query: GetRecordQuery, user: StepUser): Promise<RecordData>;
+  // Plain values of a collection's records, for reads that are not tied to one record.
+  listRecords(query: ListRecordsQuery, user: StepUser): Promise<Record<string, unknown>[]>;
   updateRecord(query: UpdateRecordQuery, user: StepUser): Promise<RecordData>;
   getRelatedData(query: GetRelatedDataQuery, user: StepUser): Promise<RecordData[]>;
   // Returns null when the parent has no related record (xToOne with no linkage).

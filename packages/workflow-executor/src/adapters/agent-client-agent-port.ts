@@ -9,6 +9,7 @@ import type {
   GetActionFormQuery,
   GetRecordQuery,
   GetRelatedDataQuery,
+  ListRecordsQuery,
   GetSingleRelatedDataQuery,
   ResolvePolymorphicTypeQuery,
   UpdateRecordQuery,
@@ -182,6 +183,23 @@ export default class AgentClientAgentPort implements AgentPort {
         recordId: id,
         values: restoreFieldNames(record, fields),
       };
+    });
+  }
+
+  async listRecords(
+    { collection, fields, filters, limit }: ListRecordsQuery,
+    user: StepUser,
+  ): Promise<Record<string, unknown>[]> {
+    return this.callAgent('listRecords', async () => {
+      const rows = await this.createClient(user)
+        .collection(collection)
+        .list<Record<string, unknown>>({
+          fields,
+          pagination: { size: limit, number: 1 },
+          ...(filters !== undefined && { filters: filters as SelectOptions['filters'] }),
+        });
+
+      return rows.map(row => restoreFieldNames(row, fields));
     });
   }
 

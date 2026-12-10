@@ -18,6 +18,8 @@ if (require.main === module) {
     );
     const { runCli } = await import('./cli-core');
     const { extractErrorMessage } = await import('./errors');
+    // POC: load the precedents model before the first Decision needs it
+    if (process.env.PRECEDENTS_CONFIG) void (await import('./executors/precedent-decision')).warmUp();
 
     runCli(process.argv.slice(2), process.env, {
       buildDatabase: buildDatabaseExecutor,

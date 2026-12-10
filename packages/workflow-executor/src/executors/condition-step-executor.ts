@@ -12,6 +12,7 @@ import type {
   DeterministicCondition,
   DeterministicConditionGroup,
   DeterministicConditionStep,
+  PrecedentsConfig,
 } from '../types/validated/step-definition';
 import type { ConditionStepOutcome, ErrorKind } from '../types/validated/step-outcome';
 
@@ -25,6 +26,7 @@ import {
   StepStateError,
 } from '../errors';
 import BaseStepExecutor, { findLatestStepInFrame } from './base-step-executor';
+import decideFromPrecedents, { precedentsByTitle, writeSuggestion } from './precedent-decision';
 import evaluateOperator, { type Clock } from './deterministic-condition-evaluator';
 import patchBodySchemas from '../http/pending-data-validators';
 import { serializeRecordId } from '../record-id';
@@ -131,6 +133,12 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       return this.evaluateDeterministically(step, stepExecutions);
     }
 
+    const precedents = step.precedents ?? precedentsByTitle(step.title);
+
+    if (precedents && incomingPendingData === undefined) {
+      return this.decideFromPrecedents(precedents);
+    }
+
     // Manual mode: the user picks the option from the frontend. Wait for their input
     // without ever calling the AI.
     const isManual = step.executionType === StepExecutionMode.Manual;
@@ -159,6 +167,28 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     }
 
     return this.buildOutcomeResult({ status: 'success', selectedOption });
+  }
+
+  // POC: precedents decide when they agree enough; otherwise the step waits for a person, with the
+  // proposal and the cited decisions in its reasoning.
+  private async decideFromPrecedents(config: PrecedentsConfig): Promise<StepExecutionResult> {
+    const decision = await decideFromPrecedents(
+      config,
+      this.context.agent,
+      this.context.baseRecordRef,
+    );
+    await writeSuggestion(config, this.context.agent, this.context.baseRecordRef, decision);
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'condition',
+      stepIndex: this.context.stepIndex,
+      executionParams: { answer: decision.selectedOption, reasoning: decision.reasoning },
+      executionResult: decision.selectedOption ? { answer: decision.selectedOption } : undefined,
+    });
+
+    if (!decision.selectedOption) return this.buildOutcomeResult({ status: 'awaiting-input' });
+
+    return this.buildOutcomeResult({ status: 'success', selectedOption: decision.selectedOption });
   }
 
   // The branch an operator picked stands: a dispatch repeating the step replays it.

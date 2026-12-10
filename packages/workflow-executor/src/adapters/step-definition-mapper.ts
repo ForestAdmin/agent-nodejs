@@ -105,6 +105,7 @@ function mapCondition(condition: ServerWorkflowCondition): ConditionStepDefiniti
     title: condition.title,
     options,
     preRecordedArgs: condition.preRecordedArgs,
+    precedents: condition.precedents,
   });
 }
 

@@ -32,6 +32,7 @@
     "@forestadmin/agent-client": "1.19.2",
     "@forestadmin/ai-proxy": "1.16.1",
     "@forestadmin/forestadmin-client": "1.44.3",
+    "@huggingface/transformers": "3.8.1",
     "@koa/bodyparser": "^6.1.0",
     "@koa/router": "^15.6.0",
     "jsonwebtoken": "^9.0.3",

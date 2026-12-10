@@ -169,7 +169,33 @@ export const ConditionStepDefinitionSchema = z.object({
       fallbackOption: z.string().min(1),
     })
     .optional(),
+  // Decide from the client's own past decisions instead of asking the AI. POC.
+  precedents: z
+    .lazy(() => PrecedentsConfigSchema)
+    .optional(),
 });
+export const PrecedentsConfigSchema = z
+    .object({
+      memoryCollection: z.string().min(1),
+      textField: z.string().min(1),
+      decisionField: z.string().min(1),
+      groupField: z.string().optional(),
+      recordTextField: z.string().min(1),
+      recordGroupField: z.string().optional(),
+      // option label -> decision value stored in memory; an option without a value is never proposed
+      optionValues: z.record(z.string(), z.string()),
+      // options the step may take on its own; any other proposal waits for a person
+      autoOptions: z.array(z.string()).default([]),
+      k: z.number().int().positive().default(10),
+      maxDistance: z.number().positive().default(0.4),
+      minPrecedents: z.number().int().positive().default(4),
+      autoConfidence: z.number().min(0).max(1).default(0.8),
+      // record fields the step writes its proposal to, so a person sees it on the record
+      suggestionFields: z
+        .object({ decision: z.string(), confidence: z.string(), route: z.string(), explanation: z.string() })
+        .optional(),
+    });
+export type PrecedentsConfig = z.infer<typeof PrecedentsConfigSchema>;
 export type ConditionStepDefinition = z.infer<typeof ConditionStepDefinitionSchema>;
 
 export type DeterministicConditionStep = ConditionStepDefinition &

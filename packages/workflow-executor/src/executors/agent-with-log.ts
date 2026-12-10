@@ -9,6 +9,7 @@ import type {
   GetRecordQuery,
   GetRelatedDataQuery,
   GetSingleRelatedDataQuery,
+  ListRecordsQuery,
   ResolvePolymorphicTypeQuery,
   UpdateRecordQuery,
 } from '../ports/agent-port';
@@ -55,6 +56,15 @@ export default class AgentWithLog {
     return this.activityLog.track(
       { action: 'index', type: 'read', collectionId, recordId: query.id },
       { operation: () => this.agentPort.getRecord(query, this.user) },
+    );
+  }
+
+  async listRecords(query: ListRecordsQuery): Promise<Record<string, unknown>[]> {
+    const { collectionId } = await this.resolveSchema(query.collection);
+
+    return this.activityLog.track(
+      { action: 'index', type: 'read', collectionId },
+      { operation: () => this.agentPort.listRecords(query, this.user) },
     );
   }
 
