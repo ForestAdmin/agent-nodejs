@@ -27,7 +27,14 @@ import { scanFlaw } from '../../seed/random';
 import { COUNTRIES, LANGUAGE } from '../../seed/reference';
 import { tables } from '../../seed/schema';
 import { badge, card } from '../shared/render';
-import { UploadError, fetchUpload, fromFileField, keep, safeName } from '../shared/uploads';
+import {
+  MAX_BYTES,
+  UploadError,
+  fetchUpload,
+  fromFileField,
+  keep,
+  safeName,
+} from '../shared/uploads';
 
 const DAY = 24 * 3600 * 1000;
 const CLOSED_CASE = ['APPROVED', 'REJECTED'];
@@ -335,11 +342,15 @@ const UPLOAD_FORM = [
     description:
       'A link on the partner portal: the bank fetches the file (the Gateway takes 16 KB per call)',
   },
-  { label: 'File', type: 'File', description: 'Or the file itself, if it is very small' },
+  {
+    label: 'File',
+    type: 'File',
+    description: `Or the file itself: a PDF, PNG or JPEG, at most ${MAX_BYTES / 1024 / 1024} MB`,
+  },
   { label: 'File name', type: 'String', description: 'Optional: the name the customer gave it' },
   { label: 'Document number', type: 'String', description: 'IDs only' },
-  { label: 'Issued on', type: 'Date' },
-  { label: 'Expires on', type: 'Date', description: 'IDs only' },
+  { label: 'Issued on', type: 'Dateonly' },
+  { label: 'Expires on', type: 'Dateonly', description: 'IDs only' },
   { label: 'Issuing country', type: 'String', description: 'IDs only; nationality by default' },
 ];
 
