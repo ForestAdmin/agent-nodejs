@@ -166,6 +166,16 @@ export {
 export { default as parseDomainList } from './oauth-client-allowlist/parse-domain-list';
 export { default as normalizeDomainList } from './oauth-client-allowlist/normalize-domain-list';
 export { default as isClientAllowed } from './oauth-client-allowlist/is-client-allowed';
+export {
+  default as Telemetry,
+  DURATION_BUCKETS_MS,
+  TELEMETRY_CATALOG,
+  TelemetryEvent,
+  TelemetryOptions,
+  TelemetryPayload,
+  TelemetrySeries,
+  TelemetrySource,
+} from './telemetry';
 
 export * from './auth/errors';
 export * from './utils/errors';
