@@ -1,5 +1,7 @@
 import { StepType } from '../../src/types/validated/step-definition';
 import {
+  KNOWN_AI_MODELS,
+  OTHER_AI_MODEL,
   STEP_DURATION_BUCKETS_MS,
   StepMetricsSnapshotSchema,
 } from '../../src/types/validated/step-metrics';
@@ -28,6 +30,7 @@ function snapshot(entryOverrides: Record<string, unknown> = {}, overrides = {}) 
     executorVersion: '1.47.0',
     entries: [entry(entryOverrides)],
     overflow: { count: 0, durationBuckets: new Array(STEP_DURATION_BUCKETS_MS.length + 1).fill(0) },
+    tokens: [],
     ...overrides,
   };
 }
@@ -133,6 +136,64 @@ describe('StepMetricsSnapshotSchema', () => {
 
     it('refuses a histogram with the wrong number of buckets', () => {
       expect(accepts(snapshot({}, { overflow: { count: 1, durationBuckets: [1] } }))).toBe(false);
+    });
+  });
+
+  describe('tokens', () => {
+    function tokenEntry(overrides: Record<string, unknown> = {}) {
+      return {
+        stepType: StepType.UpdateRecord,
+        model: 'gpt-4.1',
+        inputTokens: 1200,
+        outputTokens: 80,
+        cachedTokens: 1000,
+        ...overrides,
+      };
+    }
+
+    const withTokens = (overrides: Record<string, unknown> = {}) =>
+      snapshot({}, { tokens: [tokenEntry(overrides)] });
+
+    it.each([...KNOWN_AI_MODELS, OTHER_AI_MODEL])('accepts an entry for model %s', model => {
+      expect(accepts(withTokens({ model }))).toBe(true);
+    });
+
+    it('accepts zero counts', () => {
+      expect(accepts(withTokens({ inputTokens: 0, outputTokens: 0, cachedTokens: 0 }))).toBe(true);
+    });
+
+    it('refuses a snapshot without tokens', () => {
+      const { tokens, ...withoutTokens } = snapshot();
+
+      expect(tokens).toEqual([]);
+      expect(accepts(withoutTokens)).toBe(false);
+    });
+
+    it.each(['acme-prod-gpt4', 'gpt-4.1-2025-04-14', 'GPT-4.1', ''])(
+      'refuses model %j, which is not on the known list',
+      model => {
+        expect(accepts(withTokens({ model }))).toBe(false);
+      },
+    );
+
+    it.each(['prompt', 'completion', 'deploymentName', 'runId'])(
+      'refuses a key outside the schema: %s',
+      key => {
+        expect(accepts(withTokens({ [key]: 'x' }))).toBe(false);
+      },
+    );
+
+    it.each([
+      ['inputTokens', -1],
+      ['outputTokens', 1.5],
+      ['cachedTokens', Number.NaN],
+      ['inputTokens', '12'],
+    ])('refuses %s %p', (key, value) => {
+      expect(accepts(withTokens({ [key]: value }))).toBe(false);
+    });
+
+    it('refuses an unknown step type', () => {
+      expect(accepts(withTokens({ stepType: 'send-email' }))).toBe(false);
     });
   });
 });

@@ -1,10 +1,11 @@
-import type { StepSample } from '../../src/telemetry/step-metrics-aggregator';
+import type { StepSample, TokenUsageSample } from '../../src/telemetry/step-metrics-aggregator';
 
 import StepMetricsAggregator, {
   MAX_DISTINCT_KEYS,
 } from '../../src/telemetry/step-metrics-aggregator';
 import { StepType } from '../../src/types/validated/step-definition';
 import {
+  OTHER_AI_MODEL,
   STEP_DURATION_BUCKETS_MS,
   StepMetricsSnapshotSchema,
 } from '../../src/types/validated/step-metrics';
@@ -151,6 +152,7 @@ describe('StepMetricsAggregator', () => {
         executorVersion: '1.47.0',
         entries: [],
         overflow: { count: 0, durationBuckets: bucketsWith({}) },
+        tokens: [],
       });
     });
 
@@ -168,6 +170,7 @@ describe('StepMetricsAggregator', () => {
         executorVersion: '1.47.0',
         entries: [],
         overflow: { count: 0, durationBuckets: bucketsWith({}) },
+        tokens: [],
       });
     });
   });
@@ -286,5 +289,122 @@ describe('StepMetricsAggregator', () => {
 
     expect(StepMetricsSnapshotSchema.safeParse(full).success).toBe(true);
     expect(StepMetricsSnapshotSchema.safeParse(empty).success).toBe(true);
+  });
+
+  describe('token usage', () => {
+    function usage(overrides: Partial<TokenUsageSample> = {}): TokenUsageSample {
+      return {
+        stepType: StepType.UpdateRecord,
+        model: 'gpt-4.1',
+        inputTokens: 1200,
+        outputTokens: 80,
+        cachedTokens: 1000,
+        ...overrides,
+      };
+    }
+
+    it("adds one call's input, output and cached tokens under its model and step type", () => {
+      const { aggregator } = setup();
+
+      aggregator.recordTokenUsage(usage());
+
+      expect(aggregator.takeSnapshot().tokens).toEqual([
+        {
+          stepType: StepType.UpdateRecord,
+          model: 'gpt-4.1',
+          inputTokens: 1200,
+          outputTokens: 80,
+          cachedTokens: 1000,
+        },
+      ]);
+    });
+
+    it('sums the calls of one model and step type in one entry', () => {
+      const { aggregator } = setup();
+
+      aggregator.recordTokenUsage(usage());
+      aggregator.recordTokenUsage(usage({ inputTokens: 300, outputTokens: 20, cachedTokens: 0 }));
+
+      expect(aggregator.takeSnapshot().tokens).toEqual([
+        {
+          stepType: StepType.UpdateRecord,
+          model: 'gpt-4.1',
+          inputTokens: 1500,
+          outputTokens: 100,
+          cachedTokens: 1000,
+        },
+      ]);
+    });
+
+    it('keeps another step type or another model in its own entry', () => {
+      const { aggregator } = setup();
+
+      aggregator.recordTokenUsage(usage());
+      aggregator.recordTokenUsage(usage({ stepType: StepType.Condition }));
+      aggregator.recordTokenUsage(usage({ model: 'claude-sonnet-4-5' }));
+
+      expect(
+        aggregator.takeSnapshot().tokens.map(({ stepType, model }) => [stepType, model]),
+      ).toEqual([
+        [StepType.UpdateRecord, 'gpt-4.1'],
+        [StepType.Condition, 'gpt-4.1'],
+        [StepType.UpdateRecord, 'claude-sonnet-4-5'],
+      ]);
+    });
+
+    it.each(['acme-prod-gpt4', 'anthropic.claude-sonnet-4-5-20250929-v1:0', 'GPT-4.1', ''])(
+      'sends model %j, which is off the known list, as other',
+      model => {
+        const { aggregator } = setup();
+
+        aggregator.recordTokenUsage(usage({ model }));
+
+        expect(aggregator.takeSnapshot().tokens).toEqual([
+          expect.objectContaining({ model: OTHER_AI_MODEL, inputTokens: 1200 }),
+        ]);
+      },
+    );
+
+    it.each([
+      ['gpt-4.1-2025-04-14', 'gpt-4.1'],
+      ['claude-sonnet-4-5-20250929', 'claude-sonnet-4-5'],
+    ])('counts the dated id %s under its base model %s', (model, baseModel) => {
+      const { aggregator } = setup();
+
+      aggregator.recordTokenUsage(usage({ model }));
+
+      expect(aggregator.takeSnapshot().tokens).toEqual([
+        expect.objectContaining({ model: baseModel }),
+      ]);
+    });
+
+    it('adds the calls of two unknown models to the same other entry', () => {
+      const { aggregator } = setup();
+
+      aggregator.recordTokenUsage(usage({ model: 'deployment-a' }));
+      aggregator.recordTokenUsage(usage({ model: 'deployment-b' }));
+
+      expect(aggregator.takeSnapshot().tokens).toEqual([
+        expect.objectContaining({ model: OTHER_AI_MODEL, inputTokens: 2400 }),
+      ]);
+    });
+
+    it('starts each window with no tokens', () => {
+      const { aggregator } = setup();
+
+      aggregator.recordTokenUsage(usage());
+      aggregator.takeSnapshot();
+
+      expect(aggregator.takeSnapshot().tokens).toEqual([]);
+    });
+
+    it('produces a snapshot with tokens that passes the allowlist schema', () => {
+      const { aggregator } = setup();
+
+      aggregator.recordTokenUsage(usage());
+      aggregator.recordTokenUsage(usage({ model: 'acme-deployment' }));
+
+      expect(StepMetricsSnapshotSchema.safeParse(aggregator.takeSnapshot()).success).toBe(true);
+    });
   });
 });

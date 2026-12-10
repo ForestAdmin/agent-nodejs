@@ -34,6 +34,40 @@ export const StepMetricsEntrySchema = z.strictObject({
 });
 export type StepMetricsEntry = z.infer<typeof StepMetricsEntrySchema>;
 
+// Exact ids only: a pattern such as gpt-* would let an Azure deployment name the client typed
+// through. The Forest server keeps a strict copy, so it learns a new id before an executor sends it.
+export const KNOWN_AI_MODELS = [
+  'gpt-4o',
+  'gpt-4o-mini',
+  'gpt-4.1',
+  'gpt-4.1-mini',
+  'gpt-5',
+  'gpt-5.1',
+  'gpt-5.2',
+  'gpt-6-luna',
+  'gpt-6-astra',
+  'claude-haiku-4-5',
+  'claude-sonnet-4-5',
+  'claude-sonnet-4-6',
+  'claude-opus-4-5',
+  'claude-opus-4-6',
+  'claude-sonnet-5',
+  'claude-opus-5',
+] as const;
+
+export const OTHER_AI_MODEL = 'other';
+
+const TokenCountSchema = z.number().int().nonnegative();
+
+export const TokenUsageEntrySchema = z.strictObject({
+  stepType: z.enum(StepType),
+  model: z.enum([...KNOWN_AI_MODELS, OTHER_AI_MODEL]),
+  inputTokens: TokenCountSchema,
+  outputTokens: TokenCountSchema,
+  cachedTokens: TokenCountSchema,
+});
+export type TokenUsageEntry = z.infer<typeof TokenUsageEntrySchema>;
+
 export const StepMetricsSnapshotSchema = z.strictObject({
   windowStart: z.iso.datetime(),
   windowEnd: z.iso.datetime(),
@@ -43,5 +77,6 @@ export const StepMetricsSnapshotSchema = z.strictObject({
     count: z.number().int().nonnegative(),
     durationBuckets: DurationBucketsSchema,
   }),
+  tokens: z.array(TokenUsageEntrySchema),
 });
 export type StepMetricsSnapshot = z.infer<typeof StepMetricsSnapshotSchema>;

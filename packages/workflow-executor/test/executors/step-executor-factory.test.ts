@@ -818,3 +818,40 @@ describe('StepExecutorFactory.create', () => {
     expect(fetchRemoteTools).toHaveBeenCalledWith('srv-1', 7);
   });
 });
+
+describe('StepExecutorFactory.create token usage reporting', () => {
+  afterEach(async () => {
+    await drainActivityLogs();
+  });
+
+  async function reporterOfBuiltContext(config: StepContextConfig) {
+    const executor = await StepExecutorFactory.create(
+      makeStep(),
+      config,
+      jest.fn().mockResolvedValue({ tools: [], mcpServerName: 'srv' }),
+    );
+
+    return (executor as unknown as { context: { reportTokenUsage?: unknown } }).context
+      .reportTokenUsage;
+  }
+
+  it("hands the configured token reporter to a step calling the client's own AI provider", async () => {
+    const reportTokenUsage = jest.fn();
+
+    expect(await reporterOfBuiltContext({ ...makeContextConfig(), reportTokenUsage })).toBe(
+      reportTokenUsage,
+    );
+  });
+
+  it("gives no token reporter to a step calling Forest's hosted AI", async () => {
+    const config = makeContextConfig();
+
+    expect(
+      await reporterOfBuiltContext({
+        ...config,
+        aiModelPort: { ...config.aiModelPort, hostedByForest: true },
+        reportTokenUsage: jest.fn(),
+      }),
+    ).toBeUndefined();
+  });
+});

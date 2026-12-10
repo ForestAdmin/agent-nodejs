@@ -2,6 +2,7 @@ import type AgentWithLog from '../executors/agent-with-log';
 import type { Logger } from '../ports/logger-port';
 import type { RunStore } from '../ports/run-store';
 import type SchemaResolver from '../schema-resolver';
+import type { TokenUsageSample } from '../telemetry/step-metrics-aggregator';
 import type { RecordRef } from './validated/collection';
 import type {
   ApprovalRequestReview,
@@ -70,4 +71,6 @@ export interface ExecutionContext<TStep extends StepDefinition = StepDefinition>
   readonly runControl?: RunControl;
   // Set on one record's run of a step running once per record: names that record to the AI.
   readonly perRecordLabel?: string;
+  // Absent when nothing records telemetry, and for Forest's hosted AI, whose tokens the server counts.
+  readonly reportTokenUsage?: (sample: TokenUsageSample) => void;
 }

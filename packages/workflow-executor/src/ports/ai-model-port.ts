@@ -11,6 +11,8 @@ export interface GetModelOptions {
 }
 
 export interface AiModelPort {
+  // The Forest server's AI proxy serves these calls, and already counts their tokens.
+  readonly hostedByForest?: true;
   getModel(options?: GetModelOptions): BaseChatModel;
   loadRemoteTools(configs: Record<string, ToolConfig>): Promise<RemoteTool[]>;
   // Loads tools and exposes per-server failures classified by cause (auth vs connection), so a
