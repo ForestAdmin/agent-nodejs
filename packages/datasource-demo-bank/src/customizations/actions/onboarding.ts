@@ -3659,10 +3659,15 @@ function addLanguageOnCustomer(collection) {
 }
 
 export {
+  CLOSED_CASE,
+  ID_TYPES,
   addLanguageOnCase,
   addLanguageOnCustomer,
+  approvalBlocker,
+  caseParties,
   customizeAlerts,
   customizeDocuments,
   customizeKycCases,
   customizeScreeningHits,
+  kycFindings,
 };
