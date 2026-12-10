@@ -251,6 +251,7 @@ export function readEnvConfig(env: NodeJS.ProcessEnv, args: CliArgs): CliConfig 
     executorEncryptionKey: env.FOREST_EXECUTOR_ENCRYPTION_KEY,
     ...(aiConfigurations && { aiConfigurations }),
     ...(env.FORCE_AI_ERROR === 'true' && { forceAiError: true }),
+    forestTelemetry: parseBooleanEnv('FOREST_TELEMETRY', env.FOREST_TELEMETRY),
   };
 
   return {
@@ -305,6 +306,7 @@ Optional environment variables:
   LOG_LEVEL              Debug | Info | Warn | Error (default: ${DEFAULT_LOGGER_LEVEL})
   NO_COLOR               Set to any value to disable ANSI colors in pretty logs
   FORCE_AI_ERROR         Set to "true" to make every AI call fail (dev only, to test error paths)
+  FOREST_TELEMETRY       Set to "true" to send Forest aggregated step counts and durations (default: false)
 
 AI configuration (all-or-nothing — falls back to server AI if any is missing):
   AI_PROVIDER            'anthropic' | 'openai' | 'bedrock'

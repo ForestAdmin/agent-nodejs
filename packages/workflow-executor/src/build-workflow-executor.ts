@@ -79,6 +79,8 @@ export interface ExecutorOptions extends WorkflowExecutorTuningOptions {
   // embedding in a host process (e.g. @forestadmin/agent): the executor must never touch the
   // host's signals or exit it; the host drives shutdown by calling stop().
   manageProcessSignals?: boolean;
+  /** Send Forest aggregated step counts and durations (no record data, no client names). Off by default. */
+  forestTelemetry?: boolean;
 }
 
 export type DatabaseExecutorOptions = ExecutorOptions &
@@ -173,6 +175,7 @@ function buildCommonDependencies(options: ExecutorOptions) {
     stepTimeoutS: positiveOrDefault(options.stepTimeoutS, DEFAULT_STEP_TIMEOUT_S),
     aiInvokeTimeoutS: positiveOrDefault(options.aiInvokeTimeoutS, DEFAULT_AI_INVOKE_TIMEOUT_S),
     maxChainDepth: options.maxChainDepth,
+    forestTelemetry: options.forestTelemetry,
   };
 }
 

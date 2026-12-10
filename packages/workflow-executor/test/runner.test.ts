@@ -9,7 +9,7 @@ import type { AvailableStepExecution } from '../src/types/execution-context';
 import type { StepDefinition } from '../src/types/validated/step-definition';
 import type { BaseChatModel } from '@forestadmin/ai-proxy';
 
-import { drainActivityLogs } from '@forestadmin/forestadmin-client';
+import { Telemetry, drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import {
   AiModelPortError,
@@ -3540,5 +3540,94 @@ describe('triggerPoll with options', () => {
     );
 
     createSpy.mockRestore();
+  });
+});
+
+describe('forest telemetry', () => {
+  let recordSpy: jest.SpyInstance;
+  let stopSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    recordSpy = jest.spyOn(Telemetry.prototype, 'record');
+    stopSpy = jest.spyOn(Telemetry.prototype, 'stop').mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    recordSpy.mockRestore();
+    stopSpy.mockRestore();
+  });
+
+  function dispatchOnce(workflowPort: jest.Mocked<WorkflowPort>, step: AvailableStepExecution) {
+    workflowPort.getAvailableRun.mockResolvedValueOnce({
+      step,
+      auth: { forestServerToken: 'token-0' },
+      lockedAt: null,
+    });
+  }
+
+  it('records each executed step with its type, outcome and error kind only', async () => {
+    const workflowPort = createMockWorkflowPort();
+    dispatchOnce(workflowPort, makePendingStep({ stepType: StepType.UpdateRecord }));
+    executeSpy.mockResolvedValueOnce({
+      stepOutcome: {
+        type: 'record',
+        stepId: 'step-1',
+        stepIndex: 0,
+        status: 'error',
+        error: 'Customer Jane Doe not found',
+        errorKind: 'operator',
+      },
+    });
+
+    runner = new Runner({ ...createRunnerConfig({ workflowPort }), forestTelemetry: true });
+    await triggerAndDrain(runner, 'run-1');
+
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    const [event, attributes, durationMs] = recordSpy.mock.calls[0];
+    expect(event).toBe('step');
+    expect(attributes).toEqual({
+      step_type: StepType.UpdateRecord,
+      execution_mode: expect.any(String),
+      outcome: 'error',
+      error_kind: 'operator',
+    });
+    expect(durationMs).toEqual(expect.any(Number));
+  });
+
+  it('records the synthetic error outcome when an executor breaks its contract', async () => {
+    const workflowPort = createMockWorkflowPort();
+    dispatchOnce(workflowPort, makePendingStep());
+    jest.spyOn(StepExecutorFactory, 'create').mockImplementationOnce(async () => ({
+      execute: jest.fn().mockRejectedValue(new Error('contract violated')),
+    }));
+
+    runner = new Runner({ ...createRunnerConfig({ workflowPort }), forestTelemetry: true });
+    await triggerAndDrain(runner, 'run-1');
+
+    expect(recordSpy).toHaveBeenCalledWith(
+      'step',
+      expect.objectContaining({ step_type: StepType.ReadRecord, outcome: 'error' }),
+      expect.any(Number),
+    );
+  });
+
+  it('sends what is left when the runner stops', async () => {
+    runner = new Runner({ ...createRunnerConfig(), forestTelemetry: true });
+
+    await runner.start();
+    await runner.stop();
+
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('records nothing unless opted in', async () => {
+    const workflowPort = createMockWorkflowPort();
+    dispatchOnce(workflowPort, makePendingStep());
+
+    runner = new Runner(createRunnerConfig({ workflowPort }));
+    await triggerAndDrain(runner, 'run-1');
+
+    expect(executeSpy).toHaveBeenCalledTimes(1);
+    expect(recordSpy).not.toHaveBeenCalled();
   });
 });

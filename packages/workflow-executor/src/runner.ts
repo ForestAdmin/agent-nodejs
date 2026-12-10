@@ -10,7 +10,7 @@ import type { RunControl, StepExecutionResult } from './types/execution-context'
 import type { StepExecutionData } from './types/step-execution-data';
 import type { StepOutcome } from './types/validated/step-outcome';
 
-import { drainActivityLogs } from '@forestadmin/forestadmin-client';
+import { Telemetry, drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import createConsoleLogger from './adapters/console-logger';
 import { DEFAULT_MAX_CHAIN_DEPTH, DEFAULT_STOP_TIMEOUT_S, MAX_CONCURRENT_RUNS } from './defaults';
@@ -55,6 +55,8 @@ export interface RunnerConfig {
   // Per-user OAuth access-token service for oauth2 MCP steps. Wired by both the in-memory and
   // database executors, sharing the credential store the HTTP deposit endpoint writes to.
   mcpOAuthTokenService: OAuthTokenService;
+  // Opt-in: sends Forest aggregated step counts and durations, never record data or client names.
+  forestTelemetry?: boolean;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires, import/no-dynamic-require, global-require
@@ -67,6 +69,7 @@ export default class Runner {
   private readonly inFlightRuns = new InFlightRunRegistry();
   private readonly logger: Logger;
   private readonly remoteToolFetcher: RemoteToolFetcher;
+  private readonly telemetry?: Telemetry;
   private _state: RunnerState = 'idle';
 
   constructor(config: RunnerConfig) {
@@ -78,6 +81,15 @@ export default class Runner {
       this.logger,
       config.mcpOAuthTokenService,
     );
+
+    if (config.forestTelemetry) {
+      this.telemetry = new Telemetry({
+        envSecret: config.envSecret,
+        forestServerUrl: config.forestServerUrl,
+        source: 'workflow-executor',
+        version: EXECUTOR_VERSION,
+      });
+    }
   }
 
   get state(): RunnerState {
@@ -164,6 +176,7 @@ export default class Runner {
       const results = await Promise.allSettled([
         this.config.aiModelPort.closeConnections(),
         this.config.runStore.close(this.logger),
+        this.telemetry?.stop(),
       ]);
 
       for (const result of results) {
@@ -177,6 +190,25 @@ export default class Runner {
       this._state = 'stopped';
       this.logger('Info', 'Workflow executor stopped', {});
     }
+  }
+
+  private recordStep(
+    step: AvailableRunDispatch['step'],
+    outcome: StepOutcome,
+    startedAt: number,
+  ): void {
+    const { type, executionType } = step.stepDefinition as { type: string; executionType?: string };
+
+    this.telemetry?.record(
+      'step',
+      {
+        step_type: type,
+        execution_mode: executionType,
+        outcome: outcome.status,
+        error_kind: 'errorKind' in outcome ? outcome.errorKind : undefined,
+      },
+      performance.now() - startedAt,
+    );
   }
 
   async getRunStepExecutions(runId: string): Promise<StepExecutionData[]> {
@@ -401,6 +433,7 @@ export default class Runner {
     /* eslint-disable no-await-in-loop, no-constant-condition */
     while (true) {
       let result: StepExecutionResult;
+      const startedAt = performance.now();
 
       try {
         const executor = await StepExecutorFactory.create(
@@ -432,6 +465,7 @@ export default class Runner {
           status: 'error',
           error: 'An unexpected error occurred.',
         };
+        this.recordStep(currentStep, syntheticOutcome, startedAt);
 
         try {
           await this.config.workflowPort.updateStepExecution(currentStep.runId, syntheticOutcome);
@@ -462,6 +496,8 @@ export default class Runner {
 
         return;
       }
+
+      this.recordStep(currentStep, result.stepOutcome, startedAt);
 
       let nextDispatch: AvailableRunDispatch | null;
 
