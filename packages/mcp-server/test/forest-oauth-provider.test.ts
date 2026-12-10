@@ -103,6 +103,25 @@ describe('ForestOAuthProvider', () => {
 
       expect(customProvider).toBeDefined();
     });
+
+    it('should build a Forest client that refetches permissions on a miss', () => {
+      createProvider('https://custom.forestadmin.com');
+
+      expect(mockCreateForestAdminClient).toHaveBeenLastCalledWith({
+        forestServerUrl: 'https://custom.forestadmin.com',
+        envSecret: TEST_ENV_SECRET,
+        instantCacheRefresh: false,
+      });
+    });
+
+    it("should expose the Forest client's permission service", () => {
+      const permissionService = { canTriggerCustomAction: jest.fn() };
+      mockCreateForestAdminClient.mockReturnValueOnce({
+        permissionService,
+      } as unknown as ReturnType<typeof createForestAdminClient>);
+
+      expect(createProvider().permissionService).toBe(permissionService);
+    });
   });
 
   describe('initialize', () => {
