@@ -1,5 +1,6 @@
 import type { StepMetricsEntry, StepMetricsSnapshot } from '../types/validated/step-metrics';
 
+import * as executorErrors from '../errors';
 import {
   STEP_DURATION_BUCKETS_MS,
   StepErrorClassSchema,
@@ -22,6 +23,16 @@ type Key = Omit<StepMetricsEntry, 'count' | 'durationBuckets'>;
 
 const SLOWER_THAN_LAST_BOUND_BUCKET = STEP_DURATION_BUCKETS_MS.length;
 
+const EXECUTOR_ERROR_CLASS_NAMES: ReadonlySet<string> = new Set(
+  Object.values(executorErrors)
+    .filter(
+      (value): value is typeof Error =>
+        typeof value === 'function' && value.prototype instanceof Error,
+    )
+    .map(errorClass => errorClass.name)
+    .filter(name => StepErrorClassSchema.safeParse(name).success),
+);
+
 function emptyCounter(): Counter {
   return { count: 0, durationBuckets: new Array(STEP_DURATION_BUCKETS_MS.length + 1).fill(0) };
 }
@@ -43,7 +54,7 @@ function toKey({ stepType, status, errorKind, errorClass, unexpected }: StepSamp
   if (errorKind !== undefined) key.errorKind = errorKind;
 
   if (errorClass !== undefined) {
-    key.errorClass = StepErrorClassSchema.safeParse(errorClass).success
+    key.errorClass = EXECUTOR_ERROR_CLASS_NAMES.has(errorClass)
       ? errorClass
       : UNEXPECTED_ERROR_CLASS;
   }

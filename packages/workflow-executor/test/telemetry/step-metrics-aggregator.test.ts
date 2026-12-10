@@ -8,6 +8,7 @@ import {
   STEP_DURATION_BUCKETS_MS,
   StepMetricsSnapshotSchema,
 } from '../../src/types/validated/step-metrics';
+import { ErrorKindSchema, RecordStepStatusSchema } from '../../src/types/validated/step-outcome';
 
 const BUCKET_COUNT = STEP_DURATION_BUCKETS_MS.length + 1;
 const LAST_BUCKET = BUCKET_COUNT - 1;
@@ -28,10 +29,16 @@ function sample(overrides: Partial<StepSample> = {}): StepSample {
   };
 }
 
-function distinctErrorClass(index: number): string {
-  const letter = (n: number) => String.fromCharCode(65 + n);
+const DISTINCT_KEYS = Object.values(StepType).flatMap(stepType =>
+  RecordStepStatusSchema.options.flatMap(status =>
+    ErrorKindSchema.options.flatMap(errorKind =>
+      [false, true].map(unexpected => ({ stepType, status, errorKind, unexpected })),
+    ),
+  ),
+);
 
-  return `Generated${letter(Math.floor(index / 26) % 26)}${letter(index % 26)}Error`;
+function distinctSample(index: number, overrides: Partial<StepSample> = {}): StepSample {
+  return sample({ ...DISTINCT_KEYS[index], ...overrides });
 }
 
 function setup(start = '2026-12-10T10:00:00.000Z') {
@@ -106,15 +113,31 @@ describe('StepMetricsAggregator', () => {
     ]);
   });
 
-  it('names an error class that is not a Forest class name Unexpected', () => {
-    const { aggregator } = setup();
+  it.each(['Customer 4242 not found', 'SequelizeDatabaseError', 'CustomerAliceSmithError'])(
+    'names an error class that is not an executor error class Unexpected: %j',
+    errorClass => {
+      const { aggregator } = setup();
 
-    aggregator.record(sample({ errorClass: 'Customer 4242 not found' }));
+      aggregator.record(sample({ errorClass }));
 
-    expect(aggregator.takeSnapshot().entries).toEqual([
-      expect.objectContaining({ errorClass: 'Unexpected', count: 1 }),
-    ]);
-  });
+      expect(aggregator.takeSnapshot().entries).toEqual([
+        expect.objectContaining({ errorClass: 'Unexpected', count: 1 }),
+      ]);
+    },
+  );
+
+  it.each(['StepTimeoutError', 'RecordNotFoundError', 'PinnedArgNotFoundError', 'Unexpected'])(
+    'keeps an executor error class name: %j',
+    errorClass => {
+      const { aggregator } = setup();
+
+      aggregator.record(sample({ errorClass }));
+
+      expect(aggregator.takeSnapshot().entries).toEqual([
+        expect.objectContaining({ errorClass, count: 1 }),
+      ]);
+    },
+  );
 
   describe('window', () => {
     it('spans from construction to the snapshot, with the executor version', () => {
@@ -152,7 +175,7 @@ describe('StepMetricsAggregator', () => {
   describe('distinct key cap', () => {
     function fillToCap(aggregator: StepMetricsAggregator) {
       for (let i = 0; i < MAX_DISTINCT_KEYS; i += 1) {
-        aggregator.record(sample({ errorClass: distinctErrorClass(i) }));
+        aggregator.record(distinctSample(i));
       }
     }
 
@@ -164,15 +187,17 @@ describe('StepMetricsAggregator', () => {
       const { aggregator } = setup();
 
       fillToCap(aggregator);
-      aggregator.record(sample({ errorClass: 'BeyondCapOneError', durationMs: 5 }));
-      aggregator.record(sample({ errorClass: 'BeyondCapTwoError', durationMs: 90000 }));
-      aggregator.record(sample({ errorClass: 'BeyondCapOneError', durationMs: 5 }));
+      aggregator.record(distinctSample(MAX_DISTINCT_KEYS, { durationMs: 5 }));
+      aggregator.record(distinctSample(MAX_DISTINCT_KEYS + 1, { durationMs: 90000 }));
+      aggregator.record(distinctSample(MAX_DISTINCT_KEYS, { durationMs: 5 }));
 
       const snapshot = aggregator.takeSnapshot();
       const total = snapshot.entries.reduce((sum, e) => sum + e.count, 0) + snapshot.overflow.count;
 
       expect(snapshot.entries).toHaveLength(MAX_DISTINCT_KEYS);
-      expect(snapshot.entries.map(e => e.errorClass)).not.toContain('BeyondCapOneError');
+      expect(snapshot.entries).not.toContainEqual(
+        expect.objectContaining(DISTINCT_KEYS[MAX_DISTINCT_KEYS]),
+      );
       expect(snapshot.overflow).toEqual({
         count: 3,
         durationBuckets: bucketsWith({ 0: 2, [LAST_BUCKET]: 1 }),
@@ -184,11 +209,13 @@ describe('StepMetricsAggregator', () => {
       const { aggregator } = setup();
 
       fillToCap(aggregator);
-      aggregator.record(sample({ errorClass: distinctErrorClass(0) }));
+      aggregator.record(distinctSample(0));
 
       const snapshot = aggregator.takeSnapshot();
 
-      expect(snapshot.entries.find(e => e.errorClass === distinctErrorClass(0))?.count).toBe(2);
+      expect(snapshot.entries[0]).toEqual(
+        expect.objectContaining({ ...DISTINCT_KEYS[0], count: 2 }),
+      );
       expect(snapshot.overflow.count).toBe(0);
     });
 
@@ -197,12 +224,12 @@ describe('StepMetricsAggregator', () => {
 
       fillToCap(aggregator);
       aggregator.takeSnapshot();
-      aggregator.record(sample({ errorClass: 'BeyondCapOneError' }));
+      aggregator.record(distinctSample(MAX_DISTINCT_KEYS));
 
       const snapshot = aggregator.takeSnapshot();
 
       expect(snapshot.entries).toEqual([
-        expect.objectContaining({ errorClass: 'BeyondCapOneError', count: 1 }),
+        expect.objectContaining({ ...DISTINCT_KEYS[MAX_DISTINCT_KEYS], count: 1 }),
       ]);
       expect(snapshot.overflow.count).toBe(0);
     });
@@ -243,7 +270,7 @@ describe('StepMetricsAggregator', () => {
     const { aggregator } = setup();
 
     for (let i = 0; i < MAX_DISTINCT_KEYS; i += 1) {
-      aggregator.record(sample({ errorClass: distinctErrorClass(i) }));
+      aggregator.record(distinctSample(i));
     }
 
     aggregator.record(sample({ errorClass: 'not a class', durationMs: Number.NaN }));
