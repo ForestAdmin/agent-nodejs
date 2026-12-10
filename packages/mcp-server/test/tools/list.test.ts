@@ -537,6 +537,44 @@ describe('declareListTool', () => {
           expect(note).toContain('describeCollection');
         });
 
+        it('should keep a field the agent exposes in its capabilities but not in the schema', async () => {
+          mockFetchForestSchema.mockResolvedValue({
+            collections: [
+              {
+                name: 'posts',
+                fields: [
+                  {
+                    field: 'id',
+                    type: 'Number',
+                    isSortable: true,
+                    enums: null,
+                    reference: null,
+                    isReadOnly: false,
+                    isRequired: false,
+                    isPrimaryKey: true,
+                  },
+                ],
+              },
+            ],
+          } as schemaFetcher.ForestSchema);
+          const capabilities = jest.fn().mockResolvedValue({ fields: [{ name: 'authorId' }] });
+          const list = jest.fn().mockResolvedValue([]);
+          mockBuildClient.mockReturnValue({
+            rpcClient: { collection: jest.fn().mockReturnValue({ list, capabilities }) },
+            authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+          } as unknown as ReturnType<typeof buildClient>);
+
+          await registeredToolHandler(
+            { collectionName: 'posts', fields: ['id', 'authorId'] },
+            mockExtra,
+          );
+
+          expect(list).toHaveBeenCalledWith({
+            collectionName: 'posts',
+            fields: ['id', 'authorId'],
+          });
+        });
+
         it('should pass fields with other parameters', async () => {
           // Mock schema for field validation
           const mockSchema: schemaFetcher.ForestSchema = {

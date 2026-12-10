@@ -58,6 +58,12 @@ describe('splitKnownFields', () => {
     expect(result).toEqual({ known: ['author'], unknown: ['authorId'] });
   });
 
+  it('drops a relation subfield when the field points to no collection', async () => {
+    const result = await splitKnownFields(schema, 'User', ['name@@@city']);
+
+    expect(result).toEqual({ known: [], unknown: ['name@@@city'] });
+  });
+
   it('keeps every field when the collection is not in the schema', async () => {
     const result = await splitKnownFields(schema, 'nope', ['a', 'b']);
 
