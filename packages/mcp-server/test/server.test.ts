@@ -807,6 +807,8 @@ describe('ForestMCPServer Instance', () => {
 
       expect(tokenResponse.status).toBe(200);
       expect(response.status).toBe(200);
+      const initialized = JSON.parse(response.text.replace(/^[\s\S]*?data: /, ''));
+      expect(initialized.result.instructions).toMatch(/describeCollection[\s\S]*never guess/i);
     });
 
     it('should exchange refresh token for new tokens', async () => {

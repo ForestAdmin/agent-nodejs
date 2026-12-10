@@ -194,6 +194,11 @@ export interface ForestMCPServerOptions {
  * with OAuth authentication support.
  */
 
+const SERVER_INSTRUCTIONS =
+  'Field names are exact schema names. Call describeCollection on a collection before using fields, ' +
+  'filters or sort on it, and on the related collection before projecting one of its fields ' +
+  '("relationName@@@fieldName"). Never guess a field name; use only the names describeCollection returns.';
+
 export default class ForestMCPServer {
   public httpServer?: http.Server;
   public expressApp?: Express;
@@ -275,11 +280,14 @@ export default class ForestMCPServer {
   }
 
   private createMcpServer(): McpServer {
-    const mcpServer = new McpServer({
-      name: NAME,
-      version: VERSION,
-      icons: [{ src: LOGO_URL, mimeType: 'image/png' }],
-    });
+    const mcpServer = new McpServer(
+      {
+        name: NAME,
+        version: VERSION,
+        icons: [{ src: LOGO_URL, mimeType: 'image/png' }],
+      },
+      { instructions: SERVER_INSTRUCTIONS },
+    );
 
     const ctx: ToolContext = {
       forestServerClient: this.forestServerClient,

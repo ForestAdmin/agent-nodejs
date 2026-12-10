@@ -49,7 +49,7 @@ const listArgumentSchema = z.object({
   fields: z
     .array(z.string())
     .describe(
-      'Fields to include in the list. Reduces the amount of data returned. For sub fields, use "@@@" to separate relations, e.g. "relationName@@@fieldName".',
+      'Fields to include in the list. Reduces the amount of data returned. For sub fields, use "@@@" to separate relations, e.g. "relationName@@@fieldName". Use only names returned by describeCollection (on the related collection for sub fields); never guess them.',
     )
     .optional(),
   pagination: z
