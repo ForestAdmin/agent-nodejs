@@ -6,7 +6,12 @@ import type { Logger, LoggerLevel } from './ports/logger-port';
 import type { RunStore } from './ports/run-store';
 import type { AvailableRunDispatch, MalformedRunInfo, WorkflowPort } from './ports/workflow-port';
 import type SchemaCache from './schema-cache';
-import type { RunControl, StepExecutionResult } from './types/execution-context';
+import type { StepMetricsRecorder, StepSample } from './telemetry/step-metrics-aggregator';
+import type {
+  AvailableStepExecution,
+  RunControl,
+  StepExecutionResult,
+} from './types/execution-context';
 import type { StepExecutionData } from './types/step-execution-data';
 import type { StepOutcome } from './types/validated/step-outcome';
 
@@ -25,6 +30,7 @@ import {
 import StepExecutorFactory from './executors/step-executor-factory';
 import InFlightRunRegistry from './in-flight-run-registry';
 import RemoteToolFetcher from './remote-tool-fetcher';
+import { UNEXPECTED_ERROR_CLASS } from './types/validated/step-metrics';
 import { stepTypeToOutcomeType } from './types/validated/step-outcome';
 import validateSecrets from './validate-secrets';
 
@@ -55,7 +61,16 @@ export interface RunnerConfig {
   // Per-user OAuth access-token service for oauth2 MCP steps. Wired by both the in-memory and
   // database executors, sharing the credential store the HTTP deposit endpoint writes to.
   mcpOAuthTokenService: OAuthTokenService;
+  stepMetrics?: StepMetricsRecorder;
 }
+
+type StepSampleOutcome = Omit<StepSample, 'stepType' | 'durationMs'>;
+
+const CONTRACT_VIOLATION_SAMPLE: StepSampleOutcome = {
+  status: 'error',
+  errorClass: UNEXPECTED_ERROR_CLASS,
+  unexpected: true,
+};
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires, import/no-dynamic-require, global-require
 const { version: EXECUTOR_VERSION } = require('../package.json') as { version: string };
@@ -401,6 +416,7 @@ export default class Runner {
     /* eslint-disable no-await-in-loop, no-constant-condition */
     while (true) {
       let result: StepExecutionResult;
+      const startedAt = performance.now();
 
       try {
         const executor = await StepExecutorFactory.create(
@@ -412,6 +428,7 @@ export default class Runner {
         );
         result = await executor.execute();
       } catch (error) {
+        this.recordStepSample(currentStep, startedAt, CONTRACT_VIOLATION_SAMPLE);
         this.logger(
           'Error',
           'FATAL: executor contract violated — reporting synthetic error outcome',
@@ -462,6 +479,8 @@ export default class Runner {
 
         return;
       }
+
+      this.recordStepSample(currentStep, startedAt, Runner.toSampleOutcome(result));
 
       let nextDispatch: AvailableRunDispatch | null;
 
@@ -552,6 +571,44 @@ export default class Runner {
       currentIncomingData = undefined; // chained steps never carry pending data
     }
     /* eslint-enable no-await-in-loop, no-constant-condition */
+  }
+
+  private recordStepSample(
+    step: AvailableStepExecution,
+    startedAt: number,
+    outcome: StepSampleOutcome,
+  ): void {
+    if (!this.config.stepMetrics) return;
+
+    try {
+      this.config.stepMetrics.record({
+        stepType: step.stepDefinition.type,
+        durationMs: performance.now() - startedAt,
+        ...outcome,
+      });
+    } catch (error) {
+      // Best-effort: the sample is dropped and the step outcome is still reported, even when the
+      // host logger throws while warning about it.
+      try {
+        this.logger('Warn', 'Failed to record step telemetry', {
+          runId: step.runId,
+          stepId: step.stepId,
+          stepIndex: step.stepIndex,
+          error: extractErrorMessage(error),
+        });
+      } catch {
+        /* empty */
+      }
+    }
+  }
+
+  private static toSampleOutcome({ stepOutcome, failure }: StepExecutionResult): StepSampleOutcome {
+    return {
+      status: stepOutcome.status,
+      ...(stepOutcome.errorKind && { errorKind: stepOutcome.errorKind }),
+      ...(failure && { errorClass: failure.errorClass }),
+      unexpected: failure?.unexpected ?? false,
+    };
   }
 
   private handBack(dispatch: AvailableRunDispatch): Promise<void> {

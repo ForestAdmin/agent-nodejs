@@ -13,6 +13,10 @@ export type StepSample = Omit<StepMetricsEntry, 'count' | 'durationBuckets'> & {
   durationMs: number;
 };
 
+export interface StepMetricsRecorder {
+  record(sample: StepSample): void;
+}
+
 export interface StepMetricsAggregatorOptions {
   executorVersion: string;
   now?: () => Date;
@@ -62,7 +66,7 @@ function toKey({ stepType, status, errorKind, errorClass, unexpected }: StepSamp
   return key;
 }
 
-export default class StepMetricsAggregator {
+export default class StepMetricsAggregator implements StepMetricsRecorder {
   private readonly executorVersion: string;
   private readonly now: () => Date;
   private windowStart: Date;
