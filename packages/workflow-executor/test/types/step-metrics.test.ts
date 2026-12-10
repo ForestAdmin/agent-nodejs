@@ -27,6 +27,7 @@ function snapshot(entryOverrides: Record<string, unknown> = {}, overrides = {}) 
     windowEnd: '2026-12-10T10:01:00.000Z',
     executorVersion: '1.47.0',
     entries: [entry(entryOverrides)],
+    overflow: { count: 0, durationBuckets: new Array(STEP_DURATION_BUCKETS_MS.length + 1).fill(0) },
     ...overrides,
   };
 }
@@ -100,5 +101,38 @@ describe('StepMetricsSnapshotSchema', () => {
 
   it('refuses a non-positive count', () => {
     expect(accepts(snapshot({ count: 0 }))).toBe(false);
+  });
+
+  describe('overflow', () => {
+    it('accepts an overflow holding samples', () => {
+      expect(accepts(snapshot({}, { overflow: { count: 3, durationBuckets: buckets() } }))).toBe(
+        true,
+      );
+    });
+
+    it('refuses a snapshot without overflow', () => {
+      const { overflow, ...withoutOverflow } = snapshot();
+
+      expect(overflow.count).toBe(0);
+      expect(accepts(withoutOverflow)).toBe(false);
+    });
+
+    it('refuses a key outside the schema', () => {
+      expect(
+        accepts(
+          snapshot({}, { overflow: { count: 1, durationBuckets: buckets(), errorClass: 'X' } }),
+        ),
+      ).toBe(false);
+    });
+
+    it('refuses a negative count', () => {
+      expect(accepts(snapshot({}, { overflow: { count: -1, durationBuckets: buckets() } }))).toBe(
+        false,
+      );
+    });
+
+    it('refuses a histogram with the wrong number of buckets', () => {
+      expect(accepts(snapshot({}, { overflow: { count: 1, durationBuckets: [1] } }))).toBe(false);
+    });
   });
 });
