@@ -127,15 +127,11 @@ describe('StepMetricsReporter', () => {
   });
 
   it('sends a window that only holds overflowed samples', async () => {
-    const { telemetryPort, sent } = createTelemetryPort();
+    const { aggregator, reporter, sent } = setup();
     const overflowOnly = snapshotWith({
       overflow: { count: 1, durationBuckets: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
     });
-    const reporter = new StepMetricsReporter({
-      aggregator: { takeSnapshot: () => overflowOnly },
-      telemetryPort,
-      logger: jest.fn(),
-    });
+    jest.spyOn(aggregator, 'takeSnapshot').mockReturnValue(overflowOnly);
 
     await reporter.stop();
 
@@ -197,8 +193,7 @@ describe('StepMetricsReporter', () => {
   });
 
   it('does not send a window outside the allowlist, and warns with the issues but no values', async () => {
-    const { telemetryPort } = createTelemetryPort();
-    const logger: jest.MockedFunction<Logger> = jest.fn();
+    const { aggregator, reporter, telemetryPort, logger } = setup();
     const offAllowlist = snapshotWith({
       entries: [
         {
@@ -211,11 +206,7 @@ describe('StepMetricsReporter', () => {
         },
       ],
     });
-    const reporter = new StepMetricsReporter({
-      aggregator: { takeSnapshot: () => offAllowlist },
-      telemetryPort,
-      logger,
-    });
+    jest.spyOn(aggregator, 'takeSnapshot').mockReturnValue(offAllowlist);
 
     await reporter.stop();
 
@@ -302,16 +293,9 @@ describe('StepMetricsReporter', () => {
   });
 
   it('does not throw when the window cannot be taken, and logs it', async () => {
-    const { telemetryPort } = createTelemetryPort();
-    const logger: jest.MockedFunction<Logger> = jest.fn();
-    const reporter = new StepMetricsReporter({
-      aggregator: {
-        takeSnapshot: () => {
-          throw new Error('boom');
-        },
-      },
-      telemetryPort,
-      logger,
+    const { aggregator, telemetryPort, logger, reporter } = setup();
+    jest.spyOn(aggregator, 'takeSnapshot').mockImplementation(() => {
+      throw new Error('boom');
     });
 
     await expect(reporter.stop()).resolves.toBeUndefined();

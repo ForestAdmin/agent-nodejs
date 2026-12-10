@@ -7,7 +7,7 @@ import type { RunStore } from './ports/run-store';
 import type { AvailableRunDispatch, MalformedRunInfo, WorkflowPort } from './ports/workflow-port';
 import type SchemaCache from './schema-cache';
 import type { StepMetricsRecorder, StepSample } from './telemetry/step-metrics-aggregator';
-import type { StepMetricsReporterLifecycle } from './telemetry/step-metrics-reporter';
+import type StepMetricsReporter from './telemetry/step-metrics-reporter';
 import type {
   AvailableStepExecution,
   RunControl,
@@ -63,7 +63,7 @@ export interface RunnerConfig {
   // database executors, sharing the credential store the HTTP deposit endpoint writes to.
   mcpOAuthTokenService: OAuthTokenService;
   stepMetrics?: StepMetricsRecorder;
-  stepMetricsReporter?: StepMetricsReporterLifecycle;
+  stepMetricsReporter?: StepMetricsReporter;
 }
 
 type StepSampleOutcome = Omit<StepSample, 'stepType' | 'durationMs'>;
@@ -118,7 +118,7 @@ export default class Runner {
     this._state = 'running';
 
     this.pushMetadataToOrchestrator();
-    this.startStepMetricsReporter();
+    this.config.stepMetricsReporter?.start();
     this.schedulePoll();
   }
 
@@ -665,14 +665,6 @@ export default class Runner {
     return pending === 0 && dispatched === 0 && malformed === 0 ? 'Debug' : 'Info';
   }
 
-  private startStepMetricsReporter(): void {
-    try {
-      this.config.stepMetricsReporter?.start();
-    } catch (error) {
-      this.logger('Warn', 'Failed to start step telemetry', { error: extractErrorMessage(error) });
-    }
-  }
-
   private async flushStepMetrics(timeoutMs: number, timeoutS: number): Promise<void> {
     const reporter = this.config.stepMetricsReporter;
     if (!reporter) return;
@@ -690,8 +682,6 @@ export default class Runner {
       if (result === 'timeout') {
         this.logger('Debug', 'Step telemetry flush cut short by the stop timeout', { timeoutS });
       }
-    } catch (error) {
-      this.logger('Debug', 'Step telemetry flush failed', { error: extractErrorMessage(error) });
     } finally {
       clearTimeout(timer);
     }

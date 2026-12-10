@@ -5,7 +5,7 @@ import type { AiModelPort } from '../src/ports/ai-model-port';
 import type { Logger } from '../src/ports/logger-port';
 import type { RunStore } from '../src/ports/run-store';
 import type { AvailableRunDispatch, WorkflowPort } from '../src/ports/workflow-port';
-import type { StepMetricsReporterLifecycle } from '../src/telemetry/step-metrics-reporter';
+import type StepMetricsReporter from '../src/telemetry/step-metrics-reporter';
 import type { AvailableStepExecution } from '../src/types/execution-context';
 import type { StepDefinition } from '../src/types/validated/step-definition';
 import type { BaseChatModel } from '@forestadmin/ai-proxy';
@@ -109,7 +109,7 @@ function createRunnerConfig(
     schemaCache: SchemaCache;
     stopTimeoutS: number;
     maxChainDepth: number;
-    stepMetricsReporter: StepMetricsReporterLifecycle;
+    stepMetricsReporter: StepMetricsReporter;
   }> = {},
 ) {
   return {
@@ -655,8 +655,11 @@ describe('graceful shutdown', () => {
 });
 
 describe('step telemetry', () => {
-  function createReporter(): jest.Mocked<StepMetricsReporterLifecycle> {
-    return { start: jest.fn(), stop: jest.fn().mockResolvedValue(undefined) };
+  function createReporter(): jest.Mocked<StepMetricsReporter> {
+    return {
+      start: jest.fn(),
+      stop: jest.fn().mockResolvedValue(undefined),
+    } as unknown as jest.Mocked<StepMetricsReporter>;
   }
 
   it('starts the reporter when the runner starts', async () => {
@@ -679,22 +682,6 @@ describe('step telemetry', () => {
     await expect(runner.start()).rejects.toThrow('unreachable');
 
     expect(stepMetricsReporter.start).not.toHaveBeenCalled();
-  });
-
-  it('starts even when the reporter throws on start, and warns', async () => {
-    const stepMetricsReporter = createReporter();
-    stepMetricsReporter.start.mockImplementation(() => {
-      throw new Error('boom');
-    });
-    const logger = createMockLogger();
-    runner = new Runner(createRunnerConfig({ stepMetricsReporter, logger }));
-
-    await runner.start();
-
-    expect(runner.state).toBe('running');
-    expect(logger).toHaveBeenCalledWith('Warn', 'Failed to start step telemetry', {
-      error: 'boom',
-    });
   });
 
   it('flushes the reporter once on stop, after the in-flight runs drained', async () => {
@@ -790,21 +777,6 @@ describe('step telemetry', () => {
       'Step telemetry flush cut short by the stop timeout',
       { timeoutS: 0.05 },
     );
-  });
-
-  it('closes resources when the flush rejects, and logs it at debug level', async () => {
-    const stepMetricsReporter = createReporter();
-    stepMetricsReporter.stop.mockRejectedValue(new Error('boom'));
-    const runStore = createMockRunStore();
-    const logger = createMockLogger();
-    runner = new Runner(createRunnerConfig({ stepMetricsReporter, runStore, logger }));
-    await runner.start();
-
-    await runner.stop();
-
-    expect(runner.state).toBe('stopped');
-    expect(runStore.close).toHaveBeenCalledWith(logger);
-    expect(logger).toHaveBeenCalledWith('Debug', 'Step telemetry flush failed', { error: 'boom' });
   });
 });
 

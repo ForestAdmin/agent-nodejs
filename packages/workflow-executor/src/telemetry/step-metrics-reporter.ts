@@ -1,3 +1,4 @@
+import type StepMetricsAggregator from './step-metrics-aggregator';
 import type { Logger } from '../ports/logger-port';
 import type { TelemetryPort } from '../ports/telemetry-port';
 import type { StepMetricsSnapshot } from '../types/validated/step-metrics';
@@ -7,17 +8,8 @@ import { StepMetricsSnapshotSchema } from '../types/validated/step-metrics';
 
 export const STEP_METRICS_REPORT_INTERVAL_MS = 60_000;
 
-export interface StepMetricsSnapshotSource {
-  takeSnapshot(): StepMetricsSnapshot;
-}
-
-export interface StepMetricsReporterLifecycle {
-  start(): void;
-  stop(): Promise<void>;
-}
-
 export interface StepMetricsReporterOptions {
-  aggregator: StepMetricsSnapshotSource;
+  aggregator: StepMetricsAggregator;
   telemetryPort: TelemetryPort;
   logger: Logger;
 }
@@ -26,8 +18,8 @@ function isEmpty(snapshot: StepMetricsSnapshot): boolean {
   return snapshot.entries.length === 0 && snapshot.overflow.count === 0;
 }
 
-export default class StepMetricsReporter implements StepMetricsReporterLifecycle {
-  private readonly aggregator: StepMetricsSnapshotSource;
+export default class StepMetricsReporter {
+  private readonly aggregator: StepMetricsAggregator;
   private readonly telemetryPort: TelemetryPort;
   private readonly logger: Logger;
   private timer: NodeJS.Timeout | null = null;
