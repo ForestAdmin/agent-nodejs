@@ -1009,6 +1009,25 @@ describe('BaseStepExecutor', () => {
         });
       });
 
+      it("reports under the reply's model field when it carries no model_name, as Anthropic replies do", async () => {
+        const reportTokenUsage = jest.fn();
+        const model = modelNamed(
+          {
+            tool_calls: [toolCall],
+            usage_metadata: usageMetadata,
+            response_metadata: { model: 'claude-sonnet-4-5-20250929' },
+          },
+          { model: 'acme-deployment' },
+        );
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'claude-sonnet-4-5-20250929' }),
+        );
+      });
+
       it('falls back to the configured model name when the reply names none', async () => {
         const reportTokenUsage = jest.fn();
         const model = modelNamed(

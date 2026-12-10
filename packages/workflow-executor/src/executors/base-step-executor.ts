@@ -31,6 +31,7 @@ import {
   toStepFailure,
 } from '../errors';
 import patchBodySchemas from '../http/pending-data-validators';
+import { type TokenUsageEntry, TokenUsageEntrySchema } from '../types/validated/step-metrics';
 import StepSummaryBuilder from './summary/step-summary-builder';
 
 // The latest step of that type with that id, because a loop repeats ids, and only inside the frame
@@ -68,6 +69,13 @@ export function findStepExecution(
 
   return undefined;
 }
+
+const TokenCountsSchema = TokenUsageEntrySchema.pick({
+  inputTokens: true,
+  outputTokens: true,
+  cachedTokens: true,
+});
+type TokenCounts = Pick<TokenUsageEntry, 'inputTokens' | 'outputTokens' | 'cachedTokens'>;
 
 type TokenUsageReply = {
   usage_metadata?: {
@@ -449,22 +457,16 @@ export default abstract class BaseStepExecutor<TStep extends StepDefinition = St
     }
   }
 
-  // A count off a whole number would get the whole telemetry window refused, so it adds nothing.
-  private static readTokenCounts(
-    response: TokenUsageReply,
-  ): { inputTokens: number; outputTokens: number; cachedTokens: number } | undefined {
+  private static readTokenCounts(response: TokenUsageReply): TokenCounts | undefined {
     const usage = response.usage_metadata;
-    const counts = {
+    const counts = TokenCountsSchema.safeParse({
       inputTokens: usage?.input_tokens,
       outputTokens: usage?.output_tokens,
       cachedTokens: usage?.input_token_details?.cache_read ?? 0,
-    };
-    const isTokenCount = (count: unknown): count is number =>
-      Number.isInteger(count) && (count as number) >= 0;
+    });
 
-    if (!Object.values(counts).every(isTokenCount)) return undefined;
-
-    return counts as { inputTokens: number; outputTokens: number; cachedTokens: number };
+    // A count the schema refuses would get the whole telemetry window refused, so it adds nothing.
+    return counts.success ? counts.data : undefined;
   }
 
   // LangChain exposes the id under a different field per provider; unknown is better than a wrong
