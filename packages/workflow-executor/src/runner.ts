@@ -7,6 +7,7 @@ import type { RunStore } from './ports/run-store';
 import type { AvailableRunDispatch, MalformedRunInfo, WorkflowPort } from './ports/workflow-port';
 import type SchemaCache from './schema-cache';
 import type { StepMetricsRecorder, StepSample } from './telemetry/step-metrics-aggregator';
+import type StepMetricsReporter from './telemetry/step-metrics-reporter';
 import type {
   AvailableStepExecution,
   RunControl,
@@ -62,6 +63,7 @@ export interface RunnerConfig {
   // database executors, sharing the credential store the HTTP deposit endpoint writes to.
   mcpOAuthTokenService: OAuthTokenService;
   stepMetrics?: StepMetricsRecorder;
+  stepMetricsReporter?: StepMetricsReporter;
 }
 
 type StepSampleOutcome = Omit<StepSample, 'stepType' | 'durationMs'>;
@@ -116,6 +118,7 @@ export default class Runner {
     this._state = 'running';
 
     this.pushMetadataToOrchestrator();
+    this.config.stepMetricsReporter?.start();
     this.schedulePoll();
   }
 
@@ -167,7 +170,11 @@ export default class Runner {
 
       // Wait for fire-and-forget activity-log transitions to settle before closing resources —
       // otherwise audit-trail rows can be left stuck in Pending.
-      const unfinishedActivityLogs = await drainActivityLogs(Math.max(deadline - Date.now(), 0));
+      const remainingMs = Math.max(deadline - Date.now(), 0);
+      const [unfinishedActivityLogs] = await Promise.all([
+        drainActivityLogs(remainingMs),
+        this.flushStepMetrics(remainingMs, timeoutS),
+      ]);
 
       if (unfinishedActivityLogs.length > 0) {
         this.logger('Error', 'Drain timeout — activity logs still in flight', {
@@ -656,6 +663,28 @@ export default class Runner {
     malformed: number;
   }): Extract<LoggerLevel, 'Debug' | 'Info'> {
     return pending === 0 && dispatched === 0 && malformed === 0 ? 'Debug' : 'Info';
+  }
+
+  private async flushStepMetrics(timeoutMs: number, timeoutS: number): Promise<void> {
+    const reporter = this.config.stepMetricsReporter;
+    if (!reporter) return;
+
+    let timer: NodeJS.Timeout | undefined;
+
+    try {
+      const result = await Promise.race([
+        reporter.stop().then(() => 'flushed' as const),
+        new Promise<'timeout'>(resolve => {
+          timer = setTimeout(() => resolve('timeout'), timeoutMs);
+        }),
+      ]);
+
+      if (result === 'timeout') {
+        this.logger('Debug', 'Step telemetry flush cut short by the stop timeout', { timeoutS });
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private pushMetadataToOrchestrator(): void {
