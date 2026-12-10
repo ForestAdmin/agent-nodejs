@@ -971,6 +971,145 @@ describe('BaseStepExecutor', () => {
       expect(model.bindTools).toHaveBeenCalledWith([dummyTool], { tool_choice: 'any' });
     });
 
+    describe('token usage', () => {
+      const toolCall = { name: 'tool', args: { key: 'value' }, id: 'c1' };
+      const usageMetadata = {
+        input_tokens: 1200,
+        output_tokens: 80,
+        total_tokens: 1280,
+        input_token_details: { cache_read: 1000 },
+      };
+
+      function modelNamed(response: unknown, names: { model?: string; modelName?: string }) {
+        const { model } = makeMockModel(response);
+
+        return Object.assign(model, names);
+      }
+
+      it("reports one call's input, output and cached tokens under the reply's model and the step type", async () => {
+        const reportTokenUsage = jest.fn();
+        const model = modelNamed(
+          {
+            tool_calls: [toolCall],
+            usage_metadata: usageMetadata,
+            response_metadata: { model_name: 'gpt-4.1-2025-04-14' },
+          },
+          { model: 'acme-deployment' },
+        );
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(reportTokenUsage).toHaveBeenCalledWith({
+          stepType: StepType.Condition,
+          model: 'gpt-4.1-2025-04-14',
+          inputTokens: 1200,
+          outputTokens: 80,
+          cachedTokens: 1000,
+        });
+      });
+
+      it('falls back to the configured model name when the reply names none', async () => {
+        const reportTokenUsage = jest.fn();
+        const model = modelNamed(
+          { tool_calls: [toolCall], usage_metadata: usageMetadata },
+          { modelName: 'claude-sonnet-4-5' },
+        );
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'claude-sonnet-4-5' }),
+        );
+      });
+
+      it('counts no cached tokens when the reply gives no cache detail', async () => {
+        const reportTokenUsage = jest.fn();
+        const { input_token_details: cacheDetails, ...withoutCache } = usageMetadata;
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: withoutCache });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(cacheDetails.cache_read).toBe(1000);
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ inputTokens: 1200, outputTokens: 80, cachedTokens: 0 }),
+        );
+      });
+
+      it('reports nothing and still returns the args when the reply carries no usage data', async () => {
+        const reportTokenUsage = jest.fn();
+        const { model } = makeMockModel({ tool_calls: [toolCall] });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        const result = await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(result).toEqual({ key: 'value' });
+        expect(reportTokenUsage).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['a missing output count', { input_tokens: 10 }],
+        ['a count that is not a number', { input_tokens: '10', output_tokens: 2 }],
+        ['a negative count', { input_tokens: -1, output_tokens: 2 }],
+        ['a fractional count', { input_tokens: 1.5, output_tokens: 2 }],
+        [
+          'a cached count that is not a number',
+          { ...usageMetadata, input_token_details: { cache_read: Number.NaN } },
+        ],
+      ])('reports nothing when the usage data has %s', async (_, usage) => {
+        const reportTokenUsage = jest.fn();
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: usage });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        const result = await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(result).toEqual({ key: 'value' });
+        expect(reportTokenUsage).not.toHaveBeenCalled();
+      });
+
+      it('still reports the tokens of a reply without a tool call, then fails as before', async () => {
+        const reportTokenUsage = jest.fn();
+        const { model } = makeMockModel({ tool_calls: [], usage_metadata: usageMetadata });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await expect(executor.invokeWithTool(dummyMessages, dummyTool)).rejects.toThrow(
+          MissingToolCallError,
+        );
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ inputTokens: 1200, outputTokens: 80, cachedTokens: 1000 }),
+        );
+      });
+
+      it('returns the args and logs a warning when reporting the tokens throws', async () => {
+        const logger = makeMockLogger();
+        const reportTokenUsage = jest.fn(() => {
+          throw new Error('aggregator broke');
+        });
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: usageMetadata });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage, logger }));
+
+        const result = await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(result).toEqual({ key: 'value' });
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'Could not record the AI call token usage',
+          expect.objectContaining({ runId: 'run-1', stepId: 'step-0', error: 'aggregator broke' }),
+        );
+      });
+
+      it('reads the usage without failing when the step has no token reporter', async () => {
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: usageMetadata });
+        const executor = new TestableExecutor(makeContext({ model }));
+
+        await expect(executor.invokeWithTool(dummyMessages, dummyTool)).resolves.toEqual({
+          key: 'value',
+        });
+      });
+    });
+
     it('throws MissingToolCallError when tool_calls is undefined', async () => {
       const { model } = makeMockModel({});
       const executor = new TestableExecutor(makeContext({ model }));

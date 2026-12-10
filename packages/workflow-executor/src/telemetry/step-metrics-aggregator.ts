@@ -1,7 +1,13 @@
-import type { StepMetricsEntry, StepMetricsSnapshot } from '../types/validated/step-metrics';
+import type {
+  StepMetricsEntry,
+  StepMetricsSnapshot,
+  TokenUsageEntry,
+} from '../types/validated/step-metrics';
 
 import * as executorErrors from '../errors';
 import {
+  KNOWN_AI_MODELS,
+  OTHER_AI_MODEL,
   STEP_DURATION_BUCKETS_MS,
   StepErrorClassSchema,
   UNEXPECTED_ERROR_CLASS,
@@ -16,6 +22,9 @@ export type StepSample = Omit<StepMetricsEntry, 'count' | 'durationBuckets'> & {
 export interface StepMetricsRecorder {
   record(sample: StepSample): void;
 }
+
+// `model` is the raw name the AI call used: only its known-list form ever leaves the aggregator.
+export type TokenUsageSample = Omit<TokenUsageEntry, 'model'> & { model: string };
 
 export interface StepMetricsAggregatorOptions {
   executorVersion: string;
@@ -36,6 +45,17 @@ const EXECUTOR_ERROR_CLASS_NAMES: ReadonlySet<string> = new Set(
     .map(errorClass => errorClass.name)
     .filter(name => StepErrorClassSchema.safeParse(name).success),
 );
+
+const KNOWN_AI_MODEL_IDS: ReadonlySet<string> = new Set(KNOWN_AI_MODELS);
+const DATED_SNAPSHOT_SUFFIX = /-(\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+function toKnownModel(model: string): TokenUsageEntry['model'] {
+  const baseModel = model.replace(DATED_SNAPSHOT_SUFFIX, '');
+
+  return KNOWN_AI_MODEL_IDS.has(baseModel)
+    ? (baseModel as TokenUsageEntry['model'])
+    : OTHER_AI_MODEL;
+}
 
 function emptyCounter(): Counter {
   return { count: 0, durationBuckets: new Array(STEP_DURATION_BUCKETS_MS.length + 1).fill(0) };
@@ -72,6 +92,7 @@ export default class StepMetricsAggregator implements StepMetricsRecorder {
   private windowStart: Date;
   private entries = new Map<string, { key: Key; counter: Counter }>();
   private overflow = emptyCounter();
+  private tokens = new Map<string, TokenUsageEntry>();
 
   constructor({ executorVersion, now = () => new Date() }: StepMetricsAggregatorOptions) {
     this.executorVersion = executorVersion;
@@ -98,6 +119,29 @@ export default class StepMetricsAggregator implements StepMetricsRecorder {
     addTo(entry ? entry.counter : this.overflow, sample.durationMs);
   }
 
+  recordTokenUsage({
+    stepType,
+    model,
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+  }: TokenUsageSample): void {
+    const knownModel = toKnownModel(model);
+    const id = JSON.stringify([stepType, knownModel]);
+    const entry = this.tokens.get(id) ?? {
+      stepType,
+      model: knownModel,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedTokens: 0,
+    };
+
+    entry.inputTokens += inputTokens;
+    entry.outputTokens += outputTokens;
+    entry.cachedTokens += cachedTokens;
+    this.tokens.set(id, entry);
+  }
+
   takeSnapshot(): StepMetricsSnapshot {
     const windowEnd = this.now();
     const snapshot: StepMetricsSnapshot = {
@@ -106,11 +150,13 @@ export default class StepMetricsAggregator implements StepMetricsRecorder {
       executorVersion: this.executorVersion,
       entries: [...this.entries.values()].map(({ key, counter }) => ({ ...key, ...counter })),
       overflow: this.overflow,
+      tokens: [...this.tokens.values()],
     };
 
     this.windowStart = windowEnd;
     this.entries = new Map();
     this.overflow = emptyCounter();
+    this.tokens = new Map();
 
     return snapshot;
   }

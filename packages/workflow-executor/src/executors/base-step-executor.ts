@@ -69,6 +69,15 @@ export function findStepExecution(
   return undefined;
 }
 
+type TokenUsageReply = {
+  usage_metadata?: {
+    input_tokens?: unknown;
+    output_tokens?: unknown;
+    input_token_details?: { cache_read?: unknown };
+  };
+  response_metadata?: { model_name?: unknown; model?: unknown };
+};
+
 export default abstract class BaseStepExecutor<TStep extends StepDefinition = StepDefinition>
   implements IStepExecutor
 {
@@ -392,6 +401,8 @@ export default abstract class BaseStepExecutor<TStep extends StepDefinition = St
       throw err;
     }
 
+    this.reportTokenUsage(response);
+
     const toolCall = response.tool_calls?.[0];
 
     if (toolCall !== undefined) {
@@ -412,6 +423,48 @@ export default abstract class BaseStepExecutor<TStep extends StepDefinition = St
     }
 
     throw new MissingToolCallError();
+  }
+
+  private reportTokenUsage(response: TokenUsageReply): void {
+    const { reportTokenUsage, stepDefinition, model } = this.context;
+    const usage = BaseStepExecutor.readTokenCounts(response);
+
+    if (!reportTokenUsage || !usage) return;
+
+    // The configured name can be a placeholder, so the model the reply names comes first.
+    const replyModel = response.response_metadata?.model_name ?? response.response_metadata?.model;
+
+    try {
+      reportTokenUsage({
+        stepType: stepDefinition.type,
+        model: typeof replyModel === 'string' ? replyModel : BaseStepExecutor.modelName(model),
+        ...usage,
+      });
+    } catch (error) {
+      // Telemetry never affects the step: this call's tokens are left uncounted.
+      this.context.logger('Warn', 'Could not record the AI call token usage', {
+        ...this.logCtx,
+        error: extractErrorMessage(error),
+      });
+    }
+  }
+
+  // A count off a whole number would get the whole telemetry window refused, so it adds nothing.
+  private static readTokenCounts(
+    response: TokenUsageReply,
+  ): { inputTokens: number; outputTokens: number; cachedTokens: number } | undefined {
+    const usage = response.usage_metadata;
+    const counts = {
+      inputTokens: usage?.input_tokens,
+      outputTokens: usage?.output_tokens,
+      cachedTokens: usage?.input_token_details?.cache_read ?? 0,
+    };
+    const isTokenCount = (count: unknown): count is number =>
+      Number.isInteger(count) && (count as number) >= 0;
+
+    if (!Object.values(counts).every(isTokenCount)) return undefined;
+
+    return counts as { inputTokens: number; outputTokens: number; cachedTokens: number };
   }
 
   // LangChain exposes the id under a different field per provider; unknown is better than a wrong
