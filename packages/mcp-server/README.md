@@ -24,6 +24,7 @@ This MCP server provides HTTP REST API access to Forest Admin operations, enabli
 | `associate` | Associate records in a relation |
 | `dissociate` | Dissociate records from a relation |
 | `getActionForm` | Get the form fields for a custom action |
+| `getAvailableActions` | List the custom actions the caller can run on one or more records (1 to 100 ids) |
 | `executeAction` | Execute a custom action |
 | `requestActionFileUpload` | Get a destination to upload a file to, for an action `File` field (only with `fileUploads`) |
 | `listWorkflows` | List the MCP-enabled workflows in the caller's rendering, optionally filtered by collection |
@@ -34,6 +35,14 @@ This MCP server provides HTTP REST API access to Forest Admin operations, enabli
 MCP clients are expected to ask the user before each call. Like every other tool it is **enabled by
 default**, but it stays inert until someone turns the MCP trigger on for a given workflow in Forest
 — the server refuses a trigger on any workflow that has not opted in.
+
+`getAvailableActions` checks each action's trigger permission and condition the way the agent
+does before an execute, with one known difference: it counts the records through the caller's
+count route, which applies the caller's browse rights and the scopes of related collections, while
+the agent's execute check does not. When the agent refuses such a count, the action stays listed and
+the agent still checks it on execution; a scope on a related collection can also hide an action the
+agent would run, or show one it would refuse. A single-record action is listed only for exactly one
+record id, and a global action's condition is checked on the whole collection, not on the given ids.
 
 ## Usage
 

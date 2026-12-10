@@ -1,4 +1,5 @@
 import type { Logger } from './server';
+import type { PermissionService } from './tool-context';
 import type { TokenTtlOptions } from './utils/token-ttl';
 import type { ForestAdminClient, ParsedGatewayApiKey } from '@forestadmin/forestadmin-client';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
@@ -114,6 +115,7 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
     this.forestClient = createForestAdminClient({
       forestServerUrl: this.forestServerUrl,
       envSecret: this.envSecret,
+      instantCacheRefresh: false,
     });
     this.gatewayApiKeyAuthenticator = new GatewayApiKeyAuthenticator({
       client: new GatewayApiKeyClient({
@@ -123,6 +125,10 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
       }),
       authSecret: this.authSecret,
     });
+  }
+
+  get permissionService(): PermissionService {
+    return this.forestClient.permissionService;
   }
 
   async initialize(): Promise<void> {

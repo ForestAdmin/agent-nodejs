@@ -14,6 +14,8 @@ export const valuesWithPreprocess = z.preprocess(val => {
   }
 }, z.record(z.string(), z.unknown()));
 
+export const recordIdSchema = z.union([z.string(), z.number()]);
+
 /**
  * Creates the Zod argument shape for action tools (executeAction and getActionForm).
  *
@@ -26,7 +28,7 @@ export function createActionArgumentShape(collectionNames: string[]) {
       collectionNames.length > 0 ? z.enum(collectionNames as [string, ...string[]]) : z.string(),
     actionName: z.string().describe('The name of the action.'),
     recordIds: z
-      .array(z.union([z.string(), z.number()]))
+      .array(recordIdSchema)
       .nullable()
       .describe('The IDs of the records to execute the action on. Use null for global actions.'),
     values: valuesWithPreprocess.optional().describe('Optional values for the action form fields.'),
