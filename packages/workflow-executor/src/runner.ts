@@ -88,6 +88,7 @@ export default class Runner {
         forestServerUrl: config.forestServerUrl,
         source: 'workflow-executor',
         version: EXECUTOR_VERSION,
+        logger: this.logger,
       });
     }
   }

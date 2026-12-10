@@ -1,4 +1,5 @@
 import type { TelemetryEvent } from './catalog';
+import type { LoggerLevel } from '../types';
 
 import TELEMETRY_CATALOG from './catalog';
 import ServerUtils from '../utils/server';
@@ -32,6 +33,7 @@ export interface TelemetryOptions {
   flushIntervalMs?: number;
   maxSeries?: number;
   send?: (payload: TelemetryPayload) => Promise<unknown>;
+  logger?: (level: LoggerLevel, message: string) => void;
 }
 
 // ponytail: endpoint not served by forestadmin-server yet; the path and the body shape are both
@@ -61,6 +63,7 @@ function bucketIndex(durationMs: number): number {
 export default class Telemetry {
   private series = new Map<string, TelemetrySeries>();
   private intervalStart = new Date();
+  private pendingFlush: Promise<void> = Promise.resolve();
   private readonly timer: NodeJS.Timeout;
   private readonly send: (payload: TelemetryPayload) => Promise<unknown>;
 
@@ -97,7 +100,13 @@ export default class Telemetry {
     series.bucketCounts[bucketIndex(durationMs)] += 1;
   }
 
-  async flush(): Promise<void> {
+  flush(): Promise<void> {
+    this.pendingFlush = this.pendingFlush.then(() => this.sendSeries());
+
+    return this.pendingFlush;
+  }
+
+  private async sendSeries(): Promise<void> {
     if (this.series.size === 0) return;
 
     const payload: TelemetryPayload = {
@@ -113,8 +122,12 @@ export default class Telemetry {
 
     try {
       await this.send(payload);
-    } catch {
+    } catch (error) {
       // A dead Forest endpoint must change nothing for the client: the interval is dropped.
+      this.options.logger?.(
+        'Warn',
+        `Telemetry not sent, ${payload.series.length} series dropped: ${(error as Error).message}`,
+      );
     }
   }
 

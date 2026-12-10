@@ -98,12 +98,51 @@ describe('Telemetry', () => {
     expect(sent[0]).toMatchObject({ source: 'workflow-executor', version: '1.0.0' });
   });
 
-  it('stays silent when the endpoint fails', async () => {
-    const { telemetry } = build({ send: () => Promise.reject(new Error('down')) });
+  it('drops the interval and warns when the endpoint fails', async () => {
+    const logger = jest.fn();
+    const { telemetry } = build({ send: () => Promise.reject(new Error('down')), logger });
 
     telemetry.record('step', { outcome: 'success' }, 1);
 
     await expect(telemetry.stop()).resolves.toBeUndefined();
+    expect(logger).toHaveBeenCalledWith('Warn', 'Telemetry not sent, 1 series dropped: down');
+  });
+
+  it('waits for the flush in flight before sending what is left on stop', async () => {
+    const delivered: TelemetryPayload[] = [];
+
+    let releaseFirstSend: () => void = () => {};
+
+    const firstSend = new Promise<void>(resolve => {
+      releaseFirstSend = resolve;
+    });
+    const { telemetry } = build({
+      send: async payload => {
+        if (delivered.length === 0) await firstSend;
+        delivered.push(payload);
+      },
+    });
+
+    telemetry.record('step', { outcome: 'success' }, 1);
+    void telemetry.flush();
+    await new Promise(setImmediate);
+    telemetry.record('step', { outcome: 'error' }, 1);
+
+    let stopped = false;
+    const stopping = telemetry.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise(setImmediate);
+
+    expect(stopped).toBe(false);
+
+    releaseFirstSend();
+    await stopping;
+
+    expect(delivered.map(payload => payload.series[0].attributes.outcome)).toEqual([
+      'success',
+      'error',
+    ]);
   });
 
   it('flushes on its interval', async () => {
