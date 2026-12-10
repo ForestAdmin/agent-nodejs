@@ -98,6 +98,7 @@ export default async function decideFromPrecedents(
     .slice(0, config.k);
 
   const cited = near
+    .filter((p, i) => near.findIndex(q => q.m[config.textField] === p.m[config.textField]) === i)
     .slice(0, 3)
     .map(
       ({ m, distance }) =>
