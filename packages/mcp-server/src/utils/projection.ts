@@ -1,5 +1,7 @@
 import type { ForestSchema } from './schema-fetcher';
 
+import { schemaHelpers } from '@forestadmin/agent-client';
+
 const RELATION_SEPARATOR = '@@@';
 
 export interface SplitFields {
@@ -7,69 +9,87 @@ export interface SplitFields {
   unknown: string[];
 }
 
-/** Names the agent exposes beyond the Forest schema (e.g. non-primary foreign keys). */
-export type ExtraFieldNames = (collectionName: string) => Promise<string[]>;
+export type LiveFieldNames = (collectionName: string) => Promise<string[]>;
+
+type DeclaredFields = { field: string }[];
+
+function memoized(liveFieldNames: LiveFieldNames): LiveFieldNames {
+  const cache = new Map<string, Promise<string[]>>();
+
+  return collectionName => {
+    let names = cache.get(collectionName);
+
+    if (!names) {
+      names = liveFieldNames(collectionName);
+      cache.set(collectionName, names);
+    }
+
+    return names;
+  };
+}
 
 export async function splitKnownFields(
   schema: ForestSchema | undefined,
   collectionName: string,
   fields: string[],
-  extraFieldNames: ExtraFieldNames = async () => [],
+  liveFieldNames: LiveFieldNames,
 ): Promise<SplitFields> {
-  const fieldsOf = (name: string) =>
+  const named = fields.filter(path => path.trim() !== '');
+  const fieldsOf = (name: string): DeclaredFields | undefined =>
     schema?.collections?.find(collection => collection.name === name)?.fields;
   const own = fieldsOf(collectionName);
 
-  if (!own) return { known: fields, unknown: [] };
+  if (!own) return { known: named, unknown: [] };
 
-  const extraCache = new Map<string, Promise<string[]>>();
-
-  const extraOf = (name: string) => {
-    if (!extraCache.has(name)) {
-      extraCache.set(
-        name,
-        extraFieldNames(name).catch(() => []),
-      );
-    }
-
-    return extraCache.get(name) as Promise<string[]>;
-  };
-
-  const hasField = async (name: string, field: string, declared: { field: string }[]) =>
-    declared.some(candidate => candidate.field === field) || (await extraOf(name)).includes(field);
+  const liveNamesOf = memoized(liveFieldNames);
+  const hasField = async (name: string, field: string, declared: DeclaredFields) =>
+    declared.some(candidate => candidate.field === field) ||
+    (await liveNamesOf(name)).includes(field);
+  const relations = schemaHelpers.agentSchemaOf(schema.collections).collection(collectionName);
 
   const isKnown = async (path: string): Promise<boolean> => {
+    if (own.some(candidate => candidate.field === path.trim())) return true;
+
     const [head, sub, ...deeper] = path.split(RELATION_SEPARATOR).map(part => part.trim());
 
     if (!(await hasField(collectionName, head, own))) return false;
-
-    const field = own.find(candidate => candidate.field === head);
-
     if (sub === undefined || deeper.length > 0) return true;
 
-    // reference is `${collection}.${key}` and the collection name may itself contain dots
-    const keyStart = field?.reference?.lastIndexOf('.') ?? -1;
-    const target = keyStart > 0 ? field?.reference?.slice(0, keyStart) : field?.reference;
+    const relation = relations.relation(head);
 
-    if (!target) return false;
+    if (!relation) return false;
+    if (!('target' in relation)) return true;
 
-    const targetFields = fieldsOf(target);
+    const targetFields = fieldsOf(relation.target);
 
-    return !targetFields || hasField(target, sub, targetFields);
+    return !targetFields || hasField(relation.target, sub, targetFields);
   };
 
-  const verdicts = await Promise.all(fields.map(isKnown));
+  const verdicts = await Promise.all(named.map(isKnown));
 
   return {
-    known: fields.filter((_, index) => verdicts[index]),
-    unknown: fields.filter((_, index) => !verdicts[index]),
+    known: named.filter((_, index) => verdicts[index]),
+    unknown: named.filter((_, index) => !verdicts[index]),
   };
 }
 
-export function ignoredFieldsNote(collectionName: string, ignored: string[]): string {
+function describeCollectionHint(collectionName: string): string {
   return (
-    `Ignored fields that are not in the schema: ${ignored.join(', ')}. ` +
     `Call describeCollection on ${collectionName} (and on the related collection for ` +
     `"relationName${RELATION_SEPARATOR}fieldName") to get the exact field names.`
+  );
+}
+
+export function ignoredFieldsNote(collectionName: string, ignored: string[]): string {
+  return `Ignored fields that are not in the schema: ${ignored.join(
+    ', ',
+  )}. ${describeCollectionHint(collectionName)}`;
+}
+
+export function noKnownFieldError(collectionName: string, ignored: string[]): Error {
+  return new Error(
+    `None of the requested fields is in the schema: ${ignored.join(', ')}. ${describeCollectionHint(
+      collectionName,
+    )}`,
   );
 }

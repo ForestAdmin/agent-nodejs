@@ -1,4 +1,6 @@
 import type { ToolContext } from '../tool-context';
+import type { SplitFields } from '../utils/projection';
+import type { ForestSchema } from '../utils/schema-fetcher';
 import type { SelectOptions } from '@forestadmin/agent-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
@@ -7,7 +9,7 @@ import { z } from 'zod';
 import { recordsResultContent, recordsToolConfig } from '../apps/records-view';
 import filterSchema from '../schemas/filter';
 import buildClient from '../utils/agent-caller';
-import { ignoredFieldsNote, splitKnownFields } from '../utils/projection';
+import { ignoredFieldsNote, noKnownFieldError, splitKnownFields } from '../utils/projection';
 import { fetchForestSchema, getFieldsOfCollection } from '../utils/schema-fetcher';
 import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
@@ -79,30 +81,58 @@ export function createListArgumentShape(collectionNames: string[]) {
 const LIST_DESCRIPTION =
   'Retrieve a list of records from the specified collection. Send schema field names; read each value under its `recordKey` when describeCollection publishes one. Never read a field whose `recordKey` is null; project a field listing `sharesRecordKeyWith` without the fields it lists.';
 
+type RpcClient = ReturnType<typeof buildClient>['rpcClient'];
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function splitRequestedFields(
+  options: ListArgument,
+  { forestServerClient, logger }: Pick<ToolContext, 'forestServerClient' | 'logger'>,
+  rpcClient: RpcClient,
+): Promise<SplitFields> {
+  const keepAll = (reason: string, error: unknown): SplitFields => {
+    logger(
+      'Warn',
+      `Keeping every requested field of "${options.collectionName}": ${reason}: ${messageOf(
+        error,
+      )}`,
+    );
+
+    return { known: options.fields, unknown: [] };
+  };
+
+  let schema: ForestSchema;
+
+  try {
+    schema = await fetchForestSchema(forestServerClient);
+  } catch (error) {
+    return keepAll('the schema could not be fetched', error);
+  }
+
+  try {
+    return await splitKnownFields(schema, options.collectionName, options.fields, async name =>
+      (await rpcClient.collection(name).capabilities()).fields.map(field => field.name),
+    );
+  } catch (error) {
+    return keepAll("the agent's field list could not be read", error);
+  }
+}
+
 async function dropUnknownFields(
   options: ListArgument,
-  forestServerClient: ToolContext['forestServerClient'],
-  rpcClient: ReturnType<typeof buildClient>['rpcClient'],
+  ctx: Pick<ToolContext, 'forestServerClient' | 'logger'>,
+  rpcClient: RpcClient,
 ): Promise<{ listOptions: ListArgument; ignored: string[] }> {
   if (!options.fields?.length) return { listOptions: options, ignored: [] };
 
-  const schema = await fetchForestSchema(forestServerClient).catch(() => undefined);
-  const { known, unknown } = await splitKnownFields(
-    schema,
-    options.collectionName,
-    options.fields,
-    async name => {
-      const capabilities = await rpcClient.collection(name).capabilities();
-
-      return capabilities.fields.map(field => field.name);
-    },
-  );
+  const { known, unknown } = await splitRequestedFields(options, ctx, rpcClient);
 
   if (unknown.length === 0) return { listOptions: options, ignored: [] };
+  if (known.length === 0) throw noKnownFieldError(options.collectionName, unknown);
 
-  const { fields, ...rest } = options;
-
-  return { listOptions: known.length ? { ...rest, fields: known } : rest, ignored: unknown };
+  return { listOptions: { ...options, fields: known }, ignored: unknown };
 }
 
 export default function declareListTool(mcpServer: McpServer, ctx: ToolContext): string {
@@ -144,11 +174,7 @@ export default function declareListTool(mcpServer: McpServer, ctx: ToolContext):
       };
 
       try {
-        const { listOptions, ignored } = await dropUnknownFields(
-          options,
-          forestServerClient,
-          rpcClient,
-        );
+        const { listOptions, ignored } = await dropUnknownFields(options, ctx, rpcClient);
         const collection = rpcClient.collection(options.collectionName);
 
         const response = listOptions.enableCount
