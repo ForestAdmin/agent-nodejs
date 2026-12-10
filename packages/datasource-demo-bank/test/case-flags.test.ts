@@ -318,6 +318,26 @@ describe('kyc_cases state flags', () => {
     }
   });
 
+  it('should read screening hits by subject, never the whole table', async () => {
+    let collection = dataSource.getCollection('screening_hits') as unknown as {
+      childCollection?: unknown;
+      list: (...args: unknown[]) => unknown;
+    };
+    while (collection.childCollection) collection = collection.childCollection as typeof collection;
+    const reads = jest.spyOn(collection, 'list');
+
+    try {
+      await list(inProgress(leaf('is_business', 'Equal', true)), FLAGS);
+
+      expect(reads).toHaveBeenCalled();
+      reads.mock.calls.forEach(([, filter]) =>
+        expect((filter as Filter).conditionTree).toBeTruthy(),
+      );
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
   it('should let a case be parked for screening once an open hit lands on its holder', async () => {
     const kyc = await firstOf(
       both(leaf('status', 'Equal', 'IN_REVIEW'), leaf('can_park_for_screening', 'Equal', false)),

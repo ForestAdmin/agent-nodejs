@@ -51,7 +51,9 @@ function positionsByValue(rows: RecordData[], field: string | null) {
 
 async function runBatch(dataSource, batch: Batch) {
   const collection = dataSource.getCollection(batch.name);
-  const conditionTree = batch.field ? eq(batch.field, [...batch.values]) : undefined;
+  const conditionTree = batch.field
+    ? eq(batch.field, [...batch.values])
+    : ConditionTreeFactory.union(...batch.waiters.map(waiter => waiter.tree));
   const rows = await collection.list(new PaginatedFilter({ conditionTree }), [...batch.fields]);
   const positions = positionsByValue(rows, batch.field);
 
