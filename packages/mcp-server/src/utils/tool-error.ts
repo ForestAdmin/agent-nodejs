@@ -115,6 +115,7 @@ export default async function toToolError(
   if (error instanceof ActivityLogBlockedError) {
     return withOriginalError(new Error(blockedOperationMessage(error)), error);
   }
+
   if (error instanceof AgentCallError) logAgentCallFailure(error, logger);
 
   let errorMessage = messageOf(error, isWrite);

@@ -492,22 +492,27 @@ describe('declareTriggerWorkflowTool', () => {
         'a workflow whose collection is unavailable',
         { workflowId: 'wf-1', name: 'Refund order', collectionName: null, mcpEnabled: true },
       ],
-    ])('records the refusal of %s as a ToolRefusalError, not as unexpected', async (_, workflow) => {
-      mockForestServerClient.getMcpWorkflowById.mockResolvedValue(workflow);
+    ])(
+      'records the refusal of %s as a ToolRefusalError, not as unexpected',
+      async (_, workflow) => {
+        mockForestServerClient.getMcpWorkflowById.mockResolvedValue(workflow);
 
-      await registeredToolHandler({ workflowId: 'wf-1', recordId: '42' }, mockExtra);
+        await registeredToolHandler({ workflowId: 'wf-1', recordId: '42' }, mockExtra);
 
-      expect(toolCallRecorder.record).toHaveBeenCalledWith(
-        expect.objectContaining({
-          tool: 'triggerWorkflow',
-          outcome: 'error',
-          errorClass: 'ToolRefusalError',
-        }),
-      );
-    });
+        expect(toolCallRecorder.record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            tool: 'triggerWorkflow',
+            outcome: 'error',
+            errorClass: 'ToolRefusalError',
+          }),
+        );
+      },
+    );
 
     it('records a workflow Forest does not know as a NotFoundError', async () => {
-      mockForestServerClient.getMcpWorkflowById.mockRejectedValue(new NotFoundError('no such workflow'));
+      mockForestServerClient.getMcpWorkflowById.mockRejectedValue(
+        new NotFoundError('no such workflow'),
+      );
 
       await registeredToolHandler({ workflowId: 'wf-1', recordId: '42' }, mockExtra);
 

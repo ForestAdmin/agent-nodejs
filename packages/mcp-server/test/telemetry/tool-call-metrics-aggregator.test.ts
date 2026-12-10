@@ -1,5 +1,5 @@
-import ToolCallMetricsAggregator from '../../src/telemetry/tool-call-metrics-aggregator';
 import { ToolCallMetricsSnapshotSchema } from '../../src/telemetry/tool-call-metrics';
+import ToolCallMetricsAggregator from '../../src/telemetry/tool-call-metrics-aggregator';
 
 const EMPTY_BUCKETS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -66,7 +66,12 @@ describe('ToolCallMetricsAggregator', () => {
   it('marks an Unexpected failure as unexpected, apart from known failures of the same tool', () => {
     const { aggregator } = setup();
 
-    aggregator.record({ tool: 'create', outcome: 'error', errorClass: 'Unexpected', durationMs: 1 });
+    aggregator.record({
+      tool: 'create',
+      outcome: 'error',
+      errorClass: 'Unexpected',
+      durationMs: 1,
+    });
     aggregator.record({
       tool: 'create',
       outcome: 'error',
@@ -166,9 +171,9 @@ describe('ToolCallMetricsSnapshotSchema', () => {
     ];
 
     tools.forEach(tool => {
-      expect(ToolCallMetricsSnapshotSchema.safeParse(windowWith({ ...validEntry, tool })).success).toBe(
-        true,
-      );
+      expect(
+        ToolCallMetricsSnapshotSchema.safeParse(windowWith({ ...validEntry, tool })).success,
+      ).toBe(true);
     });
   });
 
@@ -182,8 +187,9 @@ describe('ToolCallMetricsSnapshotSchema', () => {
 
   it('refuses a key outside the allowlist, such as a collection name', () => {
     expect(
-      ToolCallMetricsSnapshotSchema.safeParse(windowWith({ ...validEntry, collectionName: 'users' }))
-        .success,
+      ToolCallMetricsSnapshotSchema.safeParse(
+        windowWith({ ...validEntry, collectionName: 'users' }),
+      ).success,
     ).toBe(false);
     expect(
       ToolCallMetricsSnapshotSchema.safeParse(windowWith(validEntry, { arguments: {} })).success,

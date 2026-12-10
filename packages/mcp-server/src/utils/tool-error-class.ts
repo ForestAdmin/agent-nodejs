@@ -37,7 +37,8 @@ export function withOriginalError(modelSafeError: Error, original: unknown): Err
 }
 
 export default function toolErrorClassOf(error: unknown): string {
-  const original = error instanceof Error && originalErrors.has(error) ? originalErrors.get(error) : error;
+  const original =
+    error instanceof Error && originalErrors.has(error) ? originalErrors.get(error) : error;
   const name = original instanceof Error ? original.constructor.name : undefined;
 
   return name && FOREST_ERROR_CLASS_NAMES.has(name) ? name : UNEXPECTED_ERROR_CLASS;

@@ -16,7 +16,7 @@ const flushPromises = async () => {
 function setup(windows: Array<Window | null> = [{ calls: 1 }]) {
   const queue = [...windows];
   const takeWindow = jest.fn(() => (queue.length ? queue.shift() : null));
-  const send = jest.fn(async (_window: Window) => undefined);
+  const send = jest.fn<Promise<void>, [Window]>().mockResolvedValue(undefined);
   const logger = jest.fn();
   const reporter = new TelemetryReporter<Window>({ label: 'Tool', takeWindow, send, logger });
 

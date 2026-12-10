@@ -20,7 +20,6 @@ jest.mock('@forestadmin/forestadmin-client', () => {
 });
 
 const mockSend = sendTelemetryWindow as jest.MockedFunction<typeof sendTelemetryWindow>;
-const EMPTY_BUCKETS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 const token = jsonwebtoken.sign(
   {
@@ -166,7 +165,7 @@ describe('MCP server tool-call telemetry', () => {
   });
 
   it('keeps answering tool calls after a send that hangs and one that fails', async () => {
-    mockSend.mockReturnValue(new Promise(() => undefined));
+    mockSend.mockReturnValue(new Promise<void>(jest.fn()));
     const app = await buildApp({ telemetry: true });
 
     await callGetWorkflowRun(app, '1');
