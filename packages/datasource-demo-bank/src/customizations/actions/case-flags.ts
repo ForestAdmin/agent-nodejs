@@ -137,6 +137,8 @@ const caseInProgress = {
   can_be_approved: async (d, kyc, parties) => !(await approvalBlocker(d, kyc, parties)),
 };
 
+const FLAGS = ['is_business', ...Object.keys(caseInProgress)];
+
 export default function addCaseFlags(collection) {
   const reads = new WeakMap();
 
@@ -170,3 +172,5 @@ export default function addCaseFlags(collection) {
     addFlag(flag, (kyc, context) => inProgressValueOf(flag, kyc, context)),
   );
 }
+
+export { FLAGS };

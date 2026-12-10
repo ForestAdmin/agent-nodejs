@@ -1050,6 +1050,7 @@ const LABELS = {
   risk_decided: 'Risk rating · Decided',
 };
 const FIELDS = Object.keys(LABELS);
+const FILTERABLE_FIELDS = ['auto_check', 'risk_decided'];
 
 // What the automatic onboarding decides on: a file is clean when its documents are complete, every
 // ID and every selfie passed, the screening found nobody and the suggested rating is LOW (each of
@@ -1202,12 +1203,12 @@ function addCaseFile(collection) {
     }),
   );
   // Filterable, so a rule can test it. Rarely filtered on: emulated, record by record.
-  collection.emulateFieldFiltering('auto_check');
-  collection.emulateFieldFiltering('risk_decided');
+  FILTERABLE_FIELDS.forEach(name => collection.emulateFieldFiltering(name));
 }
 
 export {
   FIELDS,
+  FILTERABLE_FIELDS,
   applicantRating,
   checkReasons,
   companyRating,
