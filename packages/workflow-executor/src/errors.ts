@@ -1068,8 +1068,15 @@ export function toErrorOutcome(error: WorkflowExecutorError) {
   };
 }
 
+// The encryption key error extends plain Error for its HTTP mapping, yet a step meets it while
+// loading MCP tools, where it is an operator's misconfiguration rather than a runtime bug.
 export function toStepFailure(error: unknown): StepFailure {
-  if (error instanceof WorkflowExecutorError) return { errorClass: error.name, unexpected: false };
+  if (
+    error instanceof WorkflowExecutorError ||
+    error instanceof ExecutorEncryptionKeyMissingError
+  ) {
+    return { errorClass: error.name, unexpected: false };
+  }
 
   return { errorClass: 'Unexpected', unexpected: true };
 }

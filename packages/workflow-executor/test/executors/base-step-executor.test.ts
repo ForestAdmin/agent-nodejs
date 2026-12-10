@@ -23,6 +23,7 @@ import {
   AiAssistUnavailableError,
   AiInvokeTimeoutError,
   AiModelUnusableError,
+  ExecutorEncryptionKeyMissingError,
   InvalidAiRequestError,
   MalformedToolCallError,
   MissingToolCallError,
@@ -459,6 +460,20 @@ describe('BaseStepExecutor', () => {
         const result = await executor.execute();
 
         expect(result.failure).toEqual({ errorClass: 'NoReadableFieldsError', unexpected: false });
+      });
+
+      it('names a missing executor encryption key by its class, as expected', async () => {
+        const executor = new TestableExecutor(
+          makeContext(),
+          new ExecutorEncryptionKeyMissingError(),
+        );
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({
+          errorClass: 'ExecutorEncryptionKeyMissingError',
+          unexpected: false,
+        });
       });
 
       it('names a thrown TypeError Unexpected, as unexpected', async () => {
