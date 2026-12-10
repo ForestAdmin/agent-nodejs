@@ -10,4 +10,5 @@ export interface ToolContext {
   agentDispatcher?: InProcessAgentDispatcher;
   fileUploads?: ResolvedFileUploads;
   enabledTools?: ReadonlySet<string>;
+  recordsView?: boolean;
 }
