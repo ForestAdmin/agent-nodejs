@@ -18,6 +18,11 @@ export const StepErrorClassSchema = z.union([
   z.string().regex(/^[A-Z][A-Za-z]+Error$/),
 ]);
 
+// One count per bucket of STEP_DURATION_BUCKETS_MS, plus a last one for anything slower.
+const DurationBucketsSchema = z
+  .array(z.number().int().nonnegative())
+  .length(STEP_DURATION_BUCKETS_MS.length + 1);
+
 export const StepMetricsEntrySchema = z.strictObject({
   stepType: z.enum(StepType),
   status: z.union([BaseStepStatusSchema, RecordStepStatusSchema]),
@@ -25,10 +30,7 @@ export const StepMetricsEntrySchema = z.strictObject({
   errorClass: StepErrorClassSchema.optional(),
   unexpected: z.boolean(),
   count: z.number().int().positive(),
-  // One count per bucket of STEP_DURATION_BUCKETS_MS, plus a last one for anything slower.
-  durationBuckets: z
-    .array(z.number().int().nonnegative())
-    .length(STEP_DURATION_BUCKETS_MS.length + 1),
+  durationBuckets: DurationBucketsSchema,
 });
 export type StepMetricsEntry = z.infer<typeof StepMetricsEntrySchema>;
 
@@ -37,5 +39,9 @@ export const StepMetricsSnapshotSchema = z.strictObject({
   windowEnd: z.iso.datetime(),
   executorVersion: z.string().regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/),
   entries: z.array(StepMetricsEntrySchema),
+  overflow: z.strictObject({
+    count: z.number().int().nonnegative(),
+    durationBuckets: DurationBucketsSchema,
+  }),
 });
 export type StepMetricsSnapshot = z.infer<typeof StepMetricsSnapshotSchema>;
