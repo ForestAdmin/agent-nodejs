@@ -1,3 +1,4 @@
+import type { StepContextConfig } from '../../src/executors/step-executor-factory';
 import type OAuthTokenService from '../../src/oauth/token-service';
 import type { AgentPort } from '../../src/ports/agent-port';
 import type { AiModelPort } from '../../src/ports/ai-model-port';
@@ -170,7 +171,7 @@ function makeWorkflowPort(): jest.Mocked<WorkflowPort> {
 async function setup({
   step = makeStep(readUbos),
   stored = [],
-  stepMetrics = { record: jest.fn() },
+  stepMetrics = { record: jest.fn(), recordTokenUsage: jest.fn() },
 }: {
   step?: AvailableStepExecution;
   stored?: StepExecutionData[];
@@ -238,7 +239,26 @@ const throwingRecorder: StepMetricsRecorder = {
   record: () => {
     throw new Error('aggregator broke');
   },
+  recordTokenUsage: jest.fn(),
 };
+
+function executorReportingTokens() {
+  return jest
+    .spyOn(StepExecutorFactory, 'create')
+    .mockImplementation(async (_step, contextConfig: StepContextConfig) => ({
+      execute: jest.fn().mockImplementation(async () => {
+        contextConfig.reportTokenUsage?.({
+          stepType: StepType.ReadRecord,
+          model: 'gpt-4o',
+          inputTokens: 120,
+          outputTokens: 30,
+          cachedTokens: 20,
+        });
+
+        return { stepOutcome: recordOutcome('success') };
+      }),
+    }));
+}
 
 describe('Runner step telemetry', () => {
   let runner: Runner | undefined;
@@ -538,5 +558,35 @@ describe('Runner step telemetry', () => {
     await ctx.dispatch();
 
     expect(ctx.workflowPort.updateStepExecution).toHaveBeenCalledWith(RUN_ID, outcome);
+  });
+
+  it('counts the tokens a step reports in the window', async () => {
+    executorReportingTokens();
+    const aggregator = new StepMetricsAggregator({ executorVersion: '1.0.0' });
+    const ctx = await setup({ stepMetrics: aggregator });
+    ({ runner } = ctx);
+
+    await ctx.dispatch();
+
+    expect(aggregator.takeSnapshot().tokens).toStrictEqual([
+      {
+        stepType: StepType.ReadRecord,
+        model: 'gpt-4o',
+        inputTokens: 120,
+        outputTokens: 30,
+        cachedTokens: 20,
+      },
+    ]);
+  });
+
+  it('hands the step no token reporter when telemetry is off', async () => {
+    const create = executorReportingTokens();
+    const ctx = await setup({ stepMetrics: null });
+    ({ runner } = ctx);
+
+    await ctx.dispatch();
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][1]).not.toHaveProperty('reportTokenUsage');
   });
 });

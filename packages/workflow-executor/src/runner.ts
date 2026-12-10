@@ -640,6 +640,8 @@ export default class Runner {
   }
 
   private get contextConfig(): StepContextConfig {
+    const { stepMetrics } = this.config;
+
     return {
       aiModelPort: this.config.aiModelPort,
       agentPort: this.config.agentPort,
@@ -650,6 +652,7 @@ export default class Runner {
       forestServerUrl: this.config.forestServerUrl,
       stepTimeoutS: this.config.stepTimeoutS,
       aiInvokeTimeoutS: this.config.aiInvokeTimeoutS,
+      ...(stepMetrics && { reportTokenUsage: sample => stepMetrics.recordTokenUsage(sample) }),
     };
   }
 

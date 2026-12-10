@@ -19,12 +19,13 @@ export type StepSample = Omit<StepMetricsEntry, 'count' | 'durationBuckets'> & {
   durationMs: number;
 };
 
-export interface StepMetricsRecorder {
-  record(sample: StepSample): void;
-}
-
 // `model` is the raw name the AI call used: only its known-list form ever leaves the aggregator.
 export type TokenUsageSample = Omit<TokenUsageEntry, 'model'> & { model: string };
+
+export interface StepMetricsRecorder {
+  record(sample: StepSample): void;
+  recordTokenUsage(sample: TokenUsageSample): void;
+}
 
 export interface StepMetricsAggregatorOptions {
   executorVersion: string;
