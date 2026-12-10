@@ -35,6 +35,7 @@ import DatabaseMcpOAuthCredentialsStore from './stores/database-mcp-oauth-creden
 import DatabaseStore from './stores/database-store';
 import InMemoryMcpOAuthCredentialsStore from './stores/in-memory-mcp-oauth-credentials-store';
 import InMemoryStore from './stores/in-memory-store';
+import buildStepTelemetry from './telemetry/build-step-telemetry';
 
 const FORCE_EXIT_DELAY_S = 5;
 
@@ -79,6 +80,8 @@ export interface ExecutorOptions extends WorkflowExecutorTuningOptions {
   // embedding in a host process (e.g. @forestadmin/agent): the executor must never touch the
   // host's signals or exit it; the host drives shutdown by calling stop().
   manageProcessSignals?: boolean;
+  /** Send Forest aggregated step counts, durations and AI token counts every minute. Off by default. */
+  telemetry?: boolean;
 }
 
 export type DatabaseExecutorOptions = ExecutorOptions &
@@ -173,6 +176,12 @@ function buildCommonDependencies(options: ExecutorOptions) {
     stepTimeoutS: positiveOrDefault(options.stepTimeoutS, DEFAULT_STEP_TIMEOUT_S),
     aiInvokeTimeoutS: positiveOrDefault(options.aiInvokeTimeoutS, DEFAULT_AI_INVOKE_TIMEOUT_S),
     maxChainDepth: options.maxChainDepth,
+    ...buildStepTelemetry({
+      enabled: Boolean(options.telemetry),
+      envSecret: options.envSecret,
+      forestServerUrl,
+      logger,
+    }),
   };
 }
 

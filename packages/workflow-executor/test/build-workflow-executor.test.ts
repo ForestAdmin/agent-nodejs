@@ -1,4 +1,5 @@
 import ForestServerAutomationPort from '../src/adapters/forest-server-automation-port';
+import ForestServerTelemetryPort from '../src/adapters/forest-server-telemetry-port';
 import ForestServerWorkflowPort from '../src/adapters/forest-server-workflow-port';
 import AutomationPoller from '../src/automation/automation-poller';
 import { buildDatabaseExecutor, buildInMemoryExecutor } from '../src/build-workflow-executor';
@@ -11,6 +12,8 @@ import DatabaseMcpOAuthCredentialsStore from '../src/stores/database-mcp-oauth-c
 import DatabaseStore from '../src/stores/database-store';
 import InMemoryMcpOAuthCredentialsStore from '../src/stores/in-memory-mcp-oauth-credentials-store';
 import InMemoryStore from '../src/stores/in-memory-store';
+import StepMetricsAggregator from '../src/telemetry/step-metrics-aggregator';
+import StepMetricsReporter from '../src/telemetry/step-metrics-reporter';
 
 jest.mock('../src/runner');
 jest.mock('../src/stores/in-memory-store');
@@ -19,6 +22,7 @@ jest.mock('../src/adapters/agent-client-agent-port');
 jest.mock('../src/schema-cache');
 jest.mock('../src/adapters/forest-server-workflow-port');
 jest.mock('../src/adapters/forest-server-automation-port');
+jest.mock('../src/adapters/forest-server-telemetry-port');
 jest.mock('../src/adapters/agent-client-segment-reader');
 jest.mock('../src/automation/automation-poller');
 jest.mock('../src/http/executor-http-server');
@@ -348,6 +352,31 @@ describe('buildInMemoryExecutor', () => {
 
     expect(MockedRunner).toHaveBeenCalledWith(expect.not.objectContaining({ httpPort: 3000 }));
   });
+
+  it.each([undefined, false])('gives the runner no step telemetry when telemetry is %p', value => {
+    buildInMemoryExecutor({ ...BASE_OPTIONS, telemetry: value });
+
+    const [[config]] = MockedRunner.mock.calls;
+
+    expect(config.stepMetrics).toBeUndefined();
+    expect(config.stepMetricsReporter).toBeUndefined();
+    expect(ForestServerTelemetryPort).not.toHaveBeenCalled();
+  });
+
+  it('gives the runner a step recorder and a reporter sending to Forest when telemetry is on', () => {
+    buildInMemoryExecutor({ ...BASE_OPTIONS, telemetry: true });
+
+    expect(MockedRunner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stepMetrics: expect.any(StepMetricsAggregator),
+        stepMetricsReporter: expect.any(StepMetricsReporter),
+      }),
+    );
+    expect(ForestServerTelemetryPort).toHaveBeenCalledWith({
+      envSecret: BASE_OPTIONS.envSecret,
+      forestServerUrl: 'https://api.forestadmin.com',
+    });
+  });
 });
 
 describe('buildDatabaseExecutor', () => {
@@ -472,6 +501,27 @@ describe('buildDatabaseExecutor', () => {
     );
     expect(MockedRunner).toHaveBeenCalledWith(
       expect.objectContaining({ agentPort: expect.any(Object) }),
+    );
+  });
+
+  it('gives the runner no step telemetry when telemetry is unset', () => {
+    buildDatabaseExecutor(DB_OPTIONS);
+
+    const [[config]] = MockedRunner.mock.calls;
+
+    expect(config.stepMetrics).toBeUndefined();
+    expect(config.stepMetricsReporter).toBeUndefined();
+    expect(ForestServerTelemetryPort).not.toHaveBeenCalled();
+  });
+
+  it('gives the runner a step recorder and a reporter when telemetry is on', () => {
+    buildDatabaseExecutor({ ...DB_OPTIONS, telemetry: true });
+
+    expect(MockedRunner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stepMetrics: expect.any(StepMetricsAggregator),
+        stepMetricsReporter: expect.any(StepMetricsReporter),
+      }),
     );
   });
 });
