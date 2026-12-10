@@ -20,6 +20,16 @@ import serializeRecordId from '../record-id';
 
 const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
 
+function createdRecordIds(created: unknown): string[] | undefined {
+  const id = (created as { id?: unknown } | null | undefined)?.id;
+
+  if (typeof id === 'number' || (typeof id === 'string' && id !== '')) {
+    return [serializeRecordId(id)];
+  }
+
+  return undefined;
+}
+
 function serializeActionIds(context?: BaseActionContext): string[] {
   return (context?.recordIds ?? [context?.recordId])
     .filter((id): id is RecordId => id !== undefined && id !== null && id !== '')
@@ -261,7 +271,7 @@ export default class Collection extends CollectionChart {
   ): Promise<Data> {
     const requestBody = { data: { attributes, type: this.name } };
 
-    return runLogged(
+    return runLogged<Data>(
       this.activityLogger,
       { action: 'create', collectionName: this.name, label: 'created' },
       () =>
@@ -270,7 +280,7 @@ export default class Collection extends CollectionChart {
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
-      callOptions,
+      { ...callOptions, outcome: { recordIdsOf: createdRecordIds } },
     );
   }
 

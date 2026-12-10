@@ -229,32 +229,39 @@ describe('activity logging inside agent-client calls', () => {
     expect(entries()).toEqual([{ ...expected, type: 'write', collectionName: 'users' }]);
   });
 
-  it('should run the hook of an update after the pending log and before the agent call', async () => {
-    const { collection, service, query } = setup();
-    const order: string[] = [];
-    service.createMcpActivityLog.mockImplementation(async () => {
-      order.push('log');
+  it.each([
+    [
+      'an update',
+      (c: Collection, beforeCall: () => Promise<void>) =>
+        c.update(3, { name: 'a' }, { beforeCall }),
+    ],
+    [
+      'a create',
+      (c: Collection, beforeCall: () => Promise<void>) => c.create({ name: 'a' }, { beforeCall }),
+    ],
+  ])(
+    'should run the hook of %s after the pending log and before the agent call',
+    async (_, call) => {
+      const { collection, service, query } = setup();
+      const order: string[] = [];
+      service.createMcpActivityLog.mockImplementation(async () => {
+        order.push('log');
 
-      return ACTIVITY_LOG;
-    });
-    query.mockImplementation(async () => {
-      order.push('agent');
+        return ACTIVITY_LOG;
+      });
+      query.mockImplementation(async () => {
+        order.push('agent');
 
-      return {};
-    });
+        return {};
+      });
 
-    await collection.update(
-      3,
-      { name: 'a' },
-      {
-        beforeCall: async () => {
-          order.push('hook');
-        },
-      },
-    );
+      await call(collection, async () => {
+        order.push('hook');
+      });
 
-    expect(order).toEqual(['log', 'hook', 'agent']);
-  });
+      expect(order).toEqual(['log', 'hook', 'agent']);
+    },
+  );
 
   it('should not call the agent for a write whose log cannot be created', async () => {
     const { collection, service, query } = setup();
