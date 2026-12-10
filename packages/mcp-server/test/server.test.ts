@@ -778,7 +778,7 @@ describe('ForestMCPServer Instance', () => {
       });
     });
 
-    it('should accept the access token it issued as a bearer on /mcp', async () => {
+    async function initializeWithIssuedToken() {
       mcpMockServer.clear();
 
       const tokenResponse = await request(mcpHttpServer).post('/oauth/token').type('form').send({
@@ -805,9 +805,22 @@ describe('ForestMCPServer Instance', () => {
           id: 1,
         });
 
+      return { tokenResponse, response };
+    }
+
+    it('should accept the access token it issued as a bearer on /mcp', async () => {
+      const { tokenResponse, response } = await initializeWithIssuedToken();
+
       expect(tokenResponse.status).toBe(200);
       expect(response.status).toBe(200);
-      const initialized = JSON.parse(response.text.replace(/^[\s\S]*?data: /, ''));
+    });
+
+    it('should tell the model to read field names from describeCollection', async () => {
+      const { response } = await initializeWithIssuedToken();
+
+      const dataLine = response.text.split('\n').find(line => line.startsWith('data: '));
+      const initialized = JSON.parse((dataLine as string).slice('data: '.length));
+
       expect(initialized.result.instructions).toMatch(/describeCollection[\s\S]*never guess/i);
     });
 
