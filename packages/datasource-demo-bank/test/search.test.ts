@@ -10,24 +10,23 @@ import {
   PaginatedFilter,
   Projection,
 } from '@forestadmin/datasource-toolkit';
+import { randomUUID } from 'crypto';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 
+import { FLAGS } from '../src/customizations/actions/case-flags';
+import { FILTERABLE_FIELDS } from '../src/customizations/shared/case-file';
 import { createDemoBankDataSource } from '../src/index';
+import { relationNames } from '../src/seed/schema';
 
 jest.setTimeout(120_000);
 
 const caller = { id: 1, email: 'jest@example.com', timezone: 'Europe/Paris' } as Caller;
-const EMULATED = [
-  'auto_check',
-  'risk_decided',
-  'is_business',
-  'can_verify_document',
-  'can_request_company_documents',
-  'can_park_for_screening',
-  'can_be_approved',
-];
+const EMULATED = [...FILTERABLE_FIELDS, ...FLAGS];
+const CASE_LINKS = relationNames()
+  .filter(link => link.target === 'kyc_cases' && ['ManyToOne', 'OneToOne'].includes(link.kind))
+  .map(link => [link.table, link.name]);
 
 const leaf = (field: string, operator, value?: unknown) =>
   new ConditionTreeLeaf(field, operator, value);
@@ -35,6 +34,7 @@ const leaf = (field: string, operator, value?: unknown) =>
 describe('search on kyc_cases', () => {
   const cwd = process.cwd();
   const computed: string[] = [];
+  const emulated: string[] = [];
   let folder: string;
   let dataSource: DataSource;
 
@@ -51,6 +51,15 @@ describe('search on kyc_cases', () => {
       )
     ).map(row => row.reference);
   };
+
+  const searchCount = async (text: string) =>
+    (
+      await kycCases().aggregate(
+        caller,
+        new Filter({ search: text, searchExtended: false }),
+        new Aggregation({ operation: 'Count' }),
+      )
+    )[0]?.value ?? 0;
 
   const count = async (tree: ConditionTree) =>
     (
@@ -77,7 +86,14 @@ describe('search on kyc_cases', () => {
         if (name !== 'kyc_cases') return customize.call(this, name, handle);
 
         return customize.call(this, name, collection => {
-          const { addField } = collection;
+          const { addField, emulateFieldFiltering } = collection;
+
+          collection.emulateFieldFiltering = field => {
+            emulated.push(field);
+
+            return emulateFieldFiltering.call(collection, field);
+          };
+
           collection.addField = (field, definition) =>
             addField(
               field,
@@ -110,10 +126,17 @@ describe('search on kyc_cases', () => {
     rmSync(folder, { recursive: true, force: true });
   });
 
+  it('should keep every field emulated for filtering out of the search', () => {
+    expect([...emulated].sort()).toEqual([...EMULATED].sort());
+  });
+
   it.each(['KYC-DEMO-0001', 'DEMO-0001'])(
-    'should find KYC-DEMO-0001 by "%s" without computing an emulated field',
+    'should find only KYC-DEMO-0001 by "%s" without computing an emulated field',
     async text => {
-      expect(await search(text)).toContain('KYC-DEMO-0001');
+      const references = await search(text);
+
+      expect(references).toContain('KYC-DEMO-0001');
+      references.forEach(reference => expect(reference).toContain('DEMO-0001'));
       expect(computed).toEqual([]);
     },
   );
@@ -124,27 +147,46 @@ describe('search on kyc_cases', () => {
 
     expect(await search(firstName)).toContain('KYC-DEMO-0001');
     expect(computed).toEqual([]);
+    expect(await searchCount(firstName)).toBeLessThan(Number(await count(null)));
   });
 
-  it('should not compute a flag for a search on true', async () => {
-    await search('true');
+  it('should search the text of a case for true without computing a flag', async () => {
+    const id = randomUUID();
+    await kycCases().create(caller, [
+      { id, reference: 'KYC-TEST-TRUE', status: 'OPEN', notes: 'Address confirmed true' },
+    ]);
 
-    expect(computed).toEqual([]);
+    try {
+      const references = await search('true');
+
+      expect(references).toContain('KYC-TEST-TRUE');
+      expect(computed).toEqual([]);
+      expect(await searchCount('true')).toBeLessThan(Number(await count(null)));
+    } finally {
+      await kycCases().delete(caller, new Filter({ conditionTree: leaf('id', 'Equal', id) }));
+    }
   });
 
-  it.each(['business_events', 'documents', 'information_requests', 'investigations', 'qa_reviews'])(
-    'should not compute a case field for an extended search on %s',
-    async name => {
+  it.each(CASE_LINKS)(
+    'should find the rows of a case by an extended search on %s through %s, without computing a case field',
+    async (name, link) => {
+      const rows = (fields: string[], filter: PaginatedFilter) =>
+        dataSource.getCollection(name).list(caller, filter, new Projection('id', ...fields));
+      const [linked] = await rows(
+        [`${link}:reference`],
+        new PaginatedFilter({ conditionTree: leaf(`${link}:reference`, 'Present') }),
+      );
+      expect(linked).toBeDefined();
+      const { reference } = linked[link] as { reference: string };
       computed.length = 0;
 
-      await dataSource
-        .getCollection(name)
-        .list(
-          caller,
-          new PaginatedFilter({ search: 'DEMO-0001', searchExtended: true, page: new Page(0, 15) }),
-          new Projection('id'),
-        );
+      const found = await rows(
+        [`${link}:reference`],
+        new PaginatedFilter({ search: reference, searchExtended: true, page: new Page(0, 15) }),
+      );
 
+      expect(found.length).toBeGreaterThan(0);
+      found.forEach(row => expect(row[link]).toEqual({ reference }));
       expect(computed).toEqual([]);
     },
   );
@@ -152,6 +194,7 @@ describe('search on kyc_cases', () => {
   it('should still filter on auto_check and risk_decided', async () => {
     const opened = await caseOf('KYC-DEMO-0001', ['auto_check']);
     const pending = await caseOf('KYC-DEMO-0003', []);
+    computed.length = 0;
 
     expect(
       await count(
@@ -169,6 +212,23 @@ describe('search on kyc_cases', () => {
         ),
       ),
     ).toBe(1);
+    expect(
+      await count(
+        ConditionTreeFactory.intersect(
+          leaf('id', 'In', [pending.id]),
+          leaf('risk_decided', 'Equal', 'LOW'),
+        ),
+      ),
+    ).toBe(0);
+    expect(
+      await count(
+        ConditionTreeFactory.intersect(
+          leaf('id', 'In', [opened.id]),
+          leaf('auto_check', 'NotEqual', opened.auto_check),
+        ),
+      ),
+    ).toBe(0);
+    expect(computed).toEqual(expect.arrayContaining(['auto_check', 'risk_decided']));
   });
 
   it.each([
@@ -180,8 +240,15 @@ describe('search on kyc_cases', () => {
   ])('should still filter KYC-DEMO-0001 on %s = %p', async (flag, value) => {
     const { id } = await caseOf('KYC-DEMO-0001', []);
     const tree = ConditionTreeFactory.intersect(leaf('id', 'In', [id]), leaf(flag, 'Equal', value));
+    computed.length = 0;
 
     expect(await count(tree)).toBe(1);
+    expect(computed).toContain(flag);
+    expect(
+      await count(
+        ConditionTreeFactory.intersect(leaf('id', 'In', [id]), leaf(flag, 'Equal', !value)),
+      ),
+    ).toBe(0);
     expect(
       await kycCases().list(
         caller,
