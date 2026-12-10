@@ -164,7 +164,7 @@ describe('TelemetryReporter', () => {
 });
 
 describe('sendTelemetryWindow', () => {
-  it("posts the window unchanged to the runtime's telemetry route, within 5 s and without retry", async () => {
+  it("posts the window unchanged to the runtime's telemetry route, within 5 s", async () => {
     const query = jest.spyOn(ServerUtils, 'query').mockResolvedValue(undefined);
     const window = { calls: 1 };
 
@@ -186,13 +186,14 @@ describe('sendTelemetryWindow', () => {
     query.mockRestore();
   });
 
-  it('rejects with the server error', async () => {
+  it('rejects with the server error, without retrying', async () => {
     const error = Object.assign(new Error('Unauthorized'), { status: 401 });
     const query = jest.spyOn(ServerUtils, 'query').mockRejectedValue(error);
 
     await expect(
       sendTelemetryWindow({ envSecret: 's', forestServerUrl: 'https://x' }, 'mcp-server', {}),
     ).rejects.toBe(error);
+    expect(query).toHaveBeenCalledTimes(1);
     query.mockRestore();
   });
 });

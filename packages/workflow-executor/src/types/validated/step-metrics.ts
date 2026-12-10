@@ -1,4 +1,8 @@
-import { TELEMETRY_DURATION_BUCKETS_MS } from '@forestadmin/forestadmin-client';
+import {
+  TELEMETRY_DURATION_BUCKETS_MS,
+  TELEMETRY_ERROR_CLASS_PATTERN,
+  TELEMETRY_UNEXPECTED_ERROR_CLASS,
+} from '@forestadmin/forestadmin-client';
 import { z } from 'zod';
 
 import { StepType } from './step-definition';
@@ -10,11 +14,11 @@ import { BaseStepStatusSchema, ErrorKindSchema, RecordStepStatusSchema } from '.
 
 export const STEP_DURATION_BUCKETS_MS = TELEMETRY_DURATION_BUCKETS_MS;
 
-export const UNEXPECTED_ERROR_CLASS = 'Unexpected';
+export const UNEXPECTED_ERROR_CLASS = TELEMETRY_UNEXPECTED_ERROR_CLASS;
 
 export const StepErrorClassSchema = z.union([
   z.literal(UNEXPECTED_ERROR_CLASS),
-  z.string().regex(/^[A-Z][A-Za-z]+Error$/),
+  z.string().regex(TELEMETRY_ERROR_CLASS_PATTERN),
 ]);
 
 // One count per bucket of STEP_DURATION_BUCKETS_MS, plus a last one for anything slower.

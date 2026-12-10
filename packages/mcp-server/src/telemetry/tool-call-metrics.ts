@@ -1,15 +1,19 @@
 import type { ToolName } from '../server';
 
-import { TELEMETRY_DURATION_BUCKETS_MS } from '@forestadmin/forestadmin-client';
+import {
+  TELEMETRY_DURATION_BUCKETS_MS,
+  TELEMETRY_ERROR_CLASS_PATTERN,
+  TELEMETRY_UNEXPECTED_ERROR_CLASS,
+} from '@forestadmin/forestadmin-client';
 import { z } from 'zod';
 
 // The allowlist of what tool-call telemetry may send to Forest: every object is strict, so a key
 // outside it is refused rather than dropped. The Forest server keeps a strict copy, so it learns a
 // new tool name before an MCP server sends it.
 
-export const UNEXPECTED_ERROR_CLASS = 'Unexpected';
+export const UNEXPECTED_ERROR_CLASS = TELEMETRY_UNEXPECTED_ERROR_CLASS;
 
-export const ERROR_CLASS_PATTERN = /^[A-Z][A-Za-z]+Error$/;
+export const ERROR_CLASS_PATTERN = TELEMETRY_ERROR_CLASS_PATTERN;
 
 // A Record keyed by ToolName fails to compile when a tool is added without being listed here.
 const TELEMETRY_TOOLS: Record<ToolName, true> = {

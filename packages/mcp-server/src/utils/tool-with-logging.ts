@@ -127,7 +127,7 @@ export default function registerToolWithLogging<
   config: ToolConfig<TSchema>,
   handler: (args: TArgs, extra: ToolHandlerExtra) => Promise<CallToolResult>,
   logger: Logger,
-  toolCallRecorder?: ToolCallRecorder,
+  toolCallRecorder: ToolCallRecorder | undefined,
 ): string {
   const schema = z.object(config.inputSchema);
 

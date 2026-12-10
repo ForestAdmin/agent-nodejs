@@ -149,6 +149,10 @@ export {
   emptyDurationBuckets,
 } from './telemetry/duration-buckets';
 export {
+  TELEMETRY_ERROR_CLASS_PATTERN,
+  TELEMETRY_UNEXPECTED_ERROR_CLASS,
+} from './telemetry/error-class';
+export {
   default as ActivityLogBlockedError,
   ActivityLogBlockedReason,
 } from './activity-logs/activity-log-blocked-error';
