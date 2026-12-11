@@ -171,9 +171,12 @@ describe('MCP server tool-call telemetry', () => {
     await callGetWorkflowRun(app, '1');
     reportTick?.();
     mockSend.mockRejectedValue(new Error('Service Unavailable'));
+    await callGetWorkflowRun(app, '1');
     reportTick?.();
+    await flushPromises();
     const response = await callGetWorkflowRun(app, '1');
 
+    expect(mockSend).toHaveBeenCalledTimes(2);
     expect(response.status).toBe(200);
     expect(response.text).toContain('"runState\\":\\"started\\"');
   });
