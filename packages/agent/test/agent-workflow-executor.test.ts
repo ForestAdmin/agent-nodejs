@@ -324,6 +324,104 @@ describe('Agent.addWorkflowExecutor', () => {
       expect(mockBuildDatabaseExecutor.mock.calls[0][0]).not.toHaveProperty('aiConfigurations');
     });
 
+    describe('telemetry', () => {
+      test.each([true, false])('forwards telemetry: %s to the database builder', async value => {
+        const agent = new Agent(buildOptions());
+        agent.addWorkflowExecutor({
+          agentUrl: 'http://my-agent',
+          database: { uri: 'postgres://localhost/db' },
+          telemetry: value,
+        });
+
+        await agent.start();
+
+        expect(mockBuildDatabaseExecutor).toHaveBeenCalledWith(
+          expect.objectContaining({ telemetry: value }),
+        );
+      });
+
+      test('forwards telemetry to the in-memory builder', async () => {
+        const agent = new Agent(buildOptions());
+        agent.addWorkflowExecutor({ agentUrl: 'http://my-agent', inMemory: true, telemetry: true });
+
+        await agent.start();
+
+        expect(mockBuildInMemoryExecutor).toHaveBeenCalledWith(
+          expect.objectContaining({ telemetry: true }),
+        );
+      });
+
+      test('does not inject telemetry when the option is omitted', async () => {
+        const agent = new Agent(buildOptions());
+        agent.addWorkflowExecutor({
+          agentUrl: 'http://my-agent',
+          database: { uri: 'postgres://localhost/db' },
+        });
+
+        await agent.start();
+
+        expect(mockBuildDatabaseExecutor.mock.calls[0][0]).not.toHaveProperty('telemetry');
+      });
+
+      test('treats an explicit undefined as omitted, without warning', async () => {
+        const logger = jest.fn();
+        const agent = new Agent(buildOptions({ logger }));
+        agent.addWorkflowExecutor({
+          agentUrl: 'http://my-agent',
+          database: { uri: 'postgres://localhost/db' },
+          telemetry: undefined,
+        });
+
+        await agent.start();
+
+        expect(mockBuildDatabaseExecutor.mock.calls[0][0]).not.toHaveProperty('telemetry');
+        expect(logger).not.toHaveBeenCalledWith('Warn', expect.stringContaining('`telemetry`'));
+      });
+
+      test.each(['true', 'false', 1, null])(
+        'forwards telemetry: false when the option is %p',
+        async value => {
+          const agent = new Agent(buildOptions({ logger: jest.fn() }));
+          agent.addWorkflowExecutor({
+            agentUrl: 'http://my-agent',
+            database: { uri: 'postgres://localhost/db' },
+            telemetry: value as unknown as boolean,
+          });
+
+          await agent.start();
+
+          expect(mockBuildDatabaseExecutor).toHaveBeenCalledWith(
+            expect.objectContaining({ telemetry: false }),
+          );
+        },
+      );
+
+      test('warns when the option is not a boolean, at addWorkflowExecutor()', () => {
+        const logger = jest.fn();
+        const agent = new Agent(buildOptions({ logger }));
+
+        agent.addWorkflowExecutor({
+          inMemory: true,
+          telemetry: 'true' as unknown as boolean,
+        });
+
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          '[workflow-executor] addWorkflowExecutor: `telemetry` must be a boolean, got string. ' +
+            'Telemetry stays off.',
+        );
+      });
+
+      test('does not warn when the option is a boolean', () => {
+        const logger = jest.fn();
+        const agent = new Agent(buildOptions({ logger }));
+
+        agent.addWorkflowExecutor({ inMemory: true, telemetry: true });
+
+        expect(logger).not.toHaveBeenCalledWith('Warn', expect.stringContaining('`telemetry`'));
+      });
+    });
+
     test('does not inject tuning defaults when those options are omitted', async () => {
       const agent = new Agent(buildOptions());
       agent.addWorkflowExecutor({
