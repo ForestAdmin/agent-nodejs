@@ -1,15 +1,15 @@
 import type { StepMetricsSnapshot } from '../../src/types/validated/step-metrics';
 
-import { ServerUtils } from '@forestadmin/forestadmin-client';
+import { sendTelemetryWindow } from '@forestadmin/forestadmin-client';
 
 import ForestServerTelemetryPort from '../../src/adapters/forest-server-telemetry-port';
 import { StepType } from '../../src/types/validated/step-definition';
 
 jest.mock('@forestadmin/forestadmin-client', () => ({
-  ServerUtils: { query: jest.fn() },
+  sendTelemetryWindow: jest.fn(),
 }));
 
-const mockQuery = ServerUtils.query as jest.Mock;
+const mockQuery = sendTelemetryWindow as jest.Mock;
 
 const snapshot: StepMetricsSnapshot = {
   windowStart: '2026-12-10T10:00:00.000Z',
@@ -42,7 +42,7 @@ describe('ForestServerTelemetryPort', () => {
     mockQuery.mockReset();
   });
 
-  it('posts the snapshot unchanged to the workflow-executor telemetry route, within 5 s', async () => {
+  it('sends the snapshot unchanged as the workflow executor', async () => {
     mockQuery.mockResolvedValue(undefined);
 
     await makePort().sendStepMetrics(snapshot);
@@ -50,11 +50,8 @@ describe('ForestServerTelemetryPort', () => {
     expect(mockQuery).toHaveBeenCalledTimes(1);
     expect(mockQuery).toHaveBeenCalledWith(
       { envSecret: 'env-secret-123', forestServerUrl: 'https://api.forestadmin.com' },
-      'post',
-      '/api/telemetry/workflow-executor',
-      {},
+      'workflow-executor',
       snapshot,
-      5_000,
     );
   });
 

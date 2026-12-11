@@ -67,5 +67,6 @@ export default function declareAssociateTool(mcpServer: McpServer, ctx: ToolCont
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

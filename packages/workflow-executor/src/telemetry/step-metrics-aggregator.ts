@@ -4,13 +4,14 @@ import type {
   TokenUsageEntry,
 } from '../types/validated/step-metrics';
 
+import { addToDurationBuckets, emptyDurationBuckets } from '@forestadmin/forestadmin-client';
+
 import * as executorErrors from '../errors';
 import {
   ForestRunIdSchema,
   KNOWN_AI_MODELS,
   MAX_RUN_IDS_PER_ENTRY,
   OTHER_AI_MODEL,
-  STEP_DURATION_BUCKETS_MS,
   StepErrorClassSchema,
   UNEXPECTED_ERROR_CLASS,
 } from '../types/validated/step-metrics';
@@ -39,8 +40,6 @@ type Counter = { count: number; durationBuckets: number[] };
 type Key = Omit<StepMetricsEntry, 'count' | 'durationBuckets' | 'runIds'>;
 type Entry = { key: Key; counter: Counter; runIds: string[] };
 
-const SLOWER_THAN_LAST_BOUND_BUCKET = STEP_DURATION_BUCKETS_MS.length;
-
 const EXECUTOR_ERROR_CLASS_NAMES: ReadonlySet<string> = new Set(
   Object.values(executorErrors)
     .filter(
@@ -63,18 +62,12 @@ function toKnownModel(model: string): TokenUsageEntry['model'] {
 }
 
 function emptyCounter(): Counter {
-  return { count: 0, durationBuckets: new Array(STEP_DURATION_BUCKETS_MS.length + 1).fill(0) };
-}
-
-function bucketIndexUpperBoundInclusive(durationMs: number): number {
-  const index = STEP_DURATION_BUCKETS_MS.findIndex(bound => durationMs <= bound);
-
-  return index === -1 ? SLOWER_THAN_LAST_BOUND_BUCKET : index;
+  return { count: 0, durationBuckets: emptyDurationBuckets() };
 }
 
 function addTo(counter: Counter, durationMs: number): void {
   counter.count += 1;
-  counter.durationBuckets[bucketIndexUpperBoundInclusive(durationMs)] += 1;
+  addToDurationBuckets(counter.durationBuckets, durationMs);
 }
 
 function keepRunId(entry: Entry, { status, runId }: StepSample): void {

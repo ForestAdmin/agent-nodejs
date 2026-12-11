@@ -7,6 +7,7 @@ import { UPLOADED_FILE_PREFIX } from '../../src/file-uploads/file-reference';
 import { signUploadHandle } from '../../src/file-uploads/handles';
 import resolveUploadedFileValues from '../../src/file-uploads/resolve';
 import { resolveFileUploads } from '../../src/file-uploads/types';
+import { ToolRefusalError } from '../../src/utils/tool-error-class';
 
 const AUTH_SECRET = 'test-auth-secret';
 
@@ -68,6 +69,62 @@ describe('resolveUploadedFileValues', () => {
       resolveUploadedFileValues({ document: makeHandle() }, undefined, makeUploads(makeStorage())),
     ).rejects.toThrow('Cannot resolve uploaded files without an authenticated user');
   });
+
+  it.each([
+    [
+      'uploads are disabled',
+      () => resolveUploadedFileValues({ document: makeHandle() }, authInfo, undefined),
+    ],
+    [
+      'there is no authenticated user',
+      () =>
+        resolveUploadedFileValues(
+          { document: makeHandle() },
+          undefined,
+          makeUploads(makeStorage()),
+        ),
+    ],
+    [
+      'the handle was issued to another user',
+      () =>
+        resolveUploadedFileValues(
+          { document: makeHandle({ userId: 999 }) },
+          authInfo,
+          makeUploads(makeStorage()),
+        ),
+    ],
+    [
+      'the upload is above the size limit',
+      () =>
+        resolveUploadedFileValues(
+          { document: makeHandle() },
+          authInfo,
+          makeUploads(makeStorage({ getSize: jest.fn().mockResolvedValue(50 * 1024 * 1024) })),
+        ),
+    ],
+    [
+      'the content does not match its pinned sha256',
+      () =>
+        resolveUploadedFileValues(
+          {
+            document: makeHandle({
+              sha256Base64: crypto.createHash('sha256').update('original content').digest('base64'),
+            }),
+          },
+          authInfo,
+          makeUploads(
+            makeStorage({
+              download: jest.fn().mockResolvedValue(Buffer.from('substituted content')),
+            }),
+          ),
+        ),
+    ],
+  ])(
+    'refuses with a ToolRefusalError when %s, so telemetry does not count it unexpected',
+    async (_, resolve) => {
+      await expect(resolve()).rejects.toBeInstanceOf(ToolRefusalError);
+    },
+  );
 
   it('replaces a reference with the uploaded file, leaving the name unencoded', async () => {
     const storage = makeStorage();

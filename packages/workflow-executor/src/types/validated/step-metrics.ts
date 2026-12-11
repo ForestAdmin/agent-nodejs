@@ -1,3 +1,8 @@
+import {
+  TELEMETRY_DURATION_BUCKETS_MS,
+  TELEMETRY_ERROR_CLASS_PATTERN,
+  TELEMETRY_UNEXPECTED_ERROR_CLASS,
+} from '@forestadmin/forestadmin-client';
 import { z } from 'zod';
 
 import { StepType } from './step-definition';
@@ -7,15 +12,13 @@ import { BaseStepStatusSchema, ErrorKindSchema, RecordStepStatusSchema } from '.
 // outside this schema is refused rather than dropped. Nothing typed by the client fits here —
 // error classes are Forest's own class names, never a thrown error's `name` or message.
 
-export const STEP_DURATION_BUCKETS_MS = [
-  10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000, 60000,
-] as const;
+export const STEP_DURATION_BUCKETS_MS = TELEMETRY_DURATION_BUCKETS_MS;
 
-export const UNEXPECTED_ERROR_CLASS = 'Unexpected';
+export const UNEXPECTED_ERROR_CLASS = TELEMETRY_UNEXPECTED_ERROR_CLASS;
 
 export const StepErrorClassSchema = z.union([
   z.literal(UNEXPECTED_ERROR_CLASS),
-  z.string().regex(/^[A-Z][A-Za-z]+Error$/),
+  z.string().regex(TELEMETRY_ERROR_CLASS_PATTERN),
 ]);
 
 // One count per bucket of STEP_DURATION_BUCKETS_MS, plus a last one for anything slower.
