@@ -5,6 +5,8 @@ import type {
   ForestServerClient,
 } from '../http-client';
 
+import { ToolRefusalError } from './tool-error-class';
+
 /**
  * Schema Fetcher Utility
  *
@@ -70,7 +72,7 @@ export function getCollectionNames(schema: ForestSchema): string[] {
 
 // A collection out of the caller's role must be refused exactly like a missing one.
 export function collectionNotFoundError(collectionName: string): Error {
-  return new Error(`Collection "${collectionName}" not found in schema`);
+  return new ToolRefusalError(`Collection "${collectionName}" not found in schema`);
 }
 
 export function getFieldsOfCollection(schema: ForestSchema, collectionName: string): ForestField[] {

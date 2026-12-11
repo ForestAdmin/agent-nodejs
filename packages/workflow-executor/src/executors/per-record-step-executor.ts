@@ -2,6 +2,7 @@ import type {
   ExecutionContext,
   IStepExecutor,
   StepExecutionResult,
+  StepFailure,
 } from '../types/execution-context';
 import type {
   PerRecordStepExecutionData,
@@ -22,6 +23,7 @@ import {
   WorkflowExecutorError,
   extractErrorMessage,
   toErrorOutcome,
+  toStepFailure,
 } from '../errors';
 import { findStepExecution } from './base-step-executor';
 import IterationRunStore, { isSameRecord } from './iteration-run-store';
@@ -84,11 +86,16 @@ export default class PerRecordStepExecutor implements IStepExecutor {
         error: extractErrorMessage(error),
       });
 
+      const failure = toStepFailure(error);
+
       if (error instanceof WorkflowExecutorError) {
-        return this.outcome('error', toErrorOutcome(error));
+        return { ...this.outcome('error', toErrorOutcome(error)), failure };
       }
 
-      return this.outcome('error', { error: 'Unexpected error during step execution' });
+      return {
+        ...this.outcome('error', { error: 'Unexpected error during step execution' }),
+        failure,
+      };
     }
   }
 
@@ -129,11 +136,20 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     // a configuration error on every record.
     const kinds = new Set(failed.map(iteration => iteration.errorKind));
     const [errorKind] = kinds.size === 1 ? [...kinds] : [];
+    // A record that failed before its failure was kept names no class, so it counts as a mix.
+    const classes = new Set(failed.map(iteration => iteration.failure?.errorClass));
+    const [sharedClass] = classes.size === 1 ? [...classes] : [];
 
-    return this.outcome('error', {
-      error: `${failed.length} of ${row.iterations.length} records failed.`,
-      ...(errorKind !== undefined && { errorKind }),
-    });
+    return {
+      ...this.outcome('error', {
+        error: `${failed.length} of ${row.iterations.length} records failed.`,
+        ...(errorKind !== undefined && { errorKind }),
+      }),
+      failure: {
+        errorClass: sharedClass ?? 'RecordsFailed',
+        unexpected: failed.some(iteration => iteration.failure?.unexpected === true),
+      },
+    };
   }
 
   // Every record is listed when the step starts, so the run view shows the ones still to come.
@@ -266,7 +282,15 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     // A restart cut this record's change off after it started: it may have landed, so the record
     // fails saying so, and only a retry, which drops the marker, runs it again.
     if (row.iterations[index].idempotencyPhase === 'executing') {
-      return this.failRecord(row, index, new RecordChangeInterruptedError().userMessage);
+      const interrupted = new RecordChangeInterruptedError();
+
+      return this.failRecord(
+        row,
+        index,
+        interrupted.userMessage,
+        undefined,
+        toStepFailure(interrupted),
+      );
     }
 
     const store = new IterationRunStore(
@@ -290,7 +314,7 @@ export default class PerRecordStepExecutor implements IStepExecutor {
       stepTimeoutS: undefined,
       perRecordLabel: await this.labelOf(sourceRecordRef),
     });
-    const { stepOutcome } = await this.withTimeout(
+    const { stepOutcome, failure } = await this.withTimeout(
       inner.execute(),
       store,
       () => row.iterations[index],
@@ -308,6 +332,7 @@ export default class PerRecordStepExecutor implements IStepExecutor {
         index,
         stepOutcome.error ?? 'Unexpected error during step execution',
         stepOutcome.errorKind,
+        failure,
       );
     }
 
@@ -322,11 +347,13 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     index: number,
     error: string,
     errorKind?: StepIteration['errorKind'],
+    failure?: StepFailure,
   ): Promise<RecordRun> {
     row.iterations[index] = {
       ...row.iterations[index],
       error,
       ...(errorKind !== undefined && { errorKind }),
+      ...(failure !== undefined && { failure }),
       finishedAt: new Date().toISOString(),
     };
     await this.persist(row);
@@ -400,7 +427,10 @@ export default class PerRecordStepExecutor implements IStepExecutor {
             const error = changeStarted
               ? new RecordChangeInterruptedError()
               : new StepTimeoutError(timeoutS);
-            resolve(this.outcome('error', { error: error.userMessage }));
+            resolve({
+              ...this.outcome('error', { error: error.userMessage }),
+              failure: toStepFailure(error),
+            });
           }, timeoutS * 1000);
         }),
       ]);

@@ -2,6 +2,8 @@ import type { Logger } from '../server';
 
 import { HttpError } from '@forestadmin/forestadmin-client';
 
+import { withOriginalError } from './tool-error-class';
+
 // A timeout is the one HttpError whose message is built client-side: ServerUtils interpolates the
 // full Forest server URL into it. Every other HttpError message is either a fixed string or the
 // server's own JSON:API detail, both of which are meant to be read.
@@ -57,14 +59,17 @@ export default function toModelSafeError(
 
   logger('Error', `${context}: ${detail}`);
 
-  if (carriesTransportDetail(error)) return new Error(unavailableMessage);
+  if (carriesTransportDetail(error)) return withOriginalError(new Error(unavailableMessage), error);
 
   // A 4xx that is neither a timeout nor a rate limit fails identically on every attempt. Handing a
   // model the bare reason leaves nothing saying so — and these are the tools it is told to poll, so
   // the loop it produces is the documented usage rather than a mistake.
   if (!isRetryable(error)) {
-    return new Error(`${detail.replace(/\.$/, '')}. ${RETRY_WILL_NOT_HELP}`);
+    return withOriginalError(
+      new Error(`${detail.replace(/\.$/, '')}. ${RETRY_WILL_NOT_HELP}`),
+      error,
+    );
   }
 
-  return new Error(detail);
+  return withOriginalError(new Error(detail), error);
 }

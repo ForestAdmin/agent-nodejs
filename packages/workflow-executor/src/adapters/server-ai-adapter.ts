@@ -21,6 +21,8 @@ export interface ServerAiAdapterOptions {
 }
 
 export default class ServerAiAdapter implements AiModelPort {
+  readonly hostedByForest = true;
+
   private readonly options: ServerAiAdapterOptions;
   private readonly aiProxyLogger?: AiProxyLogger;
   private readonly aiClient: AiClient;

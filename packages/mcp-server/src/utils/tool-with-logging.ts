@@ -1,4 +1,5 @@
 import type { Logger } from '../server';
+import type { ToolCallRecorder } from '../telemetry/tool-call-metrics-aggregator';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type {
@@ -11,6 +12,7 @@ import type {
 import { z } from 'zod';
 
 import parseAgentError from './error-parser';
+import toolErrorClassOf from './tool-error-class';
 
 // -----------------------------------------------------------------------------
 // Types
@@ -59,6 +61,34 @@ function logValidationErrorsIfAny(
   }
 }
 
+function recordToolCall(
+  toolCallRecorder: ToolCallRecorder | undefined,
+  toolName: string,
+  startedAt: number,
+  failure: { error: unknown } | undefined,
+  logger: Logger,
+): void {
+  if (!toolCallRecorder) return;
+
+  try {
+    toolCallRecorder.record({
+      tool: toolName,
+      durationMs: Date.now() - startedAt,
+      ...(failure
+        ? { outcome: 'error', errorClass: toolErrorClassOf(failure.error) }
+        : { outcome: 'success' }),
+    });
+  } catch (error) {
+    // Telemetry never changes a tool's answer: this call is left uncounted.
+    logger(
+      'Warn',
+      `Tool telemetry could not record the call to "${toolName}": ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
 // -----------------------------------------------------------------------------
 // Tool Registration
 // -----------------------------------------------------------------------------
@@ -97,6 +127,7 @@ export default function registerToolWithLogging<
   config: ToolConfig<TSchema>,
   handler: (args: TArgs, extra: ToolHandlerExtra) => Promise<CallToolResult>,
   logger: Logger,
+  toolCallRecorder: ToolCallRecorder | undefined,
 ): string {
   const schema = z.object(config.inputSchema);
 
@@ -110,9 +141,14 @@ export default function registerToolWithLogging<
       // Per MCP spec, tool errors should be reported within the result object,
       // not as protocol-level errors, so the LLM can see and handle them.
       // See: https://modelcontextprotocol.io/docs/concepts/tools
+      const startedAt = Date.now();
+      let result: CallToolResult;
+
       try {
-        return await handler(args as TArgs, extra);
+        result = await handler(args as TArgs, extra);
       } catch (error) {
+        recordToolCall(toolCallRecorder, toolName, startedAt, { error }, logger);
+
         let message: string;
 
         try {
@@ -126,6 +162,10 @@ export default function registerToolWithLogging<
           isError: true,
         };
       }
+
+      recordToolCall(toolCallRecorder, toolName, startedAt, undefined, logger);
+
+      return result;
     },
   );
 

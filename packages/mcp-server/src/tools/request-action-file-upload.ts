@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { UPLOADED_FILE_PREFIX } from '../file-uploads/file-reference';
 import { signUploadHandle } from '../file-uploads/handles';
+import { ToolRefusalError } from '../utils/tool-error-class';
 import registerToolWithLogging from '../utils/tool-with-logging';
 
 const MIME_TYPE_PATTERN = /^[\w.+-]+\/[\w.+-]+$/;
@@ -49,7 +50,7 @@ function normalizeSha256(sha256: string | undefined): string | undefined {
   if (SHA256_BASE64_PATTERN.test(sha256)) return sha256;
   if (SHA256_HEX_PATTERN.test(sha256)) return Buffer.from(sha256, 'hex').toString('base64');
 
-  throw new Error('sha256 must be the file digest as hex or base64.');
+  throw new ToolRefusalError('sha256 must be the file digest as hex or base64.');
 }
 
 export default function declareRequestActionFileUploadTool(
@@ -93,7 +94,7 @@ The url accepts one upload: to send different bytes, call this tool again for a 
     },
     async (options: RequestActionFileUploadArgument, extra) => {
       if (!fileUploads) {
-        throw new Error(
+        throw new ToolRefusalError(
           'File uploads are not configured on this server. ' +
             'Ask the administrator to set the fileUploads option to enable action file fields.',
         );
@@ -102,11 +103,11 @@ The url accepts one upload: to send different bytes, call this tool again for a 
       const userId = extra.authInfo?.extra?.userId as number | string | undefined;
 
       if (userId === undefined || userId === null) {
-        throw new Error('Cannot request a file upload without an authenticated user');
+        throw new ToolRefusalError('Cannot request a file upload without an authenticated user');
       }
 
       if (!MIME_TYPE_PATTERN.test(options.mimeType)) {
-        throw new Error(
+        throw new ToolRefusalError(
           `"${options.mimeType}" is not a media type. Expected a type/subtype pair, e.g. application/pdf.`,
         );
       }
@@ -154,5 +155,6 @@ The url accepts one upload: to send different bytes, call this tool again for a 
       };
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

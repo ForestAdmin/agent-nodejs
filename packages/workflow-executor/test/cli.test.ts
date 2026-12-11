@@ -571,6 +571,30 @@ describe('readEnvConfig', () => {
     expect(config.executorOptions.forceAiError).toBeUndefined();
   });
 
+  it.each(['true', 'TRUE', '1', 'yes', 'on'])(
+    'turns telemetry on when FOREST_TELEMETRY=%s',
+    value => {
+      const config = readEnvConfig({ ...baseEnv, FOREST_TELEMETRY: value }, args);
+
+      expect(config.executorOptions.telemetry).toBe(true);
+    },
+  );
+
+  it.each(['false', '0', 'no', 'off', '', undefined])(
+    'keeps telemetry off when FOREST_TELEMETRY is %p',
+    value => {
+      const config = readEnvConfig({ ...baseEnv, FOREST_TELEMETRY: value }, args);
+
+      expect(config.executorOptions.telemetry).toBe(false);
+    },
+  );
+
+  it('throws ConfigurationError on a non-boolean FOREST_TELEMETRY', () => {
+    expect(() => readEnvConfig({ ...baseEnv, FOREST_TELEMETRY: 'enabled' }, args)).toThrow(
+      'FOREST_TELEMETRY must be a boolean (true/false); got "enabled"',
+    );
+  });
+
   it('omits forceAiError when FORCE_AI_ERROR=false', () => {
     const config = readEnvConfig({ ...baseEnv, FORCE_AI_ERROR: 'false' }, args);
 
@@ -740,6 +764,7 @@ describe('printHelp / printVersion', () => {
     expect(output).toContain('--json');
     expect(output).toContain('FOREST_ENV_SECRET');
     expect(output).toContain('NO_COLOR');
+    expect(output).toContain('FOREST_TELEMETRY');
     expect(output).toContain('SIGTERM');
   });
 

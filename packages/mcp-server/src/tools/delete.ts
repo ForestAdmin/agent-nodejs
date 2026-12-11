@@ -51,5 +51,6 @@ export default function declareDeleteTool(mcpServer: McpServer, ctx: ToolContext
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

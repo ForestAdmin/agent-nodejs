@@ -76,5 +76,6 @@ export default function declareGetWorkflowRunTool(mcpServer: McpServer, ctx: Too
       return { content: [{ type: 'text', text: JSON.stringify(runStatus) }] };
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

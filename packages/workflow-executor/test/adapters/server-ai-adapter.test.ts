@@ -81,6 +81,12 @@ describe('ServerAiAdapter', () => {
     });
   });
 
+  describe('hostedByForest', () => {
+    it('marks its calls as served by the Forest AI proxy, whose tokens the server counts', () => {
+      expect(adapter.hostedByForest).toBe(true);
+    });
+  });
+
   describe('getModel', () => {
     it('delegates to the internal AiClient', () => {
       expect(adapter.getModel()).toEqual({ id: 'fake-model' });

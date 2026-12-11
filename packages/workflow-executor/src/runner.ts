@@ -6,7 +6,13 @@ import type { Logger, LoggerLevel } from './ports/logger-port';
 import type { RunStore } from './ports/run-store';
 import type { AvailableRunDispatch, MalformedRunInfo, WorkflowPort } from './ports/workflow-port';
 import type SchemaCache from './schema-cache';
-import type { RunControl, StepExecutionResult } from './types/execution-context';
+import type { StepMetricsRecorder, StepSample } from './telemetry/step-metrics-aggregator';
+import type StepMetricsReporter from './telemetry/step-metrics-reporter';
+import type {
+  AvailableStepExecution,
+  RunControl,
+  StepExecutionResult,
+} from './types/execution-context';
 import type { StepExecutionData } from './types/step-execution-data';
 import type { StepOutcome } from './types/validated/step-outcome';
 
@@ -25,6 +31,7 @@ import {
 import StepExecutorFactory from './executors/step-executor-factory';
 import InFlightRunRegistry from './in-flight-run-registry';
 import RemoteToolFetcher from './remote-tool-fetcher';
+import { UNEXPECTED_ERROR_CLASS } from './types/validated/step-metrics';
 import { stepTypeToOutcomeType } from './types/validated/step-outcome';
 import validateSecrets from './validate-secrets';
 
@@ -55,7 +62,17 @@ export interface RunnerConfig {
   // Per-user OAuth access-token service for oauth2 MCP steps. Wired by both the in-memory and
   // database executors, sharing the credential store the HTTP deposit endpoint writes to.
   mcpOAuthTokenService: OAuthTokenService;
+  stepMetrics?: StepMetricsRecorder;
+  stepMetricsReporter?: StepMetricsReporter;
 }
+
+type StepSampleOutcome = Omit<StepSample, 'stepType' | 'durationMs' | 'runId'>;
+
+const CONTRACT_VIOLATION_SAMPLE: StepSampleOutcome = {
+  status: 'error',
+  errorClass: UNEXPECTED_ERROR_CLASS,
+  unexpected: true,
+};
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires, import/no-dynamic-require, global-require
 const { version: EXECUTOR_VERSION } = require('../package.json') as { version: string };
@@ -101,6 +118,7 @@ export default class Runner {
     this._state = 'running';
 
     this.pushMetadataToOrchestrator();
+    this.config.stepMetricsReporter?.start();
     this.schedulePoll();
   }
 
@@ -152,7 +170,11 @@ export default class Runner {
 
       // Wait for fire-and-forget activity-log transitions to settle before closing resources —
       // otherwise audit-trail rows can be left stuck in Pending.
-      const unfinishedActivityLogs = await drainActivityLogs(Math.max(deadline - Date.now(), 0));
+      const remainingMs = Math.max(deadline - Date.now(), 0);
+      const [unfinishedActivityLogs] = await Promise.all([
+        drainActivityLogs(remainingMs),
+        this.flushStepMetrics(remainingMs, timeoutS),
+      ]);
 
       if (unfinishedActivityLogs.length > 0) {
         this.logger('Error', 'Drain timeout — activity logs still in flight', {
@@ -401,6 +423,7 @@ export default class Runner {
     /* eslint-disable no-await-in-loop, no-constant-condition */
     while (true) {
       let result: StepExecutionResult;
+      const startedAt = performance.now();
 
       try {
         const executor = await StepExecutorFactory.create(
@@ -412,6 +435,7 @@ export default class Runner {
         );
         result = await executor.execute();
       } catch (error) {
+        this.recordStepSample(currentStep, startedAt, CONTRACT_VIOLATION_SAMPLE);
         this.logger(
           'Error',
           'FATAL: executor contract violated — reporting synthetic error outcome',
@@ -462,6 +486,8 @@ export default class Runner {
 
         return;
       }
+
+      this.recordStepSample(currentStep, startedAt, Runner.toSampleOutcome(result));
 
       let nextDispatch: AvailableRunDispatch | null;
 
@@ -554,6 +580,45 @@ export default class Runner {
     /* eslint-enable no-await-in-loop, no-constant-condition */
   }
 
+  private recordStepSample(
+    step: AvailableStepExecution,
+    startedAt: number,
+    outcome: StepSampleOutcome,
+  ): void {
+    if (!this.config.stepMetrics) return;
+
+    try {
+      this.config.stepMetrics.record({
+        stepType: step.stepDefinition.type,
+        durationMs: performance.now() - startedAt,
+        runId: step.runId,
+        ...outcome,
+      });
+    } catch (error) {
+      // Best-effort: the sample is dropped and the step outcome is still reported, even when the
+      // host logger throws while warning about it.
+      try {
+        this.logger('Warn', 'Failed to record step telemetry', {
+          runId: step.runId,
+          stepId: step.stepId,
+          stepIndex: step.stepIndex,
+          error: extractErrorMessage(error),
+        });
+      } catch {
+        /* empty */
+      }
+    }
+  }
+
+  private static toSampleOutcome({ stepOutcome, failure }: StepExecutionResult): StepSampleOutcome {
+    return {
+      status: stepOutcome.status,
+      ...(stepOutcome.errorKind && { errorKind: stepOutcome.errorKind }),
+      ...(failure && { errorClass: failure.errorClass }),
+      unexpected: failure?.unexpected ?? false,
+    };
+  }
+
   private handBack(dispatch: AvailableRunDispatch): Promise<void> {
     return this.config.workflowPort.releaseRun(dispatch.step.runId, dispatch.lockedAt);
   }
@@ -576,6 +641,8 @@ export default class Runner {
   }
 
   private get contextConfig(): StepContextConfig {
+    const { stepMetrics } = this.config;
+
     return {
       aiModelPort: this.config.aiModelPort,
       agentPort: this.config.agentPort,
@@ -586,6 +653,7 @@ export default class Runner {
       forestServerUrl: this.config.forestServerUrl,
       stepTimeoutS: this.config.stepTimeoutS,
       aiInvokeTimeoutS: this.config.aiInvokeTimeoutS,
+      ...(stepMetrics && { reportTokenUsage: sample => stepMetrics.recordTokenUsage(sample) }),
     };
   }
 
@@ -599,6 +667,28 @@ export default class Runner {
     malformed: number;
   }): Extract<LoggerLevel, 'Debug' | 'Info'> {
     return pending === 0 && dispatched === 0 && malformed === 0 ? 'Debug' : 'Info';
+  }
+
+  private async flushStepMetrics(timeoutMs: number, timeoutS: number): Promise<void> {
+    const reporter = this.config.stepMetricsReporter;
+    if (!reporter) return;
+
+    let timer: NodeJS.Timeout | undefined;
+
+    try {
+      const result = await Promise.race([
+        reporter.stop().then(() => 'flushed' as const),
+        new Promise<'timeout'>(resolve => {
+          timer = setTimeout(() => resolve('timeout'), timeoutMs);
+        }),
+      ]);
+
+      if (result === 'timeout') {
+        this.logger('Debug', 'Step telemetry flush cut short by the stop timeout', { timeoutS });
+      }
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private pushMetadataToOrchestrator(): void {

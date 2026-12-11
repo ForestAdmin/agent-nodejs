@@ -2,6 +2,7 @@ import type AgentWithLog from '../executors/agent-with-log';
 import type { Logger } from '../ports/logger-port';
 import type { RunStore } from '../ports/run-store';
 import type SchemaResolver from '../schema-resolver';
+import type { TokenUsageSample } from '../telemetry/step-metrics-aggregator';
 import type { RecordRef } from './validated/collection';
 import type {
   ApprovalRequestReview,
@@ -19,11 +20,19 @@ import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 // Re-export the runtime result types alongside the context they flow with.
 export type { AvailableStepExecution, CallScope, Step, StepUser, SubWorkflowEnd };
 
+// Names a failure without its message, so telemetry can tell a runtime bug (unexpected) from a
+// known failure. It stays inside the executor: the outcome sent to the orchestrator never carries it.
+export interface StepFailure {
+  errorClass: string;
+  unexpected: boolean;
+}
+
 export interface StepExecutionResult {
   stepOutcome: StepOutcome;
   // Set when a step running once per record stopped before its next record: 'stopped' when the run
   // was aborted or its lock lost (nothing to report), 'yielded' when the runtime hands it back.
   interrupted?: 'stopped' | 'yielded';
+  failure?: StepFailure;
 }
 
 // Asked before each record of a step running once per record.
@@ -62,4 +71,6 @@ export interface ExecutionContext<TStep extends StepDefinition = StepDefinition>
   readonly runControl?: RunControl;
   // Set on one record's run of a step running once per record: names that record to the AI.
   readonly perRecordLabel?: string;
+  // Absent when nothing records telemetry, and for Forest's hosted AI, whose tokens the server counts.
+  readonly reportTokenUsage?: (sample: TokenUsageSample) => void;
 }

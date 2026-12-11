@@ -110,6 +110,20 @@ describe('StepExecutorFactory.create', () => {
     expect(result.stepOutcome).not.toHaveProperty('awaitingInputReason');
   });
 
+  it('names a step it could not build Unexpected when the error is not a runtime one', async () => {
+    const fetchRemoteTools = jest.fn().mockRejectedValue(new TypeError('kaboom'));
+
+    const executor = await StepExecutorFactory.create(
+      makeStep(),
+      makeContextConfig(),
+      fetchRemoteTools,
+    );
+    const result = await executor.execute();
+
+    expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+    expect(result.stepOutcome).not.toHaveProperty('failure');
+  });
+
   // The only seam between the mapper that builds the call scope and the executor that reads it: a
   // pin the executor can see is one it resolves, and here it names a step the run never took.
   it('hands the sub-workflow call scope to the executor it builds', async () => {
@@ -521,6 +535,7 @@ describe('StepExecutorFactory.create', () => {
           errorKind: 'configuration',
           error: expect.stringContaining('approval branches are not supported'),
         }),
+        failure: { errorClass: 'ApprovalOutcomesPerRecordError', unexpected: false },
       });
     });
 
@@ -801,5 +816,42 @@ describe('StepExecutorFactory.create', () => {
     await StepExecutorFactory.create(makeStep(), makeContextConfig(), fetchRemoteTools);
 
     expect(fetchRemoteTools).toHaveBeenCalledWith('srv-1', 7);
+  });
+});
+
+describe('StepExecutorFactory.create token usage reporting', () => {
+  afterEach(async () => {
+    await drainActivityLogs();
+  });
+
+  async function reporterOfBuiltContext(config: StepContextConfig) {
+    const executor = await StepExecutorFactory.create(
+      makeStep(),
+      config,
+      jest.fn().mockResolvedValue({ tools: [], mcpServerName: 'srv' }),
+    );
+
+    return (executor as unknown as { context: { reportTokenUsage?: unknown } }).context
+      .reportTokenUsage;
+  }
+
+  it("hands the configured token reporter to a step calling the client's own AI provider", async () => {
+    const reportTokenUsage = jest.fn();
+
+    expect(await reporterOfBuiltContext({ ...makeContextConfig(), reportTokenUsage })).toBe(
+      reportTokenUsage,
+    );
+  });
+
+  it("gives no token reporter to a step calling Forest's hosted AI", async () => {
+    const config = makeContextConfig();
+
+    expect(
+      await reporterOfBuiltContext({
+        ...config,
+        aiModelPort: { ...config.aiModelPort, hostedByForest: true },
+        reportTokenUsage: jest.fn(),
+      }),
+    ).toBeUndefined();
   });
 });

@@ -20,12 +20,15 @@ import { HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
 
 import activityLogContext from './activity-log-context';
 import {
+  AgentPortError,
   AiAssistUnavailableError,
   AiInvokeTimeoutError,
   AiModelUnusableError,
+  ExecutorEncryptionKeyMissingError,
   InvalidAiRequestError,
   MalformedToolCallError,
   MissingToolCallError,
+  NoReadableFieldsError,
   NoRecordsError,
   RunStorePortError,
   SourceRecordMissingError,
@@ -451,6 +454,97 @@ describe('BaseStepExecutor', () => {
       expect(result.stepOutcome).not.toHaveProperty('errorKind');
     });
 
+    describe('failure attribution', () => {
+      it('names a configuration error by its class, as expected', async () => {
+        const executor = new TestableExecutor(makeContext(), new NoReadableFieldsError('orders'));
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({ errorClass: 'NoReadableFieldsError', unexpected: false });
+      });
+
+      it('names a missing executor encryption key by its class, as expected', async () => {
+        const executor = new TestableExecutor(
+          makeContext(),
+          new ExecutorEncryptionKeyMissingError(),
+        );
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({
+          errorClass: 'ExecutorEncryptionKeyMissingError',
+          unexpected: false,
+        });
+      });
+
+      it('names a thrown TypeError Unexpected, as unexpected', async () => {
+        const executor = new TestableExecutor(
+          makeContext(),
+          new TypeError("Cannot read properties of undefined (reading 'id')"),
+        );
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+      });
+
+      it('names a TypeError wrapped by an agent call Unexpected, as unexpected', async () => {
+        const executor = new TestableExecutor(
+          makeContext(),
+          new AgentPortError('getRecord', new TypeError('Cannot read properties of undefined')),
+        );
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+      });
+
+      it('names a ReferenceError wrapped by an AI call Unexpected, as unexpected', async () => {
+        const executor = new TestableExecutor(
+          makeContext(),
+          new AiAssistUnavailableError(new ReferenceError('model is not defined')),
+        );
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({ errorClass: 'Unexpected', unexpected: true });
+      });
+
+      it('names an agent call failing on the agent side by its class, as expected', async () => {
+        const executor = new TestableExecutor(
+          makeContext(),
+          new AgentPortError('getRecord', new Error('socket hang up')),
+        );
+
+        const result = await executor.execute();
+
+        expect(result.failure).toEqual({ errorClass: 'AgentPortError', unexpected: false });
+      });
+
+      it('keeps the failure off the outcome sent to the orchestrator', async () => {
+        const executor = new TestableExecutor(makeContext(), new NoReadableFieldsError('orders'));
+
+        const result = await executor.execute();
+
+        expect(result.stepOutcome).toEqual({
+          type: 'record',
+          stepId: 'step-0',
+          stepIndex: 0,
+          status: 'error',
+          error: 'This record type has no readable fields configured in Forest Admin.',
+          errorKind: 'configuration',
+        });
+      });
+
+      it('carries no failure when the step succeeds', async () => {
+        const executor = new TestableExecutor(makeContext());
+
+        const result = await executor.execute();
+
+        expect(result).not.toHaveProperty('failure');
+      });
+    });
+
     describe('unexpected error handling', () => {
       // A thrown non-WorkflowExecutorError has no kind to carry — it keeps today's framing.
       it('returns error outcome instead of rethrowing', async () => {
@@ -692,6 +786,22 @@ describe('BaseStepExecutor', () => {
       }
     });
 
+    it('names a timed-out step StepTimeoutError, as expected', async () => {
+      jest.useFakeTimers();
+
+      try {
+        const executor = new SlowExecutor(makeContext({ stepTimeoutS: 0.05 }), 10_000);
+        const resultPromise = executor.execute();
+        await Promise.resolve();
+        jest.advanceTimersByTime(60);
+        const result = await resultPromise;
+
+        expect(result.failure).toEqual({ errorClass: 'StepTimeoutError', unexpected: false });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('returns success when step finishes before stepTimeoutS', async () => {
       const executor = new SlowExecutor(makeContext({ stepTimeoutS: 5 }), 5);
       const result = await executor.execute();
@@ -859,6 +969,164 @@ describe('BaseStepExecutor', () => {
       await executor.invokeWithTool(dummyMessages, dummyTool);
 
       expect(model.bindTools).toHaveBeenCalledWith([dummyTool], { tool_choice: 'any' });
+    });
+
+    describe('token usage', () => {
+      const toolCall = { name: 'tool', args: { key: 'value' }, id: 'c1' };
+      const usageMetadata = {
+        input_tokens: 1200,
+        output_tokens: 80,
+        total_tokens: 1280,
+        input_token_details: { cache_read: 1000 },
+      };
+
+      function modelNamed(response: unknown, names: { model?: string; modelName?: string }) {
+        const { model } = makeMockModel(response);
+
+        return Object.assign(model, names);
+      }
+
+      it("reports one call's input, output and cached tokens under the reply's model and the step type", async () => {
+        const reportTokenUsage = jest.fn();
+        const model = modelNamed(
+          {
+            tool_calls: [toolCall],
+            usage_metadata: usageMetadata,
+            response_metadata: { model_name: 'gpt-4.1-2025-04-14' },
+          },
+          { model: 'acme-deployment' },
+        );
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(reportTokenUsage).toHaveBeenCalledWith({
+          stepType: StepType.Condition,
+          model: 'gpt-4.1-2025-04-14',
+          inputTokens: 1200,
+          outputTokens: 80,
+          cachedTokens: 1000,
+        });
+      });
+
+      it("reports under the reply's model field when it carries no model_name, as Anthropic replies do", async () => {
+        const reportTokenUsage = jest.fn();
+        const model = modelNamed(
+          {
+            tool_calls: [toolCall],
+            usage_metadata: usageMetadata,
+            response_metadata: { model: 'claude-sonnet-4-5-20250929' },
+          },
+          { model: 'acme-deployment' },
+        );
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'claude-sonnet-4-5-20250929' }),
+        );
+      });
+
+      it('falls back to the configured model name when the reply names none', async () => {
+        const reportTokenUsage = jest.fn();
+        const model = modelNamed(
+          { tool_calls: [toolCall], usage_metadata: usageMetadata },
+          { modelName: 'claude-sonnet-4-5' },
+        );
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ model: 'claude-sonnet-4-5' }),
+        );
+      });
+
+      it('counts no cached tokens when the reply gives no cache detail', async () => {
+        const reportTokenUsage = jest.fn();
+        const { input_token_details: cacheDetails, ...withoutCache } = usageMetadata;
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: withoutCache });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(cacheDetails.cache_read).toBe(1000);
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ inputTokens: 1200, outputTokens: 80, cachedTokens: 0 }),
+        );
+      });
+
+      it('reports nothing and still returns the args when the reply carries no usage data', async () => {
+        const reportTokenUsage = jest.fn();
+        const { model } = makeMockModel({ tool_calls: [toolCall] });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        const result = await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(result).toEqual({ key: 'value' });
+        expect(reportTokenUsage).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['a missing output count', { input_tokens: 10 }],
+        ['a count that is not a number', { input_tokens: '10', output_tokens: 2 }],
+        ['a negative count', { input_tokens: -1, output_tokens: 2 }],
+        ['a fractional count', { input_tokens: 1.5, output_tokens: 2 }],
+        [
+          'a cached count that is not a number',
+          { ...usageMetadata, input_token_details: { cache_read: Number.NaN } },
+        ],
+      ])('reports nothing when the usage data has %s', async (_, usage) => {
+        const reportTokenUsage = jest.fn();
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: usage });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        const result = await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(result).toEqual({ key: 'value' });
+        expect(reportTokenUsage).not.toHaveBeenCalled();
+      });
+
+      it('still reports the tokens of a reply without a tool call, then fails as before', async () => {
+        const reportTokenUsage = jest.fn();
+        const { model } = makeMockModel({ tool_calls: [], usage_metadata: usageMetadata });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage }));
+
+        await expect(executor.invokeWithTool(dummyMessages, dummyTool)).rejects.toThrow(
+          MissingToolCallError,
+        );
+        expect(reportTokenUsage).toHaveBeenCalledWith(
+          expect.objectContaining({ inputTokens: 1200, outputTokens: 80, cachedTokens: 1000 }),
+        );
+      });
+
+      it('returns the args and logs a warning when reporting the tokens throws', async () => {
+        const logger = makeMockLogger();
+        const reportTokenUsage = jest.fn(() => {
+          throw new Error('aggregator broke');
+        });
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: usageMetadata });
+        const executor = new TestableExecutor(makeContext({ model, reportTokenUsage, logger }));
+
+        const result = await executor.invokeWithTool(dummyMessages, dummyTool);
+
+        expect(result).toEqual({ key: 'value' });
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'Could not record the AI call token usage',
+          expect.objectContaining({ runId: 'run-1', stepId: 'step-0', error: 'aggregator broke' }),
+        );
+      });
+
+      it('reads the usage without failing when the step has no token reporter', async () => {
+        const { model } = makeMockModel({ tool_calls: [toolCall], usage_metadata: usageMetadata });
+        const executor = new TestableExecutor(makeContext({ model }));
+
+        await expect(executor.invokeWithTool(dummyMessages, dummyTool)).resolves.toEqual({
+          key: 'value',
+        });
+      });
     });
 
     it('throws MissingToolCallError when tool_calls is undefined', async () => {
