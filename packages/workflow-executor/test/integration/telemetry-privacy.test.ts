@@ -173,8 +173,9 @@ interface Scenario {
 
 const failingWith = (error: Error) => jest.fn().mockRejectedValue(error);
 
-// Every step type, each outcome the story names, and a step running once per record. Run ids are
-// Forest's decimal ids, but two failures carry a client-shaped run id that must never be sent.
+// Every step type, each outcome the story names, and a step running once per record, succeeding and
+// failing. Run ids are Forest's decimal ids, but one failure carries a client-shaped run id that
+// must never be sent.
 const SCENARIOS: Scenario[] = [
   {
     runId: '101',
@@ -229,7 +230,7 @@ const SCENARIOS: Scenario[] = [
     runId: '105',
     stepDefinition: {
       type: StepType.TriggerAction,
-      executionType: StepExecutionMode.AutomatedWithConfirmation,
+      executionType: StepExecutionMode.FullyAutomated,
       title: `${MARKER} send the email`,
       prompt: `${MARKER} send the email`,
     },
@@ -253,12 +254,15 @@ const SCENARIOS: Scenario[] = [
     runId: '107',
     stepDefinition: {
       type: StepType.Mcp,
-      executionType: StepExecutionMode.AutomatedWithConfirmation,
+      executionType: StepExecutionMode.FullyAutomated,
       title: `${MARKER} notify`,
       prompt: `${MARKER} send a notification`,
       mcpServerId: MCP_SERVER_ID,
     },
-    aiReplies: [{ name: MCP_TOOL, args: { message: MARKER } }],
+    aiReplies: [
+      { name: MCP_TOOL, args: { message: MARKER } },
+      { name: 'complete-step', args: { summary: MARKER } },
+    ],
   },
   {
     runId: '108',
@@ -309,6 +313,18 @@ const SCENARIOS: Scenario[] = [
       preRecordedArgs: { selectedRecordStepId: WORKFLOW_START_STEP_ID, fieldNames: [EMAIL_FIELD] },
     },
     getRecord: failingWith(new ZqxmarkerError()),
+  },
+  {
+    runId: '112',
+    stepDefinition: {
+      type: StepType.ReadRecord,
+      executionType: StepExecutionMode.FullyAutomated,
+      title: `${MARKER} read each contact while one fails`,
+      preRecordedArgs: { selectedRecordStepId: LOAD_CONTACTS_STEP_ID, fieldNames: [EMAIL_FIELD] },
+    },
+    previousSteps: [LOAD_CONTACTS],
+    stored: [LOADED_CONTACTS],
+    getRecord: failingWith(new Error(`${MARKER} contact unreachable`)),
   },
 ];
 
@@ -489,14 +505,15 @@ describe('step telemetry privacy (integration)', () => {
       '102': 'success',
       '103': 'success',
       '104': 'success',
-      '105': 'awaiting-input',
+      '105': 'success',
       '106': 'awaiting-input',
-      '107': 'awaiting-input',
+      '107': 'success',
       '108': 'awaiting-input',
       '109': 'success',
       '110': 'error',
       '111': 'error',
       [`${MARKER}-run`]: 'error',
+      '112': 'error',
     });
   });
 
@@ -517,14 +534,14 @@ describe('step telemetry privacy (integration)', () => {
         { stepType: StepType.ReadRecord, status: 'success', unexpected: false, count: 3 },
         { stepType: StepType.Condition, status: 'success', unexpected: false, count: 1 },
         { stepType: StepType.UpdateRecord, status: 'success', unexpected: false, count: 1 },
-        { stepType: StepType.TriggerAction, status: 'awaiting-input', unexpected: false, count: 1 },
+        { stepType: StepType.TriggerAction, status: 'success', unexpected: false, count: 1 },
         {
           stepType: StepType.LoadRelatedRecord,
           status: 'awaiting-input',
           unexpected: false,
           count: 1,
         },
-        { stepType: StepType.Mcp, status: 'awaiting-input', unexpected: false, count: 1 },
+        { stepType: StepType.Mcp, status: 'success', unexpected: false, count: 1 },
         { stepType: StepType.Guidance, status: 'awaiting-input', unexpected: false, count: 1 },
         {
           stepType: StepType.ReadRecord,
@@ -540,8 +557,8 @@ describe('step telemetry privacy (integration)', () => {
           status: 'error',
           errorClass: 'Unexpected',
           unexpected: true,
-          count: 2,
-          runIds: ['111'],
+          count: 3,
+          runIds: ['111', '112'],
         },
       ]),
     );
@@ -561,7 +578,7 @@ describe('step telemetry privacy (integration)', () => {
   it('sends only Forest run ids', () => {
     const runIds = sent[0].entries.flatMap(entry => entry.runIds ?? []);
 
-    expect(runIds).toEqual(['110', '111']);
+    expect(runIds).toEqual(['110', '111', '112']);
   });
 
   it('never sends the marker planted in any client-typed input', () => {
