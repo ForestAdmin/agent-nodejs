@@ -234,9 +234,7 @@ const SCENARIOS: Scenario[] = [
       title: `${MARKER} send the email`,
       prompt: `${MARKER} send the email`,
     },
-    aiReplies: [
-      { name: 'select-action', args: { actionName: ACTION_DISPLAY, reasoning: MARKER } },
-    ],
+    aiReplies: [{ name: 'select-action', args: { actionName: ACTION_DISPLAY, reasoning: MARKER } }],
   },
   {
     runId: '106',
