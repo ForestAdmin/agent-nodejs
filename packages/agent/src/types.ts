@@ -151,6 +151,7 @@ export type WorkflowExecutorEmbedOptions = Omit<WorkflowExecutorTuningOptions, '
    * equivalent of the standalone `FOREST_EXECUTOR_ENCRYPTION_KEY` env var.
    */
   encryptionKey?: string;
+  telemetry?: boolean;
 };
 
 /**
