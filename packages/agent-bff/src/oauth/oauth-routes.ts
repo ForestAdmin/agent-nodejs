@@ -259,14 +259,24 @@ async function handleAuthorize(ctx: Context, options: OAuthRoutesOptions): Promi
   }
 }
 
-function computeExpiresIn(serverTokens: ServerTokens): number {
-  const saasRemaining = serverTokens.expiresAt - Math.floor(Date.now() / 1000);
+function computeExpiresIn(
+  serverTokens: ServerTokens,
+  session: SessionState,
+  issuedAt: number,
+): number {
+  const saasRemaining = serverTokens.expiresAt - issuedAt;
 
   if (saasRemaining <= 0) {
     throw invalidGrant('The Forest server access token is already expired');
   }
 
-  return Math.min(BFF_ACCESS_TOKEN_MAX_EXPIRES_IN, saasRemaining);
+  const remaining = Math.floor(session.expiresAt / 1000) - issuedAt;
+
+  if (remaining <= 0) {
+    throw invalidGrant('The session expired during sign-in');
+  }
+
+  return Math.min(BFF_ACCESS_TOKEN_MAX_EXPIRES_IN, saasRemaining, remaining);
 }
 
 interface TokenRequest {
@@ -383,10 +393,11 @@ interface SessionAccess {
   renderingId: number;
   saasAccessToken: string;
   expiresInSeconds: number;
+  issuedAt: number;
 }
 
 function issueSessionAccessToken(
-  { sid, user, renderingId, saasAccessToken, expiresInSeconds }: SessionAccess,
+  { sid, user, renderingId, saasAccessToken, expiresInSeconds, issuedAt }: SessionAccess,
   options: OAuthRoutesOptions,
 ): string {
   return issueBffAccessToken({
@@ -399,6 +410,7 @@ function issueSessionAccessToken(
     renderingId,
     signingKey: options.accessTokenKey,
     expiresInSeconds,
+    issuedAt,
   });
 }
 
@@ -424,7 +436,6 @@ async function handleAuthorizationCodeGrant(
     throw error;
   }
 
-  const expiresInSeconds = computeExpiresIn(serverTokens);
   const user = await resolveIdentity(
     serverTokens.renderingId,
     serverTokens.saasAccessToken,
@@ -440,14 +451,18 @@ async function handleAuthorizationCodeGrant(
   }
 
   const sid = createSid();
-  const refreshToken = options.sessionTokens.sealRefreshToken({
+  const state: SessionState = {
     sid,
     saasRefreshToken: serverTokens.saasRefreshToken,
     renderingId: serverTokens.renderingId,
     userId: user.id,
     clientId: request.clientId,
     expiresAt: options.sessionTokens.newSessionExpiresAt(),
-  });
+  };
+  // Use the same whole-second timestamp for the deadline and the JWT's iat.
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const expiresInSeconds = computeExpiresIn(serverTokens, state, issuedAt);
+  const refreshToken = options.sessionTokens.sealRefreshToken(state);
 
   const accessToken = issueSessionAccessToken(
     {
@@ -456,6 +471,7 @@ async function handleAuthorizationCodeGrant(
       renderingId: serverTokens.renderingId,
       saasAccessToken: serverTokens.saasAccessToken,
       expiresInSeconds,
+      issuedAt,
     },
     options,
   );
@@ -603,6 +619,7 @@ async function refreshSession(
     throw invalidGrant('The refresh token belongs to another user');
   }
 
+  const issuedAt = Math.floor(Date.now() / 1000);
   const remainingSeconds = options.sessionTokens.remainingSeconds(state);
 
   if (remainingSeconds <= 0) {
@@ -623,6 +640,7 @@ async function refreshSession(
         renderingId: state.renderingId,
         saasAccessToken: rotated.saasAccessToken,
         expiresInSeconds,
+        issuedAt,
       },
       options,
     ),

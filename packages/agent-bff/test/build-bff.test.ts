@@ -7,7 +7,13 @@ import buildBff from '../src/build-bff';
 import { restoreFetchAfterEach, stubEnvironmentIdFetch, stubFetch } from './helpers/fetch-stub';
 import { parseConfig } from '../src/config/env-config';
 import createDataRoutesMiddleware from '../src/data/data-routes-middleware';
+import createSessionTokenCodec from '../src/oauth/session-token';
 import version from '../src/version';
+
+jest.mock('../src/oauth/session-token', () => ({
+  __esModule: true,
+  default: jest.fn(jest.requireActual('../src/oauth/session-token').default),
+}));
 
 jest.mock('../src/data/data-routes-middleware', () => {
   const actual = jest.requireActual('../src/data/data-routes-middleware');
@@ -45,6 +51,16 @@ describe('buildBff', () => {
     jest.mocked(createDataRoutesMiddleware).mockClear();
     jest.mocked(createActionRoutesMiddleware).mockClear();
     stubEnvironmentIdFetch();
+  });
+
+  it('should use the configured absolute lifetime for new sessions', async () => {
+    await buildCallback({ ...VALID_ENV, BFF_SESSION_TTL_SECONDS: '172800' });
+    const { results } = jest.mocked(createSessionTokenCodec).mock;
+    const codec = results[results.length - 1].value;
+    const before = Date.now();
+    const expiration = codec.newSessionExpiresAt();
+    expect(expiration).toBeGreaterThanOrEqual(before + 172800000);
+    expect(expiration).toBeLessThanOrEqual(Date.now() + 172800000);
   });
 
   it('should cap every transport it builds with the configured BFF_AGENT_TIMEOUT_MS', async () => {

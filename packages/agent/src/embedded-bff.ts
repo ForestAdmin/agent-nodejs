@@ -23,6 +23,7 @@ export const GATEWAY_API_CONFIG_LABELS: ConfigLabels = {
   FOREST_APP_URL: 'forestAppUrl',
   BFF_TOKEN_ENCRYPTION_KEY: 'api.tokenEncryptionKey',
   BFF_ALLOWED_ORIGINS: 'api.allowedOrigins',
+  BFF_SESSION_TTL_SECONDS: 'api.sessionTtlSeconds',
   BFF_DEFAULT_TIMEZONE: 'api.defaultTimezone',
   BFF_AGENT_TIMEOUT_MS: 'api.agentTimeoutMs',
   BFF_ACTION_TIMEOUT_MS: 'api.actionTimeoutMs',
@@ -118,6 +119,18 @@ export default class EmbeddedBff {
     const { embedOptions } = this;
 
     this.assertRequiredVersion(bffPackage.version);
+    const sessionTtlSeconds = this.mount.gateway ? embedOptions.sessionTtlSeconds : undefined;
+
+    if (sessionTtlSeconds !== undefined) {
+      if (!bffPackage.CONFIG_KEYS?.includes('BFF_SESSION_TTL_SECONDS')) {
+        throw new Error('api.sessionTtlSeconds requires an updated @forestadmin/agent-bff.');
+      }
+
+      if (!Number.isInteger(sessionTtlSeconds)) {
+        throw new Error('api.sessionTtlSeconds must be an integer in seconds.');
+      }
+    }
+
     this.claimsBffPath = bffPackage.claimsBffPath;
 
     const env: NodeJS.ProcessEnv = {
@@ -127,6 +140,7 @@ export default class EmbeddedBff {
       FOREST_APP_URL: this.options.forestAppUrl,
       BFF_TOKEN_ENCRYPTION_KEY: embedOptions.tokenEncryptionKey,
       BFF_ALLOWED_ORIGINS: embedOptions.allowedOrigins?.join(','),
+      BFF_SESSION_TTL_SECONDS: sessionTtlSeconds?.toString(),
       BFF_DEFAULT_TIMEZONE: embedOptions.defaultTimezone,
       BFF_AGENT_TIMEOUT_MS: embedOptions.agentTimeoutMs?.toString(),
       BFF_ACTION_TIMEOUT_MS: embedOptions.actionTimeoutMs?.toString(),
