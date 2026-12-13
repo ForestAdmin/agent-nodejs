@@ -87,6 +87,11 @@ describe('EmbeddedBff config labels', () => {
       expect(mockBuildBff.mock.calls[0][0].config.sessionTtlSeconds).toBe(172800);
     });
 
+    it('should reject fractional seconds before passing them to the BFF', async () => {
+      const embedded = buildEmbedded(true, undefined, { sessionTtlSeconds: 1.5 });
+      await expect(embedded.prepare()).rejects.toThrow('api.sessionTtlSeconds must be an integer');
+    });
+
     it('should reject excessive session lifetimes with the public option name', async () => {
       const embedded = buildEmbedded(true, undefined, { sessionTtlSeconds: 691201 });
       await expect(embedded.prepare()).rejects.toThrow('api.sessionTtlSeconds');

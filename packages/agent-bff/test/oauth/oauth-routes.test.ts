@@ -632,12 +632,16 @@ describe('oauth-routes POST /oauth/token', () => {
 
   describe('when the SaaS access token is already expired at exchange', () => {
     it('should reject with invalid_grant rather than mint a born-dead token', async () => {
-      const { app } = buildApp(stubServerClient({ exchangeCode: async () => serverTokens(-10) }));
+      const getUserInfo = jest.fn().mockRejectedValue(new Error('expired'));
+      const { app } = buildApp(
+        stubServerClient({ exchangeCode: async () => serverTokens(-10), getUserInfo }),
+      );
 
       const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
 
       expect(response.status).toBe(400);
       expect(response.body.error).toBe('invalid_grant');
+      expect(getUserInfo).not.toHaveBeenCalled();
     });
   });
 

@@ -259,17 +259,22 @@ async function handleAuthorize(ctx: Context, options: OAuthRoutesOptions): Promi
   }
 }
 
-function computeExpiresIn(
-  serverTokens: ServerTokens,
-  session: SessionState,
-  issuedAt: number,
-): number {
+function serverAccessRemaining(serverTokens: ServerTokens, issuedAt: number): number {
   const saasRemaining = serverTokens.expiresAt - issuedAt;
 
   if (saasRemaining <= 0) {
     throw invalidGrant('The Forest server access token is already expired');
   }
 
+  return saasRemaining;
+}
+
+function computeExpiresIn(
+  serverTokens: ServerTokens,
+  session: SessionState,
+  issuedAt: number,
+): number {
+  const saasRemaining = serverAccessRemaining(serverTokens, issuedAt);
   const remaining = Math.floor(session.expiresAt / 1000) - issuedAt;
 
   if (remaining <= 0) {
@@ -436,6 +441,8 @@ async function handleAuthorizationCodeGrant(
     throw error;
   }
 
+  // Reject expired grants before the identity request. Recheck after the round trip.
+  serverAccessRemaining(serverTokens, Math.floor(Date.now() / 1000));
   const user = await resolveIdentity(
     serverTokens.renderingId,
     serverTokens.saasAccessToken,
