@@ -1,3 +1,10 @@
+# @forestadmin/workflow-executor [1.48.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.47.0...@forestadmin/workflow-executor@1.48.0) (2026-12-14)
+
+
+### Features
+
+* **workflow-executor:** run steps and Decisions on a record reached through to-one relations ([#2124](https://github.com/ForestAdmin/agent-nodejs/issues/2124)) ([80ac562](https://github.com/ForestAdmin/agent-nodejs/commit/80ac562b765b6cd3454cdc437b9bf90c0e62e981))
+
 # @forestadmin/workflow-executor [1.47.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.46.1...@forestadmin/workflow-executor@1.47.0) (2026-12-08)
 
 
