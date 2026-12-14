@@ -28,13 +28,13 @@ import {
   RelationPathSourceEmptyError,
   StepStateError,
 } from '../errors';
+import EMPTY_LOAD_OUTCOME from './empty-load-outcome';
 import RecordStepExecutor from './record-step-executor';
 import {
   selectBestRecordIndex,
   selectRelevantFields,
   selectRelevantRecordIndexes,
 } from './related-record-picker';
-import EMPTY_LOAD_OUTCOME from './empty-load-outcome';
 import { MAX_SELECTED_RECORDS } from '../http/pending-data-validators';
 import { serializeRecordId } from '../record-id';
 import { StepExecutionMode } from '../types/validated/step-definition';
