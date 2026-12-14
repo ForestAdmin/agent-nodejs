@@ -1,10 +1,9 @@
 import type { StepContextConfig } from '../../src/executors/step-executor-factory';
 import type { RunStore } from '../../src/ports/run-store';
 import type { AvailableStepExecution } from '../../src/types/execution-context';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
-import { drainActivityLogs, withActivityLog } from '@forestadmin/agent-client';
-import { ActivityLogsService } from '@forestadmin/forestadmin-client';
+import { HttpError, drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import { OAuthReauthRequiredError } from '../../src/errors';
 import GuidanceStepExecutor from '../../src/executors/guidance-step-executor';
@@ -17,11 +16,7 @@ import {
   StepType,
   WORKFLOW_START_STEP_ID,
 } from '../../src/types/validated/step-definition';
-
-jest.mock('@forestadmin/forestadmin-client', () => ({
-  ...jest.requireActual('@forestadmin/forestadmin-client'),
-  ActivityLogsService: jest.fn(),
-}));
+import useActivityLogsService from '../helpers/activity-logs-service';
 
 const FOREST_SERVER_URL = 'https://api.forestadmin.com';
 
@@ -31,7 +26,7 @@ function fakeActivityLogsService() {
     createMcpActivityLog: jest.fn(),
     updateActivityLogStatus: jest.fn().mockResolvedValue(undefined),
   };
-  (ActivityLogsService as jest.Mock).mockImplementation(() => service);
+  useActivityLogsService(service);
 
   return service;
 }
@@ -623,10 +618,10 @@ describe('StepExecutorFactory.create', () => {
         undefined,
         'forest-token',
       );
-      const { activityLog } = (
-        executor as unknown as { context: { activityLog: ActivityLogConfig } }
+      const { activityLogger } = (
+        executor as unknown as { context: { activityLogger: ActivityLogger } }
       ).context;
-      await withActivityLog(activityLog, { action: 'index' }, async () => undefined);
+      await activityLogger.run({ action: 'index' }, async () => undefined);
 
       const { forestServerToken, renderingId, collectionName, recordIds, label, ...rest } = (
         service.createActivityLog as jest.Mock
@@ -645,6 +640,8 @@ describe('StepExecutorFactory.create', () => {
 
     it("writes the entry with the collection's numeric id and retries its creation", async () => {
       const config = makeContextConfig();
+      const service = fakeActivityLogsService();
+      service.createActivityLog.mockRejectedValueOnce(new HttpError('busy', 503));
       (config as unknown as { workflowPort: unknown }).workflowPort = {
         getCollectionSchema: jest.fn().mockResolvedValue({ collectionId: 'col-42' }),
       };
@@ -655,21 +652,36 @@ describe('StepExecutorFactory.create', () => {
         undefined,
         'forest-token',
       );
-      const { activityLog } = (
-        executor as unknown as { context: { activityLog: ActivityLogConfig } }
+      const { activityLogger } = (
+        executor as unknown as { context: { activityLogger: ActivityLogger } }
       ).context;
 
-      await expect(activityLog.activityLog.collectionIdOf?.('customers')).resolves.toBe('col-42');
-      expect(activityLog.activityLog.retryCreation).toBe(true);
+      await activityLogger.run(
+        { action: 'index', collectionName: 'customers' },
+        async () => 'done',
+      );
+
+      expect(service.createActivityLog).toHaveBeenCalledTimes(2);
+      expect(service.createActivityLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({ collectionName: 'col-42' }),
+      );
     });
 
     it('writes the entry to the Forest server under the WorkflowExecutor source', async () => {
-      await trackThroughBuiltContext(makeStep());
+      const executor = await StepExecutorFactory.create(
+        makeStep(),
+        makeContextConfig(),
+        jest.fn().mockResolvedValue({ tools: [], mcpServerName: 'srv' }),
+        undefined,
+        'forest-token',
+      );
+      const { activityLogger } = (
+        executor as unknown as { context: { activityLogger: ActivityLogger } }
+      ).context;
 
-      expect(ActivityLogsService).toHaveBeenCalledWith(expect.anything(), {
-        forestServerUrl: FOREST_SERVER_URL,
-        headers: { 'Forest-Application-Source': 'WorkflowExecutor' },
-      });
+      expect(activityLogger.forestServer).toEqual(
+        expect.objectContaining({ serverUrl: FOREST_SERVER_URL, source: 'WorkflowExecutor' }),
+      );
     });
 
     it('blocks a write when the run carries no Forest server token', async () => {
@@ -680,12 +692,12 @@ describe('StepExecutorFactory.create', () => {
         config,
         jest.fn().mockResolvedValue({ tools: [], mcpServerName: 'srv' }),
       );
-      const { activityLog } = (
-        executor as unknown as { context: { activityLog: ActivityLogConfig } }
+      const { activityLogger } = (
+        executor as unknown as { context: { activityLogger: ActivityLogger } }
       ).context;
 
       await expect(
-        withActivityLog(activityLog, { action: 'update' }, async () => undefined),
+        activityLogger.run({ action: 'update' }, async () => undefined),
       ).rejects.toMatchObject({ reason: 'unavailable' });
       expect(service.createActivityLog).not.toHaveBeenCalled();
     });

@@ -12,14 +12,12 @@ import type { PrimaryKeyField } from '../read-model/read-model';
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi';
 import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
+import { ActionFormResponseSchema, ActionResultSchema } from './action-schemas';
 import toFieldSchema from './field-schemas';
 import createNamer, { quoted } from './names';
+import { APPROVAL_REQUEST_MESSAGE_NOTE, CLOSED_BODY_NOTE } from './notes';
 import recordSchema, { listResponseSchema } from './record-schemas';
 import {
-  APPROVAL_REQUEST_MESSAGE_NOTE,
-  ActionFormResponseSchema,
-  ActionResultSchema,
-  CLOSED_BODY_NOTE,
   CountResponseSchema,
   ForestRecordMetaSchema,
   ListResponseSchema,

@@ -12,7 +12,6 @@ import type {
 } from '../types/validated/step-outcome';
 import type { RemoteTool } from '@forestadmin/ai-proxy';
 
-import { ActivityLogBlockedError, withActivityLog } from '@forestadmin/agent-client';
 import {
   AIMessage,
   DynamicStructuredTool,
@@ -21,6 +20,7 @@ import {
   ToolMessage,
   isMcpAuthError,
 } from '@forestadmin/ai-proxy';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 import { z } from 'zod';
 
 import {
@@ -237,26 +237,22 @@ export default class McpStepExecutor extends BaseStepExecutor<McpStepDefinition>
     let result: unknown;
 
     try {
-      result = await withActivityLog(
-        {
-          ...this.context.activityLog,
-          activityLog: {
-            ...this.context.activityLog.activityLog,
-            collectionIdOf: async () => this.context.collectionId,
-          },
-        },
+      result = await this.context.activityLogger.run(
         {
           action: 'action',
           collectionName,
+          collectionId: this.context.collectionId,
           recordIds: [serializeRecordId(recordId)],
           label: this.context.stepDefinition.mcpServerId,
         },
         () => this.invokeWithReauthRetry(tool, target),
-        () =>
-          this.context.runStore.saveStepExecution(this.context.runId, {
-            ...execution,
-            idempotencyPhase: 'executing',
-          }),
+        {
+          onLogged: () =>
+            this.context.runStore.saveStepExecution(this.context.runId, {
+              ...execution,
+              idempotencyPhase: 'executing',
+            }),
+        },
       );
     } catch (error) {
       if (error instanceof ActivityLogBlockedError) throw new ActivityLogCreationError(error);

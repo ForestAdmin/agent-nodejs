@@ -139,7 +139,6 @@ function buildCommonDependencies(options: ExecutorOptions) {
     agentUrl: options.agentUrl,
     authSecret: options.authSecret,
     schemaCache,
-    forestServerUrl,
   });
 
   const automationPort = new ForestServerAutomationPort({

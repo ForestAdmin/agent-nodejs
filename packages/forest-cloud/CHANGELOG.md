@@ -1,3 +1,71 @@
+## @forestadmin/forest-cloud [1.12.293](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.292...@forestadmin/forest-cloud@1.12.293) (2026-12-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.120.1
+
+## @forestadmin/forest-cloud [1.12.292](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.291...@forestadmin/forest-cloud@1.12.292) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.120.0
+
+## @forestadmin/forest-cloud [1.12.291](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.290...@forestadmin/forest-cloud@1.12.291) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.119.1
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
+## @forestadmin/forest-cloud [1.12.290](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.289...@forestadmin/forest-cloud@1.12.290) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.119.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-mongo:** upgraded to 1.6.22
+* **@forestadmin/datasource-mongoose:** upgraded to 1.16.2
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.0
+* **@forestadmin/datasource-sql:** upgraded to 1.18.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+## @forestadmin/forest-cloud [1.12.289](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.288...@forestadmin/forest-cloud@1.12.289) (2026-12-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.118.1
+
+## @forestadmin/forest-cloud [1.12.288](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.287...@forestadmin/forest-cloud@1.12.288) (2026-11-30)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.118.0
+
 ## @forestadmin/forest-cloud [1.12.287](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.286...@forestadmin/forest-cloud@1.12.287) (2026-11-26)
 
 

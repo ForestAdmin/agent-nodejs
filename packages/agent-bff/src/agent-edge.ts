@@ -1,5 +1,6 @@
 import type { AgentTransport } from './agent/agent-transport';
 import type { AgentDispatcher } from './agent/in-process-transport';
+import type { CustomerModel } from './ai/customer-model-query';
 import type { ResolvedApiKeyConfig } from './api-key/api-key-edge';
 import type { OAuthEdge } from './build-bff';
 import type { BFFConfig } from './config/env-config';
@@ -7,12 +8,13 @@ import type { UnfoldSource } from './openapi/unfolded-document';
 import type { Logger } from './ports/logger-port';
 import type { Metrics } from './ports/metrics-port';
 import type ReadModelStore from './read-model/read-model-store';
+import type { AiConfiguration } from '@forestadmin/ai-proxy';
 import type { Middleware } from 'koa';
+
+import { AiClient } from '@forestadmin/ai-proxy';
 
 import createActionRoutesMiddleware from './action/action-routes-middleware';
 import createAgentStubMiddleware from './agent/agent-stub';
-import { createHttpTransport } from './agent/agent-transport';
-import createInProcessTransport from './agent/in-process-transport';
 import AiProxyClient from './ai/ai-proxy-client';
 import createAiRoutesMiddleware from './ai/ai-routes-middleware';
 import {
@@ -89,8 +91,8 @@ export function resolveTransport(
 ): AgentTransport | undefined {
   const timeoutMs = config.agentTimeoutMs;
 
-  if (dispatcher) return createInProcessTransport({ dispatcher, timeoutMs });
-  if (config.agentUrl) return createHttpTransport({ agentUrl: config.agentUrl, timeoutMs });
+  if (dispatcher) return { agent: { dispatcher }, timeoutMs };
+  if (config.agentUrl) return { agent: { url: config.agentUrl }, timeoutMs };
 
   return undefined;
 }
@@ -185,6 +187,20 @@ function buildAgentRouteMiddlewares(
   };
 }
 
+/** Same retry budget as the runtime: a provider's brief overload should not fail a Zendesk agent. */
+const CUSTOMER_MODEL_MAX_RETRIES = 2;
+
+/** Built at boot, so a model the provider client refuses stops the Gateway, not the first query. */
+function buildCustomerModel(ai: AiConfiguration, timeoutMs: number, logger: Logger): CustomerModel {
+  const model = new AiClient({
+    aiConfigurations: [{ maxRetries: CUSTOMER_MODEL_MAX_RETRIES, ...ai } as AiConfiguration],
+  }).getModel();
+
+  logger('Info', `AI queries go to the ${ai.provider} model ${ai.model}, not Forest's AI server`);
+
+  return { model, modelName: ai.model, timeoutMs };
+}
+
 export function buildAiMiddlewares(
   config: BFFConfig,
   oauth: OAuthEdge,
@@ -208,6 +224,7 @@ export function buildAiMiddlewares(
       client,
       sessionTokens: session.sessionTokens,
       resolveEnvironmentId,
+      customerModel: config.ai && buildCustomerModel(config.ai, config.aiTimeoutMs, logger),
       logger,
     }),
   ];

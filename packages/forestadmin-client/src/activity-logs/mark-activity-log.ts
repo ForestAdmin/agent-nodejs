@@ -1,9 +1,12 @@
-import type { ActivityLogContext, ActivityLogStatus, PendingActivityLog } from './types';
-
-import { HttpError } from '@forestadmin/forestadmin-client';
+import type {
+  ActivityLogContext,
+  ActivityLogStatus,
+  PendingActivityLog,
+} from './activity-logger-types';
 
 import processDrainer from './activity-log-drainer';
-import { describeCause, silentLogger, wait } from './shared';
+import { describeCause, wait } from './shared';
+import { HttpError } from '../utils/errors';
 
 const SERVER_ERROR = 500;
 /** Not found: the document may not be visible yet. 0: unreachable. 408: timeout. 429: throttled. */
@@ -37,15 +40,11 @@ async function updateStatus(
   } catch (error) {
     if (!isRetryableTransitionFailure(error) || attempt >= MAX_STATUS_ATTEMPTS) throw error;
 
-    (context.logger ?? silentLogger)(
-      'Debug',
-      'Activity log status transition failed, retrying it',
-      {
-        attempt,
-        attempts: MAX_STATUS_ATTEMPTS,
-        cause: describeCause(error),
-      },
-    );
+    context.logger('Debug', 'Activity log status transition failed, retrying it', {
+      attempt,
+      attempts: MAX_STATUS_ATTEMPTS,
+      cause: describeCause(error),
+    });
     await wait(STATUS_RETRY_DELAY_MS);
     await updateStatus(context, pending, status, attempt + 1);
   }
@@ -65,7 +64,7 @@ export default function markActivityLog(
       `'${status}' transition of the activity log ${id}`,
     )
     .catch(error => {
-      (context.logger ?? silentLogger)('Error', `Failed to mark the activity log as '${status}'`, {
+      context.logger('Error', `Failed to mark the activity log as '${status}'`, {
         activityLogId: id,
         index: attributes?.index,
         cause: describeCause(error),

@@ -6,7 +6,7 @@ import type { LoadRelatedRecordStepExecutionData } from '../../src/types/step-ex
 import type { CollectionSchema, RecordData, RecordRef } from '../../src/types/validated/collection';
 import type { Step } from '../../src/types/validated/execution';
 import type { LoadRelatedRecordStepDefinition } from '../../src/types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import activityLogContext from './activity-log-context';
 import { AgentPortError, RunStorePortError } from '../../src/errors';
@@ -182,7 +182,7 @@ function makeMockModel(
 function makeContext(
   overrides: Partial<ExecutionContext<LoadRelatedRecordStepDefinition>> & {
     agentPort?: AgentPort;
-    activityLog?: ActivityLogConfig;
+    activityLogger?: ActivityLogger;
     workflowPort?: WorkflowPort;
   } = {},
 ): ExecutionContext<LoadRelatedRecordStepDefinition> {
@@ -190,7 +190,10 @@ function makeContext(
   const workflowPort = overrides.workflowPort ?? makeMockWorkflowPort();
   const schemaCache = new SchemaCache();
 
-  const base: Omit<ExecutionContext<LoadRelatedRecordStepDefinition>, 'agent' | 'activityLog'> = {
+  const base: Omit<
+    ExecutionContext<LoadRelatedRecordStepDefinition>,
+    'agent' | 'activityLogger'
+  > = {
     runId,
     stepId: 'load-1',
     stepIndex: 0,
@@ -225,18 +228,17 @@ function makeContext(
     ...overrides,
   };
 
-  const activityLog = overrides.activityLog ?? activityLogContext();
+  const activityLogger = overrides.activityLogger ?? activityLogContext();
 
   return {
     ...base,
-    activityLog,
+    activityLogger,
     agent:
       overrides.agent ??
       new AgentWithLog({
         agentPort: overrides.agentPort ?? makeMockAgentPort(),
-        schemaResolver: base.schemaResolver,
         user: base.user,
-        activityLog,
+        activityLogger,
       }),
   };
 }
@@ -1851,10 +1853,7 @@ describe('LoadRelatedRecordStepExecutor', () => {
       expect(relationReads(agentPort)).toEqual([
         {
           query: expect.objectContaining({ collection: 'customers', id: [42] }),
-          audit: {
-            context: context.activityLog,
-            call: { label: 'list relation "Order"' },
-          },
+          audit: { activityLogger: context.activityLogger },
         },
       ]);
     });
@@ -1878,10 +1877,7 @@ describe('LoadRelatedRecordStepExecutor', () => {
       expect(relationReads(agentPort)).toEqual([
         {
           query: expect.objectContaining({ collection: 'customers', id: [42] }),
-          audit: {
-            context: context.activityLog,
-            call: { label: 'list relation "Order"' },
-          },
+          audit: { activityLogger: context.activityLogger },
         },
       ]);
     });
@@ -4146,6 +4142,69 @@ describe('LoadRelatedRecordStepExecutor', () => {
       expect(workflowPort.getCollectionSchema).toHaveBeenCalledWith('customers', 'run-1');
       expect(workflowPort.getCollectionSchema).toHaveBeenCalledWith('addresses', 'run-1');
     });
+  });
+
+  describe('a source schema expiring during the step', () => {
+    const SCHEMA_TTL_S = 600;
+
+    it.each([
+      ['a single related record', 'order', 'orders', 'getSingleRelatedData'],
+      ['a related records list', 'address', 'addresses', 'getRelatedData'],
+    ] as const)(
+      'reloads it before reading %s, so the agent call finds it cached',
+      async (_label, relationName, relatedCollectionName, agentCall) => {
+        let clock = 0;
+        const schemaCache = new SchemaCache(SCHEMA_TTL_S, () => clock);
+        const workflowPort = makeMockWorkflowPort();
+        (workflowPort.getCollectionSchema as jest.Mock).mockImplementation(async (name: string) => {
+          if (name === relatedCollectionName) clock += (SCHEMA_TTL_S + 1) * 1000;
+
+          return makeCollectionSchema(name === 'customers' ? {} : { collectionName: name });
+        });
+        const agentPort = makeMockAgentPort();
+        let sourceSchemaAtCall: CollectionSchema | undefined;
+        const agentMock = agentPort[agentCall] as jest.Mock;
+        const answer = agentMock.getMockImplementation();
+        agentMock.mockImplementation(async (...args: unknown[]) => {
+          sourceSchemaAtCall = schemaCache.get(1, 'customers');
+
+          return answer?.(...args);
+        });
+        const invoke = jest
+          .fn()
+          .mockResolvedValueOnce({
+            tool_calls: [{ name: 'select-fields', args: { fieldNames: ['Email'] }, id: 'c1' }],
+          })
+          .mockResolvedValueOnce({
+            tool_calls: [
+              {
+                name: 'select-record-by-content',
+                args: { recordIndex: 0, reasoning: 'r' },
+                id: 'c2',
+              },
+            ],
+          });
+        const context = makeContext({
+          agentPort,
+          workflowPort,
+          model: {
+            bindTools: jest.fn().mockReturnValue({ invoke }),
+          } as unknown as ExecutionContext['model'],
+          schemaResolver: new SchemaResolver(schemaCache, workflowPort, 'run-1', 1),
+          stepDefinition: makeStep({
+            executionType: StepExecutionMode.FullyAutomated,
+            preRecordedArgs: { relationName },
+          }),
+        });
+
+        await new LoadRelatedRecordStepExecutor(context).execute();
+
+        expect(agentMock).toHaveBeenCalledTimes(1);
+        expect(sourceSchemaAtCall).toEqual(
+          expect.objectContaining({ collectionName: 'customers' }),
+        );
+      },
+    );
   });
 
   describe('getAvailableRecordRefs filtering', () => {

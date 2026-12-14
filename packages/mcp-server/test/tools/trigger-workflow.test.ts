@@ -6,19 +6,22 @@ import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/proto
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
 import {
-  ActivityLogsService,
+  ActivityLogSource,
   ForbiddenError,
   HttpError,
   NotFoundError,
+  createActivityLogger,
 } from '@forestadmin/forestadmin-client';
 
 import declareTriggerWorkflowTool from '../../src/tools/trigger-workflow';
+import useActivityLogsService from '../helpers/activity-logs-service';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
-jest.mock('@forestadmin/forestadmin-client', () => ({
-  ...jest.requireActual('@forestadmin/forestadmin-client'),
-  ActivityLogsService: jest.fn(),
-}));
+jest.mock('@forestadmin/forestadmin-client', () => {
+  const actual = jest.requireActual('@forestadmin/forestadmin-client');
+
+  return { ...actual, createActivityLogger: jest.fn(actual.createActivityLogger) };
+});
 
 const mockLogger: Logger = jest.fn();
 
@@ -44,7 +47,7 @@ describe('declareTriggerWorkflowTool', () => {
         .mockResolvedValue({ id: 'mock-log-id', attributes: { index: 'mock-index' } }),
       updateActivityLogStatus: jest.fn().mockResolvedValue(undefined),
     };
-    (ActivityLogsService as jest.Mock).mockImplementation(() => activityLogs);
+    useActivityLogsService(activityLogs);
 
     mcpServer = {
       registerTool: jest.fn((name, config, handler) => {
@@ -207,10 +210,12 @@ describe('declareTriggerWorkflowTool', () => {
     it('should write the activity log to the Forest server under the MCP source', async () => {
       await registeredToolHandler({ workflowId: 'wf-1', recordId: '42' }, mockExtra);
 
-      expect(ActivityLogsService).toHaveBeenCalledWith(expect.anything(), {
-        forestServerUrl: 'https://api.forestadmin.com',
-        headers: { 'Forest-Application-Source': 'MCP' },
-      });
+      expect(createActivityLogger).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serverUrl: 'https://api.forestadmin.com',
+          source: ActivityLogSource.MCP,
+        }),
+      );
       expect(activityLogs.createMcpActivityLog).toHaveBeenCalledWith(
         expect.objectContaining({ forestServerToken: 'forest-token', renderingId: '123' }),
       );

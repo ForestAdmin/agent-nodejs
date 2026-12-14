@@ -63,7 +63,7 @@ export default function declareDissociateTool(mcpServer: McpServer, ctx: ToolCon
           ],
         };
       } catch (error) {
-        throw await toToolError(error, { logger });
+        throw await toToolError(error, { logger, isWrite: true });
       }
     },
     logger,

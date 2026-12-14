@@ -3,18 +3,11 @@ import type { Logger } from '../src/ports/logger-port';
 import request from 'supertest';
 
 import createActionRoutesMiddleware from '../src/action/action-routes-middleware';
-import { createHttpTransport } from '../src/agent/agent-transport';
 import buildBff from '../src/build-bff';
 import { restoreFetchAfterEach, stubEnvironmentIdFetch, stubFetch } from './helpers/fetch-stub';
 import { parseConfig } from '../src/config/env-config';
 import createDataRoutesMiddleware from '../src/data/data-routes-middleware';
 import version from '../src/version';
-
-jest.mock('../src/agent/agent-transport', () => {
-  const actual = jest.requireActual('../src/agent/agent-transport');
-
-  return { ...actual, createHttpTransport: jest.fn(actual.createHttpTransport) };
-});
 
 jest.mock('../src/data/data-routes-middleware', () => {
   const actual = jest.requireActual('../src/data/data-routes-middleware');
@@ -49,7 +42,8 @@ describe('buildBff', () => {
   restoreFetchAfterEach();
 
   beforeEach(() => {
-    jest.mocked(createHttpTransport).mockClear();
+    jest.mocked(createDataRoutesMiddleware).mockClear();
+    jest.mocked(createActionRoutesMiddleware).mockClear();
     stubEnvironmentIdFetch();
   });
 
@@ -59,11 +53,14 @@ describe('buildBff', () => {
       logger: noopLogger,
     });
 
-    const built = jest.mocked(createHttpTransport).mock.calls.map(([options]) => options);
-    const capped = { agentUrl: VALID_ENV.AGENT_URL, timeoutMs: 2500 };
+    const capped = { agent: { url: VALID_ENV.AGENT_URL }, timeoutMs: 2500 };
 
-    expect(built).not.toHaveLength(0);
-    expect(built).toEqual(built.map(() => capped));
+    expect(createDataRoutesMiddleware).toHaveBeenCalledWith(
+      expect.objectContaining({ transport: capped }),
+    );
+    expect(createActionRoutesMiddleware).toHaveBeenCalledWith(
+      expect.objectContaining({ transport: capped }),
+    );
   });
 
   it('should hand the data and action routes the Forest server their activity logs are written to', async () => {

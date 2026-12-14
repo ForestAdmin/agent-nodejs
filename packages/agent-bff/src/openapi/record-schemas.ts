@@ -1,7 +1,7 @@
 import type { ProjectableField, UnfoldedCollection } from './unfolding';
 import type { ReferenceObject, SchemaObject } from 'openapi3-ts/oas31';
 
-import { groupByRecordKey } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 
 import toFieldSchema from './field-schemas';
 import { quoted } from './names';
@@ -51,7 +51,7 @@ function publishedSchema(schema: SchemaObject): SchemaObject {
   const { properties } = schema;
 
   if (properties !== undefined) {
-    const byKey = groupByRecordKey(Object.keys(properties), name => name);
+    const byKey = schemaHelpers.groupByRecordKey(Object.keys(properties), name => name);
 
     published.properties = Object.fromEntries(
       [...byKey].map(([key, names]) => {
@@ -93,7 +93,7 @@ function propertySchema(key: string, fields: ProjectableField[]): SchemaObject {
 }
 
 function fieldProperties(projectable: ProjectableField[]): Record<string, SchemaObject> {
-  const byKey = groupByRecordKey(projectable, field => field.name);
+  const byKey = schemaHelpers.groupByRecordKey(projectable, field => field.name);
 
   return Object.fromEntries([...byKey].map(([key, fields]) => [key, propertySchema(key, fields)]));
 }

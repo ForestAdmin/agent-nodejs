@@ -1,4 +1,4 @@
-import type { ActivityLogBlockedError } from '@forestadmin/agent-client';
+import type { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import { BffHttpError, isSerializableError } from './bff-http-error';
 
@@ -99,6 +99,16 @@ export function upstreamUnreachable(): BffHttpError {
 
 export function upstreamTimeout(): BffHttpError {
   return new BffHttpError(504, 'upstream_timeout', 'The Forest server did not respond in time');
+}
+
+// 500, never the provider's own status: the Zendesk app reads a 401 as an expired Forest session and
+// a 502 as the Gateway being unreachable, neither of which a refused provider call is.
+export function aiProviderError(): BffHttpError {
+  return new BffHttpError(500, 'upstream_error', 'The AI provider failed to handle the request');
+}
+
+export function aiProviderTimeout(): BffHttpError {
+  return new BffHttpError(504, 'upstream_timeout', 'The AI provider did not respond in time');
 }
 
 export function permissionsUnavailable(

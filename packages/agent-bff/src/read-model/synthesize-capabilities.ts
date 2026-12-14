@@ -4,7 +4,7 @@ import type { Logger } from '../ports/logger-port';
 import type { Operator } from '@forestadmin/datasource-toolkit';
 import type { ForestSchemaCollection, ForestSchemaField } from '@forestadmin/forestadmin-client';
 
-import { toWireOperator } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 import { allowedOperatorsForColumnType } from '@forestadmin/datasource-toolkit';
 
 import { normalizeFieldType } from './field-type';
@@ -112,7 +112,9 @@ function operatorsFor(field: ForestSchemaField, collection: string, logger: Logg
     return [];
   }
 
-  return allowed.map(toWireOperator).filter(operator => LEGACY_LIANA_OPERATORS.has(operator));
+  return allowed
+    .map(schemaHelpers.toWireOperator)
+    .filter(operator => LEGACY_LIANA_OPERATORS.has(operator));
 }
 
 /**

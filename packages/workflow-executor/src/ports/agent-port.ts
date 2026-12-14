@@ -1,10 +1,7 @@
 import type { StepUser } from '../types/execution-context';
 import type { CollectionSchema, RecordData } from '../types/validated/collection';
-import type {
-  ActivityLogCallOptions,
-  ActivityLogConfig,
-  ApprovalRequestedResult,
-} from '@forestadmin/agent-client';
+import type { ApprovalRequestedResult } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 export type Id = string | number;
 
@@ -26,11 +23,8 @@ export type GetRelatedDataQuery = {
 } & Limit;
 
 // xToOne relations (BelongsTo / HasOne) — the agent does not serve
-// /forest/<collection>/<id>/relationships/<relation> for these; the port instead reads the parent's
-// raw JSON:API body with a `<relation>@@@<field>` projection, takes the related id from the
-// relationship linkage or from the reference attribute, then reads the target by id. Deserializing
-// the parent would lose the linkage: a key whose linkage has no matching `included` entry is
-// dropped outright, which no agent emits for a smart relation.
+// /forest/<collection>/<id>/relationships/<relation> for these; the port reads the related id off
+// the parent, then reads the target by id.
 export type GetSingleRelatedDataQuery = {
   collection: string;
   id: Id[];
@@ -42,6 +36,8 @@ export type GetSingleRelatedDataQuery = {
   // Pass referenceField here when the caller wants to read it from the linkage.
   fields?: string[];
 };
+
+export type GetRelatedRecordIdQuery = Omit<GetSingleRelatedDataQuery, 'fields'>;
 
 export type ExecuteActionQuery = {
   collection: string;
@@ -83,10 +79,12 @@ export type ActionFormField = {
 
 export type ActionForm = {
   fields: ActionFormField[];
-  // True when every required field has a value (the agent-client form state's completeness check).
+  // True when every required field has a value and every value fits its field.
   canExecute: boolean;
-  // Required fields still missing a value (empty when canExecute is true).
+  // Required fields still missing a value.
   requiredFields: string[];
+  // Values the execute would refuse, with what each field expects.
+  invalidValues: { field: string; expected: string }[];
   // Fields from `values` that no longer exist in the form (dropped by dynamic-form change hooks).
   skippedFields: string[];
 };
@@ -97,10 +95,10 @@ export type ResolvePolymorphicTypeQuery = { collection: string; id: Id[]; relati
 
 export type ExecuteActionResult = ApprovalRequestedResult | { result: unknown };
 
-export type AgentAudit = { context: ActivityLogConfig; call?: ActivityLogCallOptions };
-
-// Kept off StepUser: mintToken splats StepUser into the agent JWT, a token there would leak.
-export type ActionCaller = { user: StepUser; forestServerToken?: string };
+export type AgentAudit = {
+  activityLogger: ActivityLogger;
+  beforeCall?: () => Promise<void>;
+};
 
 export interface AgentPort {
   getRecord(query: GetRecordQuery, user: StepUser, audit?: AgentAudit): Promise<RecordData>;
@@ -116,15 +114,21 @@ export interface AgentPort {
     user: StepUser,
     audit?: AgentAudit,
   ): Promise<RecordData | null>;
-  // Reads a polymorphic relation's target from the raw JSON:API linkage ({ type, id }), which the
-  // agent-client deserializer drops. Returns null when the record has no linked target.
+  // Reads only the linkage of a to-one relation: the target itself is not read, so its readability
+  // is the caller's to check. Returns null when the parent links no record.
+  getRelatedRecordId(
+    query: GetRelatedRecordIdQuery,
+    user: StepUser,
+    audit?: AgentAudit,
+  ): Promise<Id[] | null>;
+  // Returns null when the record has no linked target.
   resolvePolymorphicType(
     query: ResolvePolymorphicTypeQuery,
     user: StepUser,
   ): Promise<{ type: string; id: string } | null>;
   executeAction(
     query: ExecuteActionQuery,
-    caller: ActionCaller,
+    user: StepUser,
     audit?: AgentAudit,
   ): Promise<ExecuteActionResult>;
   // Old Ruby agents with hooks.load=false return 404; agent-client falls back to the fields

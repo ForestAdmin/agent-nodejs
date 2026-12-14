@@ -26,7 +26,7 @@ describe('CollectionChart (via Collection)', () => {
       query: jest.fn(),
       stream: jest.fn(),
     } as any;
-    collection = new Collection('orders', httpRequester, {});
+    collection = new Collection({ name: 'orders', httpRequester, actionEndpoints: {} });
   });
 
   describe('valueChart', () => {
@@ -150,7 +150,11 @@ describe('CollectionChart (via Collection)', () => {
 
   describe('URL escaping', () => {
     it('should escape space characters in collection name', async () => {
-      const specialCollection = new Collection('my special collection', httpRequester, {});
+      const specialCollection = new Collection({
+        name: 'my special collection',
+        httpRequester,
+        actionEndpoints: {},
+      });
       httpRequester.query.mockResolvedValue({ value: { countCurrent: 10 } });
 
       await specialCollection.valueChart('test-chart', { recordId: '1' });

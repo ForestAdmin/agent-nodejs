@@ -1,20 +1,16 @@
 import type { StepUser } from '../../src/types/execution-context';
 
+import { AgentHttpError, HttpRequester } from '@forestadmin/agent-client';
 import {
   ActivityLogSource,
-  AgentHttpError,
-  HttpRequester,
+  ServerUtils,
+  createActivityLogger,
   drainActivityLogs,
-} from '@forestadmin/agent-client';
-import { ActivityLogsService, ServerUtils } from '@forestadmin/forestadmin-client';
+} from '@forestadmin/forestadmin-client';
 
 import AgentClientAgentPort from '../../src/adapters/agent-client-agent-port';
 import SchemaCache from '../../src/schema-cache';
-
-jest.mock('@forestadmin/forestadmin-client', () => ({
-  ...jest.requireActual('@forestadmin/forestadmin-client'),
-  ActivityLogsService: jest.fn(),
-}));
+import useActivityLogsService from '../helpers/activity-logs-service';
 
 const FOREST_SERVER_URL = 'https://api.forestadmin.com';
 const FOREST_SERVER_TOKEN = 'forest-server-token';
@@ -49,7 +45,7 @@ describe('AgentClientAgentPort on an action that needs an approval', () => {
       })),
       updateActivityLogStatus: jest.fn(async () => undefined),
     };
-    (ActivityLogsService as jest.Mock).mockImplementation(() => service);
+    useActivityLogsService(service);
     forestServer.mockResolvedValue({ data: { id: 'req_42' } });
     agent.mockRejectedValue(
       new AgentHttpError(403, { errors: [{ name: 'CustomActionRequiresApprovalError' }] }),
@@ -76,25 +72,21 @@ describe('AgentClientAgentPort on an action that needs an approval', () => {
       agentUrl: 'http://localhost:3310',
       authSecret: 'test-secret',
       schemaCache,
-      forestServerUrl: FOREST_SERVER_URL,
     });
 
     const result = await port.executeAction(
       { collection: 'users', action: 'archive', id: [42] },
-      { user, forestServerToken: FOREST_SERVER_TOKEN },
+      user,
       {
-        context: {
-          forestServer: {
-            serverUrl: FOREST_SERVER_URL,
-            serverToken: FOREST_SERVER_TOKEN,
-            renderingId: user.renderingId,
-          },
-          activityLog: {
-            source: ActivityLogSource.WorkflowExecutor,
-            workflow: WORKFLOW,
-            collectionIdOf: async () => 'col-users',
-          },
-        },
+        activityLogger: createActivityLogger({
+          serverUrl: FOREST_SERVER_URL,
+          serverToken: FOREST_SERVER_TOKEN,
+          renderingId: user.renderingId,
+          source: ActivityLogSource.WorkflowExecutor,
+          logger: jest.fn(),
+          workflow: WORKFLOW,
+          collectionIdOf: async () => 'col-users',
+        }),
       },
     );
     await drainActivityLogs();

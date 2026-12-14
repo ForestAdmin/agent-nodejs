@@ -1,3 +1,13 @@
+## @forestadmin/datasource-dynamodb [1.1.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dynamodb@1.1.1...@forestadmin/datasource-dynamodb@1.1.2) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
 ## @forestadmin/datasource-dynamodb [1.1.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dynamodb@1.1.0...@forestadmin/datasource-dynamodb@1.1.1) (2026-11-24)
 
 

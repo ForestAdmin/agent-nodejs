@@ -1,7 +1,7 @@
 import type { Logger } from '../ports/logger-port';
 import type { Middleware } from 'koa';
 
-import { ActivityLogBlockedError } from '@forestadmin/agent-client';
+import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import { isSerializableError, toErrorBody } from './bff-http-error';
 import { auditErrorOf } from './bff-local-errors';

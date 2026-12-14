@@ -1,3 +1,14 @@
+## @forestadmin/datasource-dummy [1.1.83](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.82...@forestadmin/datasource-dummy@1.1.83) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
 ## @forestadmin/datasource-dummy [1.1.82](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.81...@forestadmin/datasource-dummy@1.1.82) (2026-11-24)
 
 

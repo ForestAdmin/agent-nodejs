@@ -9,7 +9,6 @@ import jsonwebtoken from 'jsonwebtoken';
 import Koa from 'koa';
 import net from 'net';
 
-import { createHttpTransport } from '../../../src/agent/agent-transport';
 import createDataRoutesMiddleware from '../../../src/data/data-routes-middleware';
 import createErrorMiddleware from '../../../src/http/error-middleware';
 import CapabilitiesCache from '../../../src/read-model/capabilities-cache';
@@ -135,7 +134,7 @@ export function buildLegacyApp(agentUrl: string, { liana }: { liana?: string } =
     createDataRoutesMiddleware({
       forestServerUrl: 'https://api.forestadmin.test',
       store,
-      transport: createHttpTransport({ agentUrl }),
+      transport: { agent: { url: agentUrl } },
       logger: noopLogger,
     }),
   );

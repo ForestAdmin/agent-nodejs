@@ -10,7 +10,7 @@ import type { RunControl, StepExecutionResult } from './types/execution-context'
 import type { StepExecutionData } from './types/step-execution-data';
 import type { StepOutcome } from './types/validated/step-outcome';
 
-import { drainActivityLogs } from '@forestadmin/agent-client';
+import { drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import createConsoleLogger from './adapters/console-logger';
 import { DEFAULT_MAX_CHAIN_DEPTH, DEFAULT_STOP_TIMEOUT_S, MAX_CONCURRENT_RUNS } from './defaults';

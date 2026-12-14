@@ -69,7 +69,11 @@ export interface ServerWorkflowTaskGuideline extends ServerWorkflowTaskBase {
 interface ServerWorkflowTaskGetData extends ServerWorkflowTaskBase {
   taskType: ServerTaskTypeEnum.GetData;
   executionType: ServerStepExecutionTypeEnum.FullyAutomated;
-  preRecordedArgs?: { selectedRecordStepId?: string; fieldNames?: string[] };
+  preRecordedArgs?: {
+    selectedRecordStepId?: string;
+    relationPath?: string[];
+    fieldNames?: string[];
+  };
 }
 
 interface ServerWorkflowTaskUpdateData extends ServerWorkflowTaskBase {
@@ -77,7 +81,14 @@ interface ServerWorkflowTaskUpdateData extends ServerWorkflowTaskBase {
   executionType:
     | ServerStepExecutionTypeEnum.FullyAutomated
     | ServerStepExecutionTypeEnum.AutomatedWithConfirmation;
-  preRecordedArgs?: { selectedRecordStepId?: string; fieldName?: string; value?: unknown };
+  preRecordedArgs?: {
+    selectedRecordStepId?: string;
+    relationPath?: string[];
+    fieldName?: string;
+    value?: unknown;
+    fieldNames?: string[];
+    values?: Record<string, unknown>;
+  };
 }
 
 interface ServerWorkflowTaskTriggerAction extends ServerWorkflowTaskBase {
@@ -87,7 +98,7 @@ interface ServerWorkflowTaskTriggerAction extends ServerWorkflowTaskBase {
     | ServerStepExecutionTypeEnum.Manual
     | ServerStepExecutionTypeEnum.FullyAutomated
     | ServerStepExecutionTypeEnum.AutomatedWithConfirmation;
-  preRecordedArgs?: { selectedRecordStepId?: string; actionName?: string };
+  preRecordedArgs?: { selectedRecordStepId?: string; relationPath?: string[]; actionName?: string };
   approvalOutcomes?: boolean | null;
 }
 
@@ -97,7 +108,11 @@ interface ServerWorkflowTaskLoadRelatedRecord extends ServerWorkflowTaskBase {
     | ServerStepExecutionTypeEnum.FullyAutomated
     | ServerStepExecutionTypeEnum.AutomatedWithConfirmation;
   // Validated by the step-definition schema.
-  preRecordedArgs?: { selectedRecordStepId?: string; relationName?: string };
+  preRecordedArgs?: {
+    selectedRecordStepId?: string;
+    relationPath?: string[];
+    relationName?: string;
+  };
 }
 
 export interface ServerWorkflowTaskMcpServer extends ServerWorkflowTaskBase {
@@ -129,6 +144,7 @@ export type ServerWorkflowConditionNode =
   | {
       sourceType?: string | null;
       sourceStepId: string;
+      relationPath?: string[];
       fieldName: string;
       operator: string;
       value?: unknown;
@@ -293,7 +309,7 @@ export type ServerPlainConditionTree =
 
 // Branch first, deliberately: a node carrying both `conditions` and `field` is ambiguous, and the
 // leaf schema would match it and strip the conditions, leaving a filter that reads a different
-// segment than the one configured. agent-client's own `toWireFilter` resolves it the same way.
+// segment than the one configured. agent-client resolves it the same way when it sends a filter.
 //
 // Both discriminators are required and a branch may not be empty. The agent reads `And` over
 // nothing as matching every record, so a tree this schema let through half-formed would widen the

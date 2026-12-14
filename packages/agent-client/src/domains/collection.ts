@@ -1,14 +1,11 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
-import type {
-  ActionEndpointsByCollection,
-  ActionExecuteOptions,
-  ActionExecuteResult,
-  BaseActionContext,
-} from './action';
-import type { ActivityLogCallOptions, ActivityLogContext } from '../activity-log/with-activity-log';
+import type { ActionEndpointsByCollection, BaseActionContext } from './action';
+import type { RelationOptions } from './relation';
+import type { CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request-creator';
 import type HttpRequester from '../http-requester';
-import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
+import type { AgentSchema } from '../schema/agent-schema';
+import type { ActivityLogger, ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
@@ -16,26 +13,16 @@ import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
-import withActivityLogContext, {
-  logApprovalRequest,
-  runCall,
-} from '../activity-log/with-activity-log';
-import { isApprovalRequested } from '../approval-requested';
+import runLogged from '../activity-log';
 import toCount from '../count-response';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
 
-export type ExecuteActionOptions = BaseActionContext &
-  ActionExecuteOptions & {
-    fill?: (action: Action) => Promise<void>;
-    activityLog?: Pick<ActivityLogCallOptions, 'label' | 'beforeCall'> & {
-      isOutcomeUnknown?: (error: unknown) => boolean;
-    };
-  };
+const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
 
 function serializeActionIds(context?: BaseActionContext): string[] {
   return (context?.recordIds ?? [context?.recordId])
-    .filter((id): id is RecordId => Boolean(id))
+    .filter((id): id is RecordId => id !== undefined && id !== null && id !== '')
     .map(serializeRecordId);
 }
 
@@ -50,21 +37,35 @@ export default class Collection extends CollectionChart {
   protected readonly name: string;
   protected readonly actionEndpoints?: ActionEndpointsByCollection;
   protected readonly createApprovalRequest?: CreateApprovalRequest;
-  protected readonly activityLog?: ActivityLogContext;
+  protected readonly activityLogger?: ActivityLogger;
+  protected readonly actionTimeoutMs: number;
+  protected readonly schema?: AgentSchema;
 
-  constructor(
-    name: string,
-    httpRequester: HttpRequester,
-    actionEndpoints: ActionEndpointsByCollection,
-    createApprovalRequest?: CreateApprovalRequest,
-    activityLog?: ActivityLogContext,
-  ) {
+  constructor({
+    name,
+    httpRequester,
+    actionEndpoints,
+    schema,
+    createApprovalRequest,
+    activityLogger,
+    actionTimeoutMs = DEFAULT_ACTION_TIMEOUT_MS,
+  }: {
+    name: string;
+    httpRequester: HttpRequester;
+    actionEndpoints?: ActionEndpointsByCollection;
+    schema?: AgentSchema;
+    createApprovalRequest?: CreateApprovalRequest;
+    activityLogger?: ActivityLogger;
+    actionTimeoutMs?: number;
+  }) {
     super(name, httpRequester);
 
     this.name = name;
     this.actionEndpoints = actionEndpoints;
     this.createApprovalRequest = createApprovalRequest;
-    this.activityLog = activityLog;
+    this.activityLogger = activityLogger;
+    this.actionTimeoutMs = actionTimeoutMs;
+    this.schema = schema;
   }
 
   async action(actionName: string, actionContext?: BaseActionContext): Promise<Action> {
@@ -84,73 +85,23 @@ export default class Collection extends CollectionChart {
       actionId: actionInfo.id,
     });
 
-    const action = new Action(
-      this.name,
+    const action = new Action({
+      collectionName: this.name,
       actionName,
-      this.httpRequester,
-      actionInfo.endpoint,
+      httpRequester: this.httpRequester,
+      actionPath: actionInfo.endpoint,
       fieldsFormStates,
       ids,
-      actionInfo.id,
-      this.createApprovalRequest,
-    );
+      actionId: actionInfo.id,
+      createApprovalRequest: this.createApprovalRequest,
+      timezone: actionContext?.timezone,
+      activityLogger: this.activityLogger,
+      executeTimeoutMs: this.actionTimeoutMs,
+    });
 
     await fieldsFormStates.loadInitialState();
 
     return action;
-  }
-
-  async executeAction(
-    actionName: string,
-    options: ExecuteActionOptions = {},
-  ): Promise<ActionExecuteResult> {
-    const {
-      fill,
-      activityLog,
-      signedApprovalRequest,
-      approvalRequestMessage,
-      skipApprovalRequest,
-      maxTimeAllowed,
-      ...context
-    } = options;
-
-    const collectionName = this.name;
-    const recordIds = serializeActionIds(context);
-    let isExecuteSent = false;
-
-    const result = await withActivityLogContext(
-      this.activityLog,
-      {
-        action: 'action',
-        collectionName,
-        recordIds,
-        label: activityLog?.label ?? `triggered the action "${actionName}"`,
-      },
-      async () => {
-        const action = await this.action(actionName, context);
-        if (fill) await fill(action);
-        isExecuteSent = true;
-
-        return action.execute({
-          signedApprovalRequest,
-          approvalRequestMessage,
-          skipApprovalRequest,
-          maxTimeAllowed,
-        });
-      },
-      activityLog?.beforeCall,
-      error => isExecuteSent && Boolean(activityLog?.isOutcomeUnknown?.(error)),
-    );
-
-    if (isApprovalRequested(result)) {
-      logApprovalRequest(this.activityLog, {
-        collectionName,
-        recordIds,
-        label: `requested an approval for the action "${actionName}"`,
-      });
-    }
-
-    return result;
   }
 
   segment(name: string): Segment {
@@ -162,41 +113,55 @@ export default class Collection extends CollectionChart {
     return new Segment(undefined, this.name, this.httpRequester, options);
   }
 
-  relation(name: string, parentId: RecordId, listedCollectionName?: string): Relation {
-    return new Relation(
+  /** @deprecated Pass `{ listedCollection }` instead of the bare collection name. */
+  relation(name: string, parentId: RecordId, listedCollection: string): Relation;
+  relation(name: string, parentId: RecordId, options?: RelationOptions): Relation;
+  relation(name: string, parentId: RecordId, options?: string | RelationOptions): Relation;
+  relation(name: string, parentId: RecordId, options?: string | RelationOptions): Relation {
+    const { listedCollection, ...relationOptions } =
+      typeof options === 'string' ? { listedCollection: options } : options ?? {};
+    const relatedCollection = listedCollection ?? this.relationTargetOf(name);
+
+    return new Relation({
+      ...relationOptions,
+      listedCollection: relatedCollection,
+      relatedPrimaryKeys:
+        relatedCollection && this.schema?.collection(relatedCollection).primaryKeys,
+      displayName: this.schema?.collection(this.name).displayName(name),
       name,
-      this.name,
+      collectionName: this.name,
       parentId,
-      this.httpRequester,
-      this.activityLog,
-      listedCollectionName,
-    );
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
+    });
+  }
+
+  private relationTargetOf(name: string): string | undefined {
+    const target = this.schema?.collection(this.name).relation(name);
+
+    return target && target.polymorphic === false ? target.target : undefined;
   }
 
   async search<Data = unknown>(content: string): Promise<Data[]> {
     return this.list({ search: content });
   }
 
-  async list<Data = unknown>(
-    options?: SelectOptions,
-    activityLog?: ActivityLogCallOptions,
-  ): Promise<Data[]> {
-    return runCall(
-      this.activityLog,
+  async list<Data = unknown>(options?: SelectOptions, callOptions?: CallOptions): Promise<Data[]> {
+    return runLogged(
+      this.activityLogger,
       { action: listActionOf(options), collectionName: this.name },
-      activityLog,
       () => this.fetchList<Data>(options),
+      callOptions,
     );
   }
 
   async listAndCount<Data = unknown>(
     options?: SelectOptions,
-    activityLog?: ActivityLogCallOptions,
+    callOptions?: CallOptions,
   ): Promise<{ records: Data[]; totalCount: number | null }> {
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: listActionOf(options), collectionName: this.name },
-      activityLog,
       async () => {
         const [records, totalCount] = await Promise.all([
           this.fetchList<Data>(options),
@@ -205,6 +170,7 @@ export default class Collection extends CollectionChart {
 
         return { records, totalCount };
       },
+      callOptions,
     );
   }
 
@@ -241,15 +207,7 @@ export default class Collection extends CollectionChart {
     );
   }
 
-  async capabilities(activityLog?: ActivityLogCallOptions): Promise<{
-    fields: { name: string; type: string; operators: string[] }[];
-  }> {
-    return runCall(this.activityLog, { collectionName: this.name }, activityLog, () =>
-      this.fetchCapabilities(),
-    );
-  }
-
-  private async fetchCapabilities(): Promise<{
+  async capabilities(): Promise<{
     fields: { name: string; type: string; operators: string[] }[];
   }> {
     const result = await this.httpRequester.query<{
@@ -275,10 +233,7 @@ export default class Collection extends CollectionChart {
     return { fields: collection.fields };
   }
 
-  async delete<Data = unknown>(
-    ids: RecordId[],
-    activityLog?: ActivityLogCallOptions,
-  ): Promise<Data> {
+  async delete<Data = unknown>(ids: RecordId[], callOptions?: CallOptions): Promise<Data> {
     const serializedIds = ids.map(serializeRecordId);
     const requestBody = {
       data: {
@@ -287,56 +242,56 @@ export default class Collection extends CollectionChart {
       },
     };
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'delete', collectionName: this.name, recordIds: serializedIds, label: 'deleted' },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'delete',
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
+      callOptions,
     );
   }
 
   async create<Data = unknown>(
     attributes: Record<string, unknown>,
-    activityLog?: ActivityLogCallOptions,
+    callOptions?: CallOptions,
   ): Promise<Data> {
     const requestBody = { data: { attributes, type: this.name } };
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'create', collectionName: this.name, label: 'created' },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'post',
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
+      callOptions,
     );
   }
 
   async update<Data = unknown>(
     id: RecordId,
     attributes: Record<string, unknown>,
-    activityLog?: ActivityLogCallOptions,
+    callOptions?: CallOptions,
   ): Promise<Data> {
     const serializedId = serializeRecordId(id);
     const requestBody = { data: { attributes, type: this.name, id: serializedId } };
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'update', collectionName: this.name, recordIds: [serializedId], label: 'updated' },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'put',
-          path: `/forest/${this.name}/${serializedId}`,
+          path: `/forest/${this.name}/${encodeURIComponent(serializedId)}`,
           body: requestBody,
         }),
+      callOptions,
     );
   }
 
@@ -346,30 +301,40 @@ export default class Collection extends CollectionChart {
     {
       skipDeserialization = false,
       activityLog,
-    }: { skipDeserialization?: boolean; activityLog?: ActivityLogCallOptions } = {},
+    }: {
+      /** @deprecated Read a relation with `relation(name, id).get()` or `.target()` instead. */
+      skipDeserialization?: boolean;
+      activityLog?: CallOptions;
+    } = {},
   ): Promise<Data> {
     const serializedId = serializeRecordId(id);
 
-    return runCall(
-      this.activityLog,
+    return runLogged(
+      this.activityLogger,
       { action: 'index', collectionName: this.name, recordIds: [serializedId] },
-      activityLog,
       () =>
         this.httpRequester.query<Data>({
           method: 'get',
-          path: `/forest/${this.name}/${serializedId}`,
+          path: `/forest/${this.name}/${encodeURIComponent(serializedId)}`,
           query: QuerySerializer.serialize(options, this.name),
           skipDeserialization,
         }),
+      activityLog,
     );
   }
 
   private getActionInfo(
-    actionEndpoints: ActionEndpointsByCollection,
+    actionEndpoints: ActionEndpointsByCollection | undefined,
     collectionName: string,
     actionName: string,
   ): Pick<ForestSchemaAction, 'id' | 'endpoint' | 'layout'> &
     Partial<Pick<ForestSchemaAction, 'hooks' | 'fields'>> {
+    if (!actionEndpoints) {
+      throw new Error(
+        `Action ${actionName} cannot run: the client was built without a schema, pass \`schema\` to createRemoteAgentClient`,
+      );
+    }
+
     const collection = actionEndpoints[collectionName];
     if (!collection) throw new Error(`Collection ${collectionName} not found in schema`);
 

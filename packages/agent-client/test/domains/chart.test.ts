@@ -137,14 +137,14 @@ describe('Chart', () => {
       );
     });
 
-    it('should escape special characters in chart name', async () => {
+    it('should keep a plus in the chart name', async () => {
       httpRequester.query.mockResolvedValue({ value: 100 });
 
       await chart.valueChart('chart+name');
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'post',
-        path: '/forest/_charts/chart\\+name',
+        path: '/forest/_charts/chart+name',
         body: undefined,
       });
     });

@@ -1,6 +1,6 @@
 import type { WorkflowExecutorError } from '../src/errors';
 
-import { AgentHttpError } from '@forestadmin/agent-client';
+import { ActionOutcomeUnknownError, AgentHttpError } from '@forestadmin/agent-client';
 
 import {
   ActionFormValidationError,
@@ -15,6 +15,7 @@ import {
   InvalidAiRequestError,
   InvalidPendingDataError,
   InvalidPreRecordedArgsError,
+  MissingPreRecordedValueError,
   MissingToolCallError,
   NoActionsError,
   NoMcpToolsError,
@@ -209,6 +210,22 @@ describe('AgentPortError', () => {
 
     expect(err.userMessage).toBe('An error occurred while accessing your data. Please try again.');
   });
+
+  it('reads the HTTP status an agent call error carries, a wrapped one included', () => {
+    const cause = new ActionOutcomeUnknownError(new AgentHttpError(504, {}, ''));
+
+    expect(new AgentPortError('executeAction', cause).httpStatus).toBe(504);
+  });
+
+  it('carries no HTTP status for an agent error that never got a valid one', () => {
+    expect(
+      new AgentPortError('getRecord', new AgentHttpError(0, {}, '')).httpStatus,
+    ).toBeUndefined();
+  });
+
+  it('carries no HTTP status for a cause that is not an agent call error', () => {
+    expect(new AgentPortError('getRecord', { status: 403 }).httpStatus).toBeUndefined();
+  });
 });
 
 describe('PendingDataNotFoundError', () => {
@@ -296,6 +313,7 @@ describe('errorKind classification', () => {
     ['FieldTypeMissingError', new FieldTypeMissingError('status', 'customers')],
     ['InvalidAiRequestError', new InvalidAiRequestError('SystemMessage at position 3')],
     ['InvalidPreRecordedArgsError', new InvalidPreRecordedArgsError('no record at step index 4')],
+    ['MissingPreRecordedValueError', new MissingPreRecordedValueError('Status')],
     ['ApprovalBranchesMissingError', new ApprovalBranchesMissingError('block_card')],
   ])('classifies %s as configuration', (_, error) => {
     expect(error.errorKind).toBe('configuration');

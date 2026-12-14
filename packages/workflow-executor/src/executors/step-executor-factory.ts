@@ -25,10 +25,9 @@ import type {
   TriggerActionStepDefinition,
   UpdateRecordStepDefinition,
 } from '../types/validated/step-definition';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
 import type { ActivityLogWorkflow } from '@forestadmin/forestadmin-client';
 
-import { ActivityLogSource } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
 import {
   ApprovalOutcomesPerRecordError,
@@ -52,8 +51,8 @@ import GuidanceStepExecutor from './guidance-step-executor';
 import LoadRelatedRecordStepExecutor from './load-related-record-step-executor';
 import McpStepExecutor from './mcp-step-executor';
 import PerRecordStepExecutor from './per-record-step-executor';
+import { classifyMissingSourceRecord, findPinnedLoadStep } from './pinned-record';
 import ReadRecordStepExecutor from './read-record-step-executor';
-import { classifyMissingSourceRecord, findPinnedLoadStep } from './record-step-executor';
 import SkippedForNoRecordStepExecutor from './skipped-for-no-record-step-executor';
 import TriggerRecordActionStepExecutor from './trigger-record-action-step-executor';
 import UpdateRecordStepExecutor from './update-record-step-executor';
@@ -392,25 +391,21 @@ export default class StepExecutorFactory {
       step.runId,
       step.user.renderingId,
     );
-    const activityLog: ActivityLogConfig = {
-      forestServer: {
-        serverUrl: cfg.forestServerUrl,
-        serverToken: () => {
-          if (!forestServerToken) throw new Error('The run carries no Forest server token');
+    const activityLogger = createActivityLogger({
+      serverUrl: cfg.forestServerUrl,
+      serverToken: () => {
+        if (!forestServerToken) throw new Error('The run carries no Forest server token');
 
-          return forestServerToken;
-        },
-        renderingId: step.user.renderingId,
+        return forestServerToken;
       },
-      activityLog: {
-        source: ActivityLogSource.WorkflowExecutor,
-        logger: cfg.logger,
-        workflow: StepExecutorFactory.toActivityLogWorkflow(step),
-        collectionIdOf: async collectionName =>
-          (await schemaResolver.resolve(collectionName)).collectionId,
-        retryCreation: true,
-      },
-    };
+      renderingId: step.user.renderingId,
+      source: ActivityLogSource.WorkflowExecutor,
+      logger: cfg.logger,
+      workflow: StepExecutorFactory.toActivityLogWorkflow(step),
+      collectionIdOf: async collectionName =>
+        (await schemaResolver.resolve(collectionName)).collectionId,
+      retryCreation: true,
+    });
 
     return {
       runId: step.runId,
@@ -431,12 +426,10 @@ export default class StepExecutorFactory {
       }),
       agent: new AgentWithLog({
         agentPort: cfg.agentPort,
-        schemaResolver,
         user: step.user,
-        activityLog,
-        forestServerToken,
+        activityLogger,
       }),
-      activityLog,
+      activityLogger,
       runStore: cfg.runStore,
       schemaResolver,
       logger: cfg.logger,

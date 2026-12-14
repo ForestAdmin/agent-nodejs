@@ -9,7 +9,7 @@ import type { AvailableStepExecution } from '../src/types/execution-context';
 import type { StepDefinition } from '../src/types/validated/step-definition';
 import type { BaseChatModel } from '@forestadmin/ai-proxy';
 
-import { drainActivityLogs } from '@forestadmin/agent-client';
+import { drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import {
   AiModelPortError,
@@ -35,8 +35,8 @@ import { StepExecutionMode, StepType } from '../src/types/validated/step-definit
 
 // ---------------------------------------------------------------------------
 // Helpers
-jest.mock('@forestadmin/agent-client', () => ({
-  ...jest.requireActual('@forestadmin/agent-client'),
+jest.mock('@forestadmin/forestadmin-client', () => ({
+  ...jest.requireActual('@forestadmin/forestadmin-client'),
   drainActivityLogs: jest.fn().mockResolvedValue([]),
 }));
 

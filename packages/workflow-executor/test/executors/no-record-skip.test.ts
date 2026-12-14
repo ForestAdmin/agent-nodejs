@@ -2,7 +2,7 @@ import type { StepContextConfig } from '../../src/executors/step-executor-factor
 import type { AvailableStepExecution } from '../../src/types/execution-context';
 import type { StepExecutionData } from '../../src/types/step-execution-data';
 
-import { drainActivityLogs } from '@forestadmin/agent-client';
+import { drainActivityLogs } from '@forestadmin/forestadmin-client';
 
 import ReadRecordStepExecutor from '../../src/executors/read-record-step-executor';
 import StepExecutorFactory from '../../src/executors/step-executor-factory';

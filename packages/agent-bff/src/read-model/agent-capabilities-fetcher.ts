@@ -34,7 +34,7 @@ async function synthesizeForLegacyLiana(
 
   if (!meta.liana || !LEGACY_LIANAS.has(meta.liana)) {
     logger('Error', 'Agent serves no capabilities route, and its liana is not a legacy one', {
-      agentUrl: transport.url,
+      agentUrl: transport.agent.url ?? 'in-process',
       collection,
       liana: meta.liana ?? 'absent from the published schema',
       lianaVersion: meta.liana_version ?? 'unknown',
@@ -45,7 +45,7 @@ async function synthesizeForLegacyLiana(
   }
 
   logger('Warn', 'Legacy liana: synthesizing the capabilities from the apimap', {
-    agentUrl: transport.url,
+    agentUrl: transport.agent.url ?? 'in-process',
     collection,
     liana: meta.liana,
     lianaVersion: meta.liana_version ?? 'unknown',
@@ -68,12 +68,7 @@ export default function createAgentCapabilitiesFetcher({
   store,
   logger,
 }: AgentCapabilitiesFetcherOptions): CapabilitiesFetcher {
-  const clientFor = (bearer: string) =>
-    createRemoteAgentClient({
-      url: transport.url,
-      token: bearer,
-      httpRequester: transport.createRequester(bearer),
-    });
+  const clientFor = (bearer: string) => createRemoteAgentClient({ ...transport, token: bearer });
 
   // A borrowed token cannot be renewed, so its client is built once; a factory mints one per fetch.
   function createFetch(): CapabilitiesFetcher {

@@ -13,8 +13,8 @@ import type {
 } from './validated/execution';
 import type { StepDefinition } from './validated/step-definition';
 import type { StepOutcome } from './validated/step-outcome';
-import type { ActivityLogConfig } from '@forestadmin/agent-client';
 import type { BaseChatModel } from '@forestadmin/ai-proxy';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 // Re-export the runtime result types alongside the context they flow with.
 export type { AvailableStepExecution, CallScope, Step, StepUser, SubWorkflowEnd };
@@ -45,7 +45,7 @@ export interface ExecutionContext<TStep extends StepDefinition = StepDefinition>
   readonly stepDefinition: TStep;
   readonly model: BaseChatModel;
   readonly agent: AgentWithLog;
-  readonly activityLog: ActivityLogConfig;
+  readonly activityLogger: ActivityLogger;
   readonly runStore: RunStore;
   readonly user: StepUser;
   readonly timezone: string;

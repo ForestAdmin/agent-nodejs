@@ -4,7 +4,6 @@ import type { ForestSchemaCollection } from '@forestadmin/forestadmin-client';
 
 import { AgentHttpError, HttpRequester, createRemoteAgentClient } from '@forestadmin/agent-client';
 
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import collectUnfolding, { CAPABILITIES_CONCURRENCY } from '../../src/openapi/collect-unfolding';
 import createAgentCapabilitiesFetcher from '../../src/read-model/agent-capabilities-fetcher';
 import ReadModel from '../../src/read-model/read-model';
@@ -103,7 +102,7 @@ describe('the first OpenAPI unfold in front of a legacy liana', () => {
       readModel,
       store,
       capabilitiesFetcher: createAgentCapabilitiesFetcher({
-        transport: createHttpTransport({ agentUrl: 'https://agent' }),
+        transport: { agent: { url: 'https://agent' } },
         token: 'tok',
         store,
         logger: () => undefined,

@@ -132,7 +132,7 @@ function makeAgentPort(overrides: Partial<AgentPort> = {}): jest.Mocked<AgentPor
         _user: unknown,
         audit?: AgentAudit,
       ) => {
-        await audit?.call?.beforeCall?.();
+        await audit?.beforeCall?.();
 
         return { collectionName: collection, recordId: id, values };
       },
@@ -311,6 +311,32 @@ describe('a step running once per record', () => {
           executionParams: { fields: [{ name: 'pep', displayName: 'PEP' }] },
           executionResult: { fields: [{ name: 'pep', displayName: 'PEP', value: id === 2 }] },
           finishedAt: expect.any(String),
+        })),
+      );
+    });
+
+    it('follows its relation path from each record in turn', async () => {
+      const agentPort = makeAgentPort({
+        getRelatedRecordId: jest.fn(async ({ id }) => [`addr-${id[0]}`]),
+      });
+      const { run, row } = await setup({
+        stepDefinition: readUbos({ relationPath: ['address'], fieldNames: ['city'] }),
+        agentPort,
+      });
+
+      const result = await run();
+
+      expect(result.stepOutcome.status).toBe('success');
+      expect(agentPort.getRelatedRecordId.mock.calls.map(([query]) => query.id)).toStrictEqual([
+        [1],
+        [2],
+        [3],
+      ]);
+      expect((await row()).iterations?.map(iteration => iteration.selectedRecordRef)).toStrictEqual(
+        [1, 2, 3].map(id => ({
+          collectionName: 'addresses',
+          recordId: [`addr-${id}`],
+          stepIndex: ubo(id).stepIndex,
         })),
       );
     });
@@ -863,7 +889,7 @@ describe('a step running once per record', () => {
         const agentPort = makeAgentPort();
 
         const runUpdate = async (query: { id: (string | number)[] }, audit?: AgentAudit) => {
-          await audit?.call?.beforeCall?.();
+          await audit?.beforeCall?.();
           updated.push(query.id);
 
           return { collectionName: 'ubos', recordId: query.id, values: {} };
@@ -902,7 +928,7 @@ describe('a step running once per record', () => {
       try {
         const agentPort = makeAgentPort();
         agentPort.updateRecord.mockImplementationOnce(async (_query, _user, audit) => {
-          await audit?.call?.beforeCall?.();
+          await audit?.beforeCall?.();
 
           return new Promise(() => {});
         });
@@ -1007,6 +1033,7 @@ describe('a step running once per record', () => {
           fields: [],
           canExecute: true,
           requiredFields: [],
+          invalidValues: [],
           skippedFields: [],
         }) as never,
       });

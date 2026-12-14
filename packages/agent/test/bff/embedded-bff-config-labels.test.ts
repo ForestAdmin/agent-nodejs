@@ -12,7 +12,6 @@ jest.mock('@forestadmin/agent-bff', () => {
 
   return {
     __esModule: true,
-    IN_PROCESS_AGENT_URL: actual.IN_PROCESS_AGENT_URL,
     parseConfig: actual.parseConfig,
     claimsBffPath: actual.claimsBffPath,
     buildBff: (options: BuildBffOptions) => mockBuildBff(options),
@@ -93,6 +92,38 @@ describe('EmbeddedBff config labels', () => {
       expect(mockBuildBff.mock.calls[0][0].config).toEqual(
         expect.objectContaining({ agentTimeoutMs: 1000, actionTimeoutMs: 2000 }),
       );
+    });
+
+    it('should name api.ai.*, not BFF_AI_*, on a partial own ai setting', async () => {
+      const embedded = new EmbeddedBff(
+        factories.forestAdminHttpDriverOptions.build(),
+        { ai: { provider: 'anthropic' } } as never,
+        { prefix: '/api', name: 'The Gateway API', gateway: true },
+      );
+
+      await expect(embedded.prepare()).rejects.toThrow(
+        'set api.ai.provider and api.ai.model together',
+      );
+    });
+
+    it("should name addWorkflowExecutor's ai.*, not AI_*, on a partial runtime ai setting", async () => {
+      const embedded = buildEmbedded(true);
+
+      await expect(embedded.prepare({ provider: 'anthropic' } as never)).rejects.toThrow(
+        'set addWorkflowExecutor ai.provider and addWorkflowExecutor ai.model together',
+      );
+    });
+
+    it('should reach the agent through the dispatcher alone, without an agent url', async () => {
+      const embedded = buildEmbedded(true);
+
+      mockBuildBff.mockResolvedValueOnce({ callback: jest.fn(), invalidate: jest.fn() });
+
+      await embedded.start(jest.fn() as unknown as AgentDispatcher);
+
+      const { config } = mockBuildBff.mock.calls.at(-1)[0];
+      expect(config.agentUrl).toBeUndefined();
+      expect(config.presence.AGENT_URL).toBe(true);
     });
 
     it('should pass the gateway labels and the agent version to buildBff', async () => {

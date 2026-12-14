@@ -4,7 +4,6 @@ import type { Middleware } from 'koa';
 
 import request from 'supertest';
 
-import { createHttpTransport } from '../../src/agent/agent-transport';
 import runCli from '../../src/cli-core';
 import { issueBffAccessToken } from '../../src/oauth/bff-token';
 import createOpenApiRoutes, { OPENAPI_PATH } from '../../src/openapi/openapi-routes';
@@ -154,7 +153,7 @@ function routesFor(store: ReadModelStore, basePath?: string): Middleware {
     basePath,
     source: {
       store,
-      transport: createHttpTransport({ agentUrl: 'https://agent.example.com' }),
+      transport: { agent: { url: 'https://agent.example.com' } },
       logger: noopLogger,
     },
   });

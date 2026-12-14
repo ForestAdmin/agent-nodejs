@@ -4,7 +4,7 @@ import { createRemoteAgentClient } from '../../src/index';
 
 // End-to-end wire check — spins up a real HTTP server and asserts that composite PKs
 // passed as arrays (e.g. [1, 'abc']) arrive at the agent as pipe-joined ids. On the wire
-// the pipe is %7C-encoded by HttpRequester.escapeUrlSlug (standard HTTP URL encoding),
+// the pipe is %7C-encoded with the rest of the record id (standard HTTP URL encoding),
 // which is identical to how scalar callers passing "1|abc" as a string have always been
 // encoded — so this PR changes nothing in what the backend receives. decodeURIComponent
 // on the received path yields the same "1|abc" the agent has always decoded.
@@ -100,7 +100,7 @@ describe('Composite primary keys (integration)', () => {
 
   it('update should send "1|abc" in both URL path and body', async () => {
     const client = createRemoteAgentClient({
-      url: `http://localhost:${serverPort}`,
+      agent: { url: `http://localhost:${serverPort}` },
       token: 'test-token',
     });
 
@@ -118,7 +118,7 @@ describe('Composite primary keys (integration)', () => {
 
   it('delete should send composite ids as "k1|k2" strings in the body', async () => {
     const client = createRemoteAgentClient({
-      url: `http://localhost:${serverPort}`,
+      agent: { url: `http://localhost:${serverPort}` },
       token: 'test-token',
     });
 
@@ -136,7 +136,7 @@ describe('Composite primary keys (integration)', () => {
 
   it('relation.list should send "1|abc" as parent id in the URL path', async () => {
     const client = createRemoteAgentClient({
-      url: `http://localhost:${serverPort}`,
+      agent: { url: `http://localhost:${serverPort}` },
       token: 'test-token',
     });
 
@@ -152,7 +152,7 @@ describe('Composite primary keys (integration)', () => {
 
   it('associate should send composite parent id in path and composite target id in body', async () => {
     const client = createRemoteAgentClient({
-      url: `http://localhost:${serverPort}`,
+      agent: { url: `http://localhost:${serverPort}` },
       token: 'test-token',
     });
 
@@ -170,7 +170,7 @@ describe('Composite primary keys (integration)', () => {
 
   it('dissociate should send composite target ids as pipe-joined strings', async () => {
     const client = createRemoteAgentClient({
-      url: `http://localhost:${serverPort}`,
+      agent: { url: `http://localhost:${serverPort}` },
       token: 'test-token',
     });
 
@@ -197,7 +197,7 @@ describe('Composite primary keys (integration)', () => {
     // request as passing the already pipe-encoded string "1|abc". This proves the
     // refactor is wire-compatible and the backend cannot distinguish the two.
     const client = createRemoteAgentClient({
-      url: `http://localhost:${serverPort}`,
+      agent: { url: `http://localhost:${serverPort}` },
       token: 'test-token',
     });
 

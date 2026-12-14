@@ -260,6 +260,11 @@ describe('Utils > QueryConverter', () => {
           ['NotIn', [null], { __field_1__: { [Op.ne]: null } }],
           [
             'NotIn',
+            [],
+            { [Op.or]: [{ __field_1__: { [Op.ne]: null } }, { __field_1__: { [Op.is]: null } }] },
+          ],
+          [
+            'NotIn',
             simpleArrayValue,
             {
               [Op.or]: [
@@ -507,6 +512,71 @@ describe('Utils > QueryConverter', () => {
               '$relation.relationB.fieldNameB$': { [Op.eq]: '__value__' },
             });
           });
+        });
+      });
+
+      describe('with an array field reached through a relation', () => {
+        const setupModelWithArrayRelations = () => {
+          const sequelize = new Sequelize({ dialect: 'postgres' });
+          const model = sequelize.define('model', {
+            __field_1__: { type: DataTypes.STRING },
+          });
+          const team = sequelize.define('team', {
+            badges: {
+              type: DataTypes.ARRAY(DataTypes.ENUM('alpha', 'beta', 'gamma')),
+              field: 'badge_list',
+            },
+            name: { type: DataTypes.STRING },
+          });
+          const group = sequelize.define('group', {
+            labels: { type: DataTypes.ARRAY(DataTypes.STRING) },
+          });
+
+          team.belongsTo(group);
+          model.belongsTo(team);
+
+          return { model, sequelize };
+        };
+
+        it('should cast an enum array value to the column type', () => {
+          const { model, sequelize } = setupModelWithArrayRelations();
+          const queryConverter = new QueryConverter(model);
+
+          expect(
+            queryConverter.getWhereFromConditionTree(
+              new ConditionTreeLeaf('team:badges', 'IncludesAll', ['alpha', 'beta']),
+            ),
+          ).toEqual({
+            '$team.badge_list$': {
+              [Op.contains]: sequelize.literal(`ARRAY['alpha','beta']::"enum_teams_badge_list"[]`),
+            },
+          });
+        });
+
+        it('should cast a string array value to the column type through two relations', () => {
+          const { model, sequelize } = setupModelWithArrayRelations();
+          const queryConverter = new QueryConverter(model);
+
+          expect(
+            queryConverter.getWhereFromConditionTree(
+              new ConditionTreeLeaf('team:group:labels', 'Equal', ["o'clock", 'blue']),
+            ),
+          ).toEqual({
+            '$team.group.labels$': {
+              [Op.eq]: sequelize.literal(`ARRAY['o''clock','blue']::VARCHAR(255)[]`),
+            },
+          });
+        });
+
+        it('should leave the value unchanged on a field that is not an array', () => {
+          const { model } = setupModelWithArrayRelations();
+          const queryConverter = new QueryConverter(model);
+
+          expect(
+            queryConverter.getWhereFromConditionTree(
+              new ConditionTreeLeaf('team:name', 'IncludesAll', ['alpha']),
+            ),
+          ).toEqual({ '$team.name$': { [Op.contains]: ['alpha'] } });
         });
       });
     });

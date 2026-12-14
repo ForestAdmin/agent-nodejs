@@ -25,7 +25,7 @@ import {
   toSelectOptions,
 } from './agent-query';
 import { mapCountResponse, mapListResponse } from './response-mappers';
-import { readActivityLogConfigOf } from '../auth/activity-log-context';
+import { readActivityLoggerOf } from '../auth/activity-log-context';
 import {
   callAgent,
   callAgentRecheckingExposure,
@@ -204,7 +204,7 @@ async function resolveExposedRelationCapabilities(
 function relationOf(deps: RelationHandlerDeps, parentId: string) {
   return deps.client
     .collection(deps.collection)
-    .relation(deps.relation, parentId, deps.foreignCollection);
+    .relation(deps.relation, parentId, { listedCollection: deps.foreignCollection });
 }
 
 async function handleRelationList(
@@ -329,10 +329,10 @@ export default function createDataRoutesMiddleware({
     const deps: RequestHandlerDeps = {
       collection,
       client: createRemoteAgentClient({
-        url: transport.url,
+        ...transport,
         token,
-        httpRequester: transport.createRequester(token),
-        ...(operation === 'list' && readActivityLogConfigOf(ctx, forestServerUrl, logger)),
+        activityLogger:
+          operation === 'list' ? readActivityLoggerOf(ctx, forestServerUrl, logger) : undefined,
       }),
       store,
       transport,

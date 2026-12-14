@@ -63,7 +63,7 @@ export default function declareAssociateTool(mcpServer: McpServer, ctx: ToolCont
           ],
         };
       } catch (error) {
-        throw await toToolError(error, { logger });
+        throw await toToolError(error, { logger, isWrite: true });
       }
     },
     logger,

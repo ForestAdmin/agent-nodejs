@@ -30,7 +30,11 @@ export interface WithUserConfirmation<T extends Record<string, unknown> = Record
 
 // A code rather than a sentence: executionParams is replayed into the AI context of later steps,
 // and the run view is what words this for the operator.
-export type ConditionNotLoadedReason = 'source-step-not-reached' | 'field-not-loaded';
+// 'record-not-found': a record source's step loaded no record, or its relation path led to none.
+export type ConditionNotLoadedReason =
+  | 'source-step-not-reached'
+  | 'field-not-loaded'
+  | 'record-not-found';
 
 /**
  * `index` is the position in the definition's conditions at the same level. `met: null` = the
@@ -119,19 +123,26 @@ export interface ReadRecordStepExecutionData extends BaseStepExecutionData {
   type: 'read-record';
   executionParams: { fields: FieldRef[] };
   executionResult: { fields: FieldReadResult[] };
-  selectedRecordRef: RecordRef;
+  // Absent when a relation path led to no record: no record was read.
+  selectedRecordRef?: RecordRef;
 }
 
 // -- Update Record --
+
+export type PendingFieldWithValue = FieldWithValue & { previousValue: unknown };
+
+export interface UpdateRecordFieldsPendingData {
+  fields: PendingFieldWithValue[];
+}
 
 export interface UpdateRecordStepExecutionData
   extends MutatingStepExecutionData,
     WithUserConfirmation<UpdateRecordConfirmation> {
   type: 'update-record';
-  executionParams?: FieldWithValue;
+  executionParams?: FieldWithValue | { fields: FieldWithValue[] };
   // User confirmed → values returned by updateRecord. User rejected → skipped.
   executionResult?: { updatedValues: Record<string, unknown> } | { skipped: true };
-  pendingData?: FieldWithValue;
+  pendingData?: FieldWithValue | UpdateRecordFieldsPendingData;
   selectedRecordRef: RecordRef;
 }
 
@@ -277,6 +288,8 @@ export interface LoadRelatedRecordStepExecutionData
     // emptySourceStepIndex: set on one record's run of a load running once per record that loaded
     // nothing for that record.
     | { skipped: true; emptySourceStepIndex?: number };
+  // What a step left empty by its relation path was to load, when its relation was pinned.
+  loadedCollectionName?: string;
 }
 
 // -- Guidance --
@@ -341,6 +354,7 @@ export interface SkippedForNoRecordStepExecutionData extends BaseStepExecutionDa
   type: PerRecordExecution['type'];
   executionResult: { skipped: true; emptySourceStepIndex: number };
   iterations?: undefined;
+  loadedCollectionName?: undefined;
   selectedRecordRef?: undefined;
   executionParams?: undefined;
   pendingData?: undefined;

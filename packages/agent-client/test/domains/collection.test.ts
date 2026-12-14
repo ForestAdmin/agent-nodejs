@@ -1,8 +1,10 @@
 import type { ActionEndpointsByCollection } from '../../src/domains/action';
+import type { RelationOptions } from '../../src/domains/relation';
 import type HttpRequester from '../../src/http-requester';
 
 import FieldFormStates from '../../src/action-fields/field-form-states';
 import Collection from '../../src/domains/collection';
+import agentSchemaOf from '../../src/schema/agent-schema';
 
 jest.mock('../../src/action-fields/field-form-states');
 
@@ -27,7 +29,7 @@ describe('Collection', () => {
       query: jest.fn(),
       stream: jest.fn(),
     } as any;
-    collection = new Collection('users', httpRequester, actionEndpoints);
+    collection = new Collection({ name: 'users', httpRequester, actionEndpoints });
   });
 
   describe('list', () => {
@@ -199,7 +201,7 @@ describe('Collection', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'put',
-        path: '/forest/users/1|abc',
+        path: '/forest/users/1%7Cabc',
         body: expect.objectContaining({
           data: expect.objectContaining({ id: '1|abc' }),
         }),
@@ -365,10 +367,166 @@ describe('Collection', () => {
     it('should project a relation list on the listed collection it is given', async () => {
       httpRequester.query.mockResolvedValue([]);
 
+      await collection
+        .relation('articles', 1, { listedCollection: 'posts' })
+        .list({ fields: ['title'] });
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
+      );
+    });
+
+    describe('with the schema of the agent', () => {
+      const schema = agentSchemaOf([
+        {
+          name: 'users',
+          fields: [
+            { field: 'articles', reference: 'posts.id' },
+            {
+              field: 'subject',
+              reference: null,
+              polymorphicReferencedModels: ['posts', 'comments'],
+            },
+          ],
+          actions: [],
+        },
+        {
+          name: 'posts',
+          fields: [
+            { field: 'tenantId', isPrimaryKey: true },
+            { field: 'postId', isPrimaryKey: true },
+            { field: 'title' },
+          ],
+          actions: [],
+        },
+      ]);
+
+      it('should read a related record on the collection and keys the schema gives', async () => {
+        httpRequester.query
+          .mockResolvedValueOnce({
+            data: { relationships: { articles: { data: { id: 'acme|7' } } } },
+          })
+          .mockResolvedValueOnce({ title: 'Hello' });
+
+        await expect(
+          new Collection({ name: 'users', httpRequester, schema })
+            .relation('articles', 1)
+            .get({ fields: ['title'] }),
+        ).resolves.toEqual({ collection: 'posts', id: ['acme', '7'], values: { title: 'Hello' } });
+        expect(httpRequester.query).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({
+            path: '/forest/posts/acme%7C7',
+            query: { 'fields[posts]': 'title' },
+          }),
+        );
+      });
+
+      it('should read a polymorphic related record on the collection the caller names', async () => {
+        httpRequester.query
+          .mockResolvedValueOnce({
+            data: { relationships: { subject: { data: { id: 'acme|7' } } } },
+          })
+          .mockResolvedValueOnce({ title: 'Hello' });
+
+        const related = await new Collection({ name: 'users', httpRequester, schema })
+          .relation('subject', 1, { listedCollection: 'posts' })
+          .get({ fields: ['title'] });
+
+        expect(related?.id).toEqual(['acme', '7']);
+      });
+
+      it.each([
+        ['a polymorphic relation with no collection named', 'subject', undefined],
+        ['a collection the schema does not hold', 'articles', { listedCollection: 'drafts' }],
+      ])('should refuse to read %s, before any call', async (_label, name, options) => {
+        await expect(
+          new Collection({ name: 'users', httpRequester, schema }).relation(name, 1, options).get(),
+        ).rejects.toThrow(
+          'cannot be read: name its collection with listedCollection and give the client its schema',
+        );
+        expect(httpRequester.query).not.toHaveBeenCalled();
+      });
+
+      it('should project a relation list on the target the schema gives', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1)
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
+        );
+      });
+
+      it('should prefer the listed collection given as a plain third argument', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1, 'drafts')
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[drafts]': 'title' } }),
+        );
+      });
+
+      it('should project a polymorphic relation on its name', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('subject', 1)
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[subject]': 'title' } }),
+        );
+      });
+
+      it('should take a listed collection held as a string or as options', async () => {
+        httpRequester.query.mockResolvedValue([]);
+        const options = { listedCollection: 'drafts' } as string | RelationOptions;
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1, options)
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[drafts]': 'title' } }),
+        );
+      });
+
+      it('should prefer the listed collection the caller gives', async () => {
+        httpRequester.query.mockResolvedValue([]);
+
+        await new Collection({ name: 'users', httpRequester, schema })
+          .relation('articles', 1, { listedCollection: 'drafts' })
+          .list({ fields: ['title'] });
+
+        expect(httpRequester.query).toHaveBeenCalledWith(
+          expect.objectContaining({ query: { 'fields[drafts]': 'title' } }),
+        );
+      });
+    });
+
+    it('should take the listed collection as a plain third argument', async () => {
+      httpRequester.query.mockResolvedValue([]);
+
       await collection.relation('articles', 1, 'posts').list({ fields: ['title'] });
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({ query: { 'fields[posts]': 'title' } }),
+      );
+    });
+
+    it('should project on the relation name when nothing names its target', async () => {
+      httpRequester.query.mockResolvedValue([]);
+
+      await collection.relation('articles', 1).list({ fields: ['title'] });
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { 'fields[articles]': 'title' } }),
       );
     });
 
@@ -379,15 +537,31 @@ describe('Collection', () => {
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'get',
-        path: '/forest/users/1|abc/relationships/posts',
+        path: '/forest/users/1%7Cabc/relationships/posts',
         query: expect.any(Object),
       });
     });
   });
 
   describe('action', () => {
+    beforeEach(() => {
+      jest.mocked(FieldFormStates).prototype.getFields.mockReturnValue([]);
+    });
+
+    it('should refuse an action of a client built without a schema', async () => {
+      const schemaless = new Collection({ name: 'users', httpRequester });
+
+      await expect(schemaless.action('sendEmail')).rejects.toThrow(
+        'Action sendEmail cannot run: the client was built without a schema',
+      );
+    });
+
     it('should throw error if collection not found in action endpoints', async () => {
-      const collectionWithoutActions = new Collection('unknown', httpRequester, {});
+      const collectionWithoutActions = new Collection({
+        name: 'unknown',
+        httpRequester,
+        actionEndpoints: {},
+      });
 
       await expect(collectionWithoutActions.action('test')).rejects.toThrow(
         'Collection unknown not found in schema',
@@ -406,11 +580,11 @@ describe('Collection', () => {
           noEndpointAction: { name: 'No Endpoint Action' },
         },
       } as any;
-      const collectionWithBadAction = new Collection(
-        'users',
+      const collectionWithBadAction = new Collection({
+        name: 'users',
         httpRequester,
-        endpointsWithNoEndpoint,
-      );
+        actionEndpoints: endpointsWithNoEndpoint,
+      });
 
       await expect(collectionWithBadAction.action('noEndpointAction')).rejects.toThrow(
         'Action noEndpointAction not found in collection users',
@@ -482,15 +656,16 @@ describe('Collection', () => {
     });
 
     it('should pipe-encode composite recordIds when executing the action', async () => {
-      const action = await collection.action('sendEmail', {
-        recordIds: [
-          [1, 'abc'],
-          [2, 'def'],
-        ],
-      });
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await action.execute();
+      await (
+        await collection.action('sendEmail', {
+          recordIds: [
+            [1, 'abc'],
+            [2, 'def'],
+          ],
+        })
+      ).execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -505,11 +680,68 @@ describe('Collection', () => {
       );
     });
 
-    it('should pipe-encode a composite recordId when executing the action', async () => {
-      const action = await collection.action('sendEmail', { recordId: [42, 'x'] });
+    it.each([
+      ['recordId', { recordId: 0 }],
+      ['recordIds', { recordIds: [0] }],
+    ])('should send a numeric id 0 given as %s', async (_, context) => {
       httpRequester.query.mockResolvedValue({ success: 'ok' });
 
-      await action.execute();
+      await (await collection.action('sendEmail', context)).execute();
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            data: expect.objectContaining({
+              attributes: expect.objectContaining({ ids: ['0'] }),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('should send no id for an empty recordId', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await (await collection.action('sendEmail', { recordId: '' })).execute();
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            data: expect.objectContaining({
+              attributes: expect.objectContaining({ ids: [] }),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('should execute in the action context timezone', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await (
+        await collection.action('sendEmail', {
+          recordIds: ['1'],
+          timezone: 'America/New_York',
+        })
+      ).execute();
+
+      expect(httpRequester.query).toHaveBeenLastCalledWith(
+        expect.objectContaining({ method: 'post', query: { timezone: 'America/New_York' } }),
+      );
+    });
+
+    it("should execute in the requester's timezone when the action context sets none", async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await (await collection.action('sendEmail', { recordIds: ['1'] })).execute();
+
+      expect(httpRequester.query.mock.calls.at(-1)[0]).not.toHaveProperty('query');
+    });
+
+    it('should pipe-encode a composite recordId when executing the action', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'ok' });
+
+      await (await collection.action('sendEmail', { recordId: [42, 'x'] })).execute();
 
       expect(httpRequester.query).toHaveBeenCalledWith(
         expect.objectContaining({

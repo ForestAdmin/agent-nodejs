@@ -4,6 +4,8 @@ import type { Logger } from '../../src/ports/logger-port';
 import {
   ActionFormValidationError,
   AgentHttpError,
+  AgentTimeoutError,
+  AgentUnreachableError,
   ApprovalRequestCreationError,
   InvalidActionFileValueError,
   UnknownActionFieldError,
@@ -13,8 +15,6 @@ import Koa from 'koa';
 import request from 'supertest';
 
 import createActionRoutesMiddleware from '../../src/action/action-routes-middleware';
-import { createHttpTransport } from '../../src/agent/agent-transport';
-import { AgentTimeoutError } from '../../src/agent/create-agent-http-requester';
 import createErrorMiddleware from '../../src/http/error-middleware';
 import SchemaUnavailableError from '../../src/read-model/errors';
 import {
@@ -28,7 +28,7 @@ import {
   storeOf,
 } from '../helpers/action-routes';
 
-const TRANSPORT = createHttpTransport({ agentUrl: 'https://agent.example.com' });
+const TRANSPORT = { agent: { url: 'https://agent.example.com' } };
 
 describe('action routes middleware', () => {
   it('forwards the configured agent timeout to the action client', async () => {
@@ -50,7 +50,7 @@ describe('action routes middleware', () => {
       createActionRoutesMiddleware({
         forestServerUrl: 'https://api.forestadmin.test',
         store: storeOf(readModel),
-        transport: createHttpTransport({ agentUrl: 'https://agent.example.com', timeoutMs: 2500 }),
+        transport: { agent: { url: 'https://agent.example.com' }, timeoutMs: 2500 },
         logger: noopLogger,
         createClient,
       }),
@@ -61,7 +61,9 @@ describe('action routes middleware', () => {
       .send({ recordIds: ['42'], values: {} });
 
     expect(createClient).toHaveBeenCalledWith(
-      expect.objectContaining({ transport: expect.objectContaining({ url: expect.any(String) }) }),
+      expect.objectContaining({
+        transport: { agent: { url: 'https://agent.example.com' }, timeoutMs: 2500 },
+      }),
     );
   });
 
@@ -127,6 +129,7 @@ describe('action routes middleware', () => {
       fields: [{ name: 'reason', type: 'String', value: null, isRequired: true }],
       canExecute: false,
       requiredFields: ['reason'],
+      invalidValues: [],
       skippedFields: [],
       layout: [{ component: 'input', fieldId: 'reason' }],
     });
@@ -779,7 +782,7 @@ describe('action execute', () => {
   });
 
   function approvalClient(executeAction: jest.Mock): AgentActionClient {
-    return { loadAction: jest.fn(), executeAction };
+    return clientOf(makeAction({ execute: executeAction }));
   }
 
   it('answers 202 with the id of the approval request filed in place of the action', async () => {
@@ -809,13 +812,9 @@ describe('action execute', () => {
       .post('/agent/v1/users/actions/approve/execute')
       .send({ recordIds: ['42'], approvalRequestMessage: 'Refund a duplicate payment' });
 
-    expect(executeAction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        collection: 'users',
-        actionName: 'approve',
-        approvalRequestMessage: 'Refund a duplicate payment',
-      }),
-    );
+    expect(executeAction).toHaveBeenCalledWith({
+      approvalRequestMessage: 'Refund a duplicate payment',
+    });
   });
 
   it('refuses an approval request message that is not a string', async () => {
@@ -875,15 +874,15 @@ describe('action execute', () => {
   });
 
   it('bounds the execute call with the configured action timeout', async () => {
-    const execute = jest.fn(async () => ({ success: 'Done' }));
-    const form = makeAction({ execute });
-    const app = buildApp(storeOf(readModel), clientOf(form), { actionTimeoutMs: 30_000 });
+    const client = clientOf(makeAction({ execute: jest.fn(async () => ({ success: 'Done' })) }));
+    const createClient = jest.fn(() => client);
+    const app = buildApp(storeOf(readModel), client, { actionTimeoutMs: 30_000, createClient });
 
     await request(app.callback())
       .post('/agent/v1/users/actions/approve/execute')
       .send({ recordIds: ['42'] });
 
-    expect(execute).toHaveBeenCalledWith({ maxTimeAllowed: 30_000 });
+    expect(createClient).toHaveBeenCalledWith(expect.objectContaining({ actionTimeoutMs: 30_000 }));
   });
 
   describe('when the agent does not answer the execute in time', () => {
@@ -909,7 +908,12 @@ describe('action execute', () => {
     });
 
     it.each([
-      ['a connection reset', Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })],
+      [
+        'a connection reset',
+        new AgentUnreachableError(
+          Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+        ),
+      ],
       ['a gateway 502', new AgentHttpError(502, null, '<html>Bad Gateway</html>')],
       ['a gateway 504', new AgentHttpError(504, null, '<html>Gateway Timeout</html>')],
     ])('says the outcome is unknown on %s, since the agent may have run it', async (_, cause) => {
@@ -953,7 +957,9 @@ describe('action execute', () => {
     it('keeps a refused connection a failure, since the agent was never reached', async () => {
       const form = makeAction({
         execute: jest.fn(async () => {
-          throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+          throw new AgentUnreachableError(
+            Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+          );
         }),
       });
 
@@ -1035,6 +1041,19 @@ describe('action execute', () => {
     const response = await request(execApp(clientOf(form, loadAction)).callback())
       .post('/agent/v1/users/actions/ghost/execute')
       .send({ recordIds: ['42'] });
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toMatchObject({ type: 'unknown_action', status: 404 });
+    expect(loadAction).not.toHaveBeenCalled();
+  });
+
+  it('refuses an execute on an action that is not exposed before reading its body', async () => {
+    const loadAction = jest.fn();
+    const form = makeAction();
+
+    const response = await request(execApp(clientOf(form, loadAction)).callback())
+      .post('/agent/v1/users/actions/ghost/execute')
+      .send({});
 
     expect(response.status).toBe(404);
     expect(response.body.error).toMatchObject({ type: 'unknown_action', status: 404 });

@@ -1,3 +1,47 @@
+# @forestadmin/agent-bff [1.49.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.48.1...@forestadmin/agent-bff@1.49.0) (2026-12-08)
+
+
+### Features
+
+* **agent-client:** move the rules every agent-calling surface repeats into agent-client ([#2118](https://github.com/ForestAdmin/agent-nodejs/issues/2118)) ([c1e18ff](https://github.com/ForestAdmin/agent-nodejs/commit/c1e18ff2e7bc1159c6f9be117cc49400d298a021))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.22.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.0
+
+## @forestadmin/agent-bff [1.48.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.48.0...@forestadmin/agent-bff@1.48.1) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.21.2
+* **@forestadmin/ai-proxy:** upgraded to 1.18.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.49.1
+
+# @forestadmin/agent-bff [1.48.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.47.1...@forestadmin/agent-bff@1.48.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.18.0
+
 ## @forestadmin/agent-bff [1.47.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.47.0...@forestadmin/agent-bff@1.47.1) (2026-11-26)
 
 

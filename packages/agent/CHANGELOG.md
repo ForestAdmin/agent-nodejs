@@ -1,3 +1,88 @@
+## @forestadmin/agent [1.120.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.120.0...@forestadmin/agent@1.120.1) (2026-12-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.48.0
+
+# @forestadmin/agent [1.120.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.1...@forestadmin/agent@1.120.0) (2026-12-08)
+
+
+### Features
+
+* **agent-client:** move the rules every agent-calling surface repeats into agent-client ([#2118](https://github.com/ForestAdmin/agent-nodejs/issues/2118)) ([c1e18ff](https://github.com/ForestAdmin/agent-nodejs/commit/c1e18ff2e7bc1159c6f9be117cc49400d298a021))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.0
+* **@forestadmin/mcp-server:** upgraded to 1.32.0
+* **@forestadmin/agent-bff:** upgraded to 1.49.0
+* **@forestadmin/workflow-executor:** upgraded to 1.47.0
+
+## @forestadmin/agent [1.119.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.0...@forestadmin/agent@1.119.1) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
+# @forestadmin/agent [1.119.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.118.1...@forestadmin/agent@1.119.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** apply related-record scopes to filters, sorts, searches and charts ([#2120](https://github.com/ForestAdmin/agent-nodejs/issues/2120)) ([9922b76](https://github.com/ForestAdmin/agent-nodejs/commit/9922b767e8ad01df4676d96185a2c5058afc8c25))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.49.1
+* **@forestadmin/mcp-server:** upgraded to 1.31.1
+* **@forestadmin/agent-bff:** upgraded to 1.48.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.2
+* **@forestadmin/workflow-executor:** upgraded to 1.46.1
+
+## @forestadmin/agent [1.118.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.118.0...@forestadmin/agent@1.118.1) (2026-12-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.46.0
+
+# @forestadmin/agent [1.118.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.1...@forestadmin/agent@1.118.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.48.0
+* **@forestadmin/workflow-executor:** upgraded to 1.45.0
+
 ## @forestadmin/agent [1.117.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.0...@forestadmin/agent@1.117.1) (2026-11-26)
 
 

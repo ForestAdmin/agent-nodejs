@@ -5,20 +5,19 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
-import { withActivityLog } from '@forestadmin/agent-client';
-
 import filterSchema from '../../src/schemas/filter';
 import declareDescribeCollectionTool from '../../src/tools/describe-collection';
-import buildClient, { activityLogConfigOf } from '../../src/utils/agent-caller';
+import buildClient, { activityLoggerOf } from '../../src/utils/agent-caller';
 import * as schemaFetcher from '../../src/utils/schema-fetcher';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('@forestadmin/agent-client', () => ({
-  ...jest.requireActual('@forestadmin/agent-client'),
-  withActivityLog: jest.fn((_config, _entry, operation) => operation()),
-}));
 jest.mock('../../src/utils/schema-fetcher');
+
+const run = jest.fn((_entry, operation) => operation());
+jest
+  .mocked(activityLoggerOf)
+  .mockReturnValue({ run } as unknown as ReturnType<typeof activityLoggerOf>);
 
 const mockLogger: Logger = jest.fn();
 
@@ -240,10 +239,9 @@ describe('declareDescribeCollectionTool', () => {
     });
 
     it('should audit the whole tool once, so an older agent answering 404 on capabilities still ends completed', async () => {
-      const activityLogConfig = { forestServer: {}, activityLog: {} };
-      (activityLogConfigOf as jest.Mock).mockReturnValue(activityLogConfig);
+      run.mockClear();
       let audited: Promise<unknown> | undefined;
-      (withActivityLog as jest.Mock).mockImplementationOnce((_config, _entry, operation) => {
+      run.mockImplementationOnce((_entry, operation) => {
         audited = operation();
 
         return audited;
@@ -260,9 +258,8 @@ describe('declareDescribeCollectionTool', () => {
 
       await registeredToolHandler({ collectionName: 'users' }, mockExtra);
 
-      expect(withActivityLog).toHaveBeenCalledTimes(1);
-      expect(withActivityLog).toHaveBeenCalledWith(
-        activityLogConfig,
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledWith(
         { action: 'describeCollection', collectionName: 'users' },
         expect.any(Function),
       );
@@ -854,6 +851,34 @@ describe('declareDescribeCollectionTool', () => {
         expect(relation.targetCollection).toBe('users');
         expect(relation.isPolymorphic).toBeUndefined();
         expect(relation.polymorphicTargets).toBeUndefined();
+      });
+
+      it('should keep the dots of a nested target collection name', async () => {
+        const mockFields: schemaFetcher.ForestField[] = [
+          {
+            field: 'address',
+            type: 'String',
+            isSortable: false,
+            isPrimaryKey: false,
+            isReadOnly: false,
+            isRequired: false,
+            enums: null,
+            reference: 'User.address._id',
+            relationship: 'HasOne',
+          },
+        ];
+        mockFetchForestSchema.mockResolvedValue({
+          collections: [{ name: 'User', fields: mockFields }],
+        });
+        mockGetFieldsOfCollection.mockReturnValue(mockFields);
+
+        const result = (await registeredToolHandler({ collectionName: 'User' }, mockExtra)) as {
+          content: { type: string; text: string }[];
+        };
+
+        expect(JSON.parse(result.content[0].text).relations[0].targetCollection).toBe(
+          'User.address',
+        );
       });
 
       it('should treat empty polymorphic-referenced-models as non-polymorphic', async () => {

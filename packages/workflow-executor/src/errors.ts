@@ -4,6 +4,8 @@ import type { RecordId } from './types/validated/collection';
 import type { AwaitingInputReason, ErrorKind } from './types/validated/step-outcome';
 import type { z } from 'zod';
 
+import { AgentCallError } from '@forestadmin/agent-client';
+
 export function causeMessage(error: unknown): string | undefined {
   const { cause } = (error ?? {}) as { cause?: unknown };
 
@@ -267,6 +269,16 @@ export class ApprovalRequestCreationError extends WorkflowExecutorError {
   }
 }
 
+export class ActionMayHaveRunError extends WorkflowExecutorError {
+  constructor(actionName: string, outcomeUnknown: { message: string; cause?: unknown }) {
+    super(
+      `Action "${actionName}" got no answer from the agent: it may have run`,
+      outcomeUnknown.message,
+    );
+    this.cause = outcomeUnknown.cause;
+  }
+}
+
 export class RunStorePortError extends UnavailableError {
   constructor(operation: string, cause: unknown) {
     super(
@@ -355,10 +367,10 @@ export class RelationshipFieldNotUpdatableError extends WorkflowConfigurationErr
 }
 
 export class PendingFieldNotFoundError extends WorkflowConfigurationError {
-  constructor(name: string, collectionName: string) {
+  constructor(displayName: string, name: string, collectionName: string) {
     super(
       `Field "${name}" awaiting confirmation not found in collection "${collectionName}"`,
-      'The field this step was about to update no longer exists on this record.',
+      `The "${displayName}" field this step was about to update no longer exists on this record.`,
     );
   }
 }
@@ -509,16 +521,27 @@ export class McpToolCallLimitError extends WorkflowExecutorError {
 }
 
 export class AgentPortError extends WorkflowExecutorError {
-  constructor(operation: string, cause: unknown, agentMessage?: string) {
+  readonly httpStatus?: number;
+
+  constructor(
+    operation: string,
+    cause: unknown,
+    agentMessage?: string,
+    { retryable = true }: { retryable?: boolean } = {},
+  ) {
     const causeText = cause instanceof Error ? cause.message : String(cause);
 
     super(
       `Agent port "${operation}" failed: ${causeText}${
         agentMessage ? ` | agent error: ${agentMessage}` : ''
       }`,
-      'An error occurred while accessing your data. Please try again.',
+      retryable
+        ? 'An error occurred while accessing your data. Please try again.'
+        : 'An error occurred while accessing your data.',
     );
     this.cause = cause;
+
+    if (cause instanceof AgentCallError) this.httpStatus = cause.httpStatus;
   }
 }
 
@@ -733,6 +756,16 @@ export class InvalidPreRecordedArgsError extends WorkflowConfigurationError {
   }
 }
 
+export class MissingPreRecordedValueError extends WorkflowConfigurationError {
+  constructor(fieldDisplayName: string) {
+    super(
+      `Missing pre-recorded value for field "${fieldDisplayName}"`,
+      `No value is set for the "${fieldDisplayName}" field on this step. ` +
+        'Edit the step to set one.',
+    );
+  }
+}
+
 export class InvalidPreRecordedValueError extends WorkflowConfigurationError {
   constructor(fieldDisplayName: string, reason: string) {
     super(
@@ -740,6 +773,29 @@ export class InvalidPreRecordedValueError extends WorkflowConfigurationError {
       `The value set on this step can't be written to the "${fieldDisplayName}" field. ` +
         'Edit the step to set a valid value.',
     );
+  }
+}
+
+export interface InvalidConfirmedField {
+  displayName: string;
+  reason: string;
+}
+
+export class InvalidConfirmedValueError extends WorkflowOperatorError {
+  readonly invalidFields: InvalidConfirmedField[];
+
+  constructor(invalidFields: InvalidConfirmedField[]) {
+    const names = invalidFields.map(({ displayName }) => `"${displayName}"`).join(', ');
+
+    super(
+      invalidFields
+        .map(({ displayName, reason }) => `Invalid value for field "${displayName}": ${reason}`)
+        .join('; '),
+      invalidFields.length === 1
+        ? `The value entered for ${names} isn't valid for this field. Please review it and try again.`
+        : `The values entered for ${names} aren't valid for these fields. Please review them and try again.`,
+    );
+    this.invalidFields = invalidFields;
   }
 }
 
@@ -760,6 +816,8 @@ function emptyListMessage(sourceTitle: string | undefined, list: EmptySourceList
 }
 
 export class SourceRecordMissingError extends WorkflowExecutorError {
+  readonly emptyList?: EmptySourceList;
+
   constructor(
     sourceTitle?: string,
     options: {
@@ -777,6 +835,7 @@ export class SourceRecordMissingError extends WorkflowExecutorError {
     );
     this.errorKind = options.errorKind ?? this.errorKind;
     this.errorSourceStepIndex = options.errorSourceStepIndex;
+    this.emptyList = options.emptyList;
   }
 }
 
@@ -888,6 +947,47 @@ export class SourceRecordStepNotReachedError extends WorkflowCallSiteError {
   }
 }
 
+export class RelationPathEmptyError extends WorkflowOperatorError {
+  constructor(
+    stepTitle: string | undefined,
+    recordName: string,
+    pathLabel: string,
+    readonly targetCollectionName?: string,
+  ) {
+    const step = stepTitle ? `"${stepTitle}"` : 'this step';
+    super(
+      `No record at relation path ${pathLabel}`,
+      `Couldn't run ${step}: no ${recordName} was found at ${pathLabel}.`,
+    );
+  }
+}
+
+export class RelationPathSourceEmptyError extends WorkflowOperatorError {
+  constructor(
+    stepTitle: string | undefined,
+    sourceTitle: string,
+    collectionDisplayName: string | undefined,
+    readonly targetCollectionName?: string,
+  ) {
+    const step = stepTitle ? `"${stepTitle}"` : 'this step';
+    const loaded = collectionDisplayName ?? 'record';
+    super(
+      `Source step "${sourceTitle}" of a relation path loaded no record`,
+      `Couldn't run ${step}: "${sourceTitle}" didn't load a ${loaded}.`,
+    );
+  }
+}
+
+export class CollectionAccessDeniedError extends WorkflowConfigurationError {
+  constructor(stepTitle: string | undefined, collectionDisplayName: string) {
+    const step = stepTitle ? `"${stepTitle}"` : 'this step';
+    super(
+      `Access denied to collection ${collectionDisplayName} on a relation path`,
+      `Couldn't run ${step}: the user running this workflow can't access ${collectionDisplayName}.`,
+    );
+  }
+}
+
 // Boundary error — surfaces from Runner.start() and is caught at the CLI/HTTP layer, not by step executors.
 export class AgentProbeError extends Error {
   // Manual `cause` assignment: our ES2020 TS target doesn't type the native Error `cause` option.
@@ -960,11 +1060,8 @@ export class UnsupportedStepTypeError extends WorkflowExecutorError {
 }
 
 export class RecordIdSerializationError extends WorkflowExecutorError {
-  constructor(part: string) {
-    super(
-      `Composite record id part "${part}" cannot contain the "|" separator`,
-      'A record identifier contains an unsupported character and cannot be processed.',
-    );
+  constructor(reason: string) {
+    super(reason, 'A record identifier contains an unsupported character and cannot be processed.');
   }
 }
 

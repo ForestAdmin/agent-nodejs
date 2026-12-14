@@ -8,7 +8,7 @@ import type {
   ForestSchemaField,
 } from '@forestadmin/forestadmin-client';
 
-import { publishedRecordKeys } from '@forestadmin/agent-client';
+import { schemaHelpers } from '@forestadmin/agent-client';
 
 export interface ContextActionField {
   field: string;
@@ -161,7 +161,7 @@ function toContextCollection(
   const fields = toArray(collection.fields).filter(
     field => typeof field === 'object' && field !== null,
   );
-  const recordKeys = publishedRecordKeys(fields.map(field => field.field));
+  const recordKeys = schemaHelpers.publishedRecordKeys(fields.map(field => field.field));
   const derivedPrimaryKeys = new Set(
     readModel.getPrimaryKeys(collection.name).map(key => key.name),
   );
