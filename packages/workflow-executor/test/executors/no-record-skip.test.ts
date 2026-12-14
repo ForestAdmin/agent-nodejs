@@ -291,12 +291,7 @@ describe('a step using a load that loaded no record', () => {
     it('is skipped too', async () => {
       const previous = [
         loadStep('load-ubo', 1, {}, 'Load UBO'),
-        loadStep(
-          'load-address',
-          2,
-          { selectedRecordStepId: 'load-ubo' },
-          'Load address',
-        ),
+        loadStep('load-address', 2, { selectedRecordStepId: 'load-ubo' }, 'Load address'),
       ];
       const skippedLoad = {
         type: 'load-related-record',
@@ -347,12 +342,7 @@ describe('a step using a load that loaded no record', () => {
       const previous = [
         ...multiple({}),
         {
-          ...loadStep(
-            'load-address',
-            2,
-            { selectedRecordStepId: 'load-ubos' },
-            'Load address',
-          ),
+          ...loadStep('load-address', 2, { selectedRecordStepId: 'load-ubos' }, 'Load address'),
           manuallyCompleted: true,
         },
       ];

@@ -885,7 +885,9 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
   // load with no pinned relation still pauses, since the operator can switch to one that has
   // records. A Multiple load never switches relation, so nothing is gained by pausing it.
   private get skipsWhenEmpty(): boolean {
-    return this.isMultiple || this.context.stepDefinition.preRecordedArgs?.relationName !== undefined;
+    return (
+      this.isMultiple || this.context.stepDefinition.preRecordedArgs?.relationName !== undefined
+    );
   }
 
   // No source record, so neither the record nor the relation is saved: a step pinned to this one
