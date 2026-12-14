@@ -1,3 +1,13 @@
+## @forestadmin/agent [1.120.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.120.0...@forestadmin/agent@1.120.1) (2026-12-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.48.0
+
 # @forestadmin/agent [1.120.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.1...@forestadmin/agent@1.120.0) (2026-12-08)
 
 
