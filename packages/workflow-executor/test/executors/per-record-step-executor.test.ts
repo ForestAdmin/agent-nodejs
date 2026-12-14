@@ -1167,6 +1167,32 @@ describe('a step running once per record', () => {
       expect(iterations?.[0].executionResult).not.toHaveProperty('skipped');
     });
 
+    it('names the load on a record it skips, when the operator declined that record on the load', async () => {
+      const declinedForUbo2 = {
+        ...addressRow,
+        iterations: (addressRow as { iterations: object[] }).iterations.map((iteration, i) =>
+          i === 1 ? { ...iteration, executionResult: { skipped: true } } : iteration,
+        ),
+      } as unknown as StepExecutionData;
+      const { run, row } = await setup({
+        stepDefinition: {
+          type: StepType.ReadRecord,
+          executionType: StepExecutionMode.FullyAutomated,
+          preRecordedArgs: { selectedRecordStepId: 'load-address', fieldNames: ['city'] },
+        },
+        stored: [loadedUbos(), declinedForUbo2],
+        previousSteps: [LOAD_UBOS, LOAD_ADDRESS],
+      });
+
+      await run();
+
+      const { iterations } = await row();
+      expect(iterations?.[1].executionResult).toStrictEqual({
+        skipped: true,
+        emptySourceStepIndex: 2,
+      });
+    });
+
     it("shows each record's AI call only that record's earlier per-record results, and names the record", async () => {
       const readRow = {
         type: 'read-record',

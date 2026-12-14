@@ -336,8 +336,9 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     return { status: 'error' };
   }
 
-  // A record whose per-record source found nothing for it is skipped by the steps after it: the
-  // skip it saves, naming the empty load when the source's record names one. Null runs the record.
+  // A record whose per-record source loaded nothing for it is skipped by the steps after it, naming
+  // the empty load: the one the source's record names, else the source itself, whatever left it empty
+  // (nothing found, a decline, a record handed over or skipped). Null runs the record.
   private unreachedRecord(
     sourceRecordRef: RecordRef,
     executions: StepExecutionData[],
@@ -353,11 +354,10 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     )?.executionResult as { record?: unknown } | undefined;
     if (result && 'record' in result) return null;
 
-    const emptySourceStepIndex = emptySourceStepIndexOf(result);
-
-    return emptySourceStepIndex !== undefined
-      ? { skipped: true, emptySourceStepIndex }
-      : { skipped: true };
+    return {
+      skipped: true,
+      emptySourceStepIndex: emptySourceStepIndexOf(result) ?? direct.stepOutcome.stepIndex,
+    };
   }
 
   // The step timeout applies to each record. The race does not abort the call it gives up on, so

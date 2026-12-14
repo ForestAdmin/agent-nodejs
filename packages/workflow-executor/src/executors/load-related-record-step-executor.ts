@@ -864,14 +864,13 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
     return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
   }
 
-  // A decline loads no record either, which the orchestrator needs to skip a Sub-workflow on it.
+  // A decline loads no record either, which the orchestrator needs to skip a Sub-workflow on it. It
+  // keeps the bare skip, so the run view shows the records the operator turned down, and the steps
+  // after it name this load on their own.
   protected override async declineConfirmation(
     execution: LoadRelatedRecordStepExecutionData,
   ): Promise<StepExecutionResult> {
-    await this.context.runStore.saveStepExecution(this.context.runId, {
-      ...execution,
-      executionResult: this.emptyLoadResult,
-    });
+    await super.declineConfirmation(execution);
 
     return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
   }

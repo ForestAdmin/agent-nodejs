@@ -5706,7 +5706,8 @@ describe('empty load: what the orchestrator is told, and the skip', () => {
     });
   });
 
-  it('names itself as the empty load when the operator declines on one record of a load running once per record', async () => {
+  // The run view shows the records the operator turned down; the steps after it name this load.
+  it('keeps a bare skip when the operator declines on one record of a load running once per record', async () => {
     const execution = makePendingExecution({
       pendingData: {
         availableFields: [{ name: 'order', displayName: 'Order' }],
@@ -5728,7 +5729,7 @@ describe('empty load: what the orchestrator is told, and the skip', () => {
     );
     expect(runStore.saveStepExecution).toHaveBeenCalledWith(
       'run-1',
-      expect.objectContaining({ executionResult: { skipped: true, emptySourceStepIndex: 0 } }),
+      expect.objectContaining({ executionResult: { skipped: true } }),
     );
   });
 
