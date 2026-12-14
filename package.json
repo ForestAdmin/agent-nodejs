@@ -57,8 +57,14 @@
     "packages/workflow-executor/example"
   ],
   "resolutions": {
-    "tar": ">=7.5.16",
-    "lerna/**/glob": "^14.0.4",
+    "tar": "^8.0.2",
+    "lerna/**/glob": "^14.0.6",
+    "**/@npmcli/package-json/glob": "^14.0.6",
+    "**/@npmcli/map-workspaces/glob": "^14.0.6",
+    "**/cacache/glob": "^14.0.6",
+    "**/npm/glob": "^14.0.6",
+    "cross-spawn": "^7.1.1",
+    "**/subscriptions-transport-ws/ws": "^7.5.14",
     "**/lerna/js-yaml": "^4.3.2",
     "**/@hey-api/json-schema-ref-parser/js-yaml": "^4.3.2",
     "**/@redocly/openapi-core/js-yaml": "^4.3.2",

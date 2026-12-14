@@ -50,6 +50,12 @@ const RESOLUTIONS = {
   '**/systeminformation': '^5.33.16',
   // Dependabot #692 — glob AbortSignal cancellation bypass (<= 14.0.1). gaxios pins rimraf ^5 which pulls glob ^10; bumping to rimraf 6 pulls glob ^14.0.3.
   '**/rimraf': '^6.1.4',
+  // Dependabot #738 — glob ignore patterns lack braceExpandMax limit (<= 14.0.5, patched 14.0.6). Using ^15.0.3 (outside the vulnerable range) to also satisfy rimraf 6.1.5's glob ^15.0.3 dep.
+  '**/glob': '^15.0.3',
+  // Dependabot #742/745/748 — minimatch global cache memory exhaustion (<= 11.0.7), quadratic compile time for wildcards (<= 11.0.6), and escape() output mismatch (<= 11.0.7), all patched in 11.0.8.
+  '**/minimatch': '^11.0.8',
+  // Dependabot #747/777 — cross-spawn Windows command injection via batch files (< 7.1.0) and argument injection via backslashes (< 7.1.0), patched in 7.1.0.
+  '**/cross-spawn': '^7.1.1',
 };
 
 function generate(packagesDir, outFile) {
