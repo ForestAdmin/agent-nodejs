@@ -848,7 +848,8 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
   private async persistSkip(
     target: Pick<RelationTarget, 'selectedRecordRef' | 'name' | 'displayName'>,
   ): Promise<StepExecutionResult> {
-    // Full AI, or a load set to Skip, made this call on its own: logged so an empty relation is auditable.
+    // Full AI, or a load with nothing to offer, made this call on its own: logged so an empty
+    // relation is auditable.
     this.context.logger(
       'Info',
       'load-related-record: no candidate to load, continuing without a record',

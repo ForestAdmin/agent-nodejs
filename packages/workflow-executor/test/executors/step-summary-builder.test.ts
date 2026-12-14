@@ -698,6 +698,12 @@ describe('StepSummaryBuilder', () => {
           { sourceRecordRef: ubo(2), attempt: 1, error: 'boom' },
           { sourceRecordRef: ubo(3), attempt: 1, pendingData: { value: 1 } },
           { sourceRecordRef: ubo(4), attempt: 1 },
+          // PRD-2790: a record whose own load found nothing names that load, not the raw marker.
+          {
+            sourceRecordRef: ubo(5),
+            attempt: 1,
+            executionResult: { skipped: true, emptySourceStepIndex: 1 },
+          },
         ],
       } as unknown as StepExecutionData;
 
@@ -712,6 +718,7 @@ describe('StepSummaryBuilder', () => {
           '  - ubos #2: failed: boom',
           '  - ubos #3: awaiting input: {"value":1}',
           '  - ubos #4: not run',
+          '  - ubos #5: skipped: the load at index 1 loaded no record',
         ].join('\n'),
       );
     });

@@ -5,12 +5,24 @@ import type { StepOutcome } from '../../types/validated/step-outcome';
 import StepExecutionFormatters from './step-execution-formatters';
 import { isPerRecordExecution } from '../../types/step-execution-data';
 
+// PRD-2790: the raw skip marker means nothing to the model, so name the empty load by index.
+function emptyLoadIndexOf(result: unknown): number | undefined {
+  if (typeof result !== 'object' || result === null || !('emptySourceStepIndex' in result)) {
+    return undefined;
+  }
+
+  return (result as { emptySourceStepIndex?: number }).emptySourceStepIndex;
+}
+
 function summarizeIteration(iteration: StepIteration): string {
   const { collectionName, recordId } = iteration.sourceRecordRef;
+  const emptyLoadIndex = emptyLoadIndexOf(iteration.executionResult);
   let outcome = 'not run';
 
   if (iteration.error !== undefined) {
     outcome = `failed: ${iteration.error}`;
+  } else if (emptyLoadIndex !== undefined) {
+    outcome = `skipped: the load at index ${emptyLoadIndex} loaded no record`;
   } else if (iteration.executionResult !== undefined) {
     outcome = JSON.stringify(iteration.executionResult);
   } else if (iteration.pendingData !== undefined) {
@@ -71,12 +83,11 @@ export default class StepSummaryBuilder {
         return lines.join('\n');
       }
 
-      // PRD-2790: the raw skip marker means nothing to the model, so name the empty load by index.
-      const result = execution.executionResult;
+      const emptyLoadIndex = emptyLoadIndexOf(execution.executionResult);
 
-      if (result && 'emptySourceStepIndex' in result && result.emptySourceStepIndex !== undefined) {
+      if (emptyLoadIndex !== undefined) {
         lines.push(
-          `  Skipped: the load at index ${result.emptySourceStepIndex} loaded no record, so this step did nothing.`,
+          `  Skipped: the load at index ${emptyLoadIndex} loaded no record, so this step did nothing.`,
         );
 
         return lines.join('\n');

@@ -348,7 +348,7 @@ export interface PerRecordStepExecutionData extends BaseStepExecutionData {
   idempotencyPhase?: undefined;
 }
 
-// A step skipped because the load it reads loaded no record and was set to Skip: it ran on no
+// A step skipped because the load it reads loaded no record (PRD-2790): it ran on no
 // record, so it holds only the load that came back empty, which the run view names.
 export interface SkippedForNoRecordStepExecutionData extends BaseStepExecutionData {
   type: PerRecordExecution['type'];

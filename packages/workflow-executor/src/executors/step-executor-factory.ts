@@ -137,8 +137,8 @@ function skipsFor(load: Step, execution: StepExecutionData | undefined): boolean
 }
 
 // The index of the empty load a step skips for: its own load, or the Multiple load its chain runs
-// once per record of, set to Skip and empty, or the empty load an earlier skip carries down,
-// whatever the loads in between are set to. Null runs the step as before.
+// once per record of when it is empty, or the empty load an earlier skip carries down. Null runs
+// the step as before.
 async function findSkippingLoad(
   step: AvailableStepExecution,
   source: Step,
