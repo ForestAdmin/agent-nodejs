@@ -645,6 +645,44 @@ describe('oauth-routes POST /oauth/token', () => {
     });
   });
 
+  describe('when a deadline is reached during sign-in', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('should reject a session with no time left to issue the access token', async () => {
+      const now = Date.now();
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      const { app, sessionTokens } = buildApp(stubServerClient());
+      jest.spyOn(sessionTokens, 'newSessionExpiresAt').mockReturnValue(now);
+
+      const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: 'invalid_grant',
+        error_description: 'The session expired during sign-in',
+      });
+    });
+
+    it('should reject a Forest access token that expires during identity lookup', async () => {
+      const tokens = serverTokens();
+      const { app } = buildApp(
+        stubServerClient({
+          exchangeCode: async () => tokens,
+          getUserInfo: async () => {
+            jest.spyOn(Date, 'now').mockReturnValue(tokens.expiresAt * 1000);
+
+            return USER;
+          },
+        }),
+      );
+
+      const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe('invalid_grant');
+    });
+  });
+
   describe('when the SaaS exchange itself fails', () => {
     it('should map the safe exchange error to invalid_grant without relaying the description', async () => {
       const { app } = buildApp(
