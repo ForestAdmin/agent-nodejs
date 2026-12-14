@@ -1,3 +1,4 @@
+import type { EmptyRelationPath } from './record-step-executor';
 import type { StepExecutionResult } from '../types/execution-context';
 import type { FieldReadResult } from '../types/step-execution-data';
 import type { CollectionSchema, FieldSchema } from '../types/validated/collection';
@@ -6,7 +7,12 @@ import type { ReadRecordStepDefinition } from '../types/validated/step-definitio
 import { DynamicStructuredTool, HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
 import { z } from 'zod';
 
-import { NoReadableFieldsError, NoResolvedFieldsError, PinnedArgNotFoundError } from '../errors';
+import {
+  NoReadableFieldsError,
+  NoResolvedFieldsError,
+  PinnedArgNotFoundError,
+  RelationPathSourceEmptyError,
+} from '../errors';
 import RecordStepExecutor from './record-step-executor';
 
 const READ_RECORD_SYSTEM_PROMPT = `You are an AI agent reading fields from a record to answer a user request.
@@ -22,22 +28,101 @@ export default class ReadRecordStepExecutor extends RecordStepExecutor<ReadRecor
     const { stepDefinition: step } = this.context;
     const { preRecordedArgs } = step;
 
-    const selectedRecordRef =
+    const source =
       preRecordedArgs?.selectedRecordStepId !== undefined
-        ? await this.resolveSourceRecordRef(preRecordedArgs.selectedRecordStepId)
-        : await this.resolveRecordRef(step.prompt, {
-            preRecordedStepIndex: preRecordedArgs?.selectedRecordStepIndex,
-          });
-    const schema = await this.getCollectionSchema(selectedRecordRef.collectionName);
+        ? await this.followSourceRecordPath(
+            preRecordedArgs.selectedRecordStepId,
+            preRecordedArgs.relationPath,
+          )
+        : {
+            status: 'found' as const,
+            record: await this.resolveRecordRef(step.prompt, {
+              preRecordedStepIndex: preRecordedArgs?.selectedRecordStepIndex,
+            }),
+          };
     const pinnedFieldNames = preRecordedArgs?.fieldNames?.length
       ? preRecordedArgs.fieldNames
       : undefined;
+
+    if (source.status !== 'found') {
+      return this.saveEmptyRead(source, pinnedFieldNames);
+    }
+
+    const schema = await this.getCollectionSchema(source.record.collectionName);
     const fieldNames = pinnedFieldNames ?? (await this.selectFields(schema, step.prompt));
+    const { selectedFields, resolvedFieldNames } = this.resolveFields(
+      schema,
+      fieldNames,
+      pinnedFieldNames,
+    );
+
+    const { values } = await this.context.agent.getRecord({
+      collection: source.record.collectionName,
+      id: source.record.recordId,
+      fields: resolvedFieldNames,
+    });
+    const fieldResults = this.formatFieldResults(values, selectedFields);
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'read-record',
+      stepIndex: this.context.stepIndex,
+      executionParams: {
+        fields: fieldResults.map(({ name, displayName }) => ({ name, displayName })),
+      },
+      executionResult: { fields: fieldResults },
+      selectedRecordRef: source.record,
+    });
+
+    return this.buildOutcomeResult({ status: 'success' });
+  }
+
+  // A path that leads to no record reads no record: every pinned field is saved empty, and with
+  // no field pinned the AI is not asked to pick fields of a record that does not exist.
+  private async saveEmptyRead(
+    source: EmptyRelationPath,
+    pinnedFieldNames: string[] | undefined,
+  ): Promise<StepExecutionResult> {
+    // A Load step whose relation cannot be told leaves no collection to read the fields from.
+    if (source.status === 'source-empty' && !source.targetSchema) {
+      throw new RelationPathSourceEmptyError(
+        this.context.stepDefinition.title,
+        source.sourceTitle,
+        undefined,
+      );
+    }
+
+    const targetSchema = source.targetSchema as CollectionSchema;
+    const { selectedFields, resolvedFieldNames } = pinnedFieldNames
+      ? this.resolveFields(targetSchema, pinnedFieldNames, pinnedFieldNames)
+      : { selectedFields: [], resolvedFieldNames: [] };
+    // null, not undefined: the run store drops an undefined value, which reads as a field never read.
+    const values = Object.fromEntries(resolvedFieldNames.map(name => [name, null]));
+    const fieldResults = this.formatFieldResults(values, selectedFields);
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'read-record',
+      stepIndex: this.context.stepIndex,
+      executionParams: {
+        fields: fieldResults.map(({ name, displayName }) => ({ name, displayName })),
+      },
+      executionResult: { fields: fieldResults },
+    });
+
+    return this.buildOutcomeResult({ status: 'success' });
+  }
+
+  private resolveFields(
+    schema: CollectionSchema,
+    fieldNames: string[],
+    pinnedFieldNames: string[] | undefined,
+  ): {
+    selectedFields: Array<{ requested: string; field: FieldSchema | undefined }>;
+    resolvedFieldNames: string[];
+  } {
     const selectedFields = fieldNames.map(requested => ({
       requested,
       field: this.findFieldByTechnicalName(schema, requested),
     }));
-
     const resolvedFieldNames = selectedFields
       .map(s => s.field?.fieldName)
       .filter((name): name is string => name !== undefined);
@@ -56,24 +141,7 @@ export default class ReadRecordStepExecutor extends RecordStepExecutor<ReadRecor
       throw new NoResolvedFieldsError(selectedFields.map(s => s.requested));
     }
 
-    const recordData = await this.context.agent.getRecord({
-      collection: selectedRecordRef.collectionName,
-      id: selectedRecordRef.recordId,
-      fields: resolvedFieldNames,
-    });
-    const fieldResults = this.formatFieldResults(recordData.values, selectedFields);
-
-    await this.context.runStore.saveStepExecution(this.context.runId, {
-      type: 'read-record',
-      stepIndex: this.context.stepIndex,
-      executionParams: {
-        fields: fieldResults.map(({ name, displayName }) => ({ name, displayName })),
-      },
-      executionResult: { fields: fieldResults },
-      selectedRecordRef,
-    });
-
-    return this.buildOutcomeResult({ status: 'success' });
+    return { selectedFields, resolvedFieldNames };
   }
 
   private async selectFields(

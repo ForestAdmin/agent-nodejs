@@ -77,10 +77,18 @@ export default function serializeStepForWire(step: StepExecutionData): unknown {
   }
 
   switch (step.type) {
-    case 'read-record':
     case 'update-record':
     case 'trigger-action':
       return { ...step, selectedRecordRef: serializeRecordRef(step.selectedRecordRef) };
+
+    case 'read-record':
+      // A Get Data whose relation path led to no record read none.
+      return {
+        ...step,
+        ...(step.selectedRecordRef && {
+          selectedRecordRef: serializeRecordRef(step.selectedRecordRef),
+        }),
+      };
 
     case 'load-related-record':
       // Omit selectedRecordRef when absent — serializing undefined throws.

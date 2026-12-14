@@ -8,7 +8,9 @@ import type {
   GetActionFormQuery,
   GetRecordQuery,
   GetRelatedDataQuery,
+  GetRelatedRecordIdQuery,
   GetSingleRelatedDataQuery,
+  Id,
   ResolvePolymorphicTypeQuery,
   UpdateRecordQuery,
 } from '../ports/agent-port';
@@ -294,6 +296,28 @@ export default class AgentClientAgentPort implements AgentPort {
           values: restoreFieldNames(related.values, projection),
         }
       );
+    });
+  }
+
+  async getRelatedRecordId(
+    { collection, id, relation, relatedSchema }: GetRelatedRecordIdQuery,
+    user: StepUser,
+    audit?: AgentAudit,
+  ): Promise<Id[] | null> {
+    serializeRecordId(id);
+
+    return this.callAgent('getRelatedRecordId', async () => {
+      const { collectionName, primaryKeyFields } = relatedSchema;
+      const target = await this.createClient(user, audit, relatedSchema)
+        .collection(collection)
+        .relation(relation, id, { listedCollection: collectionName })
+        .target(primaryKeyFields[0])
+        .catch(error => rethrowNotFound(error, collection, id));
+
+      if (!target) return null;
+
+      // A pipe in a single-key value is data, not packing.
+      return primaryKeyFields.length > 1 ? deserializeRecordId(target.id) : [target.id];
     });
   }
 
