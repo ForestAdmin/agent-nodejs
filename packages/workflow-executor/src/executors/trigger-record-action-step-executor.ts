@@ -20,6 +20,7 @@ import {
   ActionRequiresApprovalError,
   ApprovalBranchesMissingError,
   ApprovalRequestUntrackedError,
+  ConfirmedRecordsMismatchError,
   NoActionsError,
   PinnedArgNotFoundError,
   SourceListCutError,
@@ -229,10 +230,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
             selectedRecordRefs &&
             !sameRecords(selectedRecordRefs, userConfirmation.recordIds ?? [])
           ) {
-            throw new StepStateError(
-              `Frontend did not confirm the action on the records the step listed ` +
-                `(run "${this.context.runId}", step ${this.context.stepIndex})`,
-            );
+            throw new ConfirmedRecordsMismatchError(this.context.runId, this.context.stepIndex);
           }
 
           const target: ActionTarget = {
@@ -260,14 +258,19 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     const selectedRecordRefs = this.allRecordsSource
       ? this.readAllRecords(this.allRecordsSource)
       : undefined;
-    const selectedRecordRef = selectedRecordRefs
-      ? selectedRecordRefs[0]
-      : preRecordedArgs?.selectedRecordStepId !== undefined
-        ? await this.resolveSourceRecordRef(
-            preRecordedArgs.selectedRecordStepId,
-            preRecordedArgs.relationPath,
-          )
-        : await this.resolveRecordRef(step.prompt, { writes: true });
+    let selectedRecordRef: RecordRef;
+
+    if (selectedRecordRefs) {
+      [selectedRecordRef] = selectedRecordRefs;
+    } else if (preRecordedArgs?.selectedRecordStepId !== undefined) {
+      selectedRecordRef = await this.resolveSourceRecordRef(
+        preRecordedArgs.selectedRecordStepId,
+        preRecordedArgs.relationPath,
+      );
+    } else {
+      selectedRecordRef = await this.resolveRecordRef(step.prompt, { writes: true });
+    }
+
     const schema = await this.getCollectionSchema(selectedRecordRef.collectionName);
     const recordedAction = preRecordedArgs?.actionName;
     const selection =

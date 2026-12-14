@@ -486,12 +486,29 @@ describe('StepExecutorFactory.create', () => {
       stepOutcome: { type: 'record', stepId: 'load-stores', stepIndex: 0, status: 'success' },
     };
 
-    const storeRecords = [1, 2].map(id => ({ collectionName: 'stores', recordId: [id], stepIndex: 0 }));
+    const loadOwner = (selectedRecordStepId: string, stepIndex = 1) => ({
+      stepDefinition: {
+        type: StepType.LoadRelatedRecord,
+        executionType: StepExecutionMode.Manual,
+        preRecordedArgs: { selectedRecordStepId, relationName: 'owner' },
+      },
+      stepOutcome: { type: 'record', stepId: 'load-owner', stepIndex, status: 'success' },
+    });
+
+    const storeRecords = [1, 2].map(id => ({
+      collectionName: 'stores',
+      recordId: [id],
+      stepIndex: 0,
+    }));
     const loadedStores = {
       type: 'load-related-record',
       stepIndex: 0,
-      executionResult: { relation: { name: 'stores', displayName: 'Stores' }, records: storeRecords },
+      executionResult: {
+        relation: { name: 'stores', displayName: 'Stores' },
+        records: storeRecords,
+      },
     };
+
     // The scope the agent declares for the `refund` action of the loaded stores.
     const withRefundScope = (type: string, executions: unknown[] = [loadedStores]) => {
       const config = makeContextConfig() as unknown as Record<string, unknown>;
@@ -552,7 +569,8 @@ describe('StepExecutorFactory.create', () => {
 
         expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
         expect(
-          (config.workflowPort as unknown as { getCollectionSchema: jest.Mock }).getCollectionSchema,
+          (config.workflowPort as unknown as { getCollectionSchema: jest.Mock })
+            .getCollectionSchema,
         ).not.toHaveBeenCalled();
       });
 
@@ -628,7 +646,10 @@ describe('StepExecutorFactory.create', () => {
     });
 
     it('runs a Trigger Action whose action declares no scope once per record', async () => {
-      const executor = await create(triggerRefund(), withRefundScope(undefined as unknown as string));
+      const executor = await create(
+        triggerRefund(),
+        withRefundScope(undefined as unknown as string),
+      );
 
       expect(executor).toBeInstanceOf(PerRecordStepExecutor);
     });
@@ -672,14 +693,6 @@ describe('StepExecutorFactory.create', () => {
       expect(executor).toBeInstanceOf(PerRecordStepExecutor);
     });
 
-    const loadOwner = (selectedRecordStepId: string, stepIndex = 1) => ({
-      stepDefinition: {
-        type: StepType.LoadRelatedRecord,
-        executionType: StepExecutionMode.Manual,
-        preRecordedArgs: { selectedRecordStepId, relationName: 'owner' },
-      },
-      stepOutcome: { type: 'record', stepId: 'load-owner', stepIndex, status: 'success' },
-    });
     const readFrom = (selectedRecordStepId: string) => ({
       type: StepType.ReadRecord,
       executionType: StepExecutionMode.FullyAutomated,

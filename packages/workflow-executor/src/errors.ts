@@ -224,6 +224,15 @@ export class SourceListCutError extends WorkflowConfigurationError {
   }
 }
 
+export class ConfirmedRecordsMismatchError extends WorkflowOperatorError {
+  constructor(runId: string, stepIndex: number) {
+    super(
+      `Frontend did not confirm the action on the records the step listed (run "${runId}", step ${stepIndex})`,
+      'The action was run from the form on other records than the ones this step listed, so its result was not recorded. Check the records it ran on before running it again.',
+    );
+  }
+}
+
 export class ApprovalBranchesMissingError extends WorkflowConfigurationError {
   constructor(actionName: string, approvalRequestId?: string) {
     // A request filed before the error stays open and linked to no run: naming it is the only way

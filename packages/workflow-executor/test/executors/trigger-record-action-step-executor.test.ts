@@ -4776,7 +4776,11 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
       type: StepType.LoadRelatedRecord,
       executionType: StepExecutionMode.Manual,
       title: 'Load stores',
-      preRecordedArgs: { selectedRecordStepId: '__workflow_start__', relationName: 'stores', multiple: true },
+      preRecordedArgs: {
+        selectedRecordStepId: '__workflow_start__',
+        relationName: 'stores',
+        multiple: true,
+      },
     },
     stepOutcome: { type: 'record', stepId: 'load-stores', stepIndex: 0, status: 'success' },
   } as unknown as Step;
@@ -4812,7 +4816,10 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
       runStore,
       stepIndex: 1,
       previousSteps: [loadStores],
-      workflowPort: makeMockWorkflowPort({ customers: makeCollectionSchema(), stores: storesSchema }),
+      workflowPort: makeMockWorkflowPort({
+        customers: makeCollectionSchema(),
+        stores: storesSchema,
+      }),
       stepDefinition: makeStep({
         executionType: StepExecutionMode.FullyAutomated,
         prompt: 'Close the stores',
@@ -5068,7 +5075,13 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
     ])('refuses a confirmation naming %s', async (_, recordIds) => {
       const { result, savedRow } = await confirmWith(recordIds);
 
-      expect(result.stepOutcome).toEqual(expect.objectContaining({ status: 'error' }));
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({
+          status: 'error',
+          errorKind: 'operator',
+          error: expect.stringContaining('other records than the ones this step listed'),
+        }),
+      );
       expect((await savedRow()).idempotencyPhase).not.toBe('done');
     });
 
