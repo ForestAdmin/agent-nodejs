@@ -3,7 +3,7 @@ import type { SkippedForNoRecordStepExecutionData } from '../types/step-executio
 import type { ErrorKind, RecordStepStatus } from '../types/validated/step-outcome';
 
 import BaseStepExecutor from './base-step-executor';
-import { EMPTY_LOAD_OUTCOME } from './load-related-record-step-executor';
+import EMPTY_LOAD_OUTCOME from './empty-load-outcome';
 import { StepType } from '../types/validated/step-definition';
 
 // A record step whose load came back empty runs on no record: it keeps the empty load it skipped

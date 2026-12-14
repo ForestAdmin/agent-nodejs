@@ -3,20 +3,11 @@ import type { StepDefinition } from '../../types/validated/step-definition';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
 import StepExecutionFormatters from './step-execution-formatters';
-import { isPerRecordExecution } from '../../types/step-execution-data';
-
-// PRD-2790: the raw skip marker means nothing to the model, so name the empty load by index.
-function emptyLoadIndexOf(result: unknown): number | undefined {
-  if (typeof result !== 'object' || result === null || !('emptySourceStepIndex' in result)) {
-    return undefined;
-  }
-
-  return (result as { emptySourceStepIndex?: number }).emptySourceStepIndex;
-}
+import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-execution-data';
 
 function summarizeIteration(iteration: StepIteration): string {
   const { collectionName, recordId } = iteration.sourceRecordRef;
-  const emptyLoadIndex = emptyLoadIndexOf(iteration.executionResult);
+  const emptyLoadIndex = emptySourceStepIndexOf(iteration.executionResult);
   let outcome = 'not run';
 
   if (iteration.error !== undefined) {
@@ -83,7 +74,7 @@ export default class StepSummaryBuilder {
         return lines.join('\n');
       }
 
-      const emptyLoadIndex = emptyLoadIndexOf(execution.executionResult);
+      const emptyLoadIndex = emptySourceStepIndexOf(execution.executionResult);
 
       if (emptyLoadIndex !== undefined) {
         lines.push(

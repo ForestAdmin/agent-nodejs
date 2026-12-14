@@ -409,6 +409,35 @@ describe('a record step whose source is reached through to-one relations', () =>
       });
     });
 
+    it('names itself as the empty load on one record of a load running once per record', async () => {
+      const runStore = makeRunStore();
+      const context = {
+        ...makeContext(
+          {
+            type: StepType.LoadRelatedRecord,
+            executionType: StepExecutionMode.Manual,
+            title: 'Load country',
+            preRecordedArgs: {
+              selectedRecordStepId: WORKFLOW_START_STEP_ID,
+              relationPath: ['customer', 'address'],
+              relationName: 'country',
+            },
+          },
+          { agentPort: makeAgentPort({ 'claims/3/customer': null }), runStore },
+        ),
+        perRecordLabel: 'Claims #3',
+      };
+
+      await new LoadRelatedRecordStepExecutor(context).execute();
+
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'load-related-record',
+        stepIndex: 2,
+        executionResult: { skipped: true, emptySourceStepIndex: 2 },
+        loadedCollectionName: 'countries',
+      });
+    });
+
     it('continues Load Related Record without saying what it was to load when its relation is not pinned', async () => {
       const runStore = makeRunStore();
       const context = makeContext(

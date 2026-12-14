@@ -34,13 +34,10 @@ import {
   selectRelevantFields,
   selectRelevantRecordIndexes,
 } from './related-record-picker';
+import EMPTY_LOAD_OUTCOME from './empty-load-outcome';
 import { MAX_SELECTED_RECORDS } from '../http/pending-data-validators';
 import { serializeRecordId } from '../record-id';
 import { StepExecutionMode } from '../types/validated/step-definition';
-
-// What a load that ends with no record reports, so the orchestrator can tell it from one that
-// loaded some and skip a Sub-workflow on it. A step skipped for an earlier empty load reports it too.
-export const EMPTY_LOAD_OUTCOME = { status: 'success', loadedRecordCount: 0 } as const;
 
 const SELECT_RELATION_SYSTEM_PROMPT = `You are an AI agent loading a related record based on a user request.
 You are given relations to follow, each shown as "<source record> → <relation> (→ <target collection>)".
@@ -860,12 +857,7 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       type: 'load-related-record',
       stepIndex: this.context.stepIndex,
       executionParams: { name: target.name, displayName: target.displayName },
-      // One record's run of a load running once per record names itself as the empty load, so the
-      // run view can say so on that record and on the records the steps after it skip.
-      executionResult:
-        this.context.perRecordLabel !== undefined
-          ? { skipped: true, emptySourceStepIndex: this.context.stepIndex }
-          : { skipped: true },
+      executionResult: this.emptyLoadResult,
       selectedRecordRef: target.selectedRecordRef,
     });
 
@@ -876,9 +868,20 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
   protected override async declineConfirmation(
     execution: LoadRelatedRecordStepExecutionData,
   ): Promise<StepExecutionResult> {
-    await super.declineConfirmation(execution);
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      ...execution,
+      executionResult: this.emptyLoadResult,
+    });
 
     return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
+  }
+
+  // One record's run of a load running once per record names itself as the empty load, so the
+  // run view can say so on that record and on the records the steps after it skip.
+  private get emptyLoadResult(): { skipped: true; emptySourceStepIndex?: number } {
+    return this.context.perRecordLabel !== undefined
+      ? { skipped: true, emptySourceStepIndex: this.context.stepIndex }
+      : { skipped: true };
   }
 
   // A load with no record to offer carries on rather than wait for a person to say so. A Single
@@ -905,7 +908,7 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'load-related-record',
       stepIndex: this.context.stepIndex,
-      executionResult: { skipped: true },
+      executionResult: this.emptyLoadResult,
       ...(loadedCollectionName && { loadedCollectionName }),
     });
 

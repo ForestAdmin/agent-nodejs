@@ -153,6 +153,24 @@ describe('toUpdateStepRequest', () => {
     });
   });
 
+  // PRD-2790: a count of zero is what makes the orchestrator skip a Sub-workflow on the load.
+  it('sends a count of zero for a load that loaded no record', () => {
+    const outcome: StepOutcome = {
+      type: 'record',
+      stepId: 'load-ubos',
+      stepIndex: 1,
+      status: 'success',
+      loadedRecordCount: 0,
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes.context).toEqual({
+      status: 'success',
+      loadedRecordCount: 0,
+    });
+  });
+
   // PRD-2790: the orchestrator carries a skipped step on without waiting for a confirmation.
   it('marks a step skipped for an empty load in the context', () => {
     const outcome: StepOutcome = {

@@ -214,6 +214,31 @@ describe('a step using a load that loaded no record', () => {
       );
     });
 
+    it.each([
+      [
+        'an Update Data',
+        {
+          type: StepType.UpdateRecord,
+          preRecordedArgs: { selectedRecordStepId: 'load-ubo', fieldName: 'name', value: 'x' },
+        },
+      ],
+      [
+        'a Trigger Action without approval branches',
+        {
+          type: StepType.TriggerAction,
+          preRecordedArgs: { selectedRecordStepId: 'load-ubo', actionName: 'check' },
+        },
+      ],
+    ])('skips %s', async (_label, definition) => {
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
+
+      const { stepOutcome } = await run(makeStep(definition, previous), [emptyLoad(1)]);
+
+      expect(stepOutcome).toEqual(
+        expect.objectContaining({ status: 'success', skippedForNoRecord: true }),
+      );
+    });
+
     it('tells the orchestrator a skipped load loaded no record', async () => {
       const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
       const step = makeStep(

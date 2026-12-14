@@ -5706,6 +5706,32 @@ describe('empty load: what the orchestrator is told, and the skip', () => {
     });
   });
 
+  it('names itself as the empty load when the operator declines on one record of a load running once per record', async () => {
+    const execution = makePendingExecution({
+      pendingData: {
+        availableFields: [{ name: 'order', displayName: 'Order' }],
+        suggestedField: { name: 'order', displayName: 'Order' },
+        availableRecordIds: [cand([99])],
+        suggestedRecord: cand([99]),
+      },
+      userConfirmation: { userConfirmed: false },
+    });
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest.fn().mockResolvedValue([execution]),
+    });
+    const context = makeContext({ runStore, perRecordLabel: 'Customers #1' });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual(
+      expect.objectContaining({ status: 'success', loadedRecordCount: 0 }),
+    );
+    expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+      'run-1',
+      expect.objectContaining({ executionResult: { skipped: true, emptySourceStepIndex: 0 } }),
+    );
+  });
+
   // PRD-2790: a load saved while PRD-2399's Skip/Stop setting was drafted carries on like any other.
   it('carries on without pausing when the empty load was saved with the dropped Stop setting', async () => {
     const runStore = makeMockRunStore();

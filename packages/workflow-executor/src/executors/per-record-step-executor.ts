@@ -27,7 +27,7 @@ import { findStepExecution } from './base-step-executor';
 import IterationRunStore, { isSameRecord } from './iteration-run-store';
 import { classifyMissingSourceRecord } from './pinned-record';
 import { serializeRecordId } from '../record-id';
-import { isPerRecordExecution } from '../types/step-execution-data';
+import { emptySourceStepIndexOf, isPerRecordExecution } from '../types/step-execution-data';
 import { StepType } from '../types/validated/step-definition';
 
 // Read before any type-specific confirmation: Get Data has none, and a failed record of any step
@@ -350,11 +350,13 @@ export default class PerRecordStepExecutor implements IStepExecutor {
 
     const result = execution.iterations.find(iteration =>
       isSameRecord(iteration.sourceRecordRef, sourceRecordRef),
-    )?.executionResult as { record?: unknown; emptySourceStepIndex?: number } | undefined;
+    )?.executionResult as { record?: unknown } | undefined;
     if (result && 'record' in result) return null;
 
-    return typeof result?.emptySourceStepIndex === 'number'
-      ? { skipped: true, emptySourceStepIndex: result.emptySourceStepIndex }
+    const emptySourceStepIndex = emptySourceStepIndexOf(result);
+
+    return emptySourceStepIndex !== undefined
+      ? { skipped: true, emptySourceStepIndex }
       : { skipped: true };
   }
 

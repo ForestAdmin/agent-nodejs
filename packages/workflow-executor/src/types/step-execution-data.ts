@@ -362,12 +362,18 @@ export interface SkippedForNoRecordStepExecutionData extends BaseStepExecutionDa
   idempotencyPhase?: undefined;
 }
 
+// The empty load a step or record skipped for names, by index (PRD-2790).
+export function emptySourceStepIndexOf(result: unknown): number | undefined {
+  const index = (result as { emptySourceStepIndex?: unknown } | null | undefined)
+    ?.emptySourceStepIndex;
+
+  return typeof index === 'number' ? index : undefined;
+}
+
 export function isSkippedForNoRecord(
   execution: StepExecutionData | undefined,
 ): execution is SkippedForNoRecordStepExecutionData {
-  const result = execution?.executionResult as { emptySourceStepIndex?: unknown } | undefined;
-
-  return typeof result?.emptySourceStepIndex === 'number';
+  return emptySourceStepIndexOf(execution?.executionResult) !== undefined;
 }
 
 export function isPerRecordExecution(
