@@ -396,7 +396,10 @@ describe('a record step whose source is reached through to-one relations', () =>
 
       const result = await new LoadRelatedRecordStepExecutor(context).execute();
 
-      expect(result.stepOutcome.status).toBe('success');
+      // The orchestrator skips a Sub-workflow pinned to this load only on a count of zero.
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({ status: 'success', loadedRecordCount: 0 }),
+      );
       expect(agentPort.getSingleRelatedData).not.toHaveBeenCalled();
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'load-related-record',

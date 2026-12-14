@@ -909,7 +909,8 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       ...(loadedCollectionName && { loadedCollectionName }),
     });
 
-    return this.buildOutcomeResult({ status: 'success' });
+    // A count of zero is what tells the orchestrator to skip a Sub-workflow pinned to this load.
+    return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
   }
 
   private async pinnedRelationTarget(
