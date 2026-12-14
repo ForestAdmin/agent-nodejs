@@ -533,9 +533,54 @@ describe('StepExecutorFactory.create', () => {
         const executor = await create(triggerRefund(), withRefundScope('bulk'));
 
         expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
-        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toBe(
-          loadStores,
+        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toEqual(
+          expect.objectContaining({ records: storeRecords, listCut: false }),
         );
+      });
+
+      it('keeps running it once on all the records after its action stops reading Bulk', async () => {
+        const startedOnAll = {
+          type: 'trigger-action',
+          stepIndex: 1,
+          selectedRecordRef: storeRecords[0],
+          selectedRecordRefs: storeRecords,
+          pendingData: { name: 'refund', displayName: 'Refund' },
+        };
+        const config = withRefundScope('single', [loadedStores, startedOnAll]);
+
+        const executor = await create(triggerRefund(), config);
+
+        expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
+        expect(
+          (config.workflowPort as unknown as { getCollectionSchema: jest.Mock }).getCollectionSchema,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('runs it once per record when pinned to a step chained after the Multiple step', async () => {
+        const executor = await StepExecutorFactory.create(
+          makeStep({
+            stepIndex: 2,
+            stepDefinition: triggerRefund({
+              preRecordedArgs: { selectedRecordStepId: 'load-owner', actionName: 'refund' },
+            }),
+            previousSteps: [loadStores, loadOwner('load-stores')],
+          } as unknown as Partial<AvailableStepExecution>),
+          withRefundScope('bulk'),
+          jest.fn(),
+        );
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+      });
+
+      it('leaves a Multiple step that loaded nothing to the per-record path', async () => {
+        const loadedNothing = {
+          ...loadedStores,
+          executionResult: { ...loadedStores.executionResult, records: [] },
+        };
+
+        const executor = await create(triggerRefund(), withRefundScope('bulk', [loadedNothing]));
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
       });
 
       it('accepts approval branches, since one request covers every record', async () => {

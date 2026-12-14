@@ -4822,17 +4822,31 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
       ...contextOverrides,
     });
 
-    const executor = new TriggerRecordActionStepExecutor(context, loadStores);
+    const allRecords = {
+      title: 'Load stores',
+      records: stores,
+      listCut: loadOverrides.pendingData?.hasMoreRecords === true,
+    };
+    const executor = new TriggerRecordActionStepExecutor(context, allRecords);
     const savedRow = async () =>
       (await runStore.getStepExecutions('run-1')).find(
         e => e.stepIndex === 1,
       ) as TriggerRecordActionStepExecutionData;
 
-    return { executor, agentPort, runStore, savedRow };
+    return { executor, agentPort, runStore, savedRow, allRecords };
   }
 
   it('runs the action once with the ids of every record the Multiple step loaded', async () => {
     const { executor, agentPort, savedRow } = await setUp();
+    let writeAheadRow: TriggerRecordActionStepExecutionData | undefined;
+    (agentPort.executeAction as jest.Mock).mockImplementation(
+      async (_query, _user, audit: { beforeCall: () => Promise<void> }) => {
+        await audit.beforeCall();
+        writeAheadRow = await savedRow();
+
+        return { result: { success: 'ok' } };
+      },
+    );
 
     const result = await executor.execute();
 
@@ -4846,7 +4860,10 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
         approvalMessage: 'Close the stores',
       },
       expect.objectContaining({ id: 1 }),
-      expect.anything(),
+      expect.objectContaining({ beforeCall: expect.any(Function) }),
+    );
+    expect(writeAheadRow).toEqual(
+      expect.objectContaining({ idempotencyPhase: 'executing', selectedRecordRefs: stores }),
     );
     expect(await savedRow()).toEqual(
       expect.objectContaining({
@@ -4854,6 +4871,43 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
         selectedRecordRef: stores[0],
         selectedRecordRefs: stores,
       }),
+    );
+  });
+
+  it('refreshes the form against every record when a filled value reveals more fields', async () => {
+    const reasonField = { name: 'reason', type: 'String', isRequired: true };
+    const { executor, agentPort } = await setUp(
+      {},
+      {},
+      { model: makeMockModel({ values: { reason: 'Closing' } }, 'fill_action_form').model },
+    );
+    (agentPort.getActionForm as jest.Mock)
+      .mockResolvedValueOnce({
+        fields: [reasonField],
+        canExecute: false,
+        requiredFields: ['reason'],
+        invalidValues: [],
+        skippedFields: [],
+      })
+      .mockResolvedValue({
+        fields: [{ ...reasonField, value: 'Closing' }],
+        canExecute: true,
+        requiredFields: [],
+        invalidValues: [],
+        skippedFields: [],
+      });
+
+    await executor.execute();
+
+    expect(agentPort.getActionForm).toHaveBeenNthCalledWith(
+      2,
+      {
+        collection: 'stores',
+        action: 'close-stores',
+        ids: [[1], [2], [3]],
+        values: { reason: 'Closing' },
+      },
+      expect.objectContaining({ id: 1 }),
     );
   });
 
@@ -4963,14 +5017,17 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
   });
 
   describe('when the run view ran the action', () => {
-    async function confirmWith(recordIds?: string[]) {
-      const setup = await setUp({ executionType: StepExecutionMode.AutomatedWithConfirmation });
+    async function confirmWith(
+      recordIds?: string[],
+      submission: Record<string, unknown> = { actionResult: { ok: true } },
+      stepOverrides: Partial<TriggerActionStepDefinition> = {},
+    ) {
+      const setup = await setUp({
+        executionType: StepExecutionMode.AutomatedWithConfirmation,
+        ...stepOverrides,
+      });
       await setup.executor.execute();
-      const confirmation = {
-        userConfirmed: true,
-        actionResult: { ok: true },
-        ...(recordIds && { recordIds }),
-      };
+      const confirmation = { userConfirmed: true, ...submission, ...(recordIds && { recordIds }) };
       const next = new TriggerRecordActionStepExecutor(
         makeContext({
           agentPort: setup.agentPort,
@@ -4981,9 +5038,10 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
           incomingPendingData: confirmation,
           stepDefinition: makeStep({
             preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'close-stores' },
+            ...stepOverrides,
           }),
         }),
-        loadStores,
+        setup.allRecords,
       );
 
       return { ...setup, result: await next.execute() };
@@ -5003,10 +5061,32 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
       );
     });
 
-    it('refuses a confirmation naming other records than the ones the step listed', async () => {
-      const { result } = await confirmWith(['1', '2']);
+    it.each([
+      ['other records than the ones the step listed', ['1', '2']],
+      ['one record twice in place of another', ['1', '1', '2']],
+      ['no records, as a run view running it on one record does', undefined],
+    ])('refuses a confirmation naming %s', async (_, recordIds) => {
+      const { result, savedRow } = await confirmWith(recordIds);
 
-      expect(result.stepOutcome.status).toBe('error');
+      expect(result.stepOutcome).toEqual(expect.objectContaining({ status: 'error' }));
+      expect((await savedRow()).idempotencyPhase).not.toBe('done');
+    });
+
+    it('pauses on the approval request the run view filed, naming every record', async () => {
+      const { result } = await confirmWith(
+        ['1', '2', '3'],
+        { submissionOutcome: 'pending-approval', approvalRequest: { id: '12' } },
+        { approvalOutcomes: true },
+      );
+
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({
+          status: 'awaiting-input',
+          awaitingInputReason: 'pending-approval',
+          approvalRequests: [{ id: '12' }],
+          actionTarget: expect.objectContaining({ recordIds: ['1', '2', '3'] }),
+        }),
+      );
     });
   });
 });

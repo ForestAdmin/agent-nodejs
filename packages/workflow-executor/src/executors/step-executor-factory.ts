@@ -1,4 +1,5 @@
 import type { PerRecordSource } from './per-record-step-executor';
+import type { AllRecordsSource } from './trigger-record-action-step-executor';
 import type { AgentPort } from '../ports/agent-port';
 import type { AiModelPort } from '../ports/ai-model-port';
 import type { Logger } from '../ports/logger-port';
@@ -106,7 +107,7 @@ async function findAllRecordsSource(
   step: AvailableStepExecution,
   source: PerRecordSource,
   context: ExecutionContext,
-): Promise<Step | null> {
+): Promise<AllRecordsSource | null> {
   if (step.stepDefinition.type !== StepType.TriggerAction || source.direct !== source.root) {
     return null;
   }
@@ -115,19 +116,29 @@ async function findAllRecordsSource(
   if (args?.actionName === undefined || args.relationPath !== undefined) return null;
 
   const executions = await context.runStore.getStepExecutions(step.runId);
-  // A step that started once per record, on an earlier runtime, finishes that way.
-  if (isPerRecordExecution(executions.find(e => e.stepIndex === step.stepIndex))) return null;
-
   const loaded = findStepExecution(source.root, executions);
-  const result = loaded?.type === 'load-related-record' ? loaded.executionResult : undefined;
-  const [first] = result && 'records' in result ? result.records : [];
-  // Nothing loaded: the per-record path names the empty list.
-  if (!first) return null;
+  if (loaded?.type !== 'load-related-record') return null;
 
-  const schema = await context.schemaResolver.resolve(first.collectionName);
+  const result = loaded.executionResult;
+  const records = result && 'records' in result ? result.records : [];
+  // Nothing loaded: the per-record path names the empty list.
+  if (records.length === 0) return null;
+
+  const allRecords: AllRecordsSource = {
+    title: source.root.stepDefinition.title,
+    records,
+    listCut: loaded.pendingData?.hasMoreRecords === true,
+  };
+
+  // A step already started keeps the way it started, whatever the action's scope reads now:
+  // switching would drop its paused form, its approval request or its write-ahead marker.
+  const stored = executions.find(e => e.stepIndex === step.stepIndex);
+  if (stored) return 'selectedRecordRefs' in stored ? allRecords : null;
+
+  const schema = await context.schemaResolver.resolve(records[0].collectionName);
   const action = schema.actions.find(({ name }) => name === args.actionName);
 
-  return action?.type === 'bulk' ? source.root : null;
+  return action?.type === 'bulk' ? allRecords : null;
 }
 
 // The record a call opened once per record runs on: its Multiple step's record at the call's

@@ -8,7 +8,6 @@ import type {
   TriggerRecordActionStepExecutionData,
 } from '../types/step-execution-data';
 import type { ActionSchema, CollectionSchema, RecordRef } from '../types/validated/collection';
-import type { Step } from '../types/validated/execution';
 import type { TriggerActionStepDefinition } from '../types/validated/step-definition';
 
 import { DynamicStructuredTool, HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
@@ -26,7 +25,6 @@ import {
   SourceListCutError,
   StepStateError,
 } from '../errors';
-import { findStepExecution } from './base-step-executor';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
 import htmlToPlainText from './html-to-plain-text';
 import RecordStepExecutor from './record-step-executor';
@@ -110,17 +108,32 @@ function recordIdsOf(target: ActionTarget): Pick<GetActionFormQuery, 'id' | 'ids
   return { id: target.selectedRecordRef.recordId };
 }
 
-function sameRecords(refs: RecordRef[], recordIds: string[]): boolean {
-  const ids = new Set(refs.map(ref => serializeRecordId(ref.recordId)));
+// The records a Bulk action runs once on: the Multiple step's, read once by the factory.
+export interface AllRecordsSource {
+  title: string;
+  records: RecordRef[];
+  listCut: boolean;
+}
 
-  return recordIds.length === ids.size && recordIds.every(id => ids.has(id));
+function sameRecords(refs: RecordRef[], recordIds: string[]): boolean {
+  const listed = new Set(refs.map(ref => serializeRecordId(ref.recordId)));
+  const confirmed = new Set(recordIds);
+
+  return (
+    confirmed.size === recordIds.length &&
+    confirmed.size === listed.size &&
+    recordIds.every(id => listed.has(id))
+  );
 }
 
 export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<TriggerActionStepDefinition> {
-  // The Multiple step whose records a Bulk action runs once on, when the factory chose that.
-  private readonly allRecordsSource?: Step;
+  // The Multiple step's records a Bulk action runs once on, when the factory chose that.
+  private readonly allRecordsSource?: AllRecordsSource;
 
-  constructor(context: ExecutionContext<TriggerActionStepDefinition>, allRecordsSource?: Step) {
+  constructor(
+    context: ExecutionContext<TriggerActionStepDefinition>,
+    allRecordsSource?: AllRecordsSource,
+  ) {
     super(context);
     this.allRecordsSource = allRecordsSource;
   }
@@ -211,13 +224,13 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
             );
           }
 
+          // A confirmation naming no records comes from a front that ran the action on one record.
           if (
             selectedRecordRefs &&
-            userConfirmation.recordIds &&
-            !sameRecords(selectedRecordRefs, userConfirmation.recordIds)
+            !sameRecords(selectedRecordRefs, userConfirmation.recordIds ?? [])
           ) {
             throw new StepStateError(
-              `Frontend ran the action on other records than the step listed ` +
+              `Frontend did not confirm the action on the records the step listed ` +
                 `(run "${this.context.runId}", step ${this.context.stepIndex})`,
             );
           }
@@ -245,7 +258,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     // "On record" pins the source by stable step id (revise-safe); legacy steps without it fall
     // back to AI record selection among the available source records.
     const selectedRecordRefs = this.allRecordsSource
-      ? await this.readAllRecords(this.allRecordsSource)
+      ? this.readAllRecords(this.allRecordsSource)
       : undefined;
     const selectedRecordRef = selectedRecordRefs
       ? selectedRecordRefs[0]
@@ -742,24 +755,10 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     return this.approvals.executedResult();
   }
 
-  // The records the Multiple step loaded. A list cut at its cap would make the action compute over
-  // part of the group, so the step refuses it rather than give a confident wrong result.
-  private async readAllRecords(source: Step): Promise<RecordRef[]> {
-    const executions = await this.context.runStore.getStepExecutions(this.context.runId);
-    const loaded = findStepExecution(source, executions);
-    const isLoad = loaded?.type === 'load-related-record';
-
-    if (isLoad && loaded.pendingData?.hasMoreRecords) {
-      throw new SourceListCutError(source.stepDefinition.title);
-    }
-
-    const result = isLoad ? loaded.executionResult : undefined;
-    const records = result && 'records' in result ? result.records : [];
-
-    // The factory routes here only once the Multiple step loaded records.
-    if (records.length === 0) {
-      throw new StepStateError(`Multiple step loaded no record (run "${this.context.runId}")`);
-    }
+  // A list cut at its cap would make the action compute over part of the group, so the step
+  // refuses it rather than give a confident wrong result.
+  private readAllRecords({ title, records, listCut }: AllRecordsSource): RecordRef[] {
+    if (listCut) throw new SourceListCutError(title);
 
     return records;
   }
