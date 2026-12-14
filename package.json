@@ -57,7 +57,7 @@
     "packages/workflow-executor/example"
   ],
   "resolutions": {
-    "tar": "^8.0.2",
+    "tar": "^7.5.24",
     "lerna/**/glob": "^14.0.6",
     "**/@npmcli/package-json/glob": "^14.0.6",
     "**/@npmcli/map-workspaces/glob": "^14.0.6",
