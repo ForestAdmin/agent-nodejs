@@ -111,6 +111,18 @@ export default class EmbeddedWorkflowExecutor {
     const port = embedOptions.port ?? DEFAULT_EMBEDDED_EXECUTOR_PORT;
     this.config = { ...embedOptions, port };
 
+    if (embedOptions.telemetry !== undefined && typeof embedOptions.telemetry !== 'boolean') {
+      const received = embedOptions.telemetry === null ? 'null' : typeof embedOptions.telemetry;
+      this.options.logger(
+        'Warn',
+        formatLog(
+          `addWorkflowExecutor: \`telemetry\` must be a boolean, got ${received}. ` +
+            'Telemetry stays off.',
+        ),
+      );
+      this.config.telemetry = false;
+    }
+
     return `http://127.0.0.1:${port}`;
   }
 
@@ -132,6 +144,7 @@ export default class EmbeddedWorkflowExecutor {
       port,
       ai,
       encryptionKey,
+      telemetry,
       ...tuning
     } = config;
 
@@ -157,6 +170,7 @@ export default class EmbeddedWorkflowExecutor {
       httpPort: port,
       executorEncryptionKey: encryptionKey,
       ...(ai && { aiConfigurations: [{ name: 'default', ...ai }] }),
+      ...(telemetry !== undefined && { telemetry }),
       logger: (level, message, context) => this.options.logger(level, formatLog(message, context)),
       // Embedded: the host process owns SIGTERM/SIGINT; the executor must not exit it. agent.stop()
       // drains the executor explicitly.
