@@ -106,6 +106,13 @@ function restoreFieldNames(
   return Object.fromEntries(Object.entries(values).map(([k, v]) => [camelToOriginal[k] ?? k, v]));
 }
 
+// No id for a global action, one for a record, several for a Bulk action run once on all of them.
+function toRecordIds(id: RecordId | undefined, ids: RecordId[] | undefined): RecordId[] {
+  if (ids) return ids;
+
+  return id?.length ? [id] : [];
+}
+
 const RICH_TEXT_WIDGET = 'rich text';
 
 // setFields refuses a value two ways: an unknown field, or the change-hook request it makes rejecting
@@ -322,7 +329,15 @@ export default class AgentClientAgentPort implements AgentPort {
   }
 
   async executeAction(
-    { collection, action, id, values, approvalMessage, skipApprovalRequest }: ExecuteActionQuery,
+    {
+      collection,
+      action,
+      id,
+      ids,
+      values,
+      approvalMessage,
+      skipApprovalRequest,
+    }: ExecuteActionQuery,
     user: StepUser,
     audit?: AgentAudit,
   ): Promise<ExecuteActionResult> {
@@ -330,7 +345,7 @@ export default class AgentClientAgentPort implements AgentPort {
       const client = this.createClient(user, audit);
       const form = await client
         .collection(collection)
-        .action(action, { recordIds: id?.length ? [id] : [] });
+        .action(action, { recordIds: toRecordIds(id, ids) });
 
       if (values) {
         try {
@@ -372,13 +387,14 @@ export default class AgentClientAgentPort implements AgentPort {
   }
 
   async getActionForm(
-    { collection, action, id, values }: GetActionFormQuery,
+    { collection, action, id, ids, values }: GetActionFormQuery,
     user: StepUser,
   ): Promise<ActionForm> {
     return this.callAgent('getActionForm', async () => {
       const client = this.createClient(user);
-      const recordIds = id?.length ? [id] : [];
-      const act = await client.collection(collection).action(action, { recordIds });
+      const act = await client
+        .collection(collection)
+        .action(action, { recordIds: toRecordIds(id, ids) });
 
       // Soft-apply so dependent fields are revealed by change hooks; unknown fields (dropped by a
       // prior hook) come back in skippedFields rather than throwing (mirrors MCP get-action-form).

@@ -34,7 +34,11 @@ export type TriggerActionOutcome = {
   approverId?: number | null;
 };
 
-export type RanAction = { selectedRecordRef: RecordRef; actionName: string };
+export type RanAction = {
+  selectedRecordRef: RecordRef;
+  selectedRecordRefs?: RecordRef[];
+  actionName: string;
+};
 
 type FiledExecutionResult = Exclude<
   TriggerRecordActionStepExecutionData['executionResult'],
@@ -109,7 +113,7 @@ export default class TriggerActionApprovals {
 
   private pause(
     approvalRequest: { id: string },
-    { selectedRecordRef, actionName }: RanAction,
+    { selectedRecordRef, selectedRecordRefs, actionName }: RanAction,
   ): StepExecutionResult {
     return this.buildOutcome({
       status: 'awaiting-input',
@@ -119,6 +123,9 @@ export default class TriggerActionApprovals {
         collectionName: selectedRecordRef.collectionName,
         actionName,
         recordId: serializeRecordId(selectedRecordRef.recordId),
+        ...(selectedRecordRefs && {
+          recordIds: selectedRecordRefs.map(ref => serializeRecordId(ref.recordId)),
+        }),
       },
     });
   }

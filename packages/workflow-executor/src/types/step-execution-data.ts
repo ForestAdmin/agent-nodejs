@@ -212,6 +212,8 @@ export interface TriggerRecordActionStepExecutionData
     | { skipped: true; selectedOption?: ApprovalOutcome };
   pendingData?: TriggerActionPendingData;
   selectedRecordRef: RecordRef;
+  // A Bulk action run once on every record of a Multiple step: all of them, selectedRecordRef the first.
+  selectedRecordRefs?: RecordRef[];
 }
 
 // -- Mcp --

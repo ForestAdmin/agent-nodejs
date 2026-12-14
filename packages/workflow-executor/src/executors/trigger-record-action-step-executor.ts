@@ -1,6 +1,6 @@
 import type { TriggerActionOutcome } from './trigger-action-approvals';
-import type { ActionForm, ActionFormField } from '../ports/agent-port';
-import type { StepExecutionResult } from '../types/execution-context';
+import type { ActionForm, ActionFormField, GetActionFormQuery } from '../ports/agent-port';
+import type { ExecutionContext, StepExecutionResult } from '../types/execution-context';
 import type {
   ActionRef,
   AiFilledFormValue,
@@ -8,6 +8,7 @@ import type {
   TriggerRecordActionStepExecutionData,
 } from '../types/step-execution-data';
 import type { ActionSchema, CollectionSchema, RecordRef } from '../types/validated/collection';
+import type { Step } from '../types/validated/execution';
 import type { TriggerActionStepDefinition } from '../types/validated/step-definition';
 
 import { DynamicStructuredTool, HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
@@ -22,12 +23,15 @@ import {
   ApprovalRequestUntrackedError,
   NoActionsError,
   PinnedArgNotFoundError,
+  SourceListCutError,
   StepStateError,
 } from '../errors';
+import { findStepExecution } from './base-step-executor';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
 import htmlToPlainText from './html-to-plain-text';
 import RecordStepExecutor from './record-step-executor';
 import TriggerActionApprovals from './trigger-action-approvals';
+import { serializeRecordId } from '../record-id';
 import { StepExecutionMode } from '../types/validated/step-definition';
 
 const TRIGGER_ACTION_SYSTEM_PROMPT = `You are an AI agent triggering an action on a record based on a user request.
@@ -90,11 +94,37 @@ function isPlainTextField(field: ActionFormField | undefined): boolean {
 
 interface ActionTarget extends ActionRef {
   selectedRecordRef: RecordRef;
+  // Every record of the Multiple step the action runs once on, selectedRecordRef the first.
+  selectedRecordRefs?: RecordRef[];
   isGlobal?: boolean;
   approvalMessage?: string;
 }
 
+// The records the action runs on, and the form and execute queries name them by.
+function recordIdsOf(target: ActionTarget): Pick<GetActionFormQuery, 'id' | 'ids'> {
+  // Global actions run on no record — building the form against one yields the wrong
+  // record-scoped defaults/dynamic fields, and links the approval to a record.
+  if (target.isGlobal) return {};
+  if (target.selectedRecordRefs) return { ids: target.selectedRecordRefs.map(r => r.recordId) };
+
+  return { id: target.selectedRecordRef.recordId };
+}
+
+function sameRecords(refs: RecordRef[], recordIds: string[]): boolean {
+  const ids = new Set(refs.map(ref => serializeRecordId(ref.recordId)));
+
+  return recordIds.length === ids.size && recordIds.every(id => ids.has(id));
+}
+
 export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<TriggerActionStepDefinition> {
+  // The Multiple step whose records a Bulk action runs once on, when the factory chose that.
+  private readonly allRecordsSource?: Step;
+
+  constructor(context: ExecutionContext<TriggerActionStepDefinition>, allRecordsSource?: Step) {
+    super(context);
+    this.allRecordsSource = allRecordsSource;
+  }
+
   private readonly approvals = new TriggerActionApprovals(this.context, outcome =>
     this.buildOutcomeResult(outcome),
   );
@@ -134,6 +164,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
         const ranAction = {
           selectedRecordRef: existing.selectedRecordRef,
+          ...(existing.selectedRecordRefs && { selectedRecordRefs: existing.selectedRecordRefs }),
           actionName: existing.executionParams?.name ?? existing.pendingData?.name ?? 'unknown',
         };
 
@@ -162,7 +193,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       return this.handleConfirmationFlow<TriggerRecordActionStepExecutionData>(
         pending,
         async exec => {
-          const { selectedRecordRef, pendingData, userConfirmation } = exec;
+          const { selectedRecordRef, selectedRecordRefs, pendingData, userConfirmation } = exec;
 
           // The frontend executes the action natively and posts the result back. A confirmed step
           // must carry an actionResult — UNLESS the submission only created an approval request
@@ -180,8 +211,20 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
             );
           }
 
+          if (
+            selectedRecordRefs &&
+            userConfirmation.recordIds &&
+            !sameRecords(selectedRecordRefs, userConfirmation.recordIds)
+          ) {
+            throw new StepStateError(
+              `Frontend ran the action on other records than the step listed ` +
+                `(run "${this.context.runId}", step ${this.context.stepIndex})`,
+            );
+          }
+
           const target: ActionTarget = {
             selectedRecordRef,
+            ...(selectedRecordRefs && { selectedRecordRefs }),
             displayName: pendingData.displayName,
             name: pendingData.name,
           };
@@ -201,8 +244,12 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     // "On record" pins the source by stable step id (revise-safe); legacy steps without it fall
     // back to AI record selection among the available source records.
-    const selectedRecordRef =
-      preRecordedArgs?.selectedRecordStepId !== undefined
+    const selectedRecordRefs = this.allRecordsSource
+      ? await this.readAllRecords(this.allRecordsSource)
+      : undefined;
+    const selectedRecordRef = selectedRecordRefs
+      ? selectedRecordRefs[0]
+      : preRecordedArgs?.selectedRecordStepId !== undefined
         ? await this.resolveSourceRecordRef(
             preRecordedArgs.selectedRecordStepId,
             preRecordedArgs.relationPath,
@@ -229,6 +276,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     const target: ActionTarget = {
       selectedRecordRef,
+      ...(selectedRecordRefs && { selectedRecordRefs }),
       displayName: action.displayName,
       name: action.name,
       isGlobal: action.type === 'global',
@@ -238,9 +286,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     const form = await this.context.agent.getActionForm({
       collection: selectedRecordRef.collectionName,
       action: target.name,
-      // Global actions run on no record — building the form against one yields the wrong
-      // record-scoped defaults/dynamic fields (must match executeAction, which omits the id too).
-      ...(target.isGlobal ? {} : { id: selectedRecordRef.recordId }),
+      ...recordIdsOf(target),
     });
     const hasForm = form.fields.length > 0;
 
@@ -257,12 +303,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     }
 
     // AI-assisted + Full AI share the same fill loop; only the exit differs.
-    const { aiFilledValues, form: filledForm } = await this.fillFormWithAi(
-      selectedRecordRef,
-      target.name,
-      form,
-      target.isGlobal,
-    );
+    const { aiFilledValues, form: filledForm } = await this.fillFormWithAi(target, form);
     const reviewState = { fields: filledForm.fields, aiFilledValues };
 
     // AI-assisted: pause for the user to review/edit/submit natively.
@@ -325,6 +366,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         ...(fullAiFallback && { fullAiFallback }),
       },
       selectedRecordRef: target.selectedRecordRef,
+      ...(target.selectedRecordRefs && { selectedRecordRefs: target.selectedRecordRefs }),
     });
 
     return this.buildOutcomeResult({ status: 'awaiting-input' });
@@ -335,10 +377,8 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
   // change hooks reveal dependent fields. Bounded by max iterations + no-progress detection so an
   // oscillating dynamic form can't loop forever. Returns the values in fill order + the final form.
   private async fillFormWithAi(
-    recordRef: RecordRef,
-    action: string,
+    target: ActionTarget,
     initialForm: ActionForm,
-    isGlobal?: boolean,
   ): Promise<{ aiFilledValues: AiFilledFormValue[]; form: ActionForm }> {
     const MAX_ITERATIONS = 10;
     const accumulator: Record<string, unknown> = {};
@@ -410,9 +450,9 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       // Re-apply so change hooks reveal/adjust dependent fields for the next pass.
       // eslint-disable-next-line no-await-in-loop
       form = await this.context.agent.getActionForm({
-        collection: recordRef.collectionName,
-        action,
-        ...(isGlobal ? {} : { id: recordRef.recordId }),
+        collection: target.selectedRecordRef.collectionName,
+        action: target.name,
+        ...recordIdsOf(target),
         values: accumulator,
       });
 
@@ -545,15 +585,15 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     // the audit trail. Omitted for a formless action (executor just triggers it).
     form?: { values: Record<string, unknown>; aiFilledValues: AiFilledFormValue[] },
   ): Promise<StepExecutionResult> {
-    const { selectedRecordRef, displayName, name } = target;
+    const { selectedRecordRef, selectedRecordRefs, displayName, name } = target;
+    const allRecords = selectedRecordRefs && { selectedRecordRefs };
 
     const outcome = await this.context.agent
       .executeAction(
         {
           collection: selectedRecordRef.collectionName,
           action: name,
-          // Global actions run on no record — omit the id so the approval isn't linked to one.
-          ...(target.isGlobal ? {} : { id: selectedRecordRef.recordId }),
+          ...recordIdsOf(target),
           ...(form && { values: form.values }),
           ...(target.approvalMessage && { approvalMessage: target.approvalMessage }),
           // A request filed here would stay open with no run to follow its review.
@@ -565,6 +605,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
               type: 'trigger-action',
               stepIndex: this.context.stepIndex,
               selectedRecordRef,
+              ...allRecords,
               idempotencyPhase: 'executing',
             }),
         },
@@ -608,11 +649,13 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
           ...(outcome.approvalRequest && { approvalRequest: outcome.approvalRequest }),
         },
         selectedRecordRef,
+        ...allRecords,
         idempotencyPhase: 'done',
       });
 
       return this.approvals.settle(outcome.approvalRequest, {
         selectedRecordRef,
+        ...allRecords,
         actionName: name,
       });
     }
@@ -628,6 +671,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         ...(submission && { submissionOutcome: 'executed', ...submission }),
       },
       selectedRecordRef,
+      ...allRecords,
       idempotencyPhase: 'done',
     });
 
@@ -656,7 +700,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     target: ActionTarget,
     existingExecution: TriggerRecordActionStepExecutionData,
   ): Promise<StepExecutionResult> {
-    const { selectedRecordRef, displayName, name } = target;
+    const { selectedRecordRef, selectedRecordRefs, displayName, name } = target;
     const confirmation = existingExecution.userConfirmation;
     const submissionOutcome = confirmation?.submissionOutcome ?? 'executed';
     const approvalRequest = confirmation?.approvalRequest;
@@ -688,10 +732,36 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     });
 
     if (submissionOutcome === 'pending-approval') {
-      return this.approvals.settle(approvalRequest, { selectedRecordRef, actionName: name });
+      return this.approvals.settle(approvalRequest, {
+        selectedRecordRef,
+        ...(selectedRecordRefs && { selectedRecordRefs }),
+        actionName: name,
+      });
     }
 
     return this.approvals.executedResult();
+  }
+
+  // The records the Multiple step loaded. A list cut at its cap would make the action compute over
+  // part of the group, so the step refuses it rather than give a confident wrong result.
+  private async readAllRecords(source: Step): Promise<RecordRef[]> {
+    const executions = await this.context.runStore.getStepExecutions(this.context.runId);
+    const loaded = findStepExecution(source, executions);
+    const isLoad = loaded?.type === 'load-related-record';
+
+    if (isLoad && loaded.pendingData?.hasMoreRecords) {
+      throw new SourceListCutError(source.stepDefinition.title);
+    }
+
+    const result = isLoad ? loaded.executionResult : undefined;
+    const records = result && 'records' in result ? result.records : [];
+
+    // The factory routes here only once the Multiple step loaded records.
+    if (records.length === 0) {
+      throw new StepStateError(`Multiple step loaded no record (run "${this.context.runId}")`);
+    }
+
+    return records;
   }
 
   private async selectAction(

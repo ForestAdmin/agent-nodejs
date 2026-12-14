@@ -1092,6 +1092,14 @@ describe('AgentClientAgentPort', () => {
       expect(result).toEqual({ result: { success: 'done' } });
     });
 
+    it('runs the action once on several records when given their ids', async () => {
+      mockAction.execute.mockResolvedValue({ success: 'done' });
+
+      await port.executeAction({ collection: 'users', action: 'sendEmail', ids: [[1], [2]] }, user);
+
+      expect(mockCollection.action).toHaveBeenCalledWith('sendEmail', { recordIds: [[1], [2]] });
+    });
+
     it('normalizes an approval-gated submit into approvalRequested + the approval id', async () => {
       mockAction.execute.mockResolvedValue({
         approvalRequested: true,
@@ -1456,6 +1464,14 @@ describe('AgentClientAgentPort', () => {
       expect((error as AgentPortError).message).toBe(
         'Agent port "getActionForm" failed: Agent responded with HTTP 500 | agent error: hook must return an array of fields',
       );
+    });
+
+    it('builds the form against several records when given their ids', async () => {
+      mockAction.getFields.mockReturnValue([]);
+
+      await port.getActionForm({ collection: 'users', action: 'refund', ids: [[1], [2]] }, user);
+
+      expect(mockCollection.action).toHaveBeenCalledWith('refund', { recordIds: [[1], [2]] });
     });
 
     it('should name an invalid value and keep the form from executing', async () => {

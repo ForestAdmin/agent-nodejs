@@ -39,6 +39,8 @@ const triggerActionPatchSchema = z
       .optional(),
     // The branch the user picks when declining the form of a step with approval outcomes.
     selectedOption: ApprovalOutcomeSchema.optional(),
+    // The records the run view ran a Bulk action on, once on every record of a Multiple step.
+    recordIds: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict();
 

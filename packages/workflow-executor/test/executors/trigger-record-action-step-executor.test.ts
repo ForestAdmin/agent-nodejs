@@ -4768,3 +4768,245 @@ describe('TriggerRecordActionStepExecutor inside a Sub-workflow call', () => {
     ]);
   });
 });
+
+describe('TriggerRecordActionStepExecutor on every record of a Multiple step', () => {
+  const stores = [1, 2, 3].map(id => makeRecordRef({ collectionName: 'stores', recordId: [id] }));
+  const loadStores: Step = {
+    stepDefinition: {
+      type: StepType.LoadRelatedRecord,
+      executionType: StepExecutionMode.Manual,
+      title: 'Load stores',
+      preRecordedArgs: { selectedRecordStepId: '__workflow_start__', relationName: 'stores', multiple: true },
+    },
+    stepOutcome: { type: 'record', stepId: 'load-stores', stepIndex: 0, status: 'success' },
+  } as unknown as Step;
+  const storesSchema = makeCollectionSchema({
+    collectionName: 'stores',
+    collectionDisplayName: 'Stores',
+    actions: [
+      {
+        name: 'close-stores',
+        displayName: 'Close stores',
+        endpoint: '/forest/actions/close-stores',
+        type: 'bulk',
+      },
+    ],
+  });
+
+  async function setUp(
+    stepOverrides: Partial<TriggerActionStepDefinition> = {},
+    loadOverrides: Partial<LoadRelatedRecordStepExecutionData> = {},
+    contextOverrides: Partial<ExecutionContext<TriggerActionStepDefinition>> = {},
+  ) {
+    const runStore = new InMemoryStore();
+    await runStore.saveStepExecution('run-1', {
+      type: 'load-related-record',
+      stepIndex: 0,
+      executionResult: { relation: { name: 'stores', displayName: 'Stores' }, records: stores },
+      selectedRecordRef: makeRecordRef(),
+      ...loadOverrides,
+    });
+    const agentPort = makeMockAgentPort();
+    const context = makeContext({
+      agentPort,
+      runStore,
+      stepIndex: 1,
+      previousSteps: [loadStores],
+      workflowPort: makeMockWorkflowPort({ customers: makeCollectionSchema(), stores: storesSchema }),
+      stepDefinition: makeStep({
+        executionType: StepExecutionMode.FullyAutomated,
+        prompt: 'Close the stores',
+        preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'close-stores' },
+        ...stepOverrides,
+      }),
+      ...contextOverrides,
+    });
+
+    const executor = new TriggerRecordActionStepExecutor(context, loadStores);
+    const savedRow = async () =>
+      (await runStore.getStepExecutions('run-1')).find(
+        e => e.stepIndex === 1,
+      ) as TriggerRecordActionStepExecutionData;
+
+    return { executor, agentPort, runStore, savedRow };
+  }
+
+  it('runs the action once with the ids of every record the Multiple step loaded', async () => {
+    const { executor, agentPort, savedRow } = await setUp();
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome.status).toBe('success');
+    expect(agentPort.executeAction).toHaveBeenCalledTimes(1);
+    expect(agentPort.executeAction).toHaveBeenCalledWith(
+      {
+        collection: 'stores',
+        action: 'close-stores',
+        ids: [[1], [2], [3]],
+        approvalMessage: 'Close the stores',
+      },
+      expect.objectContaining({ id: 1 }),
+      expect.anything(),
+    );
+    expect(await savedRow()).toEqual(
+      expect.objectContaining({
+        idempotencyPhase: 'done',
+        selectedRecordRef: stores[0],
+        selectedRecordRefs: stores,
+      }),
+    );
+  });
+
+  it('builds the action form against every record', async () => {
+    const { executor, agentPort } = await setUp();
+
+    await executor.execute();
+
+    expect(agentPort.getActionForm).toHaveBeenCalledWith(
+      { collection: 'stores', action: 'close-stores', ids: [[1], [2], [3]] },
+      expect.objectContaining({ id: 1 }),
+    );
+  });
+
+  it('pauses once for the user with every record when the step asks for confirmation', async () => {
+    const { executor, agentPort, savedRow } = await setUp({
+      executionType: StepExecutionMode.AutomatedWithConfirmation,
+    });
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome.status).toBe('awaiting-input');
+    expect(agentPort.executeAction).not.toHaveBeenCalled();
+    expect(await savedRow()).toEqual(
+      expect.objectContaining({
+        pendingData: { displayName: 'Close stores', name: 'close-stores' },
+        selectedRecordRef: stores[0],
+        selectedRecordRefs: stores,
+      }),
+    );
+  });
+
+  it('pauses on one approval request naming every record when the step has approval branches', async () => {
+    const { executor, agentPort } = await setUp({ approvalOutcomes: true });
+    (agentPort.executeAction as jest.Mock).mockResolvedValue({
+      approvalRequested: true,
+      approvalRequest: { id: '12' },
+    });
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expect.objectContaining({
+        status: 'awaiting-input',
+        awaitingInputReason: 'pending-approval',
+        approvalRequests: [{ id: '12' }],
+        actionTarget: {
+          collectionName: 'stores',
+          actionName: 'close-stores',
+          recordId: '1',
+          recordIds: ['1', '2', '3'],
+        },
+      }),
+    );
+  });
+
+  it('pauses again on the approval request naming every record when it is replayed', async () => {
+    const { executor, runStore } = await setUp({ approvalOutcomes: true });
+    await runStore.saveStepExecution('run-1', {
+      type: 'trigger-action',
+      stepIndex: 1,
+      executionParams: { displayName: 'Close stores', name: 'close-stores' },
+      executionResult: {
+        success: true,
+        submissionOutcome: 'pending-approval',
+        submittedBy: 'ai',
+        approvalRequest: { id: '12' },
+      },
+      selectedRecordRef: stores[0],
+      selectedRecordRefs: stores,
+      idempotencyPhase: 'done',
+    });
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expect.objectContaining({
+        status: 'awaiting-input',
+        actionTarget: expect.objectContaining({ recordIds: ['1', '2', '3'] }),
+      }),
+    );
+  });
+
+  it('refuses to run when the Multiple step listed only the first records of its relation', async () => {
+    const { executor, agentPort } = await setUp(
+      {},
+      {
+        pendingData: {
+          availableFields: [],
+          suggestedField: { name: 'stores', displayName: 'Stores' },
+          availableRecordIds: [],
+          hasMoreRecords: true,
+        },
+      },
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expect.objectContaining({
+        status: 'error',
+        errorKind: 'configuration',
+        error: expect.stringContaining('filter'),
+      }),
+    );
+    expect(agentPort.executeAction).not.toHaveBeenCalled();
+  });
+
+  describe('when the run view ran the action', () => {
+    async function confirmWith(recordIds?: string[]) {
+      const setup = await setUp({ executionType: StepExecutionMode.AutomatedWithConfirmation });
+      await setup.executor.execute();
+      const confirmation = {
+        userConfirmed: true,
+        actionResult: { ok: true },
+        ...(recordIds && { recordIds }),
+      };
+      const next = new TriggerRecordActionStepExecutor(
+        makeContext({
+          agentPort: setup.agentPort,
+          runStore: setup.runStore,
+          stepIndex: 1,
+          previousSteps: [loadStores],
+          workflowPort: makeMockWorkflowPort({ stores: storesSchema }),
+          incomingPendingData: confirmation,
+          stepDefinition: makeStep({
+            preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'close-stores' },
+          }),
+        }),
+        loadStores,
+      );
+
+      return { ...setup, result: await next.execute() };
+    }
+
+    it('saves the result against every record it ran on', async () => {
+      const { result, savedRow, agentPort } = await confirmWith(['1', '2', '3']);
+
+      expect(result.stepOutcome.status).toBe('success');
+      expect(agentPort.executeAction).not.toHaveBeenCalled();
+      expect(await savedRow()).toEqual(
+        expect.objectContaining({
+          idempotencyPhase: 'done',
+          executionResult: expect.objectContaining({ actionResult: { ok: true } }),
+          selectedRecordRefs: stores,
+        }),
+      );
+    });
+
+    it('refuses a confirmation naming other records than the ones the step listed', async () => {
+      const { result } = await confirmWith(['1', '2']);
+
+      expect(result.stepOutcome.status).toBe('error');
+    });
+  });
+});

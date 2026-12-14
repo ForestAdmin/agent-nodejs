@@ -100,6 +100,36 @@ function findPerRecordSource(step: AvailableStepExecution): PerRecordSource | nu
   return null;
 }
 
+// A Trigger Action reading its records straight from a Multiple step, whose pinned action is Bulk,
+// runs that action once on all the records, as the list view does, instead of once per record.
+async function findAllRecordsSource(
+  step: AvailableStepExecution,
+  source: PerRecordSource,
+  context: ExecutionContext,
+): Promise<Step | null> {
+  if (step.stepDefinition.type !== StepType.TriggerAction || source.direct !== source.root) {
+    return null;
+  }
+
+  const args = step.stepDefinition.preRecordedArgs;
+  if (args?.actionName === undefined || args.relationPath !== undefined) return null;
+
+  const executions = await context.runStore.getStepExecutions(step.runId);
+  // A step that started once per record, on an earlier runtime, finishes that way.
+  if (isPerRecordExecution(executions.find(e => e.stepIndex === step.stepIndex))) return null;
+
+  const loaded = findStepExecution(source.root, executions);
+  const result = loaded?.type === 'load-related-record' ? loaded.executionResult : undefined;
+  const [first] = result && 'records' in result ? result.records : [];
+  // Nothing loaded: the per-record path names the empty list.
+  if (!first) return null;
+
+  const schema = await context.schemaResolver.resolve(first.collectionName);
+  const action = schema.actions.find(({ name }) => name === args.actionName);
+
+  return action?.type === 'bulk' ? source.root : null;
+}
+
 // The record a call opened once per record runs on: its Multiple step's record at the call's
 // position. Without it the step would see every record the calling workflow loaded, so it fails,
 // naming what to fix: the Sub-workflow step's pin, or the records its Multiple step loaded.
@@ -204,6 +234,15 @@ export default class StepExecutorFactory {
       const perRecordSource = findPerRecordSource(step);
 
       if (perRecordSource) {
+        const allRecordsSource = await findAllRecordsSource(step, perRecordSource, context);
+
+        if (allRecordsSource) {
+          return new TriggerRecordActionStepExecutor(
+            context as ExecutionContext<TriggerActionStepDefinition>,
+            allRecordsSource,
+          );
+        }
+
         if ((step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true) {
           throw new ApprovalOutcomesPerRecordError();
         }

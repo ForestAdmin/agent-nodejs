@@ -10,6 +10,7 @@ import GuidanceStepExecutor from '../../src/executors/guidance-step-executor';
 import McpStepExecutor from '../../src/executors/mcp-step-executor';
 import PerRecordStepExecutor from '../../src/executors/per-record-step-executor';
 import StepExecutorFactory from '../../src/executors/step-executor-factory';
+import TriggerRecordActionStepExecutor from '../../src/executors/trigger-record-action-step-executor';
 import SchemaCache from '../../src/schema-cache';
 import {
   StepExecutionMode,
@@ -485,16 +486,107 @@ describe('StepExecutorFactory.create', () => {
       stepOutcome: { type: 'record', stepId: 'load-stores', stepIndex: 0, status: 'success' },
     };
 
-    const create = (stepDefinition: unknown) =>
+    const storeRecords = [1, 2].map(id => ({ collectionName: 'stores', recordId: [id], stepIndex: 0 }));
+    const loadedStores = {
+      type: 'load-related-record',
+      stepIndex: 0,
+      executionResult: { relation: { name: 'stores', displayName: 'Stores' }, records: storeRecords },
+    };
+    // The scope the agent declares for the `refund` action of the loaded stores.
+    const withRefundScope = (type: string, executions: unknown[] = [loadedStores]) => {
+      const config = makeContextConfig() as unknown as Record<string, unknown>;
+      config.runStore = { getStepExecutions: jest.fn().mockResolvedValue(executions) };
+      config.workflowPort = {
+        getCollectionSchema: jest.fn().mockResolvedValue({
+          collectionName: 'stores',
+          collectionId: 'col-stores',
+          collectionDisplayName: 'Stores',
+          primaryKeyFields: ['id'],
+          fields: [],
+          actions: [{ name: 'refund', displayName: 'Refund', endpoint: '/refund', type }],
+        }),
+      };
+
+      return config as unknown as StepContextConfig;
+    };
+
+    const create = (stepDefinition: unknown, config = withRefundScope('single')) =>
       StepExecutorFactory.create(
         makeStep({
           stepIndex: 1,
           stepDefinition,
           previousSteps: [loadStores],
         } as unknown as Partial<AvailableStepExecution>),
-        makeContextConfig(),
+        config,
         jest.fn().mockResolvedValue({ tools: [], mcpServerName: 'srv' }),
       );
+
+    const triggerRefund = (overrides: Record<string, unknown> = {}) => ({
+      type: StepType.TriggerAction,
+      executionType: StepExecutionMode.FullyAutomated,
+      preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'refund' },
+      ...overrides,
+    });
+
+    describe('a Trigger Action whose pinned action is Bulk', () => {
+      it('runs it once on every record of the Multiple step', async () => {
+        const executor = await create(triggerRefund(), withRefundScope('bulk'));
+
+        expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
+        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toBe(
+          loadStores,
+        );
+      });
+
+      it('accepts approval branches, since one request covers every record', async () => {
+        const executor = await create(
+          triggerRefund({ approvalOutcomes: true }),
+          withRefundScope('bulk'),
+        );
+
+        expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
+      });
+
+      it('runs it once per record when it follows a relation path from the records', async () => {
+        const executor = await create(
+          triggerRefund({
+            preRecordedArgs: {
+              selectedRecordStepId: 'load-stores',
+              relationPath: ['owner'],
+              actionName: 'refund',
+            },
+          }),
+          withRefundScope('bulk'),
+        );
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+      });
+
+      it('keeps running it once per record when the step already started that way', async () => {
+        const startedPerRecord = { type: 'trigger-action', stepIndex: 1, iterations: [] };
+        const executor = await create(
+          triggerRefund(),
+          withRefundScope('bulk', [loadedStores, startedPerRecord]),
+        );
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+      });
+
+      it('runs it once per record when the action is chosen by the AI', async () => {
+        const executor = await create(
+          triggerRefund({ preRecordedArgs: { selectedRecordStepId: 'load-stores' } }),
+          withRefundScope('bulk'),
+        );
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+      });
+    });
+
+    it('runs a Trigger Action whose action declares no scope once per record', async () => {
+      const executor = await create(triggerRefund(), withRefundScope(undefined as unknown as string));
+
+      expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+    });
 
     it('runs a step sourced from it once per record', async () => {
       const executor = await create({
