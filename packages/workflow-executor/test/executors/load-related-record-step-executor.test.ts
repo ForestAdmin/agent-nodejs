@@ -342,7 +342,9 @@ describe('LoadRelatedRecordStepExecutor', () => {
       );
     });
 
-    it('reports no record count for a Single step', async () => {
+    // The orchestrator reads a load completed by hand with no count as one that loaded nothing, so
+    // a Single step that found its record says so.
+    it('reports a count of one for a Single step that loaded its record', async () => {
       const context = makeContext({
         model: makeMockModel({
           relation: relationOption({
@@ -357,8 +359,9 @@ describe('LoadRelatedRecordStepExecutor', () => {
 
       const result = await new LoadRelatedRecordStepExecutor(context).execute();
 
-      expect(result.stepOutcome.status).toBe('success');
-      expect(result.stepOutcome).not.toHaveProperty('loadedRecordCount');
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({ status: 'success', loadedRecordCount: 1 }),
+      );
     });
   });
 
@@ -5629,7 +5632,7 @@ describe('empty load: what the orchestrator is told, and the skip', () => {
     });
   });
 
-  it('reports no count when a Single step loads its record', async () => {
+  it('reports a count of one when a confirmed Single step loads its record', async () => {
     const runStore = makeMockRunStore({
       getStepExecutions: jest
         .fn()
@@ -5644,6 +5647,7 @@ describe('empty load: what the orchestrator is told, and the skip', () => {
       stepId: 'load-1',
       stepIndex: 0,
       status: 'success',
+      loadedRecordCount: 1,
     });
   });
 

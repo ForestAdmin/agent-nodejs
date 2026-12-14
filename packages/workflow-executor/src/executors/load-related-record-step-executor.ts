@@ -939,9 +939,11 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       selectedRecordRef,
     });
 
+    // A Single step reports its one record too: the orchestrator reads a load completed by hand with
+    // no count as one that loaded nothing.
     return this.buildOutcomeResult({
       status: 'success',
-      ...('records' in loaded && { loadedRecordCount: loaded.records.length }),
+      loadedRecordCount: 'records' in loaded ? loaded.records.length : 1,
     });
   }
 
