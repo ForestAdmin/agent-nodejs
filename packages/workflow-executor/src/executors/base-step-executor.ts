@@ -28,9 +28,11 @@ import {
   extractErrorMessage,
   isAiConfigurationError,
   toErrorOutcome,
+  toStepFailure,
 } from '../errors';
 import patchBodySchemas from '../http/pending-data-validators';
 import StepSummaryBuilder from './summary/step-summary-builder';
+import { type TokenUsageEntry, TokenUsageEntrySchema } from '../types/validated/step-metrics';
 
 // The latest step of that type with that id, because a loop repeats ids, and only inside the frame
 // when one is given, since step ids are unique only per workflow and every call repeats them.
@@ -67,6 +69,22 @@ export function findStepExecution(
 
   return undefined;
 }
+
+const TokenCountsSchema = TokenUsageEntrySchema.pick({
+  inputTokens: true,
+  outputTokens: true,
+  cachedTokens: true,
+});
+type TokenCounts = Pick<TokenUsageEntry, 'inputTokens' | 'outputTokens' | 'cachedTokens'>;
+
+type TokenUsageReply = {
+  usage_metadata?: {
+    input_tokens?: unknown;
+    output_tokens?: unknown;
+    input_token_details?: { cache_read?: unknown };
+  };
+  response_metadata?: { model_name?: unknown; model?: unknown };
+};
 
 export default abstract class BaseStepExecutor<TStep extends StepDefinition = StepDefinition>
   implements IStepExecutor
@@ -135,17 +153,23 @@ export default abstract class BaseStepExecutor<TStep extends StepDefinition = St
         stack: error instanceof Error ? error.stack : undefined,
       });
 
-      return this.buildOutcomeResult({
-        status: 'error',
-        error: 'Unexpected error during step execution',
-      });
+      return {
+        ...this.buildOutcomeResult({
+          status: 'error',
+          error: 'Unexpected error during step execution',
+        }),
+        failure: toStepFailure(error),
+      };
     }
   }
 
   // Both catch branches below route through here, so neither can drop the classification. The
   // factory's own catch (step-executor-factory.ts) builds its outcome separately and keeps the kind.
   private buildErrorOutcome(error: WorkflowExecutorError): StepExecutionResult {
-    return this.buildOutcomeResult({ status: 'error', ...toErrorOutcome(error) });
+    return {
+      ...this.buildOutcomeResult({ status: 'error', ...toErrorOutcome(error) }),
+      failure: toStepFailure(error),
+    };
   }
 
   protected abstract doExecute(): Promise<StepExecutionResult>;
@@ -385,6 +409,8 @@ export default abstract class BaseStepExecutor<TStep extends StepDefinition = St
       throw err;
     }
 
+    this.reportTokenUsage(response);
+
     const toolCall = response.tool_calls?.[0];
 
     if (toolCall !== undefined) {
@@ -405,6 +431,42 @@ export default abstract class BaseStepExecutor<TStep extends StepDefinition = St
     }
 
     throw new MissingToolCallError();
+  }
+
+  private reportTokenUsage(response: TokenUsageReply): void {
+    const { reportTokenUsage, stepDefinition, model } = this.context;
+    const usage = BaseStepExecutor.readTokenCounts(response);
+
+    if (!reportTokenUsage || !usage) return;
+
+    // The configured name can be a placeholder, so the model the reply names comes first.
+    const replyModel = response.response_metadata?.model_name ?? response.response_metadata?.model;
+
+    try {
+      reportTokenUsage({
+        stepType: stepDefinition.type,
+        model: typeof replyModel === 'string' ? replyModel : BaseStepExecutor.modelName(model),
+        ...usage,
+      });
+    } catch (error) {
+      // Telemetry never affects the step: this call's tokens are left uncounted.
+      this.context.logger('Warn', 'Could not record the AI call token usage', {
+        ...this.logCtx,
+        error: extractErrorMessage(error),
+      });
+    }
+  }
+
+  private static readTokenCounts(response: TokenUsageReply): TokenCounts | undefined {
+    const usage = response.usage_metadata;
+    const counts = TokenCountsSchema.safeParse({
+      inputTokens: usage?.input_tokens,
+      outputTokens: usage?.output_tokens,
+      cachedTokens: usage?.input_token_details?.cache_read ?? 0,
+    });
+
+    // A count the schema refuses would get the whole telemetry window refused, so it adds nothing.
+    return counts.success ? counts.data : undefined;
   }
 
   // LangChain exposes the id under a different field per provider; unknown is better than a wrong

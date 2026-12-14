@@ -149,5 +149,6 @@ The response includes:
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

@@ -9,6 +9,7 @@ import {
 import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
 import parseAgentError from './error-parser';
+import { withOriginalError } from './tool-error-class';
 import { carriesTransportDetail } from './workflow-error';
 
 /**
@@ -92,11 +93,11 @@ function logAgentCallFailure(error: AgentCallError, logger: Logger): void {
 
 export type ErrorEnhancer = (parsedMessage: string, originalError: unknown) => Promise<string>;
 
-function blockedOperationError(error: ActivityLogBlockedError): unknown {
-  if (error.reason === 'dropped') return new Error(DROPPED_AUDIT_MESSAGE);
-  if (carriesTransportDetail(error.cause)) return new Error(AUDIT_UNAVAILABLE_MESSAGE);
+function blockedOperationMessage(error: ActivityLogBlockedError): string {
+  if (error.reason === 'dropped') return DROPPED_AUDIT_MESSAGE;
+  if (carriesTransportDetail(error.cause)) return AUDIT_UNAVAILABLE_MESSAGE;
 
-  return new Error(`${BLOCKED_OPERATION_MESSAGE}: ${(error.cause as HttpError).message}`);
+  return `${BLOCKED_OPERATION_MESSAGE}: ${(error.cause as HttpError).message}`;
 }
 
 /**
@@ -111,7 +112,10 @@ export default async function toToolError(
     isWrite = false,
   }: { logger: Logger; errorEnhancer?: ErrorEnhancer; isWrite?: boolean },
 ): Promise<unknown> {
-  if (error instanceof ActivityLogBlockedError) return blockedOperationError(error);
+  if (error instanceof ActivityLogBlockedError) {
+    return withOriginalError(new Error(blockedOperationMessage(error)), error);
+  }
+
   if (error instanceof AgentCallError) logAgentCallFailure(error, logger);
 
   let errorMessage = messageOf(error, isWrite);
@@ -129,5 +133,5 @@ export default async function toToolError(
     }
   }
 
-  return new Error(errorMessage);
+  return withOriginalError(new Error(errorMessage), error);
 }

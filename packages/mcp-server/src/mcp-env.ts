@@ -12,6 +12,7 @@ export type McpEnvLabels = {
   accessTokenTtl: string;
   refreshTokenTtl: string;
   fileUploads: string;
+  telemetry: string;
   uploadStorageModule: string;
   agentUrl: string;
   port: string;
@@ -34,6 +35,7 @@ export type ParsedMcpEnv = {
     | 'allowedOAuthClients'
     | 'agentUrl'
     | 'tokenTtl'
+    | 'telemetry'
   > & { fileUploads?: false };
   listener: McpListenerSettings;
   uploadStorageModule?: string;
@@ -48,6 +50,7 @@ export const DEFAULT_MCP_ENV_LABELS: McpEnvLabels = {
   accessTokenTtl: 'tokenTtl.accessTokenSeconds',
   refreshTokenTtl: 'tokenTtl.refreshTokenSeconds',
   fileUploads: 'FOREST_MCP_FILE_UPLOADS',
+  telemetry: 'FOREST_MCP_TELEMETRY',
   uploadStorageModule: 'FOREST_MCP_UPLOAD_STORAGE_MODULE',
   agentUrl: 'agentUrl',
   port: MCP_LISTENER_ENV.port,
@@ -122,6 +125,18 @@ function parseFileUploadsOff(rawFlag: string | undefined, label: string): boolea
   return rawFlag === 'false';
 }
 
+const TELEMETRY_FLAGS = ['true', 'false'];
+
+function parseTelemetryOn(rawFlag: string | undefined, label: string): boolean {
+  if (rawFlag !== undefined && !TELEMETRY_FLAGS.includes(rawFlag)) {
+    throw new Error(
+      `Invalid ${label} "${rawFlag}": use 'true' to turn tool-call telemetry on. It is off by default.`,
+    );
+  }
+
+  return rawFlag === 'true';
+}
+
 export function parseMcpListenerEnv(
   env: McpEnv,
   labels: Partial<McpEnvLabels> = {},
@@ -137,6 +152,7 @@ export function parseMcpListenerEnv(
 export default function parseMcpEnv(env: McpEnv, labels: Partial<McpEnvLabels> = {}): ParsedMcpEnv {
   const label = resolveLabels(labels);
   const fileUploadsOff = parseFileUploadsOff(env.FOREST_MCP_FILE_UPLOADS, label.fileUploads);
+  const telemetryOn = parseTelemetryOn(env.FOREST_MCP_TELEMETRY, label.telemetry);
 
   normalizeAgentUrl(env.FOREST_AGENT_URL, label.agentUrl);
 
@@ -160,6 +176,7 @@ export default function parseMcpEnv(env: McpEnv, labels: Partial<McpEnvLabels> =
         ),
       },
       ...(fileUploadsOff && { fileUploads: false as const }),
+      ...(telemetryOn && { telemetry: true }),
     },
     listener: parseMcpListenerEnv(env, label),
     uploadStorageModule: fileUploadsOff ? undefined : env.FOREST_MCP_UPLOAD_STORAGE_MODULE,

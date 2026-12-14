@@ -251,6 +251,7 @@ export function readEnvConfig(env: NodeJS.ProcessEnv, args: CliArgs): CliConfig 
     executorEncryptionKey: env.FOREST_EXECUTOR_ENCRYPTION_KEY,
     ...(aiConfigurations && { aiConfigurations }),
     ...(env.FORCE_AI_ERROR === 'true' && { forceAiError: true }),
+    telemetry: parseBooleanEnv('FOREST_TELEMETRY', env.FOREST_TELEMETRY),
   };
 
   return {
@@ -293,6 +294,7 @@ Optional environment variables:
   FOREST_EXECUTOR_ENCRYPTION_KEY  HKDF secret encrypting OAuth-protected MCP connector credentials at rest (required only if you use them)
   DATABASE_SSL          Connect to the database over TLS (default: true; set "false" for a local DB without TLS)
   DATABASE_SCHEMA       Postgres schema for the executor's tables (default: forest)
+  FOREST_TELEMETRY      Send Forest aggregated step counts, durations and AI token counts every minute, never record data (default: false)
   HTTP_PORT              Default: ${DEFAULT_HTTP_PORT}
   FOREST_SERVER_URL      Default: ${DEFAULT_FOREST_SERVER_URL}
   POLLING_INTERVAL_S    Default: ${DEFAULT_POLLING_INTERVAL_S}

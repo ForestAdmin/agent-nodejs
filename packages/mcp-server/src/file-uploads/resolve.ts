@@ -7,6 +7,7 @@ import * as crypto from 'crypto';
 
 import parseFileReference from './file-reference';
 import { verifyUploadHandle } from './handles';
+import { ToolRefusalError } from '../utils/tool-error-class';
 
 // Keyed by reference so one used by several fields is downloaded once. The field is the first
 // one that mentioned it, which is what error messages name.
@@ -53,7 +54,7 @@ async function download(
   uploads: ResolvedFileUploads,
 ): Promise<File> {
   const tooLarge = (bytes: number) =>
-    new Error(
+    new ToolRefusalError(
       `Field "${field}": uploaded file is ${bytes} bytes, above the ${uploads.maxBytes} byte limit`,
     );
 
@@ -102,7 +103,9 @@ async function download(
     const digest = crypto.createHash('sha256').update(new Uint8Array(buffer)).digest('base64');
 
     if (digest !== claims.sha256Base64) {
-      throw new Error(`Field "${field}": uploaded file does not match the sha256 it was pinned to`);
+      throw new ToolRefusalError(
+        `Field "${field}": uploaded file does not match the sha256 it was pinned to`,
+      );
     }
   }
 
@@ -123,7 +126,7 @@ export default async function resolveUploadedFileValues(
   if (references.size === 0) return values;
 
   if (!uploads) {
-    throw new Error(
+    throw new ToolRefusalError(
       'File uploads are not configured on this server. ' +
         'Ask the administrator to set the fileUploads option to enable action file fields.',
     );
@@ -132,7 +135,7 @@ export default async function resolveUploadedFileValues(
   const userId = authInfo?.extra?.userId as number | string | undefined;
 
   if (userId === undefined || userId === null) {
-    throw new Error('Cannot resolve uploaded files without an authenticated user');
+    throw new ToolRefusalError('Cannot resolve uploaded files without an authenticated user');
   }
 
   // Verified before acquiring a download slot: it is pure CPU, and it gates everything
@@ -143,7 +146,7 @@ export default async function resolveUploadedFileValues(
     } catch (error) {
       // Reaching the model as a bare "jwt expired" names no field, and with several file fields in
       // one form it names none of them.
-      throw new Error(
+      throw new ToolRefusalError(
         `Field "${field}": this file handle is not usable (${(error as Error).message}). ` +
           'Call requestActionFileUpload again and upload the file to the new destination.',
       );

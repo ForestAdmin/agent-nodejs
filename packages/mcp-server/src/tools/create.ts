@@ -59,5 +59,6 @@ export default function declareCreateTool(mcpServer: McpServer, ctx: ToolContext
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

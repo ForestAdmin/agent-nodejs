@@ -93,5 +93,6 @@ To fill a file field, never inline base64 file content. Call requestActionFileUp
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

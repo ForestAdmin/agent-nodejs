@@ -1,3 +1,4 @@
+import type { StepFailure } from './execution-context';
 import type { ActionFormField } from '../ports/agent-port';
 import type { RecordId, RecordRef } from './validated/collection';
 import type { ApprovalOutcome, ErrorKind } from './validated/step-outcome';
@@ -323,6 +324,8 @@ export interface StepIteration {
   executionResult?: IterationField<'executionResult'>;
   error?: string;
   errorKind?: ErrorKind;
+  // Kept so the step can name its failure once every record ran, a resume after input included.
+  failure?: StepFailure;
   idempotencyPhase?: 'executing' | 'done';
   finishedAt?: string;
 }

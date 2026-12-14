@@ -6,6 +6,7 @@ import type { RunStore } from '../ports/run-store';
 import type { WorkflowPort } from '../ports/workflow-port';
 import type { FetchRemoteToolsResult } from '../remote-tool-fetcher';
 import type SchemaCache from '../schema-cache';
+import type { TokenUsageSample } from '../telemetry/step-metrics-aggregator';
 import type {
   AvailableStepExecution,
   ExecutionContext,
@@ -41,6 +42,7 @@ import {
   causeMessage,
   extractErrorMessage,
   toErrorOutcome,
+  toStepFailure,
 } from '../errors';
 import SchemaResolver from '../schema-resolver';
 import AgentWithLog from './agent-with-log';
@@ -180,6 +182,7 @@ export interface StepContextConfig {
   stepTimeoutS?: number;
   aiInvokeTimeoutS?: number;
   runControl?: RunControl;
+  reportTokenUsage?: (sample: TokenUsageSample) => void;
 }
 
 export default class StepExecutorFactory {
@@ -290,6 +293,7 @@ export default class StepExecutorFactory {
               ? toErrorOutcome(error)
               : { error: 'An unexpected error occurred.' }),
           },
+          failure: toStepFailure(error),
         }),
       };
     }
@@ -367,6 +371,7 @@ export default class StepExecutorFactory {
       stepTimeoutS: cfg.stepTimeoutS,
       aiInvokeTimeoutS: cfg.aiInvokeTimeoutS,
       runControl: cfg.runControl,
+      reportTokenUsage: cfg.aiModelPort.hostedByForest ? undefined : cfg.reportTokenUsage,
     };
   }
 }

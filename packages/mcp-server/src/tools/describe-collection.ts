@@ -317,5 +317,6 @@ Check \`_meta\` for data availability context.`,
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

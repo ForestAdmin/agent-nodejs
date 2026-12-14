@@ -322,6 +322,7 @@ describe('ConditionStepExecutor', () => {
       expect(result.stepOutcome.error).toBe(
         "The AI couldn't decide. Try rephrasing the step's prompt.",
       );
+      expect(result.failure).toEqual({ errorClass: 'ConditionUndecided', unexpected: false });
       expect((result.stepOutcome as ConditionStepOutcome).selectedOption).toBeUndefined();
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'condition',

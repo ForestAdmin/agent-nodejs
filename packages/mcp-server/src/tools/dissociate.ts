@@ -67,5 +67,6 @@ export default function declareDissociateTool(mcpServer: McpServer, ctx: ToolCon
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }

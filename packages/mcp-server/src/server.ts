@@ -31,6 +31,8 @@ import ForestOAuthProvider from './forest-oauth-provider';
 import { createForestServerClient } from './http-client';
 import { parseMcpListenerEnv } from './mcp-env';
 import { makeIsMcpRoute, normalizeMountPath } from './mcp-paths';
+import ToolCallMetricsAggregator from './telemetry/tool-call-metrics-aggregator';
+import ToolCallMetricsReporter from './telemetry/tool-call-metrics-reporter';
 import declareAssociateTool from './tools/associate';
 import declareCreateTool from './tools/create';
 import declareDeleteTool from './tools/delete';
@@ -182,6 +184,11 @@ export interface ForestMCPServerOptions {
    * lands (SEP-2631).
    */
   fileUploads?: false | FileUploadsOptions;
+  /**
+   * Sends Forest, once a minute, how many times each tool was called, how many calls failed and
+   * how long they took: tool names, Forest error class names and counts only. Off by default.
+   */
+  telemetry?: boolean;
 }
 
 /**
@@ -211,6 +218,8 @@ export default class ForestMCPServer {
   private fileUploadsOptions?: FileUploadsOptions;
   private fileUploads?: ResolvedFileUploads;
   private ephemeralStorage?: EphemeralStorage;
+  private toolCallMetrics?: ToolCallMetricsAggregator;
+  private toolCallReporter?: ToolCallMetricsReporter;
 
   constructor(options?: ForestMCPServerOptions) {
     this.forestServerUrl = options?.forestServerUrl || 'https://api.forestadmin.com';
@@ -248,6 +257,17 @@ export default class ForestMCPServer {
 
     // Use injected forestServerClient or create default
     this.forestServerClient = options?.forestServerClient ?? this.createDefaultForestServerClient();
+
+    if (options?.telemetry) this.setUpToolCallTelemetry();
+  }
+
+  private setUpToolCallTelemetry(): void {
+    this.toolCallMetrics = new ToolCallMetricsAggregator({ mcpServerVersion: VERSION });
+    this.toolCallReporter = new ToolCallMetricsReporter({
+      aggregator: this.toolCallMetrics,
+      httpOptions: { envSecret: this.envSecret as string, forestServerUrl: this.forestServerUrl },
+      logger: this.logger,
+    });
   }
 
   private createDefaultForestServerClient(): ForestServerClient {
@@ -283,6 +303,7 @@ export default class ForestMCPServer {
       agentDispatcher: this.agentDispatcher,
       fileUploads: this.fileUploads,
       enabledTools: this.enabledTools,
+      toolCallRecorder: this.toolCallMetrics,
     };
 
     const allTools: Array<{ name: ToolName; register: () => string }> = [
@@ -495,6 +516,8 @@ export default class ForestMCPServer {
    */
   async buildExpressApp(baseUrl?: URL): Promise<Express> {
     const { envSecret, authSecret } = this.ensureSecretsAreSet();
+
+    this.toolCallReporter?.start();
 
     // On unless requestActionFileUpload is absent from enabledTools — dropped by the caller, or by
     // the fileUploads: false branch in the constructor, which lands in the same set. Gating on

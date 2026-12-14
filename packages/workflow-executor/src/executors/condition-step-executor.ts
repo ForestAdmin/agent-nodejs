@@ -158,10 +158,13 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     });
 
     if (!selectedOption) {
-      return this.buildOutcomeResult({
-        status: 'error',
-        error: "The AI couldn't decide. Try rephrasing the step's prompt.",
-      });
+      return {
+        ...this.buildOutcomeResult({
+          status: 'error',
+          error: "The AI couldn't decide. Try rephrasing the step's prompt.",
+        }),
+        failure: { errorClass: 'ConditionUndecided', unexpected: false },
+      };
     }
 
     return this.buildOutcomeResult({ status: 'success', selectedOption });

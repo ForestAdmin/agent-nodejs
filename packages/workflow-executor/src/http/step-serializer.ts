@@ -53,8 +53,10 @@ function serializeLoadRelatedFields(
 }
 
 function serializeIteration(type: StepExecutionData['type'], iteration: StepIteration): unknown {
+  const { failure, ...served } = iteration;
+
   return {
-    ...iteration,
+    ...served,
     sourceRecordRef: serializeRecordRef(iteration.sourceRecordRef),
     ...(iteration.selectedRecordRef && {
       selectedRecordRef: serializeRecordRef(iteration.selectedRecordRef),

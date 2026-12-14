@@ -51,6 +51,21 @@ describe('parseMcpEnv', () => {
     });
   });
 
+  it("turns tool-call telemetry on with FOREST_MCP_TELEMETRY='true', and leaves it off otherwise", () => {
+    expect(parseMcpEnv({ FOREST_MCP_TELEMETRY: 'true' }).options.telemetry).toBe(true);
+    expect(parseMcpEnv({ FOREST_MCP_TELEMETRY: 'false' }).options).not.toHaveProperty('telemetry');
+    expect(parseMcpEnv({}).options).not.toHaveProperty('telemetry');
+  });
+
+  it.each(['1', 'TRUE', 'yes', ''])(
+    'fails at startup on FOREST_MCP_TELEMETRY=%p rather than leaving telemetry off silently',
+    value => {
+      expect(() => parseMcpEnv({ FOREST_MCP_TELEMETRY: value })).toThrow(
+        `Invalid FOREST_MCP_TELEMETRY "${value}": use 'true' to turn tool-call telemetry on. It is off by default.`,
+      );
+    },
+  );
+
   it("turns uploads off and drops the module path on FOREST_MCP_FILE_UPLOADS='false'", () => {
     const parsed = parseMcpEnv({
       FOREST_MCP_FILE_UPLOADS: 'false',

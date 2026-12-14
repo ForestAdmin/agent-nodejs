@@ -30,7 +30,14 @@ describe('registerToolWithLogging', () => {
     it('should register the tool with the MCP server', () => {
       const handler = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       expect(mockMcpServer.registerTool).toHaveBeenCalledWith(
         'test-tool',
@@ -48,6 +55,7 @@ describe('registerToolWithLogging', () => {
         toolConfig,
         handler,
         mockLogger,
+        undefined,
       );
 
       expect(result).toBe('my-tool');
@@ -58,7 +66,14 @@ describe('registerToolWithLogging', () => {
     it('should log validation error when arguments are invalid', async () => {
       const handler = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const invalidArgs = { name: 123, count: 'not a number' };
       await registeredHandler(invalidArgs, {});
@@ -74,7 +89,14 @@ describe('registerToolWithLogging', () => {
     it('should log validation error for missing required field', async () => {
       const handler = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const missingFieldArgs = { name: 'test' };
       await registeredHandler(missingFieldArgs, {});
@@ -89,7 +111,14 @@ describe('registerToolWithLogging', () => {
     it('should not log when arguments are valid', async () => {
       const handler = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const validArgs = { name: 'test', count: 42 };
       await registeredHandler(validArgs, {});
@@ -102,7 +131,14 @@ describe('registerToolWithLogging', () => {
     it('should call the handler with the original arguments', async () => {
       const handler = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const args = { name: 'test', count: 42 };
       const extra = { sessionId: '123' };
@@ -115,7 +151,14 @@ describe('registerToolWithLogging', () => {
       const expectedResult = { content: [{ type: 'text', text: 'success' }] };
       const handler = jest.fn().mockResolvedValue(expectedResult);
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
 
@@ -126,7 +169,14 @@ describe('registerToolWithLogging', () => {
       const error = new Error('Handler failed');
       const handler = jest.fn().mockRejectedValue(error);
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
       expect(result).toEqual({
@@ -139,7 +189,14 @@ describe('registerToolWithLogging', () => {
     it('should stringify non-Error throws in isError result', async () => {
       const handler = jest.fn().mockRejectedValue({ code: 'FAIL', detail: 'something broke' });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
       expect(result).toEqual({
@@ -151,7 +208,14 @@ describe('registerToolWithLogging', () => {
     it('should fallback to String() when JSON.stringify returns undefined', async () => {
       const handler = jest.fn().mockRejectedValue(undefined);
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
       expect(result).toEqual({
@@ -165,7 +229,14 @@ describe('registerToolWithLogging', () => {
       circular.self = circular;
       const handler = jest.fn().mockRejectedValue(circular);
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
       expect(result).toEqual({
@@ -180,7 +251,14 @@ describe('registerToolWithLogging', () => {
       });
       const handler = jest.fn().mockRejectedValue(error);
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
       expect(result).toEqual({
@@ -193,7 +271,14 @@ describe('registerToolWithLogging', () => {
       const error = new AgentHttpError(500, '<html>Internal Server Error</html>');
       const handler = jest.fn().mockRejectedValue(error);
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
       expect(result).toEqual({
@@ -205,7 +290,14 @@ describe('registerToolWithLogging', () => {
     it('should use the message of a thrown non-Error object that has one', async () => {
       const handler = jest.fn().mockRejectedValue({ message: 'boom', code: 'X' });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const result = await registeredHandler({ name: 'test', count: 42 }, {});
       expect(result).toEqual({
@@ -217,7 +309,14 @@ describe('registerToolWithLogging', () => {
     it('should call handler even when validation fails', async () => {
       const handler = jest.fn().mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] });
 
-      registerToolWithLogging(mockMcpServer as never, 'test-tool', toolConfig, handler, mockLogger);
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'test-tool',
+        toolConfig,
+        handler,
+        mockLogger,
+        undefined,
+      );
 
       const invalidArgs = { name: 123, count: 'bad' };
       await registeredHandler(invalidArgs, {});
@@ -245,12 +344,115 @@ describe('registerToolWithLogging', () => {
         optionalConfig,
         handler,
         mockLogger,
+        undefined,
       );
 
       await registeredHandler({ name: 'test' }, {});
 
       expect(mockLogger).not.toHaveBeenCalled();
       expect(handler).toHaveBeenCalledWith({ name: 'test' }, {});
+    });
+  });
+
+  describe('tool-call telemetry', () => {
+    function register(handler: jest.Mock, toolCallRecorder?: { record: jest.Mock }) {
+      registerToolWithLogging(
+        mockMcpServer as never,
+        'list',
+        toolConfig,
+        handler,
+        mockLogger,
+        toolCallRecorder,
+      );
+    }
+
+    it('records a successful call under its tool name, with its duration and nothing else', async () => {
+      const record = jest.fn();
+      const result = { content: [{ type: 'text', text: 'ok' }] };
+      register(jest.fn().mockResolvedValue(result), { record });
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toBe(result);
+
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(record).toHaveBeenCalledWith({
+        tool: 'list',
+        outcome: 'success',
+        durationMs: expect.any(Number),
+      });
+    });
+
+    it('records a failed call with the class of the error it started from', async () => {
+      const record = jest.fn();
+      register(jest.fn().mockRejectedValue(new AgentHttpError(500, {})), { record });
+
+      const result = await registeredHandler({ name: 'users', count: 1 }, {});
+
+      expect(result).toMatchObject({ isError: true });
+      expect(record).toHaveBeenCalledWith({
+        tool: 'list',
+        outcome: 'error',
+        errorClass: 'AgentHttpError',
+        durationMs: expect.any(Number),
+      });
+    });
+
+    it('records an error it does not know as Unexpected', async () => {
+      const record = jest.fn();
+      register(jest.fn().mockRejectedValue(new Error('boom')), { record });
+
+      await registeredHandler({ name: 'users', count: 1 }, {});
+
+      expect(record).toHaveBeenCalledWith({
+        tool: 'list',
+        outcome: 'error',
+        errorClass: 'Unexpected',
+        durationMs: expect.any(Number),
+      });
+    });
+
+    it('measures the time the handler took', async () => {
+      const record = jest.fn();
+      const now = jest.spyOn(Date, 'now').mockReturnValueOnce(1_000).mockReturnValueOnce(1_250);
+      register(jest.fn().mockResolvedValue({ content: [] }), { record });
+
+      await registeredHandler({ name: 'users', count: 1 }, {});
+
+      expect(record).toHaveBeenCalledWith({ tool: 'list', outcome: 'success', durationMs: 250 });
+      now.mockRestore();
+    });
+
+    it('still answers a successful write as a success when recording throws', async () => {
+      const record = jest.fn(() => {
+        throw new Error('telemetry down');
+      });
+      const result = { content: [{ type: 'text', text: 'created' }] };
+      register(jest.fn().mockResolvedValue(result), { record });
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toBe(result);
+      expect(mockLogger).toHaveBeenCalledWith(
+        'Warn',
+        'Tool telemetry could not record the call to "list": telemetry down',
+      );
+    });
+
+    it('answers the tool error unchanged when recording a failure throws', async () => {
+      const record = jest.fn(() => {
+        throw new Error('telemetry down');
+      });
+      register(jest.fn().mockRejectedValue(new Error('Collection not found')), { record });
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toEqual({
+        content: [{ type: 'text', text: 'Collection not found' }],
+        isError: true,
+      });
+    });
+
+    it('records nothing and answers as before when telemetry is off', async () => {
+      const result = { content: [{ type: 'text', text: 'ok' }] };
+      register(jest.fn().mockResolvedValue(result));
+
+      await expect(registeredHandler({ name: 'users', count: 1 }, {})).resolves.toBe(result);
+      expect(mockLogger).not.toHaveBeenCalledWith('Warn', expect.anything());
     });
   });
 });

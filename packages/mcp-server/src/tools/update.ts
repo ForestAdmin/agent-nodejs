@@ -61,5 +61,6 @@ export default function declareUpdateTool(mcpServer: McpServer, ctx: ToolContext
       }
     },
     logger,
+    ctx.toolCallRecorder,
   );
 }
