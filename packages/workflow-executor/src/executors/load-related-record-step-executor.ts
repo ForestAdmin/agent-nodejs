@@ -880,13 +880,11 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
     return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
   }
 
-  // Set to Skip, a load with no record to offer carries on rather than wait for a person to say so.
-  // A Single load with no pinned relation still pauses, since the operator can switch to one that
-  // has records. A Multiple load never switches relation, so nothing is gained by pausing it.
+  // A load with no record to offer carries on rather than wait for a person to say so. A Single
+  // load with no pinned relation still pauses, since the operator can switch to one that has
+  // records. A Multiple load never switches relation, so nothing is gained by pausing it.
   private get skipsWhenEmpty(): boolean {
-    const { ifNoRecords, relationName } = this.context.stepDefinition.preRecordedArgs ?? {};
-
-    return ifNoRecords === 'skip' && (this.isMultiple || relationName !== undefined);
+    return this.isMultiple || this.context.stepDefinition.preRecordedArgs?.relationName !== undefined;
   }
 
   // No source record, so neither the record nor the relation is saved: a step pinned to this one

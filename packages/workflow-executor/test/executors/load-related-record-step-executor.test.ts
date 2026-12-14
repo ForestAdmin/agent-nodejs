@@ -5577,8 +5577,8 @@ describe('LoadRelatedRecordStepExecutor inside a Sub-workflow call', () => {
   });
 });
 
-// PRD-2399: the orchestrator skips a Sub-workflow pinned to an empty Skip load only on a count of 0.
-describe('empty load: what the orchestrator is told, and Skip', () => {
+// PRD-2790: the orchestrator skips a Sub-workflow pinned to an empty load on a count of 0.
+describe('empty load: what the orchestrator is told, and the skip', () => {
   const pendingSingle = (userConfirmation: Record<string, unknown>) =>
     ({
       type: 'load-related-record',
@@ -5648,7 +5648,7 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
   });
 
   it.each([StepExecutionMode.Manual, StepExecutionMode.AutomatedWithConfirmation])(
-    'carries on without pausing in %s mode when it is set to Skip and finds no record',
+    'carries on without pausing in %s mode when it finds no record',
     async executionType => {
       const runStore = makeMockRunStore();
       const context = makeContext({
@@ -5656,7 +5656,7 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
         runStore,
         stepDefinition: makeStep({
           executionType,
-          preRecordedArgs: { relationName: 'order', ifNoRecords: 'skip' },
+          preRecordedArgs: { relationName: 'order' },
         }),
       });
 
@@ -5687,7 +5687,7 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
       perRecordLabel: 'Customers #1',
       stepDefinition: makeStep({
         executionType: StepExecutionMode.Manual,
-        preRecordedArgs: { relationName: 'order', ifNoRecords: 'skip' },
+        preRecordedArgs: { relationName: 'order' },
       }),
     });
 
@@ -5702,14 +5702,15 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
     });
   });
 
-  it('still pauses on an empty load set to Stop, so the operator decides as today', async () => {
+  // PRD-2790: a load saved while PRD-2399's Skip/Stop setting was drafted carries on like any other.
+  it('carries on without pausing when the empty load was saved with the dropped Stop setting', async () => {
     const runStore = makeMockRunStore();
     const context = makeContext({
       agentPort: makeMockAgentPort([]),
       runStore,
       stepDefinition: makeStep({
         executionType: StepExecutionMode.Manual,
-        preRecordedArgs: { relationName: 'order', ifNoRecords: 'stop' },
+        preRecordedArgs: { relationName: 'order', ...{ ifNoRecords: 'stop' } },
       }),
     });
 
@@ -5719,18 +5720,19 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
       type: 'record',
       stepId: 'load-1',
       stepIndex: 0,
-      status: 'awaiting-input',
+      status: 'success',
+      loadedRecordCount: 0,
     });
   });
 
-  it('still pauses on a Skip load that has records to offer', async () => {
+  it('still pauses on a load that has records to offer', async () => {
     const runStore = makeMockRunStore();
     const context = makeContext({
       agentPort: makeMockAgentPort(),
       runStore,
       stepDefinition: makeStep({
         executionType: StepExecutionMode.Manual,
-        preRecordedArgs: { relationName: 'order', ifNoRecords: 'skip' },
+        preRecordedArgs: { relationName: 'order' },
       }),
     });
 
@@ -5744,14 +5746,14 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
     });
   });
 
-  it('still pauses on an empty Skip load whose relation is not pinned, so the operator can switch relation', async () => {
+  it('still pauses on an empty load whose relation is not pinned, so the operator can switch relation', async () => {
     const runStore = makeMockRunStore();
     const context = makeContext({
       agentPort: makeMockAgentPort([]),
       runStore,
       stepDefinition: makeStep({
         executionType: StepExecutionMode.Manual,
-        preRecordedArgs: { ifNoRecords: 'skip' },
+        preRecordedArgs: {},
       }),
     });
 
@@ -5770,7 +5772,7 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
     [StepExecutionMode.AutomatedWithConfirmation, 'order'],
     [StepExecutionMode.Manual, undefined],
   ])(
-    'carries on without pausing in %s mode when a Multiple load set to Skip finds no record (relation pinned: %s)',
+    'carries on without pausing in %s mode when a Multiple load finds no record (relation pinned: %s)',
     async (executionType, relationName) => {
       const runStore = makeMockRunStore();
       const context = makeContext({
@@ -5778,7 +5780,7 @@ describe('empty load: what the orchestrator is told, and Skip', () => {
         runStore,
         stepDefinition: makeStep({
           executionType,
-          preRecordedArgs: { relationName, multiple: true, ifNoRecords: 'skip' },
+          preRecordedArgs: { relationName, multiple: true },
         }),
       });
 

@@ -1108,7 +1108,7 @@ describe('a record step whose source is reached through to-one relations', () =>
         const result = await new UpdateRecordStepExecutor(context).execute();
 
         expect(result.stepOutcome.error).toBe(
-          '"Find claim" loaded no Latest claim, so the Sub-workflow that runs once for each has none to run for.',
+          '"Find claim" loaded no Latest claim, so the Sub-workflow has none to run for.',
         );
       });
 

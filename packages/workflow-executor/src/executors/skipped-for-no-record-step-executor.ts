@@ -6,9 +6,10 @@ import BaseStepExecutor from './base-step-executor';
 import { EMPTY_LOAD_OUTCOME } from './load-related-record-step-executor';
 import { StepType } from '../types/validated/step-definition';
 
-// A record step whose load came back empty while set to Skip runs on no record: it keeps the empty
-// load it skipped for, which the run view names, and a skipped load tells the orchestrator it
-// loaded none, so a Sub-workflow on it is skipped too.
+// A record step whose load came back empty runs on no record: it keeps the empty load it skipped
+// for, which the run view names, tells the orchestrator it was skipped, so the run carries on
+// without a confirmation, and a skipped load tells it it loaded none, so a Sub-workflow on it is
+// skipped too.
 export default class SkippedForNoRecordStepExecutor extends BaseStepExecutor {
   constructor(context: ExecutionContext, private readonly emptySourceStepIndex: number) {
     super(context);
@@ -27,11 +28,12 @@ export default class SkippedForNoRecordStepExecutor extends BaseStepExecutor {
       emptySourceStepIndex: this.emptySourceStepIndex,
     });
 
-    return this.buildOutcomeResult(
-      stepDefinition.type === StepType.LoadRelatedRecord
+    return this.buildOutcomeResult({
+      ...(stepDefinition.type === StepType.LoadRelatedRecord
         ? EMPTY_LOAD_OUTCOME
-        : { status: 'success' },
-    );
+        : { status: 'success' }),
+      skippedForNoRecord: true,
+    });
   }
 
   protected buildOutcomeResult(outcome: {
@@ -40,6 +42,7 @@ export default class SkippedForNoRecordStepExecutor extends BaseStepExecutor {
     errorKind?: ErrorKind;
     errorSourceStepIndex?: number;
     loadedRecordCount?: number;
+    skippedForNoRecord?: true;
   }): StepExecutionResult {
     return {
       stepOutcome: {

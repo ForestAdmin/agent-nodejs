@@ -206,8 +206,12 @@ function walkCallStack(history: ServerStepHistory[], pending: ServerStepHistory)
     if (entry.revised || entry.cancelled || entry.stepIndex >= pending.stepIndex) return;
     const frameOpenedAt = openCalls.at(-1)?.stepIndex ?? ROOT_FRAME;
 
-    // A Sub-workflow the orchestrator skipped because its load was empty opened no call.
-    if (entry.context?.skippedForNoRecord === true) {
+    // A Sub-workflow the orchestrator skipped because its load was empty opened no call. Any other
+    // step carrying the mark was skipped by the runtime and stays a step of its frame.
+    if (
+      entry.stepDefinition.type === ServerStepTypeEnum.StartSubWorkflow &&
+      entry.context?.skippedForNoRecord === true
+    ) {
       skippedCalls.push({ stepId: entry.stepName, stepIndex: entry.stepIndex, frameOpenedAt });
 
       return;

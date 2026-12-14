@@ -711,20 +711,18 @@ describe('the Multiple flag and the condition quantifier', () => {
     expect(parsed.preRecordedArgs?.multiple).toBe(true);
   });
 
-  // PRD-2399: what the steps using a load do when it loads no record.
-  it.each([
-    ['skip', 'skip'],
-    ['stop', 'stop'],
-    [null, undefined],
-    ['later', undefined],
-  ])('reads the no-record setting %p as %p, so anything but Skip stops', (value, expected) => {
-    const parsed = LoadRelatedRecordStepDefinitionSchema.parse({
-      type: StepType.LoadRelatedRecord,
-      preRecordedArgs: { relationName: 'ubos', ifNoRecords: value },
-    });
+  // PRD-2790: a load saved while PRD-2399's Skip/Stop setting was drafted still parses.
+  it.each([['skip'], ['stop'], [null], ['later']])(
+    'drops the no-record setting %p a load was saved with',
+    value => {
+      const parsed = LoadRelatedRecordStepDefinitionSchema.parse({
+        type: StepType.LoadRelatedRecord,
+        preRecordedArgs: { relationName: 'ubos', ifNoRecords: value },
+      });
 
-    expect(parsed.preRecordedArgs?.ifNoRecords).toBe(expected);
-  });
+      expect(parsed.preRecordedArgs).toEqual({ relationName: 'ubos' });
+    },
+  );
 
   const conditionWith = (quantifier: unknown) => ({
     type: StepType.Condition,

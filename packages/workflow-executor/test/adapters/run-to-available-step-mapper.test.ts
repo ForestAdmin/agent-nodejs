@@ -1192,7 +1192,7 @@ describe('toAvailableStepExecution', () => {
       });
     });
 
-    // PRD-2399: the orchestrator skips a call whose load was empty and set to Skip.
+    // PRD-2790: the orchestrator skips a call whose load was empty.
     it('does not count a call skipped for an empty load as open', () => {
       const run = makeRun({
         workflowHistory: [
@@ -1214,6 +1214,28 @@ describe('toAvailableStepExecution', () => {
           selectedRecordStepId: 'load-1',
           calledWorkflowCollectionName: 'orders',
         }),
+      );
+    });
+
+    // A step the runtime skipped carries the same mark, and stays a step of the frame it ran in.
+    it('keeps a step skipped for an empty load in the frame it ran in', () => {
+      const run = makeRun({
+        workflowHistory: [
+          makeStartSubWorkflowHistory(
+            { stepName: 'call-1', stepIndex: 0 },
+            { selectedRecordStepId: 'load-1', calledWorkflowCollectionName: 'orders' },
+          ),
+          makeChildStepHistory({
+            stepName: 'child-1',
+            stepIndex: 1,
+            context: { skippedForNoRecord: true },
+          }),
+          makeChildStepHistory({ stepName: 'child-2', stepIndex: 2, done: false }),
+        ],
+      });
+
+      expect(callScopeOf(run)).toEqual(
+        expect.objectContaining({ startStepIndex: 0, currentFrameStepIndexes: [1] }),
       );
     });
 

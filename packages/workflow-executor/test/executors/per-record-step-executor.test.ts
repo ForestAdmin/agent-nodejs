@@ -360,7 +360,8 @@ describe('a step running once per record', () => {
       ]);
     });
 
-    it('stops with the empty-source error naming the Multiple step when it loaded nothing', async () => {
+    // PRD-2790: an empty Multiple load skips what uses it instead of stopping the run.
+    it('is skipped, without reading a record, when the Multiple step loaded nothing', async () => {
       const { run, agentPort } = await setup({
         stepDefinition: readUbos(),
         stored: [
@@ -376,12 +377,7 @@ describe('a step running once per record', () => {
 
       const result = await run();
 
-      expect(result.stepOutcome).toMatchObject({
-        status: 'error',
-        errorKind: 'empty-source',
-        errorSourceStepIndex: 1,
-        error: expect.stringMatching(/^".+" loaded no UBOs, so this step has none to run for\.$/),
-      });
+      expect(result.stepOutcome).toMatchObject({ status: 'success', skippedForNoRecord: true });
       expect(agentPort.getRecord).not.toHaveBeenCalled();
     });
 

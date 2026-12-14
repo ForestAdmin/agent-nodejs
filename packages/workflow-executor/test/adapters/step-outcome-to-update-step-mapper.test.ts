@@ -153,6 +153,24 @@ describe('toUpdateStepRequest', () => {
     });
   });
 
+  // PRD-2790: the orchestrator carries a skipped step on without waiting for a confirmation.
+  it('marks a step skipped for an empty load in the context', () => {
+    const outcome: StepOutcome = {
+      type: 'record',
+      stepId: 'get-ubo',
+      stepIndex: 2,
+      status: 'success',
+      skippedForNoRecord: true,
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes).toEqual({
+      done: true,
+      context: { status: 'success', skippedForNoRecord: true },
+    });
+  });
+
   it('reports a pause on approval requests with its reason and the requests it waits for', () => {
     const outcome: StepOutcome = {
       type: 'record',

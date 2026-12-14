@@ -9,10 +9,9 @@ import StepExecutorFactory from '../../src/executors/step-executor-factory';
 import SchemaCache from '../../src/schema-cache';
 import { StepExecutionMode, StepType } from '../../src/types/validated/step-definition';
 
-// PRD-2399: a step whose load came back empty is skipped when that load is set to Skip.
+// PRD-2790: a step whose load came back empty is skipped, whatever the load was saved with.
 
 const customer = { collectionName: 'customers', recordId: [1], stepIndex: 0 };
-const EMPTY_LOAD_ERROR = '"Load UBOs" loaded no UBOs, so this step has none to run for.';
 const EMPTY_SINGLE_ERROR =
   'This step uses "Load UBO" as its source, but that step didn\'t load any record.';
 
@@ -105,8 +104,8 @@ describe('a step using a load that loaded no record', () => {
   });
 
   describe('on a Single load', () => {
-    it('is skipped, and the run carries on, when the load is set to Skip', async () => {
-      const previous = [loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO')];
+    it('is skipped, and the run carries on', async () => {
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
 
       const { stepOutcome, saveStepExecution } = await run(
         makeStep(getData('load-ubo'), previous),
@@ -118,6 +117,7 @@ describe('a step using a load that loaded no record', () => {
         stepId: 'step-under-test',
         stepIndex: 5,
         status: 'success',
+        skippedForNoRecord: true,
       });
       expect(saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'read-record',
@@ -127,10 +127,10 @@ describe('a step using a load that loaded no record', () => {
     });
 
     // The orchestrator reads a load completed by hand as empty, so both sides skip together.
-    it('is skipped when a person completed the Skip load by hand, which saved nothing', async () => {
+    it('is skipped when a person completed the load by hand, which saved nothing', async () => {
       const previous = [
         {
-          ...loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO'),
+          ...loadStep('load-ubo', 1, {}, 'Load UBO'),
           manuallyCompleted: true,
         },
       ];
@@ -145,8 +145,8 @@ describe('a step using a load that loaded no record', () => {
     });
 
     // A load this runtime ran whose row is gone fails loudly: it may have loaded records.
-    it('fails rather than skips when the Skip load ran but its saved row is missing', async () => {
-      const previous = [loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO')];
+    it('fails rather than skips when the load ran but its saved row is missing', async () => {
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
 
       const { stepOutcome, saveStepExecution } = await run(
         makeStep(getData('load-ubo'), previous),
@@ -160,8 +160,8 @@ describe('a step using a load that loaded no record', () => {
       );
     });
 
-    it('is skipped when the operator declined every record the Skip load offered', async () => {
-      const previous = [loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO')];
+    it('is skipped when the operator declined every record the load offered', async () => {
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
       const declined = emptyLoad(1, {
         pendingData: {
           availableFields: [{ name: 'ubos', displayName: 'UBOs' }],
@@ -176,34 +176,28 @@ describe('a step using a load that loaded no record', () => {
       expect(stepOutcome.status).toBe('success');
     });
 
-    it.each([
-      ['set to Stop', { ifNoRecords: 'stop' }],
-      ['saved before the setting existed', {}],
-      ['new and not set yet', { ifNoRecords: null }],
-    ])('stops the run with the empty-load error when the load is %s', async (_, args) => {
-      const previous = [loadStep('load-ubo', 1, args, 'Load UBO')];
+    // A load saved while PRD-2399's Skip/Stop setting was drafted skips like any other.
+    it.each([['stop'], [null]])(
+      'is skipped when the load was saved with the dropped setting %p',
+      async ifNoRecords => {
+        const previous = [loadStep('load-ubo', 1, { ifNoRecords }, 'Load UBO')];
 
-      const { stepOutcome, saveStepExecution } = await run(
-        makeStep(getData('load-ubo'), previous),
-        [emptyLoad(1)],
-      );
+        const { stepOutcome, saveStepExecution } = await run(
+          makeStep(getData('load-ubo'), previous),
+          [emptyLoad(1)],
+        );
 
-      expect(stepOutcome).toEqual(
-        expect.objectContaining({
-          status: 'error',
-          error: EMPTY_SINGLE_ERROR,
-          errorKind: 'empty-source',
-          errorSourceStepIndex: 1,
-        }),
-      );
-      expect(saveStepExecution).not.toHaveBeenCalledWith(
-        'run-1',
-        expect.objectContaining({ stepIndex: 5 }),
-      );
-    });
+        expect(stepOutcome).toEqual(expect.objectContaining({ status: 'success' }));
+        expect(saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'read-record',
+          stepIndex: 5,
+          executionResult: { skipped: true, emptySourceStepIndex: 1 },
+        });
+      },
+    );
 
     it('stops a Trigger Action with Approved and Rejected branches, so the operator picks one', async () => {
-      const previous = [loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO')];
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
       const step = makeStep(
         {
           type: StepType.TriggerAction,
@@ -221,7 +215,7 @@ describe('a step using a load that loaded no record', () => {
     });
 
     it('tells the orchestrator a skipped load loaded no record', async () => {
-      const previous = [loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO')];
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
       const step = makeStep(
         {
           type: StepType.LoadRelatedRecord,
@@ -238,6 +232,7 @@ describe('a step using a load that loaded no record', () => {
         stepIndex: 5,
         status: 'success',
         loadedRecordCount: 0,
+        skippedForNoRecord: true,
       });
       expect(saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'load-related-record',
@@ -246,8 +241,8 @@ describe('a step using a load that loaded no record', () => {
       });
     });
 
-    it('runs the step as usual when the Skip load did load a record', async () => {
-      const previous = [loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO')];
+    it('runs the step as usual when the load did load a record', async () => {
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
       const loaded = {
         type: 'load-related-record',
         stepIndex: 1,
@@ -271,7 +266,7 @@ describe('a step using a load that loaded no record', () => {
     });
 
     it('fails the step, rather than the run, when saving the skip fails', async () => {
-      const previous = [loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO')];
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];
       const { config, saveStepExecution } = makeConfig([emptyLoad(1)]);
       saveStepExecution.mockRejectedValueOnce(new Error('store unavailable'));
 
@@ -292,14 +287,14 @@ describe('a step using a load that loaded no record', () => {
     });
   });
 
-  describe('downstream of a load skipped for an earlier empty Skip load', () => {
-    it('is skipped too, even when the load in between is set to Stop', async () => {
+  describe('downstream of a load skipped for an earlier empty load', () => {
+    it('is skipped too', async () => {
       const previous = [
-        loadStep('load-ubo', 1, { ifNoRecords: 'skip' }, 'Load UBO'),
+        loadStep('load-ubo', 1, {}, 'Load UBO'),
         loadStep(
           'load-address',
           2,
-          { selectedRecordStepId: 'load-ubo', ifNoRecords: 'stop' },
+          { selectedRecordStepId: 'load-ubo' },
           'Load address',
         ),
       ];
@@ -328,9 +323,9 @@ describe('a step using a load that loaded no record', () => {
       loadStep('load-ubos', 1, { multiple: true, ...args }, 'Load UBOs'),
     ];
 
-    it('is skipped as a whole, with no record to run for, when the load is set to Skip', async () => {
+    it('is skipped as a whole, with no record to run for', async () => {
       const { stepOutcome, saveStepExecution } = await run(
-        makeStep(getData('load-ubos'), multiple({ ifNoRecords: 'skip' })),
+        makeStep(getData('load-ubos'), multiple({})),
         [emptyLoad(1)],
       );
 
@@ -339,6 +334,7 @@ describe('a step using a load that loaded no record', () => {
         stepId: 'step-under-test',
         stepIndex: 5,
         status: 'success',
+        skippedForNoRecord: true,
       });
       expect(saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'read-record',
@@ -347,25 +343,14 @@ describe('a step using a load that loaded no record', () => {
       });
     });
 
-    it('stops the run with the empty-list error when the load is set to Stop', async () => {
-      const { stepOutcome } = await run(
-        makeStep(getData('load-ubos'), multiple({ ifNoRecords: 'stop' })),
-        [emptyLoad(1)],
-      );
-
-      expect(stepOutcome).toEqual(
-        expect.objectContaining({ status: 'error', error: EMPTY_LOAD_ERROR }),
-      );
-    });
-
-    it('is skipped when a Skip load between it and the Multiple load was completed by hand', async () => {
+    it('is skipped when a load between it and the Multiple load was completed by hand', async () => {
       const previous = [
-        ...multiple({ ifNoRecords: 'stop' }),
+        ...multiple({}),
         {
           ...loadStep(
             'load-address',
             2,
-            { selectedRecordStepId: 'load-ubos', ifNoRecords: 'skip' },
+            { selectedRecordStepId: 'load-ubos' },
             'Load address',
           ),
           manuallyCompleted: true,
@@ -388,7 +373,7 @@ describe('a step using a load that loaded no record', () => {
 
     it('skips a step two loads down the chain, through a per-record load', async () => {
       const previous = [
-        ...multiple({ ifNoRecords: 'skip' }),
+        ...multiple({}),
         loadStep('load-address', 2, { selectedRecordStepId: 'load-ubos' }, 'Load address'),
       ];
 

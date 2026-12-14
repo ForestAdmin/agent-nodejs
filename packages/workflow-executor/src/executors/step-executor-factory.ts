@@ -131,12 +131,9 @@ function findSkipCandidate(step: AvailableStepExecution): Step | null {
   );
 }
 
-// A load set to Skip that loaded no record.
+// A load that loaded no record.
 function skipsFor(load: Step, execution: StepExecutionData | undefined): boolean {
-  const { ifNoRecords } =
-    (load.stepDefinition as LoadRelatedRecordStepDefinition).preRecordedArgs ?? {};
-
-  return ifNoRecords === 'skip' && loadedNothing(load, execution);
+  return loadedNothing(load, execution);
 }
 
 // The index of the empty load a step skips for: its own load, or the Multiple load its chain runs

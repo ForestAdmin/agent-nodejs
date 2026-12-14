@@ -71,6 +71,17 @@ export default class StepSummaryBuilder {
         return lines.join('\n');
       }
 
+      // PRD-2790: the raw skip marker means nothing to the model, so name the empty load by index.
+      const result = execution.executionResult;
+
+      if (result && 'emptySourceStepIndex' in result && result.emptySourceStepIndex !== undefined) {
+        lines.push(
+          `  Skipped: the load at index ${result.emptySourceStepIndex} loaded no record, so this step did nothing.`,
+        );
+
+        return lines.join('\n');
+      }
+
       // Try custom formatting — if it fires, it owns the entire output section (no Input: line)
       const customLine = execution.executionResult
         ? StepExecutionFormatters.format(execution)
