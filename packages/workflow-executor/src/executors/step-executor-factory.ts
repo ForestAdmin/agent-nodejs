@@ -101,13 +101,15 @@ function findPerRecordSource(step: AvailableStepExecution): PerRecordSource | nu
   return null;
 }
 
+const LOADED_NOTHING = 'loaded-nothing';
+
 // A Trigger Action reading its records straight from a Multiple step, whose pinned action is Bulk,
 // runs that action once on all the records, as the list view does, instead of once per record.
 async function findAllRecordsSource(
   step: AvailableStepExecution,
   source: PerRecordSource,
   context: ExecutionContext,
-): Promise<AllRecordsSource | null> {
+): Promise<AllRecordsSource | typeof LOADED_NOTHING | null> {
   if (step.stepDefinition.type !== StepType.TriggerAction || source.direct !== source.root) {
     return null;
   }
@@ -121,8 +123,8 @@ async function findAllRecordsSource(
 
   const result = loaded.executionResult;
   const records = result && 'records' in result ? result.records : [];
-  // Nothing loaded: the per-record path names the empty list.
-  if (records.length === 0) return null;
+  // Nothing loaded: the per-record path names the empty list, whatever the action's scope.
+  if (records.length === 0) return LOADED_NOTHING;
 
   const allRecords: AllRecordsSource = {
     title: source.root.stepDefinition.title,
@@ -247,14 +249,18 @@ export default class StepExecutorFactory {
       if (perRecordSource) {
         const allRecordsSource = await findAllRecordsSource(step, perRecordSource, context);
 
-        if (allRecordsSource) {
+        if (allRecordsSource && allRecordsSource !== LOADED_NOTHING) {
           return new TriggerRecordActionStepExecutor(
             context as ExecutionContext<TriggerActionStepDefinition>,
             allRecordsSource,
           );
         }
 
-        if ((step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true) {
+        // An empty list fails the step on its own, so its approval branches are no reason to.
+        if (
+          allRecordsSource !== LOADED_NOTHING &&
+          (step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true
+        ) {
           throw new ApprovalOutcomesPerRecordError();
         }
 

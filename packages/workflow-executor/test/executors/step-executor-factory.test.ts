@@ -601,6 +601,20 @@ describe('StepExecutorFactory.create', () => {
         expect(executor).toBeInstanceOf(PerRecordStepExecutor);
       });
 
+      it('leaves a Multiple step that loaded nothing to the per-record path, approval branches included', async () => {
+        const loadedNothing = {
+          ...loadedStores,
+          executionResult: { ...loadedStores.executionResult, records: [] },
+        };
+
+        const executor = await create(
+          triggerRefund({ approvalOutcomes: true }),
+          withRefundScope('bulk', [loadedNothing]),
+        );
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+      });
+
       it('accepts approval branches, since one request covers every record', async () => {
         const executor = await create(
           triggerRefund({ approvalOutcomes: true }),
