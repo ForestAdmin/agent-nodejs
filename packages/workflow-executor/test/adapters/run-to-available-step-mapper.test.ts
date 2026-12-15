@@ -2124,6 +2124,22 @@ describe('toAvailableStepExecution', () => {
       ).toEqual([{ stepId: 'call-2', endStepId: 'end-other' }]);
     });
 
+    it('keeps the End of a call when a nested workflow skipped a call with the same id', () => {
+      expect(
+        endsOf([
+          makeStart('call-1', 0),
+          makeClose('end-approved', 1),
+          makeStart('outer', 2),
+          makeStart('call-1', 3, { context: { skippedForNoRecord: true } }),
+          makeClose('end-outer', 4),
+          pendingRoot(5),
+        ]),
+      ).toEqual([
+        { stepId: 'call-1', endStepId: 'end-approved' },
+        { stepId: 'outer', endStepId: 'end-outer' },
+      ]);
+    });
+
     it('reads the End of a call that ran after a skipped pass of the same step', () => {
       expect(
         endsOf([

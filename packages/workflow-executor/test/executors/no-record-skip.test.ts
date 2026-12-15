@@ -144,6 +144,57 @@ describe('a step using a load that loaded no record', () => {
       });
     });
 
+    // A timed-out load can save its record after reporting the error the person then completed.
+    it('is skipped when a person completed the load by hand after its run saved a record late', async () => {
+      const previous = [
+        {
+          ...loadStep('load-ubo', 1, {}, 'Load UBO'),
+          manuallyCompleted: true,
+        },
+      ];
+      const lateSave = {
+        type: 'load-related-record',
+        stepIndex: 1,
+        executionResult: {
+          relation: { name: 'ubos', displayName: 'UBOs' },
+          record: { collectionName: 'ubos', recordId: [9], stepIndex: 1 },
+        },
+        selectedRecordRef: customer,
+      } as StepExecutionData;
+
+      const { saveStepExecution } = await run(makeStep(getData('load-ubo'), previous), [lateSave]);
+
+      expect(saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'read-record',
+        stepIndex: 5,
+        executionResult: { skipped: true, emptySourceStepIndex: 1 },
+      });
+    });
+
+    // A workflow calling itself repeats step ids: only the load in the step's own frame counts.
+    it('runs when the load of its own frame loaded a record, though a same-id load elsewhere is empty', async () => {
+      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO'), loadStep('load-ubo', 3, {}, 'Load UBO')];
+      const loaded = {
+        type: 'load-related-record',
+        stepIndex: 1,
+        executionResult: {
+          relation: { name: 'ubos', displayName: 'UBOs' },
+          record: { collectionName: 'ubos', recordId: [9], stepIndex: 1 },
+        },
+        selectedRecordRef: customer,
+      } as StepExecutionData;
+      const { config, saveStepExecution } = makeConfig([loaded, emptyLoad(3)]);
+      const step = {
+        ...makeStep(getData('load-ubo'), previous),
+        callScope: { currentFrameStepIndexes: [1] },
+      } as AvailableStepExecution;
+
+      const executor = await StepExecutorFactory.create(step, config, jest.fn());
+
+      expect(executor).toBeInstanceOf(ReadRecordStepExecutor);
+      expect(saveStepExecution).not.toHaveBeenCalled();
+    });
+
     // A load this runtime ran whose row is gone fails loudly: it may have loaded records.
     it('fails rather than skips when the load ran but its saved row is missing', async () => {
       const previous = [loadStep('load-ubo', 1, {}, 'Load UBO')];

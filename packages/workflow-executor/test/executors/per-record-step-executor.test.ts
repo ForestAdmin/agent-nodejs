@@ -1143,7 +1143,7 @@ describe('a step running once per record', () => {
         ...addressRow,
         iterations: (addressRow as { iterations: object[] }).iterations.map((iteration, i) =>
           i === 1
-            ? { ...iteration, executionResult: { skipped: true, emptySourceStepIndex: 2 } }
+            ? { ...iteration, executionResult: { skipped: true, emptySourceStepIndex: 7 } }
             : iteration,
         ),
       } as unknown as StepExecutionData;
@@ -1162,7 +1162,7 @@ describe('a step running once per record', () => {
       const { iterations } = await row();
       expect(iterations?.[1].executionResult).toStrictEqual({
         skipped: true,
-        emptySourceStepIndex: 2,
+        emptySourceStepIndex: 7,
       });
       expect(iterations?.[0].executionResult).not.toHaveProperty('skipped');
     });

@@ -102,11 +102,12 @@ function findPerRecordSource(step: AvailableStepExecution): PerRecordSource | nu
 }
 
 // A load counts as empty once it loaded no record: none found, every candidate declined,
-// "Continue without", or completed by hand with nothing saved, as the orchestrator reads it. A row
-// missing for a load this runtime ran may hide records, and a result outside the declared shape is
-// an executor defect: neither is empty.
+// "Continue without", or completed by hand, as the orchestrator reads it, even when a timed-out run
+// saved a record late. A row missing for a load this runtime ran may hide records, and a result
+// outside the declared shape is an executor defect: neither is empty.
 function loadedNothing(load: Step, execution: StepExecutionData | undefined): boolean {
-  if (!execution) return load.manuallyCompleted === true;
+  if (load.manuallyCompleted === true) return true;
+  if (!execution) return false;
   if (execution.type !== 'load-related-record' || isPerRecordExecution(execution)) return false;
 
   const result = execution.executionResult;
