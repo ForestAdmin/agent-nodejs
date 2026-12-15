@@ -173,7 +173,10 @@ describe('a step using a load that loaded no record', () => {
 
     // A workflow calling itself repeats step ids: only the load in the step's own frame counts.
     it('runs when the load of its own frame loaded a record, though a same-id load elsewhere is empty', async () => {
-      const previous = [loadStep('load-ubo', 1, {}, 'Load UBO'), loadStep('load-ubo', 3, {}, 'Load UBO')];
+      const previous = [
+        loadStep('load-ubo', 1, {}, 'Load UBO'),
+        loadStep('load-ubo', 3, {}, 'Load UBO'),
+      ];
       const loaded = {
         type: 'load-related-record',
         stepIndex: 1,
