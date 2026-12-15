@@ -28,8 +28,8 @@ import {
 } from '../errors';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
 import RecordStepExecutor from './record-step-executor';
-import fillFormWithAi from './trigger-action-form-fill';
 import TriggerActionApprovals from './trigger-action-approvals';
+import fillFormWithAi from './trigger-action-form-fill';
 import { serializeRecordId } from '../record-id';
 import { StepExecutionMode } from '../types/validated/step-definition';
 

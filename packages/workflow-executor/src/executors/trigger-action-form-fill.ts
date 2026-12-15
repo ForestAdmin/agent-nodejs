@@ -132,9 +132,7 @@ export default async function fillFormWithAi(
       ...logCtx,
       passes: MAX_ITERATIONS,
       requiredFields: form.requiredFields,
-      fieldsNeverShownToAi: form.fields
-        .map(f => f.name)
-        .filter(name => !fieldsShownToAi.has(name)),
+      fieldsNeverShownToAi: form.fields.map(f => f.name).filter(name => !fieldsShownToAi.has(name)),
     });
   }
 
