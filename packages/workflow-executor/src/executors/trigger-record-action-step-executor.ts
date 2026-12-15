@@ -5,6 +5,7 @@ import type {
   ActionRef,
   AiFilledFormValue,
   FullAiFallback,
+  StepExecutionData,
   TriggerRecordActionStepExecutionData,
 } from '../types/step-execution-data';
 import type { ActionSchema, CollectionSchema, RecordRef } from '../types/validated/collection';
@@ -78,6 +79,12 @@ export interface AllRecordsSource {
   title: string;
   records: RecordRef[];
   listCut: boolean;
+}
+
+// A once-on-all step is one whose row carries the records it runs on: the factory routes a started
+// step on this, so every save of the executor goes through `saveRow`, which writes them.
+export function runsOnAllRecords(row: StepExecutionData): boolean {
+  return 'selectedRecordRefs' in row;
 }
 
 function sameRecords(refs: RecordRef[], recordIds: string[]): boolean {
@@ -352,7 +359,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     form?: { fields: ActionFormField[]; aiFilledValues: AiFilledFormValue[] },
     fullAiFallback?: FullAiFallback,
   ): Promise<StepExecutionResult> {
-    await this.context.runStore.saveStepExecution(this.context.runId, {
+    await this.saveRow({
       type: 'trigger-action',
       stepIndex: this.context.stepIndex,
       pendingData: {
@@ -362,7 +369,6 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         ...(fullAiFallback && { fullAiFallback }),
       },
       selectedRecordRef: target.selectedRecordRef,
-      ...(target.selectedRecordRefs && { selectedRecordRefs: target.selectedRecordRefs }),
     });
 
     return this.buildOutcomeResult({ status: 'awaiting-input' });
@@ -484,11 +490,10 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         },
         {
           beforeCall: () =>
-            this.context.runStore.saveStepExecution(this.context.runId, {
+            this.saveRow({
               type: 'trigger-action',
               stepIndex: this.context.stepIndex,
               selectedRecordRef,
-              ...allRecords,
               idempotencyPhase: 'executing',
             }),
         },
@@ -521,7 +526,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         );
       }
 
-      await this.context.runStore.saveStepExecution(this.context.runId, {
+      await this.saveRow({
         type: 'trigger-action',
         stepIndex: this.context.stepIndex,
         executionParams: { displayName, name },
@@ -532,7 +537,6 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
           ...(outcome.approvalRequest && { approvalRequest: outcome.approvalRequest }),
         },
         selectedRecordRef,
-        ...allRecords,
         idempotencyPhase: 'done',
       });
 
@@ -543,7 +547,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       });
     }
 
-    await this.context.runStore.saveStepExecution(this.context.runId, {
+    await this.saveRow({
       type: 'trigger-action',
       stepIndex: this.context.stepIndex,
       executionParams: { displayName, name },
@@ -554,7 +558,6 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         ...(submission && { submissionOutcome: 'executed', ...submission }),
       },
       selectedRecordRef,
-      ...allRecords,
       idempotencyPhase: 'done',
     });
 
@@ -592,7 +595,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     if (pausesOnApproval && !approvalRequest) throw new ApprovalRequestUntrackedError(name);
 
-    await this.context.runStore.saveStepExecution(this.context.runId, {
+    await this.saveRow({
       ...existingExecution,
       type: 'trigger-action',
       stepIndex: this.context.stepIndex,
@@ -623,6 +626,15 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     }
 
     return this.approvals.executedResult();
+  }
+
+  // Every row this executor saves: a once-on-all step's carries its records, so a re-dispatch
+  // routes it the way it started (`runsOnAllRecords`).
+  private saveRow(row: TriggerRecordActionStepExecutionData): Promise<void> {
+    return this.context.runStore.saveStepExecution(this.context.runId, {
+      ...row,
+      ...(this.allRecordsSource && { selectedRecordRefs: this.allRecordsSource.records }),
+    });
   }
 
   // A list cut at its cap would make the action compute over part of the group, so the step

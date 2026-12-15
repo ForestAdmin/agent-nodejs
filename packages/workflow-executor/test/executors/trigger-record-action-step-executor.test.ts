@@ -4801,12 +4801,13 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
     stepOverrides: Partial<TriggerActionStepDefinition> = {},
     loadOverrides: Partial<LoadRelatedRecordStepExecutionData> = {},
     contextOverrides: Partial<ExecutionContext<TriggerActionStepDefinition>> = {},
+    records = stores,
   ) {
     const runStore = new InMemoryStore();
     await runStore.saveStepExecution('run-1', {
       type: 'load-related-record',
       stepIndex: 0,
-      executionResult: { relation: { name: 'stores', displayName: 'Stores' }, records: stores },
+      executionResult: { relation: { name: 'stores', displayName: 'Stores' }, records },
       selectedRecordRef: makeRecordRef(),
       ...loadOverrides,
     });
@@ -4831,7 +4832,7 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
 
     const allRecords = {
       title: 'Load stores',
-      records: stores,
+      records,
       listCut: loadOverrides.pendingData?.hasMoreRecords === true,
     };
     const executor = new TriggerRecordActionStepExecutor(context, allRecords);
@@ -4996,6 +4997,70 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
         actionTarget: expect.objectContaining({ recordIds: ['1', '2', '3'] }),
       }),
     );
+  });
+
+  describe('on a collection with a composite primary key', () => {
+    const compositeStores = [
+      makeRecordRef({ collectionName: 'stores', recordId: ['fr', 1] }),
+      makeRecordRef({ collectionName: 'stores', recordId: ['us', 2] }),
+    ];
+
+    it('names every record by its pipe-joined id on the approval pause', async () => {
+      const { executor, agentPort } = await setUp(
+        { approvalOutcomes: true },
+        {},
+        {},
+        compositeStores,
+      );
+      (agentPort.executeAction as jest.Mock).mockResolvedValue({
+        approvalRequested: true,
+        approvalRequest: { id: '12' },
+      });
+
+      const result = await executor.execute();
+
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({
+          actionTarget: expect.objectContaining({ recordId: 'fr|1', recordIds: ['fr|1', 'us|2'] }),
+        }),
+      );
+    });
+
+    it('accepts a run view confirmation naming the records by their pipe-joined ids', async () => {
+      const setup = await setUp(
+        { executionType: StepExecutionMode.AutomatedWithConfirmation },
+        {},
+        {},
+        compositeStores,
+      );
+      await setup.executor.execute();
+      const next = new TriggerRecordActionStepExecutor(
+        makeContext({
+          agentPort: setup.agentPort,
+          runStore: setup.runStore,
+          stepIndex: 1,
+          previousSteps: [loadStores],
+          workflowPort: makeMockWorkflowPort({ stores: storesSchema }),
+          incomingPendingData: {
+            userConfirmed: true,
+            actionResult: { ok: true },
+            recordIds: ['us|2', 'fr|1'],
+          },
+          stepDefinition: makeStep({
+            executionType: StepExecutionMode.AutomatedWithConfirmation,
+            preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'close-stores' },
+          }),
+        }),
+        setup.allRecords,
+      );
+
+      const result = await next.execute();
+
+      expect(result.stepOutcome.status).toBe('success');
+      expect(await setup.savedRow()).toEqual(
+        expect.objectContaining({ idempotencyPhase: 'done', selectedRecordRefs: compositeStores }),
+      );
+    });
   });
 
   it('refuses to run when the Multiple step listed only the first records of its relation', async () => {

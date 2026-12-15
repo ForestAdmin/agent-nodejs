@@ -1,5 +1,4 @@
 import type { PerRecordSource } from './per-record-step-executor';
-import type { AllRecordsSource } from './trigger-record-action-step-executor';
 import type { AgentPort } from '../ports/agent-port';
 import type { AiModelPort } from '../ports/ai-model-port';
 import type { Logger } from '../ports/logger-port';
@@ -54,7 +53,10 @@ import McpStepExecutor from './mcp-step-executor';
 import PerRecordStepExecutor from './per-record-step-executor';
 import { classifyMissingSourceRecord, findPinnedLoadStep } from './pinned-record';
 import ReadRecordStepExecutor from './read-record-step-executor';
-import TriggerRecordActionStepExecutor from './trigger-record-action-step-executor';
+import TriggerRecordActionStepExecutor, {
+  type AllRecordsSource,
+  runsOnAllRecords,
+} from './trigger-record-action-step-executor';
 import UpdateRecordStepExecutor from './update-record-step-executor';
 import { isPerRecordExecution } from '../types/step-execution-data';
 import { StepType, WORKFLOW_START_STEP_ID } from '../types/validated/step-definition';
@@ -119,7 +121,8 @@ async function findAllRecordsSource(
 
   const executions = await context.runStore.getStepExecutions(step.runId);
   const loaded = findStepExecution(source.root, executions);
-  if (loaded?.type !== 'load-related-record') return null;
+  // Never ran: the per-record path names the missing source, as for an empty list.
+  if (loaded?.type !== 'load-related-record') return LOADED_NOTHING;
 
   const result = loaded.executionResult;
   const records = result && 'records' in result ? result.records : [];
@@ -135,7 +138,7 @@ async function findAllRecordsSource(
   // A step already started keeps the way it started, whatever the action's scope reads now:
   // switching would drop its paused form, its approval request or its write-ahead marker.
   const stored = executions.find(e => e.stepIndex === step.stepIndex);
-  if (stored) return 'selectedRecordRefs' in stored ? allRecords : null;
+  if (stored) return runsOnAllRecords(stored) ? allRecords : null;
 
   const schema = await context.schemaResolver.resolve(records[0].collectionName);
   const action = schema.actions.find(({ name }) => name === args.actionName);
@@ -256,7 +259,7 @@ export default class StepExecutorFactory {
           );
         }
 
-        // An empty list fails the step on its own, so its approval branches are no reason to.
+        // An empty or missing list fails the step on its own, so its approval branches are no reason to.
         if (
           allRecordsSource !== LOADED_NOTHING &&
           (step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true

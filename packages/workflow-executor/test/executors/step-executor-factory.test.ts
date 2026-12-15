@@ -555,6 +555,16 @@ describe('StepExecutorFactory.create', () => {
         );
       });
 
+      it('marks the list as cut when the Multiple step listed only part of its records', async () => {
+        const loadedCut = { ...loadedStores, pendingData: { hasMoreRecords: true } };
+
+        const executor = await create(triggerRefund(), withRefundScope('bulk', [loadedCut]));
+
+        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toEqual(
+          expect.objectContaining({ records: storeRecords, listCut: true }),
+        );
+      });
+
       it('keeps running it once on all the records after its action stops reading Bulk', async () => {
         const startedOnAll = {
           type: 'trigger-action',
@@ -610,6 +620,15 @@ describe('StepExecutorFactory.create', () => {
         const executor = await create(
           triggerRefund({ approvalOutcomes: true }),
           withRefundScope('bulk', [loadedNothing]),
+        );
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+      });
+
+      it('leaves a Multiple step that never ran to the per-record path, approval branches included', async () => {
+        const executor = await create(
+          triggerRefund({ approvalOutcomes: true }),
+          withRefundScope('bulk', []),
         );
 
         expect(executor).toBeInstanceOf(PerRecordStepExecutor);
