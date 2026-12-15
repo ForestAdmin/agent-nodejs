@@ -25,6 +25,21 @@ describe('serializeStepForWire', () => {
       expect(result.selectedRecordRef.recordId).toBe('order-1|42');
     });
 
+    it('serializes every record a Bulk action runs once on to the pipe wire format', () => {
+      const step: StepExecutionData = {
+        type: 'trigger-action',
+        stepIndex: 2,
+        selectedRecordRef: makeRecordRef(['order-1', 42]),
+        selectedRecordRefs: [makeRecordRef(['order-1', 42]), makeRecordRef([7])],
+      };
+
+      const result = serializeStepForWire(step) as {
+        selectedRecordRefs: { recordId: unknown }[];
+      };
+
+      expect(result.selectedRecordRefs.map(ref => ref.recordId)).toEqual(['order-1|42', '7']);
+    });
+
     it('serializes a Get Data that read no record without a selectedRecordRef', () => {
       const step: StepExecutionData = {
         type: 'read-record',

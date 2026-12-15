@@ -78,8 +78,17 @@ export default function serializeStepForWire(step: StepExecutionData): unknown {
 
   switch (step.type) {
     case 'update-record':
-    case 'trigger-action':
       return { ...step, selectedRecordRef: serializeRecordRef(step.selectedRecordRef) };
+
+    case 'trigger-action':
+      // A Bulk action run once on all the records lists each of them, which the front confirms.
+      return {
+        ...step,
+        selectedRecordRef: serializeRecordRef(step.selectedRecordRef),
+        ...(step.selectedRecordRefs && {
+          selectedRecordRefs: step.selectedRecordRefs.map(serializeRecordRef),
+        }),
+      };
 
     case 'read-record':
       // A Get Data whose relation path led to no record read none.
