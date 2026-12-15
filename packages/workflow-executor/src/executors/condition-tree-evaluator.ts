@@ -9,7 +9,12 @@ import evaluateOperator from './deterministic-condition-evaluator';
 import { MissingConditionQuantifierError } from '../errors';
 import { isDeterministicConditionGroup } from '../types/validated/step-definition';
 
-export type RecordValue = { recordId: string; found: boolean; value?: unknown; recordMissing?: true };
+export type RecordValue = {
+  recordId: string;
+  found: boolean;
+  value?: unknown;
+  recordMissing?: true;
+};
 
 export type ResolvedConditionValue =
   | { found: true; value: unknown }

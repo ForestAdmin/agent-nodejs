@@ -206,13 +206,17 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       resolve: (option, condition) =>
         this.resolveConditionValue(option, condition, stepExecutions, readRecordSource),
       onUnresolved: (condition, reason) =>
-        this.context.logger('Warn', 'Condition value could not be resolved, counting it as not met', {
-          ...this.logCtx,
-          sourceType: condition.sourceType,
-          sourceStepId: condition.sourceStepId,
-          fieldName: condition.fieldName,
-          reason,
-        }),
+        this.context.logger(
+          'Warn',
+          'Condition value could not be resolved, counting it as not met',
+          {
+            ...this.logCtx,
+            sourceType: condition.sourceType,
+            sourceStepId: condition.sourceStepId,
+            fieldName: condition.fieldName,
+            reason,
+          },
+        ),
     };
     const unchecked = new Set<string>();
 
