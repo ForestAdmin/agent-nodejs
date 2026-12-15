@@ -27,11 +27,7 @@ import type {
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import {
-  ActionOutcomeUnknownError,
   AgentHttpError,
-  ActionFormValidationError as ClientActionFormValidationError,
-  ActionRequiresApprovalError as ClientActionRequiresApprovalError,
-  ApprovalRequestCreationError as ClientApprovalRequestCreationError,
   RecordNotFoundError as ClientRecordNotFoundError,
   UnknownActionFieldError,
   createRemoteAgentClient,
@@ -40,56 +36,17 @@ import {
 } from '@forestadmin/agent-client';
 import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
-import { agentPortError, flattenAgentMessage } from './agent-errors';
+import { agentPortError, backendRefusalMessage, mapActionExecutionError } from './agent-errors';
 import { mintStepToken } from './step-user';
 import {
   ActionFormValidationError,
-  ActionMayHaveRunError,
-  ActionRequiresApprovalError,
   ActivityLogCreationError,
   AgentProbeError,
-  ApprovalRequestCreationError,
   RecordNotFoundError,
   WorkflowExecutorError,
   extractErrorMessage,
 } from '../errors';
 import { deserializeRecordId, serializeRecordId } from '../record-id';
-
-// agent-client keeps the agent's own wording as the message only when the body had one; otherwise
-// the message is its generic fallback and unstructuredCause holds the raw response.
-function backendRefusalMessage(cause: unknown): string | undefined {
-  let detail: string | undefined;
-
-  if (cause instanceof ClientActionFormValidationError) {
-    detail = cause.unstructuredCause ? undefined : cause.message;
-  } else if (cause instanceof AgentHttpError) {
-    detail = cause.detail;
-  }
-
-  return detail ? flattenAgentMessage(detail) : undefined;
-}
-
-// Re-wrap agent-client's semantic action error into the executor's domain error (carries userMessage
-// + drives the step fallback). Anything else stays raw → AgentPortError = step error.
-function mapActionExecutionError(action: string, cause: unknown): unknown {
-  if (cause instanceof ClientActionRequiresApprovalError) {
-    return new ActionRequiresApprovalError(action, cause.roleIdsAllowedToApprove);
-  }
-
-  if (cause instanceof ClientActionFormValidationError) {
-    return new ActionFormValidationError(action, cause, backendRefusalMessage(cause));
-  }
-
-  if (cause instanceof ClientApprovalRequestCreationError) {
-    return new ApprovalRequestCreationError(action, cause);
-  }
-
-  if (cause instanceof ActionOutcomeUnknownError) {
-    return new ActionMayHaveRunError(action, cause);
-  }
-
-  return cause;
-}
 
 function restoreFieldNames(
   values: Record<string, unknown>,
