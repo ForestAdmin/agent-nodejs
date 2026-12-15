@@ -230,7 +230,11 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
             selectedRecordRefs &&
             !sameRecords(selectedRecordRefs, userConfirmation.recordIds ?? [])
           ) {
-            throw new ConfirmedRecordsMismatchError(this.context.runId, this.context.stepIndex);
+            throw new ConfirmedRecordsMismatchError(
+              this.context.runId,
+              this.context.stepIndex,
+              isPendingApproval ? userConfirmation.approvalRequest?.id : undefined,
+            );
           }
 
           const target: ActionTarget = {

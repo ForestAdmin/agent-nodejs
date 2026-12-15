@@ -5079,10 +5079,28 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
         expect.objectContaining({
           status: 'error',
           errorKind: 'operator',
-          error: expect.stringContaining('other records than the ones this step listed'),
+          error:
+            'The form was not submitted on exactly the records this step listed, so the step did not record it. The action may already have run: check the records it was submitted on.',
         }),
       );
       expect((await savedRow()).idempotencyPhase).not.toBe('done');
+    });
+
+    it('refuses an approval request filed on other records, naming the request left open', async () => {
+      const { result } = await confirmWith(
+        ['1', '2'],
+        { submissionOutcome: 'pending-approval', approvalRequest: { id: '12' } },
+        { approvalOutcomes: true },
+      );
+
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({
+          status: 'error',
+          errorKind: 'operator',
+          error:
+            'The form was not submitted on exactly the records this step listed, so the step did not record it. Nothing ran yet: approval request 12 stays open, reject it in Approvals if the action must not run.',
+        }),
+      );
     });
 
     it('pauses on the approval request the run view filed, naming every record', async () => {

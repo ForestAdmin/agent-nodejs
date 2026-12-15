@@ -225,10 +225,18 @@ export class SourceListCutError extends WorkflowConfigurationError {
 }
 
 export class ConfirmedRecordsMismatchError extends WorkflowOperatorError {
-  constructor(runId: string, stepIndex: number) {
+  constructor(runId: string, stepIndex: number, approvalRequestId?: string) {
+    // A request filed from the form ran nothing yet, and stays open linked to no run: naming it is
+    // the only way the user finds it to reject it.
+    const outcome = approvalRequestId
+      ? ` Nothing ran yet: approval request ${approvalRequestId} stays open, reject it in Approvals if the action must not run.`
+      : ' The action may already have run: check the records it was submitted on.';
+
     super(
-      `Frontend did not confirm the action on the records the step listed (run "${runId}", step ${stepIndex})`,
-      'The action was run from the form on other records than the ones this step listed, so its result was not recorded. Check the records it ran on before running it again.',
+      `Frontend did not confirm the action on the records the step listed (run "${runId}", step ${stepIndex}${
+        approvalRequestId ? `, approval request ${approvalRequestId} left open` : ''
+      })`,
+      `The form was not submitted on exactly the records this step listed, so the step did not record it.${outcome}`,
     );
   }
 }
