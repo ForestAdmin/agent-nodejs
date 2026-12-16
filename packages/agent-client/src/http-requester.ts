@@ -55,6 +55,10 @@ function parseJson(text: string | undefined): unknown {
 /** A function is called on every request, for a caller whose tokens expire before its client. */
 export type AgentToken = string | (() => string);
 
+function logUnauthorizedFailure(error: unknown): void {
+  console.error('onUnauthorized failed, the agent error is thrown anyway:', error);
+}
+
 export default class HttpRequester {
   protected readonly deserializer: Deserializer;
 
@@ -81,7 +85,7 @@ export default class HttpRequester {
       timezone?: string;
       defaultTimeoutMs?: number;
       withCredentials?: boolean;
-      onUnauthorized?: () => void;
+      onUnauthorized?: () => void | Promise<void>;
     },
   ) {
     this.deserializer = new Deserializer({ keyForAttribute: 'camelCase' });
@@ -199,12 +203,14 @@ export default class HttpRequester {
   private notifyUnauthorized(tokenAtRequest: string): void {
     const { onUnauthorized } = this.options;
 
-    if (!onUnauthorized || this.bearerToken !== tokenAtRequest) return;
+    if (!onUnauthorized) return;
 
     try {
-      onUnauthorized();
+      if (this.bearerToken !== tokenAtRequest) return;
+
+      Promise.resolve(onUnauthorized()).catch(logUnauthorizedFailure);
     } catch (error) {
-      console.error('onUnauthorized failed, the agent error is thrown anyway:', error);
+      logUnauthorizedFailure(error);
     }
   }
 

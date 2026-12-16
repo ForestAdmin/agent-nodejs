@@ -1,6 +1,8 @@
 import type { PlainField } from '../../src/action-fields/types';
 import type HttpRequester from '../../src/http-requester';
 
+import { makeDataUri, parseDataUri } from '@forestadmin/datasource-toolkit';
+
 import FieldFormStates from '../../src/action-fields/field-form-states';
 import { InvalidActionFileValueError } from '../../src/errors';
 
@@ -47,6 +49,17 @@ describe('file values in action forms', () => {
       await fieldFormStates.setFieldValue('document', pdf);
 
       expect(fieldFormStates.getFieldValues()).toEqual({ document: pdfDataUri });
+    });
+
+    it('encodes a file exactly as the toolkit the agent decodes it with', async () => {
+      const file = { ...pdf, name: 'rapport final;v2.pdf', charset: 'utf-8' };
+      await setupFields([{ field: 'document', type: 'File' }]);
+
+      await fieldFormStates.setFieldValue('document', file);
+
+      const { document } = fieldFormStates.getFieldValues();
+      expect(document).toBe(makeDataUri(file));
+      expect(parseDataUri(document as string)).toEqual(file);
     });
 
     it('percent-encodes the name so a filename cannot break the header', async () => {

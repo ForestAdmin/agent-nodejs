@@ -385,7 +385,7 @@ describe('HttpRequester', () => {
       await withCredentials.query({ method: 'get', path: '/forest/users' });
       await requester.query({ method: 'get', path: '/forest/users' });
 
-      expect(mockRequest.withCredentials).toHaveBeenCalledTimes(1);
+      expect(mockRequest.withCredentials.mock.calls).toEqual([[]]);
     });
 
     it('should leave an aborted request without timeout untouched', async () => {

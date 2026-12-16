@@ -36,9 +36,10 @@ Every server-side package reaches an agent through this package only (see the ro
 
 ## Browser entry
 
-- `@forestadmin/agent-client/browser` (`src/browser.ts`) is what a browser page imports: the same `createRemoteAgentClient({ agent: { url }, token, timezone, schema, timeoutMs })` and the same `RemoteAgentClient`, plus `onUnauthorized`, called on a 401 answered to the token still in use. It sends the session cookie (`withCredentials`) like the admin UI, and sets no timeout unless given one.
+- `@forestadmin/agent-client/browser` (`src/browser.ts`) is what a browser page imports: the same `createRemoteAgentClient({ agent: { url }, token, timezone, schema, timeoutMs })` and the same `RemoteAgentClient`, plus `onUnauthorized`, called on a 401 answered to the token still in use; its failure, thrown or rejected, is logged and the agent error thrown anyway. It sends the session cookie (`withCredentials`) like the admin UI, and sets no timeout unless given one.
+- Both entries re-export `src/shared-exports.ts`: an export or a factory option a browser page can use goes there, once. `src/index.ts` adds only the server parts.
 - It must never reach `@forestadmin/forestadmin-client`, `@forestadmin/datasource-toolkit` or a Node built-in at runtime: no activity logger, no approval request, no in-process transport. `test/browser-entry.test.ts` bundles it for the browser and fails when one comes back; a type-only import is fine.
-- `yarn build` emits the CommonJS `dist/` with tsc and `dist/browser.mjs` with esbuild, dependencies left external. The `exports` map gives bundlers the `.mjs` (`browser` / `import`) and Node `require` the CommonJS one. A dependency imported from the browser entry is imported by default or by a full file path (`jsonapi-serializer/lib/deserializer.js`): Node ESM cannot read a named export from most CommonJS packages.
+- `yarn build` emits the CommonJS `dist/` with tsc, and `dist/browser.mjs` and `dist/browser.cjs` with esbuild, superagent left external and the CommonJS dependencies bundled with `global` defined. The `exports` map gives a browser bundler the `.mjs` or the `.cjs`, and Node the `.mjs` or tsc's CommonJS. A dependency imported from the browser entry is imported by default or by a full file path (`jsonapi-serializer/lib/deserializer.js`): Node ESM cannot read a named export from most CommonJS packages.
 - `exportCsv` streams to a Node `WriteStream` and does not work in a browser.
 
 ## Activity log

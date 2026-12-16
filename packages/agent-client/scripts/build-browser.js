@@ -15,6 +15,18 @@ const browserBuildOptions = {
   outfile: path.join(__dirname, '../dist/browser.mjs'),
 };
 
-if (require.main === module) build(browserBuildOptions).catch(() => process.exit(1));
+// A browser bundler that requires the entry gets this one: tsc's CommonJS output reads `global`.
+const browserCjsBuildOptions = {
+  ...browserBuildOptions,
+  format: 'cjs',
+  outfile: path.join(__dirname, '../dist/browser.cjs'),
+};
 
-module.exports = { browserBuildOptions };
+if (require.main === module) {
+  Promise.all([build(browserBuildOptions), build(browserCjsBuildOptions)]).catch(error => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+module.exports = { browserBuildOptions, browserCjsBuildOptions };

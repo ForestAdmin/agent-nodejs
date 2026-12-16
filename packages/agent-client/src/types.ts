@@ -1,3 +1,5 @@
+import type { AgentToken } from './http-requester';
+import type { SchemaCollection } from './schema/agent-schema';
 import type { PlainFilter, PlainSortClause } from '@forestadmin/datasource-toolkit';
 
 export type RecordId = string | number | Array<string | number>;
@@ -40,4 +42,13 @@ export type File = {
   buffer: Uint8Array;
   name: string;
   charset?: string;
+};
+
+export type ClientOptions = {
+  schema?: readonly SchemaCollection[];
+  token?: AgentToken;
+  timeoutMs?: number;
+  actionTimeoutMs?: number;
+  /** Default timezone sent on every agent request. Defaults to `Europe/Paris`. */
+  timezone?: string;
 };

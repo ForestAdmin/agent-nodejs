@@ -13,7 +13,7 @@
       "types": "./dist/browser.d.ts",
       "browser": {
         "import": "./dist/browser.mjs",
-        "require": "./dist/browser.js"
+        "require": "./dist/browser.cjs"
       },
       "import": "./dist/browser.mjs",
       "require": "./dist/browser.js"
@@ -50,6 +50,7 @@
   "files": [
     "dist/**/*.js",
     "dist/**/*.mjs",
+    "dist/**/*.cjs",
     "dist/**/*.d.ts"
   ],
   "scripts": {
