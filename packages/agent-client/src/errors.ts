@@ -2,6 +2,10 @@
 
 export type AgentFailureKind = 'forbidden' | 'unreachable' | 'timeout' | 'overloaded' | 'failed';
 
+// superagent in a browser cannot tell an offline network from a refused CORS preflight: both end as
+// one error flagged crossDomain, which may come after the request was sent.
+export const BROWSER_NETWORK_ERROR_CODE = 'ERR_NETWORK';
+
 const FORBIDDEN_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 const UNREACHABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 const OVERLOADED_STATUSES: ReadonlySet<number> = new Set([408, 429]);
@@ -138,7 +142,7 @@ export class AgentUnreachableError extends AgentCallError {
   }
 
   override get mayHaveRun(): boolean {
-    return this.code === 'ECONNRESET';
+    return this.code === 'ECONNRESET' || this.code === BROWSER_NETWORK_ERROR_CODE;
   }
 }
 

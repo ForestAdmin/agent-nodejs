@@ -1,9 +1,15 @@
 import type { WriteStream } from 'fs';
 
-import { Deserializer } from 'jsonapi-serializer';
+// The ESM browser build imports this CommonJS file, and Node ESM resolves no path without its extension.
+// eslint-disable-next-line import/extensions
+import Deserializer from 'jsonapi-serializer/lib/deserializer.js';
 import superagent from 'superagent';
 
-import AgentHttpError, { AgentTimeoutError, AgentUnreachableError } from './errors';
+import AgentHttpError, {
+  AgentTimeoutError,
+  AgentUnreachableError,
+  BROWSER_NETWORK_ERROR_CODE,
+} from './errors';
 
 function isSuperagentTimeout(error: unknown): error is Error & { timeout: number } {
   const { code, timeout } = (error ?? {}) as { code?: unknown; timeout?: unknown };
@@ -24,10 +30,16 @@ const UNREACHABLE_ERROR_CODES: ReadonlySet<string> = new Set([
   'ETIMEDOUT',
 ]);
 
-function isUnreachable(error: unknown): error is Error & { code: string } {
-  const { code } = (error ?? {}) as { code?: unknown };
+function unreachableCause(error: unknown): (Error & { code: string }) | undefined {
+  if (!(error instanceof Error)) return undefined;
 
-  return error instanceof Error && typeof code === 'string' && UNREACHABLE_ERROR_CODES.has(code);
+  const { code, crossDomain } = error as { code?: unknown; crossDomain?: unknown };
+
+  if (crossDomain === true) return Object.assign(error, { code: BROWSER_NETWORK_ERROR_CODE });
+
+  return typeof code === 'string' && UNREACHABLE_ERROR_CODES.has(code)
+    ? (error as Error & { code: string })
+    : undefined;
 }
 
 function parseJson(text: string | undefined): unknown {
@@ -68,6 +80,8 @@ export default class HttpRequester {
       url: string;
       timezone?: string;
       defaultTimeoutMs?: number;
+      withCredentials?: boolean;
+      onUnauthorized?: () => void;
     },
   ) {
     this.deserializer = new Deserializer({ keyForAttribute: 'camelCase' });
@@ -112,16 +126,19 @@ export default class HttpRequester {
     contentType?: 'application/json' | 'text/csv';
     skipDeserialization?: boolean;
   }): Promise<Data> {
+    const tokenAtRequest = this.bearerToken;
+
     try {
       const url = this.buildUrl(path);
 
       const req = superagent[method](url)
         .timeout(maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000)
-        .set('Authorization', `Bearer ${this.bearerToken}`)
+        .set('Authorization', `Bearer ${tokenAtRequest}`)
         .set('Content-Type', contentType ?? 'application/json')
         .set('Accept', contentType ?? 'application/json')
         .query({ timezone: this.timezone, ...query });
 
+      if (this.options.withCredentials) req.withCredentials();
       if (body) req.send(body);
 
       const response = await req;
@@ -131,8 +148,11 @@ export default class HttpRequester {
       const res = (error as { response?: { status?: number; body?: unknown; text?: string } })
         .response;
       if (isSuperagentTimeout(error)) throw new AgentTimeoutError(error.message, error.timeout);
-      if (isUnreachable(error)) throw new AgentUnreachableError(error);
+      const unreachable = unreachableCause(error);
+      if (unreachable) throw new AgentUnreachableError(unreachable);
       if (!res) throw error;
+
+      if (res.status === 401) this.notifyUnauthorized(tokenAtRequest);
 
       const text = typeof res.text === 'string' ? res.text : undefined;
 
@@ -172,6 +192,20 @@ export default class HttpRequester {
           reject(err);
         });
     });
+  }
+
+  // A 401 answered to a token the caller has since replaced (another environment) is not about the
+  // session it holds now. The token is only read again when someone listens: a function may sign one.
+  private notifyUnauthorized(tokenAtRequest: string): void {
+    const { onUnauthorized } = this.options;
+
+    if (!onUnauthorized || this.bearerToken !== tokenAtRequest) return;
+
+    try {
+      onUnauthorized();
+    } catch (error) {
+      console.error('onUnauthorized failed, the agent error is thrown anyway:', error);
+    }
   }
 
   static escapeUrlSlug(name: string): string {

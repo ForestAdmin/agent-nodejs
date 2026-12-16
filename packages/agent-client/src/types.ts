@@ -33,3 +33,11 @@ export type SelectOptions = BaseOptions & {
   connectionName?: string; // Connection name for live query segments
   timezone?: string; // Time zone of this call, overriding the client default
 };
+
+/** A file for a File action field. A Node `Buffer` is a `Uint8Array`, so both runtimes fit. */
+export type File = {
+  mimeType: string;
+  buffer: Uint8Array;
+  name: string;
+  charset?: string;
+};

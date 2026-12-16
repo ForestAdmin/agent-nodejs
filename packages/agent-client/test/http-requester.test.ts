@@ -360,6 +360,34 @@ describe('HttpRequester', () => {
       expect(caught).toMatchObject({ code, kind: 'unreachable', cause: error });
     });
 
+    it('should throw a typed AgentUnreachableError when a browser request never got an answer', async () => {
+      const error = Object.assign(new Error('Request has been terminated'), { crossDomain: true });
+      mockRequest.then = jest.fn((_onFulfilled: any, onRejected: any) =>
+        Promise.resolve(onRejected(error)),
+      );
+
+      const caught = await requester
+        .query({ method: 'get', path: '/forest/users' })
+        .catch(failure => failure);
+
+      expect(caught).toBeInstanceOf(AgentUnreachableError);
+      expect(caught).toMatchObject({ code: 'ERR_NETWORK', kind: 'unreachable', mayHaveRun: true });
+    });
+
+    it('should send the browser credentials when asked to', async () => {
+      mockRequest.withCredentials = jest.fn().mockReturnThis();
+      mockRequest.then = jest.fn((onFulfilled: any) => Promise.resolve(onFulfilled({ body: {} })));
+      const withCredentials = new HttpRequester('token', {
+        url: 'https://api.example.com',
+        withCredentials: true,
+      });
+
+      await withCredentials.query({ method: 'get', path: '/forest/users' });
+      await requester.query({ method: 'get', path: '/forest/users' });
+
+      expect(mockRequest.withCredentials).toHaveBeenCalledTimes(1);
+    });
+
     it('should leave an aborted request without timeout untouched', async () => {
       const error = Object.assign(new Error('Aborted'), { code: 'ECONNABORTED' });
       mockRequest.then = jest.fn((_onFulfilled: any, onRejected: any) =>
