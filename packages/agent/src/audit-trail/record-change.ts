@@ -5,7 +5,7 @@ import type { DataSource, Logger } from '@forestadmin/datasource-toolkit';
 
 import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
-import { buildRecorder, changedValues, pickColumns, redactValues } from './instrument';
+import { buildPendingRecord, buildRecorder, changedValues, pickColumns } from './instrument';
 
 const PREFIX = '[ForestAdmin] Audit trail: context.auditTrail.record()';
 
@@ -71,7 +71,15 @@ export default function buildChangeRecorder(
   };
 
   const toEntry = (change: AuditedChange): ChangeEntry | null => {
+    if (!change) throw new Error('no change was given');
+
     const { collection, before, after } = change;
+
+    // `undefined` is more likely an API which returned nothing than a record created or deleted.
+    if (before === undefined || after === undefined) {
+      throw new Error(`"before" and "after" must be given, as null when the record does not exist`);
+    }
+
     if (!before && !after) throw new Error(`"before" and "after" are both empty`);
 
     const schema = getSchema(collection);
@@ -137,24 +145,19 @@ export default function buildChangeRecorder(
       if (!entry) return;
 
       const redactedFields = redact?.[change.collection] ?? [];
-      const record: PendingAuditRecord = {
-        timestamp: new Date().toISOString(),
-        collection: change.collection,
-        userId: caller.id,
-        userFirstName: caller.firstName,
-        userLastName: caller.lastName,
-        userEmail: caller.email,
-        actionName: null,
-        correlationKey: caller.requestId,
-        ...entry,
-        previousValues: redactValues(entry.previousValues, redactedFields),
-        newValues: redactValues(entry.newValues, redactedFields),
-      };
+      const record = buildPendingRecord(caller, change.collection, redactedFields, entry);
 
       const [id] = await recorder.insertPendingBatch([record]);
       await recorder.confirm(id, record);
     } catch (error) {
-      logger('Error', `${PREFIX} failed, the change is not audited: ${(error as Error).message}`);
+      // The change already happened: the action goes on without its entry.
+      const target = `record ${JSON.stringify(change?.recordId)} of "${change?.collection}"`;
+      logger(
+        'Error',
+        `${PREFIX} failed, the change of ${target} (request ${caller.requestId}) is not audited: ${
+          (error as Error).message
+        }`,
+      );
     }
   };
 }

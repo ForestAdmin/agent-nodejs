@@ -324,6 +324,25 @@ export function buildRecorder(
   };
 }
 
+export const buildPendingRecord = (
+  caller: Caller,
+  collection: string,
+  redactedFields: string[],
+  entry: Pick<PendingAuditRecord, 'operation' | 'recordId' | 'previousValues' | 'newValues'>,
+): PendingAuditRecord => ({
+  timestamp: new Date().toISOString(),
+  collection,
+  userId: caller.id,
+  userFirstName: caller.firstName,
+  userLastName: caller.lastName,
+  userEmail: caller.email,
+  actionName: null,
+  correlationKey: caller.requestId,
+  ...entry,
+  previousValues: redactValues(entry.previousValues, redactedFields),
+  newValues: redactValues(entry.newValues, redactedFields),
+});
+
 function instrumentCollection(
   collection: CollectionCustomizer,
   recorder: Recorder,
@@ -346,19 +365,7 @@ function instrumentCollection(
   const buildRecord = (
     caller: Caller,
     entry: Pick<PendingAuditRecord, 'operation' | 'recordId' | 'previousValues' | 'newValues'>,
-  ): PendingAuditRecord => ({
-    timestamp: new Date().toISOString(),
-    collection: name,
-    userId: caller.id,
-    userFirstName: caller.firstName,
-    userLastName: caller.lastName,
-    userEmail: caller.email,
-    actionName: null,
-    correlationKey: caller.requestId,
-    ...entry,
-    previousValues: redactValues(entry.previousValues, redactedFields),
-    newValues: redactValues(entry.newValues, redactedFields),
-  });
+  ): PendingAuditRecord => buildPendingRecord(caller, name, redactedFields, entry);
 
   // Requests one more than the cap: fetching exactly `MAX_SNAPSHOT_RECORDS` can never distinguish
   // "matched exactly the cap" (nothing lost) from "matched more than it" (truncated) — the extra

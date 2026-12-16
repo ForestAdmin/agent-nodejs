@@ -15,7 +15,7 @@ import OperatorsEquivalenceCollectionDecorator from './operators-equivalence/col
 import OverrideCollectionDecorator from './override/collection';
 import PublicationDataSourceDecorator from './publication/datasource';
 import RelationCollectionDecorator from './relation/collection';
-import RenameFieldCollectionDecorator from './rename-field/collection';
+import RenameFieldDataSourceDecorator from './rename-field/datasource';
 import SchemaCollectionDecorator from './schema/collection';
 import SearchCollectionDecorator from './search/collection';
 import SegmentCollectionDecorator from './segment/collection';
@@ -26,6 +26,7 @@ import WriteDataSourceDecorator from './write/datasource';
 export default class DecoratorsStack extends DecoratorsStackBase {
   buildStack(dataSource: DataSource) {
     let last: DataSource = dataSource;
+    let renameField: RenameFieldDataSourceDecorator;
 
     /* eslint-disable no-multi-assign */
     // Step 0: Do not query datasource when we know the result with yield an empty set.
@@ -59,7 +60,9 @@ export default class DecoratorsStack extends DecoratorsStackBase {
     // audit trail recording a write that already happened) should register on this layer instead of
     // reaching for a "run first" option on `hook` itself.
     last = this.internalHook = new DataSourceDecorator(last, HookCollectionDecorator);
-    last = this.action = new ActionDataSourceDecorator(last, this.recordChange);
+    last = this.action = new ActionDataSourceDecorator(last, (caller, change) =>
+      this.recordChange(renameField, caller, change),
+    );
     last = this.schema = new DataSourceDecorator(last, SchemaCollectionDecorator);
     last = this.write = new WriteDataSourceDecorator(last);
     last = this.hook = new DataSourceDecorator(last, HookCollectionDecorator);
@@ -69,7 +72,7 @@ export default class DecoratorsStack extends DecoratorsStackBase {
     // Step 4: Renaming must be either the very first or very last so that naming in customer code
     // is consistent.
     last = this.publication = new PublicationDataSourceDecorator(last);
-    last = this.renameField = new DataSourceDecorator(last, RenameFieldCollectionDecorator);
+    last = this.renameField = renameField = new RenameFieldDataSourceDecorator(last);
     /* eslint-enable no-multi-assign */
 
     this.dataSource = last;

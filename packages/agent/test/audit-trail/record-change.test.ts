@@ -1,6 +1,7 @@
+/* eslint-disable max-classes-per-file */
 import type { AuditTrailRuntime } from '../../src/types';
 import type { AuditedChange } from '@forestadmin/datasource-customizer';
-import type { Caller } from '@forestadmin/datasource-toolkit';
+import type { Caller, DataSource } from '@forestadmin/datasource-toolkit';
 
 import { Filter } from '@forestadmin/datasource-toolkit';
 
@@ -26,18 +27,58 @@ const change = (overrides: Partial<AuditedChange> = {}): AuditedChange => ({
 });
 
 class TestAgent extends Agent {
+  private dataSource: DataSource;
+
+  protected override getRoutes(dataSource: DataSource) {
+    this.dataSource = dataSource;
+
+    return [];
+  }
+
+  protected override async sendSchema(): Promise<void> {
+    // The schema is not what these tests are about.
+  }
+
+  async updateAccount(): Promise<void> {
+    const accounts = this.dataSource.getCollection('accounts');
+    await accounts.update(caller, new Filter({}), { status: 'closed' });
+  }
+
   /** Builds the real stack and runs a smart action declaring `changes`. */
   async runActionRecording(...changes: AuditedChange[]): Promise<void> {
     this.addDataSource(async () =>
       factories.dataSource.buildWithCollections([
         factories.collection.build({
           name: 'accounts',
+          list: jest.fn().mockResolvedValue([{ id: 1, status: 'active', limit: 10, iban: 'FR76' }]),
           schema: factories.collectionSchema.build({
             fields: {
               id: factories.columnSchema.numericPrimaryKey().build(),
               status: factories.columnSchema.build(),
               limit: factories.columnSchema.build({ columnType: 'Number' }),
               iban: factories.columnSchema.build(),
+              holder: factories.manyToOneSchema.build({
+                foreignCollection: 'holders',
+                foreignKey: 'id',
+                foreignKeyTarget: 'id',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'holders',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.numericPrimaryKey().build(),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'removed',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.numericPrimaryKey().build(),
+              taxId: factories.columnSchema.build(),
             },
           }),
         }),
@@ -62,16 +103,24 @@ class TestAgent extends Agent {
       }),
     );
 
-    // eslint-disable-next-line @typescript-eslint/dot-notation
-    const dataSource = await this['buildNoCodeDataSource']();
-    await dataSource.getCollection('accounts').execute(caller, 'Suspend', {}, new Filter({}));
+    this.customizeCollection('removed', removed => removed.renameField('taxId', 'fiscalNumber'));
+    this.removeCollection('removed');
+
+    await this.start();
+    await this.dataSource.getCollection('accounts').execute(caller, 'Suspend', {}, new Filter({}));
   }
 }
 
-function setup(auditTrail: Partial<AuditTrailRuntime> | null = {}) {
+class TestAgentWithoutHooks extends TestAgent {
+  protected override installAuditTrail(): void {
+    // Like an RPC agent, whose writes are audited by the agent calling it.
+  }
+}
+
+function setup(auditTrail: Partial<AuditTrailRuntime> | null = {}, AgentClass = TestAgent) {
   const store = new InMemoryAuditStore();
   const logger = jest.fn();
-  const agent = new TestAgent(
+  const agent = new AgentClass(
     factories.forestAdminHttpDriverOptions.build({
       logger,
       auditTrail: auditTrail && { connectionString: 'sqlite::memory:' },
@@ -82,7 +131,7 @@ function setup(auditTrail: Partial<AuditTrailRuntime> | null = {}) {
 
   const listTimeline = () =>
     store.listTimeline({
-      collections: ['accounts', 'memberships', 'elsewhere'],
+      collections: ['accounts', 'memberships', 'removed', 'elsewhere'],
       limit: 10,
       order: 'asc',
     });
@@ -190,6 +239,48 @@ describe('context.auditTrail.record()', () => {
     ]);
   });
 
+  it('redacts a renamed field of a collection the agent removed', async () => {
+    const { agent, listTimeline } = setup({ redact: { removed: ['fiscalNumber'] } });
+
+    await agent.runActionRecording(
+      change({ collection: 'removed', before: { taxId: 'A1' }, after: { taxId: 'B2' } }),
+    );
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        previousValues: { fiscalNumber: '[redacted]' },
+        newValues: { fiscalNumber: '[redacted]' },
+      }),
+    ]);
+  });
+
+  it('stores a field set from null, and one set to null', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({ before: { status: null, limit: 10 }, after: { status: 'active', limit: null } }),
+    );
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        operation: 'update',
+        previousValues: { status: null, limit: 10 },
+        newValues: { status: 'active', limit: null },
+      }),
+    ]);
+  });
+
+  it('lets a subclass skip the hooks and still record', async () => {
+    const { agent, listTimeline } = setup({}, TestAgentWithoutHooks);
+
+    await agent.runActionRecording(change());
+    await agent.updateAccount();
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({ newValues: { status: 'suspended' } }),
+    ]);
+  });
+
   it('ignores the fields given on one side only, and warns about them', async () => {
     const { agent, logger, listTimeline } = setup();
 
@@ -216,7 +307,7 @@ describe('context.auditTrail.record()', () => {
     const { agent, logger, listTimeline } = setup();
 
     await agent.runActionRecording(
-      change({ before: null, after: { status: 'active', holder: { name: 'Jane' } } }),
+      change({ before: null, after: { status: 'active', holder: { id: 1 } } }),
     );
 
     expect(listTimeline()).toEqual([expect.objectContaining({ newValues: { status: 'active' } })]);
@@ -242,6 +333,10 @@ describe('context.auditTrail.record()', () => {
 
   it.each([
     ['the record id is missing', { recordId: undefined }, 'missing record id'],
+    ['the record id is null', { recordId: null }, 'missing record id'],
+    ['the id has too many values', { recordId: [1, 2] }, 'expected 1 primary key'],
+    ['the after state is undefined', { after: undefined }, 'must be given'],
+    ['the before state is undefined', { before: undefined }, 'must be given'],
     ['a composite id is incomplete', { collection: 'memberships' }, 'expected 2 primary key'],
     ['both states are missing', { before: null, after: null }, 'both empty'],
   ])('logs and lets the action succeed when %s', async (_, overrides, message) => {
@@ -251,6 +346,26 @@ describe('context.auditTrail.record()', () => {
 
     expect(listTimeline()).toEqual([]);
     expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining(message));
+  });
+
+  it('logs which record and request are not audited', async () => {
+    const { agent, logger } = setup();
+
+    await agent.runActionRecording(change({ after: undefined }));
+
+    expect(logger).toHaveBeenCalledWith(
+      'Error',
+      expect.stringContaining('the change of record 1 of "accounts" (request r-action)'),
+    );
+  });
+
+  it.each([[undefined], [null]])('lets the action succeed when it records %s', async nothing => {
+    const { agent, logger, listTimeline } = setup();
+
+    await expect(agent.runActionRecording(nothing)).resolves.toBeUndefined();
+
+    expect(listTimeline()).toEqual([]);
+    expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining('no change was given'));
   });
 
   it('lets the action succeed when the store fails, even when critical', async () => {

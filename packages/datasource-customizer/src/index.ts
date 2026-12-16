@@ -6,7 +6,7 @@ export * from './types';
 
 // Decorators (helpers)
 export * from './decorators/actions/types/actions';
-export * from './decorators/actions/types/audit-trail';
+export { AuditRecorder, AuditedChange } from './decorators/actions/types/audit-trail';
 export * from './decorators/actions/types/fields';
 export { CollectionChartDefinition, DataSourceChartDefinition } from './decorators/chart/types';
 export { default as DataSourceChartContext } from './decorators/chart/datasource-chart-context';

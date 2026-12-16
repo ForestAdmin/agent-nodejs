@@ -1,5 +1,5 @@
 import type ActionCollectionDecorator from './actions/collection';
-import type { AuditRecorder } from './actions/types/audit-trail';
+import type { AuditRecorder, AuditedChange } from './actions/types/audit-trail';
 import type BinaryCollectionDecorator from './binary/collection';
 import type ChartDataSourceDecorator from './chart/datasource';
 import type ComputedCollectionDecorator from './computed/collection';
@@ -8,7 +8,7 @@ import type OperatorsEmulateCollectionDecorator from './operators-emulate/collec
 import type OverrideCollectionDecorator from './override/collection';
 import type PublicationDataSourceDecorator from './publication/datasource';
 import type RelationCollectionDecorator from './relation/collection';
-import type RenameFieldCollectionDecorator from './rename-field/collection';
+import type RenameFieldDataSourceDecorator from './rename-field/datasource';
 import type SchemaCollectionDecorator from './schema/collection';
 import type SearchCollectionDecorator from './search/collection';
 import type SegmentCollectionDecorator from './segment/collection';
@@ -16,6 +16,7 @@ import type SortEmulateCollectionDecorator from './sort-emulate/collection';
 import type ValidationCollectionDecorator from './validation/collection';
 import type WriteDataSourceDecorator from './write/datasource';
 import type {
+  Caller,
   DataSource,
   DataSourceDecorator,
   Logger,
@@ -31,6 +32,7 @@ export type Options = {
 export default abstract class DecoratorsStackBase {
   protected customizations: Array<(logger: Logger) => Promise<void>> = [];
   private options: Required<Options>;
+  private logger: Logger | null = null;
 
   public dataSource: DataSource;
 
@@ -47,7 +49,7 @@ export default abstract class DecoratorsStackBase {
   lateOpEmulate: DataSourceDecorator<OperatorsEmulateCollectionDecorator>;
   publication: PublicationDataSourceDecorator;
   relation: DataSourceDecorator<RelationCollectionDecorator>;
-  renameField: DataSourceDecorator<RenameFieldCollectionDecorator>;
+  renameField: RenameFieldDataSourceDecorator;
   schema: DataSourceDecorator<SchemaCollectionDecorator>;
   search: DataSourceDecorator<SearchCollectionDecorator>;
   segment: DataSourceDecorator<SegmentCollectionDecorator>;
@@ -65,23 +67,41 @@ export default abstract class DecoratorsStackBase {
 
   // Actions run below `renameField`, while the audit trail and its `redact` option use the names the
   // agent exposes: without the translation, a renamed field would escape redaction.
-  protected recordChange: AuditRecorder = async (caller, change) => {
-    const collection = this.renameField.collections.find(({ name }) => name === change.collection);
-    const rename = (record: RecordData | null) =>
-      record &&
-      Object.fromEntries(
-        Object.entries(record).map(([name, value]) => [
-          collection?.getExposedName(name) ?? name,
-          value,
-        ]),
+  // `renameField` is the one of the stack running the action: a restart replaces `this.renameField`
+  // before the renames are applied again.
+  protected async recordChange(
+    renameField: RenameFieldDataSourceDecorator,
+    caller: Caller,
+    change: AuditedChange,
+  ): Promise<void> {
+    if (!this.auditRecorder) {
+      this.logger?.(
+        'Warn',
+        'context.auditTrail.record() is ignored: it only works in actions defined on the agent.',
       );
 
-    await this.auditRecorder?.(caller, {
-      ...change,
-      before: rename(change.before),
-      after: rename(change.after),
-    });
-  };
+      return;
+    }
+
+    const rename = (record: RecordData | null) => {
+      if (!record) return record;
+
+      const renamed = new Map<string, unknown>();
+
+      for (const [name, value] of Object.entries(record)) {
+        const exposedName = renameField.getExposedName(change.collection, name);
+        // An unknown field can bear the name another one is exposed under: the real field wins.
+        if (exposedName !== name || !renamed.has(name)) renamed.set(exposedName, value);
+      }
+
+      return Object.fromEntries(renamed);
+    };
+
+    await this.auditRecorder(
+      caller,
+      change && { ...change, before: rename(change.before), after: rename(change.after) },
+    );
+  }
 
   abstract buildStack(dataSource: DataSource): void;
 
@@ -144,6 +164,7 @@ export default abstract class DecoratorsStackBase {
    */
   async applyQueuedCustomizations(logger: Logger, dataSource: DataSource): Promise<void> {
     const isFirstStack = !!this.dataSource;
+    this.logger = logger;
 
     // backup customization, stack and last datasource
     const customizationsBackup = Array.from(this.customizations);

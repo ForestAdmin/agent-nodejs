@@ -164,6 +164,9 @@ collection.addAction('Suspend', {
 | `before`     | state before the change, `null` when the change created the record                   |
 | `after`      | state after the change, `null` when the change deleted the record                    |
 
+`before` and `after` are both required: `undefined` is logged as an error and stores nothing, rather
+than being taken for a creation or a deletion.
+
 The agent computes the diff, applies `redact`, and fills in the user and the correlation key, so the
 entry is grouped with the action that made it. Use the same field names as in the rest of the
 action.
@@ -175,6 +178,10 @@ action.
 - Fields which are not columns of the collection are ignored with a warning. A collection the agent
   does not expose is recorded as given, with a warning: this is expected on an RPC agent recording
   for a collection only its gateway knows.
+- **Give the whole record when it is created or deleted**: `/state` rebuilds the record from that
+  entry, so a field left out is missing from its past states.
+- It works in the actions defined on the agent, not in those of a `DataSourceCustomizer` passed as a
+  data source: there, the call only logs a warning.
 - Nothing is stored when no field changed.
 - **It is best effort, even with `critical: true`**: the change already happened, so a failure is
   logged and the action goes on. Without the `auditTrail` option, the call only logs a warning.
