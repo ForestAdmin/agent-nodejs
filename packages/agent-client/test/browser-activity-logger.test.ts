@@ -6,10 +6,10 @@ import http from 'http';
 import {
   ActivityLogBlockedError,
   ApprovalRequestCreationError,
-  createActivityLogger,
   createRemoteAgentClient as createBrowserClient,
   isApprovalRequested,
 } from '../src/browser';
+import { createActivityLogger } from '../src/browser-activity-logger';
 import RemoteAgentClient from '../src/domains/remote-agent-client';
 import HttpRequester from '../src/http-requester';
 import { createRemoteAgentClient as createServerClient } from '../src/index';
@@ -36,7 +36,7 @@ type Behaviour = {
   approvalAnswer: unknown;
 };
 
-type LogBody = { action?: string; data?: { attributes?: { action?: string } } };
+type LogBody = { data?: { attributes?: { action?: string } } };
 
 const LONGER_THAN_A_STATUS_RETRY_MS = 700;
 const LONGER_THAN_THE_FOREST_SERVER_TIMEOUT_MS = 10_001;
@@ -117,7 +117,7 @@ describe('browser activity logger', () => {
         if (behaviour.logHangs) return undefined;
 
         const logged = (raw ? JSON.parse(raw) : {}) as LogBody;
-        const action = logged.action ?? logged.data?.attributes?.action;
+        const action = logged.data?.attributes?.action;
 
         return reply(
           behaviour.logCreation,
@@ -175,41 +175,46 @@ describe('browser activity logger', () => {
     return recorded;
   }
 
-  type LoggerOptions = {
-    source: serverClient.ActivityLogSource;
-    collectionIdOf?: (name: string) => Promise<string>;
-    serverToken?: () => string;
-  };
+  const COLLECTION_IDS = { users: 'users-id' };
 
-  const BY_NAME = { source: serverClient.ActivityLogSource.MCP };
+  type LoggerOptions = { serverToken?: () => string };
 
-  function serverClientOf(options: LoggerOptions) {
-    return new RemoteAgentClient({
-      httpRequester: new HttpRequester('agent-token', { url }),
-      activityLogger: serverClient.createActivityLogger({
-        serverUrl: url,
-        serverToken: options.serverToken ?? 'saas-token',
-        renderingId: 42,
-        source: options.source,
-        logger,
-        collectionIdOf: options.collectionIdOf,
-      }),
+  function frontServer({ serverToken }: LoggerOptions = {}) {
+    return {
+      source: 'front' as const,
+      url,
+      token: serverToken ?? (() => 'saas-token'),
+      renderingId: 42,
+      collectionIds: COLLECTION_IDS,
+    };
+  }
+
+  function serverLoggerOf({ serverToken }: LoggerOptions = {}) {
+    return serverClient.createActivityLogger({
+      serverUrl: url,
+      serverToken: serverToken ?? 'saas-token',
+      renderingId: 42,
+      source: serverClient.ActivityLogSource.BFF,
+      logger,
+      collectionIdOf: async name => COLLECTION_IDS[name as keyof typeof COLLECTION_IDS],
     });
   }
 
-  function browserClientOf(options: Partial<LoggerOptions> = BY_NAME) {
+  function serverClientOf(options: LoggerOptions = {}) {
     return new RemoteAgentClient({
       httpRequester: new HttpRequester('agent-token', { url }),
-      activityLogger: createActivityLogger({
-        serverUrl: url,
-        serverToken: options.serverToken ?? (() => 'saas-token'),
-        renderingId: 42,
-        source: options.source,
-        logger,
-        collectionIdOf: options.collectionIdOf,
-      }),
+      activityLogger: serverLoggerOf(options),
     });
   }
+
+  function browserClientOf(options: LoggerOptions = {}) {
+    return new RemoteAgentClient({
+      httpRequester: new HttpRequester('agent-token', { url }),
+      activityLogger: createActivityLogger(frontServer(options), logger),
+    });
+  }
+
+  const withoutSource = (requests: Recorded[]) => requests.map(({ source, ...rest }) => rest);
 
   async function requestsOf(run: () => Promise<unknown>, expected: number) {
     recorded = [];
@@ -235,49 +240,34 @@ describe('browser activity logger', () => {
     return { requests: [...recorded], calls: [...timeline], failure };
   }
 
-  describe('sends the Forest server what the server entry sends', () => {
-    it('for a read logged by collection name', async () => {
-      const fromServer = await requestsOf(
-        () => serverClientOf(BY_NAME).collection('users').list(),
-        2,
-      );
+  describe('sends the Forest server what the server entry sends by collection id', () => {
+    it('for a read, without the application source', async () => {
+      const fromServer = await requestsOf(() => serverClientOf().collection('users').list(), 2);
       const fromBrowser = await requestsOf(() => browserClientOf().collection('users').list(), 2);
 
       expect(fromServer).toHaveLength(2);
-      expect(fromBrowser).toEqual(fromServer);
-      expect(fromBrowser.map(({ method, url: path }) => `${method} ${path}`)).toEqual([
-        'POST /api/activity-logs-requests/mcp',
-        'PATCH /api/activity-logs-requests/idx/index-log/status',
+      expect(withoutSource(fromBrowser)).toEqual(withoutSource(fromServer));
+      expect(fromBrowser.map(({ method, url: path, source }) => [method, path, source])).toEqual([
+        ['POST', '/api/activity-logs-requests', undefined],
+        ['PATCH', '/api/activity-logs-requests/idx/index-log/status', undefined],
       ]);
-    });
-
-    it('for a read logged by collection id, with the application source', async () => {
-      const options = {
-        source: serverClient.ActivityLogSource.BFF,
-        collectionIdOf: async (name: string) => `${name}-id`,
-      };
-
-      const fromServer = await requestsOf(
-        () => serverClientOf(options).collection('users').list(),
-        2,
-      );
-      const fromBrowser = await requestsOf(
-        () => browserClientOf(options).collection('users').list(),
-        2,
-      );
-
-      expect(fromServer).toHaveLength(2);
-      expect(fromBrowser).toEqual(fromServer);
       expect(fromBrowser[0]).toMatchObject({
-        url: '/api/activity-logs-requests',
-        source: 'BFF',
-        body: { data: { relationships: { collection: { data: { id: 'users-id' } } } } },
+        authorization: 'Bearer saas-token',
+        body: {
+          data: {
+            attributes: { action: 'index', type: 'read', status: 'pending' },
+            relationships: {
+              rendering: { data: { id: '42', type: 'renderings' } },
+              collection: { data: { id: 'users-id', type: 'collections' } },
+            },
+          },
+        },
       });
     });
 
     it('for a created record, completed with its id', async () => {
       const fromServer = await requestsOf(
-        () => serverClientOf(BY_NAME).collection('users').create({ name: 'a' }),
+        () => serverClientOf().collection('users').create({ name: 'a' }),
         2,
       );
       const fromBrowser = await requestsOf(
@@ -286,21 +276,61 @@ describe('browser activity logger', () => {
       );
 
       expect(fromServer).toHaveLength(2);
-      expect(fromBrowser).toEqual(fromServer);
+      expect(withoutSource(fromBrowser)).toEqual(withoutSource(fromServer));
       expect(fromBrowser[1].body).toEqual({ status: 'completed', records: ['1'] });
+    });
+
+    it('for an entry that names no collection', async () => {
+      const entry = { action: 'index' as const };
+
+      const fromServer = await requestsOf(() => serverLoggerOf().run(entry, async () => 'ok'), 2);
+      const fromBrowser = await requestsOf(
+        () => createActivityLogger(frontServer(), logger).run(entry, async () => 'ok'),
+        2,
+      );
+
+      expect(withoutSource(fromBrowser)).toEqual(withoutSource(fromServer));
+      expect(fromBrowser[0]).toMatchObject({
+        url: '/api/activity-logs-requests',
+        body: { data: { relationships: { collection: { data: null } } } },
+      });
     });
 
     it('for a status transition the Forest server first refuses', async () => {
       behaviour.statusFailures = 1;
-      const fromServer = await requestsOf(
-        () => serverClientOf(BY_NAME).collection('users').list(),
-        3,
-      );
+      const fromServer = await requestsOf(() => serverClientOf().collection('users').list(), 3);
       behaviour.statusFailures = 1;
       const fromBrowser = await requestsOf(() => browserClientOf().collection('users').list(), 3);
 
       expect(fromServer.map(({ method }) => method)).toEqual(['POST', 'PATCH', 'PATCH']);
-      expect(fromBrowser).toEqual(fromServer);
+      expect(withoutSource(fromBrowser)).toEqual(withoutSource(fromServer));
+    });
+  });
+
+  describe('on a collection missing from forestServer.collectionIds', () => {
+    it.each([
+      ['a read', 'orders', (client: RemoteAgentClient) => client.collection('orders').list()],
+      ['a write', 'orders', (client: RemoteAgentClient) => client.collection('orders').create({})],
+      [
+        'a call on an empty id',
+        'blank',
+        (client: RemoteAgentClient) => client.collection('blank').list(),
+      ],
+    ])('refuses %s, without calling the agent or the Forest server', async (_, name, call) => {
+      const client = new RemoteAgentClient({
+        httpRequester: new HttpRequester('agent-token', { url }),
+        activityLogger: createActivityLogger(
+          { ...frontServer(), collectionIds: { ...COLLECTION_IDS, blank: '' } },
+          logger,
+        ),
+      });
+
+      const failure = await call(client).catch((error: unknown) => error);
+
+      expect(failure).toEqual(
+        new Error(`No collection id for '${name}' in forestServer.collectionIds`),
+      );
+      expect(timeline).toEqual([]);
     });
   });
 
@@ -308,20 +338,17 @@ describe('browser activity logger', () => {
     async function compared(
       run: (client: RemoteAgentClient) => Promise<unknown>,
       expected: number,
-      options: Partial<LoggerOptions> = {},
+      options: LoggerOptions = {},
     ) {
       const initial = { ...behaviour };
-      const fromServer = await replayed(
-        () => run(serverClientOf({ ...BY_NAME, ...options })),
-        expected,
-      );
+      const fromServer = await replayed(() => run(serverClientOf(options)), expected);
       behaviour = { ...initial };
-      const fromBrowser = await replayed(
-        () => run(browserClientOf({ ...BY_NAME, ...options })),
-        expected,
-      );
+      const fromBrowser = await replayed(() => run(browserClientOf(options)), expected);
 
-      expect(fromBrowser).toEqual(fromServer);
+      expect({ ...fromBrowser, requests: withoutSource(fromBrowser.requests) }).toEqual({
+        ...fromServer,
+        requests: withoutSource(fromServer.requests),
+      });
 
       return fromBrowser;
     }
@@ -392,62 +419,40 @@ describe('browser activity logger', () => {
 
     it('leaves pending the entry of an execute that got no answer', async () => {
       behaviour.agentHangs = true;
-      const refund = (activityLogger: never, create: typeof createBrowserClient) =>
-        create({
-          agent: { url },
-          token: 'agent-token',
-          schema: SCHEMA as never,
-          activityLogger,
-          actionTimeoutMs: 50,
-        })
-          .collection('users')
-          .action('refund', { recordId: 1 })
-          .then(action => action.execute());
-
       const fromServer = await replayed(
         () =>
-          refund(
-            serverClient.createActivityLogger({
-              serverUrl: url,
-              serverToken: 'saas-token',
-              renderingId: 42,
-              source: serverClient.ActivityLogSource.MCP,
-              logger,
-            }) as never,
-            createServerClient as never,
-          ),
+          createServerClient({
+            agent: { url },
+            token: 'agent-token',
+            schema: SCHEMA as never,
+            activityLogger: serverLoggerOf(),
+            actionTimeoutMs: 50,
+          })
+            .collection('users')
+            .action('refund', { recordId: 1 })
+            .then(action => action.execute()),
         1,
       );
       behaviour.agentHangs = true;
       const fromBrowser = await replayed(
         () =>
-          refund(
-            createActivityLogger({
-              serverUrl: url,
-              serverToken: () => 'saas-token',
-              renderingId: 42,
-              source: 'MCP',
-              logger,
-            }) as never,
-            createBrowserClient,
-          ),
+          createBrowserClient({
+            agent: { url },
+            token: 'agent-token',
+            schema: SCHEMA as never,
+            forestServer: frontServer(),
+            actionTimeoutMs: 50,
+          })
+            .collection('users')
+            .action('refund', { recordId: 1 })
+            .then(action => action.execute()),
         1,
       );
 
-      expect(fromBrowser).toEqual(fromServer);
+      expect(withoutSource(fromBrowser.requests)).toEqual(withoutSource(fromServer.requests));
+      expect(fromBrowser.calls).toEqual(fromServer.calls);
       expect(fromBrowser.requests.map(({ method }) => method)).toEqual(['POST']);
       expect(fromBrowser.failure).toEqual({ name: 'ActionOutcomeUnknownError', reason: undefined });
-    });
-  });
-
-  it('sends no application source when given none, as the admin UI does', async () => {
-    const requests = await requestsOf(() => browserClientOf({}).collection('users').list(), 2);
-
-    expect(requests.map(({ source }) => source)).toEqual([undefined, undefined]);
-    expect(requests[0]).toMatchObject({
-      url: '/api/activity-logs-requests/mcp',
-      authorization: 'Bearer saas-token',
-      body: { action: 'index', type: 'read', status: 'pending', renderingId: '42' },
     });
   });
 
@@ -465,7 +470,7 @@ describe('browser activity logger', () => {
     );
 
     expect(timeline).toEqual([
-      'POST /api/activity-logs-requests/mcp',
+      'POST /api/activity-logs-requests',
       'BEFORE CALL',
       'AGENT GET',
       'PATCH /api/activity-logs-requests/idx/index-log/status',
@@ -489,11 +494,7 @@ describe('browser activity logger', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const client = new RemoteAgentClient({
       httpRequester: new HttpRequester('agent-token', { url }),
-      activityLogger: createActivityLogger({
-        serverUrl: url,
-        serverToken: 'saas-token',
-        renderingId: 42,
-      }),
+      activityLogger: createActivityLogger(frontServer()),
     });
 
     await client.collection('users').list();
@@ -513,26 +514,18 @@ describe('browser activity logger', () => {
         },
       },
     };
-    const options = { serverUrl: url, serverToken: 'saas-token', renderingId: 42, logger };
+    const entry = { action: 'index' as const, collectionName: 'users' };
 
     const fromServer = await replayed(
-      () =>
-        serverClient
-          .createActivityLogger({ ...options, source: serverClient.ActivityLogSource.MCP })
-          .run({ action: 'index', collectionName: 'users' }, async () => 'done', throwing),
+      () => serverLoggerOf().run(entry, async () => 'done', throwing),
       2,
     );
     const fromBrowser = await replayed(
-      () =>
-        createActivityLogger({ ...options, source: 'MCP' }).run(
-          { action: 'index', collectionName: 'users' },
-          async () => 'done',
-          throwing,
-        ),
+      () => createActivityLogger(frontServer(), logger).run(entry, async () => 'done', throwing),
       2,
     );
 
-    expect(fromBrowser).toEqual(fromServer);
+    expect(withoutSource(fromBrowser.requests)).toEqual(withoutSource(fromServer.requests));
     expect(fromBrowser.requests[1].body).toEqual({ status: 'completed' });
     expect(logger).toHaveBeenCalledWith(
       'Error',
@@ -544,12 +537,7 @@ describe('browser activity logger', () => {
   it('logs, and fails nothing, when an entry written after the fact cannot be created', async () => {
     behaviour.logCreation = 500;
 
-    createActivityLogger({
-      serverUrl: url,
-      serverToken: 'saas-token',
-      renderingId: 42,
-      logger,
-    }).record({
+    createActivityLogger(frontServer(), logger).record({
       action: 'createApproval',
       collectionName: 'users',
     });
@@ -607,7 +595,7 @@ describe('browser activity logger', () => {
           name: 'ActivityLogBlockedError',
           reason: 'unavailable',
         });
-        expect(timeline).toEqual(['POST /api/activity-logs-requests/mcp']);
+        expect(timeline).toEqual(['POST /api/activity-logs-requests']);
       } finally {
         jest.useRealTimers();
       }
@@ -622,7 +610,7 @@ describe('browser activity logger', () => {
         name: 'ActivityLogBlockedError',
         reason: 'unavailable',
       });
-      expect(timeline).toEqual(['POST /api/activity-logs-requests/mcp']);
+      expect(timeline).toEqual(['POST /api/activity-logs-requests']);
     });
 
     it('still runs a read, and says it ran unaudited', async () => {
@@ -651,12 +639,10 @@ describe('browser activity logger', () => {
     it('refuses a write when the Forest server cannot be reached, without calling the agent', async () => {
       const client = new RemoteAgentClient({
         httpRequester: new HttpRequester('agent-token', { url }),
-        activityLogger: createActivityLogger({
-          serverUrl: 'http://localhost:1',
-          serverToken: 'saas-token',
-          renderingId: 42,
+        activityLogger: createActivityLogger(
+          { ...frontServer(), url: 'http://localhost:1' },
           logger,
-        }),
+        ),
       });
 
       await expect(client.collection('users').create({ name: 'a' })).rejects.toMatchObject({
@@ -670,7 +656,7 @@ describe('browser activity logger', () => {
       behaviour.logAnswer = { data: { id: null, attributes: {} } };
 
       await expect(browserClientOf().collection('users').list()).resolves.toEqual([]);
-      expect(timeline).toEqual(['POST /api/activity-logs-requests/mcp', 'AGENT GET']);
+      expect(timeline).toEqual(['POST /api/activity-logs-requests', 'AGENT GET']);
     });
 
     it('refuses a write whose answer carries no id to close it with', async () => {
@@ -682,6 +668,44 @@ describe('browser activity logger', () => {
     });
   });
 
+  it('cannot be built without a front Forest server holding the collection ids', () => {
+    const build = (forestServer: unknown) => () =>
+      createBrowserClient({ agent: { url }, forestServer: forestServer as never });
+    const needs =
+      "An agent client needs `forestServer: { source: 'front', url, token, renderingId, collectionIds }`";
+
+    // @ts-expect-error a page client always logs
+    expect(() => createBrowserClient({ agent: { url } })).toThrow(needs);
+    expect(() =>
+      createBrowserClient({
+        agent: { url },
+        // @ts-expect-error the front logs by collection id
+        forestServer: { source: 'front', url, token: 'saas-token', renderingId: 42 },
+      }),
+    ).toThrow(needs);
+    expect(build({ ...frontServer(), source: 'MCP' })).toThrow(needs);
+    expect(build({ ...frontServer(), url: '' })).toThrow(needs);
+    expect(build({ ...frontServer(), token: undefined })).toThrow(needs);
+    expect(build({ ...frontServer(), renderingId: undefined })).toThrow(needs);
+    expect(build({ ...frontServer(), collectionIds: null })).toThrow(needs);
+  });
+
+  it('logs with its own logger, whatever activityLogger a caller slips in', async () => {
+    const slipped = { run: jest.fn(), record: jest.fn() };
+
+    await createBrowserClient({
+      agent: { url },
+      token: 'agent-token',
+      forestServer: frontServer(),
+      ...({ activityLogger: slipped } as object),
+    })
+      .collection('users')
+      .list();
+
+    expect(slipped.run).not.toHaveBeenCalled();
+    expect(timeline[0]).toBe('POST /api/activity-logs-requests');
+  });
+
   describe('through the browser entry, on an action that needs an approval', () => {
     beforeEach(() => {
       behaviour.agentWrite = 403;
@@ -690,25 +714,19 @@ describe('browser activity logger', () => {
       };
     });
 
-    async function executeRefund(source?: string) {
+    async function executeRefund() {
       const client = createBrowserClient({
         agent: { url },
         token: 'agent-token',
         schema: SCHEMA as never,
-        activityLogger: createActivityLogger({
-          serverUrl: url,
-          serverToken: () => 'saas-token',
-          renderingId: 42,
-          source,
-          logger,
-        }),
+        forestServer: frontServer(),
       });
       const action = await client.collection('users').action('refund', { recordId: 1 });
 
       return action.execute({ approvalRequestMessage: 'refund it' });
     }
 
-    it('files the approval request with the Forest server in execute', async () => {
+    it('files the approval request in execute with the Forest server it logs to', async () => {
       const result = await executeRefund();
 
       expect(isApprovalRequested(result)).toBe(true);
@@ -742,13 +760,7 @@ describe('browser activity logger', () => {
         agent: { url },
         token: 'agent-token',
         schema: SCHEMA as never,
-        activityLogger: serverClient.createActivityLogger({
-          serverUrl: url,
-          serverToken: 'saas-token',
-          renderingId: 42,
-          source: serverClient.ActivityLogSource.MCP,
-          logger,
-        }),
+        activityLogger: serverLoggerOf(),
       })
         .collection('users')
         .action('refund', { recordId: 1 });
@@ -756,13 +768,14 @@ describe('browser activity logger', () => {
         () => serverAction.execute({ approvalRequestMessage: 'refund it' }),
         6,
       );
-      const fromBrowser = await requestsOf(() => executeRefund('MCP'), 6);
+      const fromBrowser = await requestsOf(() => executeRefund(), 6);
 
       const ordered = (requests: Recorded[]) =>
         [...requests].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
       expect(fromServer).toHaveLength(6);
-      expect(ordered(fromBrowser)).toEqual(ordered(fromServer));
+      expect(ordered(fromBrowser).map(({ source }) => source)).toEqual(Array(6).fill(undefined));
+      expect(withoutSource(ordered(fromBrowser))).toEqual(withoutSource(ordered(fromServer)));
     });
 
     it("throws an error a page can recognise, with the Forest server's reason, when the request is refused", async () => {
@@ -794,14 +807,22 @@ describe('browser activity logger', () => {
         expect.arrayContaining([
           [
             'POST',
-            '/api/activity-logs-requests/mcp',
-            expect.objectContaining({ action: 'action', type: 'write', status: 'pending' }),
+            '/api/activity-logs-requests',
+            {
+              data: expect.objectContaining({
+                attributes: expect.objectContaining({ action: 'action', type: 'write' }),
+              }),
+            },
           ],
           ['PATCH', '/api/activity-logs-requests/idx/action-log/status', { status: 'canceled' }],
           [
             'POST',
-            '/api/activity-logs-requests/mcp',
-            expect.objectContaining({ action: 'createApproval', type: 'write', status: 'pending' }),
+            '/api/activity-logs-requests',
+            {
+              data: expect.objectContaining({
+                attributes: expect.objectContaining({ action: 'createApproval', type: 'write' }),
+              }),
+            },
           ],
           [
             'PATCH',

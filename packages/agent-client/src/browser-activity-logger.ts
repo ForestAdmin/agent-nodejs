@@ -12,21 +12,15 @@ import { ActivityLogBlockedError } from './errors';
 
 export type ForestServerToken = string | (() => string | Promise<string>);
 
-export type BrowserForestServer = {
-  serverUrl: string;
-  serverToken: ForestServerToken;
+type FrontForestServer = {
+  source: 'front';
+  url: string;
+  token: ForestServerToken;
   renderingId: number | string;
-  source?: string;
+  collectionIds: Record<string, string>;
 };
 
-export type BrowserActivityLoggerOptions = BrowserForestServer & {
-  collectionIdOf?: (collectionName: string) => Promise<string>;
-  logger?: ActivityLogLogger;
-};
-
-export type BrowserActivityLogger = CallLogger & { readonly forestServer: BrowserForestServer };
-
-export const APPLICATION_SOURCE_HEADER = 'Forest-Application-Source';
+export type ForestServer = FrontForestServer;
 
 type ActivityLogAnswer = { id?: string | null; attributes?: { index?: string | null } };
 type PendingActivityLog = { activityLog: ActivityLogAnswer; token: string };
@@ -97,7 +91,7 @@ export async function resolveForestServerToken(token: ForestServerToken): Promis
 }
 
 export async function queryForestServer<T>(
-  server: Pick<BrowserForestServer, 'serverUrl'>,
+  serverUrl: string,
   request: {
     method: 'post' | 'patch';
     path: string;
@@ -106,7 +100,7 @@ export async function queryForestServer<T>(
     body: unknown;
   },
 ): Promise<T> {
-  const url = new URL(request.path, server.serverUrl).toString();
+  const url = new URL(request.path, serverUrl).toString();
 
   try {
     const response = await superagent[request.method](url)
@@ -140,76 +134,69 @@ export async function queryForestServer<T>(
   }
 }
 
+function collectionIdOf(entry: ActivityLogEntry, collectionIds: Record<string, string>) {
+  if (entry.collectionId) return entry.collectionId;
+  if (!entry.collectionName) return null;
+
+  const collectionId = Object.prototype.hasOwnProperty.call(collectionIds, entry.collectionName)
+    ? collectionIds[entry.collectionName]
+    : undefined;
+
+  if (!isPresent(collectionId)) {
+    throw new Error(`No collection id for '${entry.collectionName}' in forestServer.collectionIds`);
+  }
+
+  return collectionId;
+}
+
 /**
  * The browser twin of `createActivityLogger` from `@forestadmin/forestadmin-client`, which a page
- * cannot bundle: same options, same requests to the Forest server, same fail-closed rules.
+ * cannot bundle: same requests to the Forest server by collection id, same fail-closed rules. A
+ * page logs as the admin UI does, without an application source.
  */
-export function createActivityLogger(options: BrowserActivityLoggerOptions): BrowserActivityLogger {
-  const { serverUrl, serverToken, renderingId, source, collectionIdOf } = options;
-  const logger = options.logger ?? consoleLogger;
-  const headers: Record<string, string> = source ? { [APPLICATION_SOURCE_HEADER]: source } : {};
+export function createActivityLogger(
+  forestServer: ForestServer,
+  logger: ActivityLogLogger = consoleLogger,
+): CallLogger {
+  const { url: serverUrl, token: serverToken, renderingId, collectionIds } = forestServer;
 
   const post = <T>(path: string, token: string, body: unknown) =>
-    queryForestServer<T>({ serverUrl }, { method: 'post', path, token, headers, body });
+    queryForestServer<T>(serverUrl, { method: 'post', path, token, body });
 
   function logUnaudited(isWrite: boolean, failure: string, context: Record<string, unknown>) {
     if (isWrite) logger('Error', `${failure}, so the write was not performed`, context);
     else logger('Warn', `${failure}, so the read ran without it`, context);
   }
 
-  async function writeActivityLog(entry: ActivityLogEntry, token: string) {
-    const type = ACTION_TYPES[entry.action];
-    const records = (entry.recordIds ?? []).map(String);
-
-    if (collectionIdOf || entry.collectionId) {
-      const collectionId =
-        entry.collectionId ??
-        (entry.collectionName ? await collectionIdOf?.(entry.collectionName) : undefined);
-
-      const { data } = await post<{ data: ActivityLogAnswer }>(
-        '/api/activity-logs-requests',
-        token,
-        {
-          data: {
-            id: 1,
-            type: 'activity-logs-requests',
-            attributes: {
-              type,
-              action: entry.action,
-              label: entry.label,
-              status: 'pending',
-              records,
-            },
-            relationships: {
-              rendering: { data: { id: String(renderingId), type: 'renderings' } },
-              collection: { data: collectionId ? { id: collectionId, type: 'collections' } : null },
-            },
-          },
+  async function writeActivityLog(
+    entry: ActivityLogEntry,
+    collectionId: string | null,
+    token: string,
+  ) {
+    const { data } = await post<{ data: ActivityLogAnswer }>('/api/activity-logs-requests', token, {
+      data: {
+        id: 1,
+        type: 'activity-logs-requests',
+        attributes: {
+          type: ACTION_TYPES[entry.action],
+          action: entry.action,
+          label: entry.label,
+          status: 'pending',
+          records: (entry.recordIds ?? []).map(String),
         },
-      );
-
-      return data;
-    }
-
-    const { data } = await post<{ data: ActivityLogAnswer }>(
-      '/api/activity-logs-requests/mcp',
-      token,
-      {
-        type,
-        action: entry.action,
-        label: entry.label,
-        status: 'pending',
-        records,
-        renderingId: String(renderingId),
-        collectionModelName: entry.collectionName,
+        relationships: {
+          rendering: { data: { id: String(renderingId), type: 'renderings' } },
+          collection: { data: collectionId ? { id: collectionId, type: 'collections' } : null },
+        },
       },
-    );
+    });
 
     return data;
   }
 
   async function createPending(entry: ActivityLogEntry): Promise<PendingActivityLog | null> {
     const { action } = entry;
+    const collectionId = collectionIdOf(entry, collectionIds);
     const isWrite = ACTION_TYPES[action] === 'write';
     const located: Record<string, unknown> = entry.collectionName
       ? { collectionName: entry.collectionName }
@@ -235,7 +222,7 @@ export function createActivityLogger(options: BrowserActivityLoggerOptions): Bro
     let activityLog: ActivityLogAnswer;
 
     try {
-      activityLog = await writeActivityLog(entry, token);
+      activityLog = await writeActivityLog(entry, collectionId, token);
     } catch (error) {
       const failure = `Activity log for '${action}' could not be created`;
       const failureContext = { ...located, cause: describeCause(error) };
@@ -291,16 +278,12 @@ export function createActivityLogger(options: BrowserActivityLoggerOptions): Bro
     const { id, attributes } = pending.activityLog;
 
     try {
-      await queryForestServer(
-        { serverUrl },
-        {
-          method: 'patch',
-          path: `/api/activity-logs-requests/${attributes?.index}/${id}/status`,
-          token: pending.token,
-          headers,
-          body: recordIds?.length ? { status, records: recordIds } : { status },
-        },
-      );
+      await queryForestServer(serverUrl, {
+        method: 'patch',
+        path: `/api/activity-logs-requests/${attributes?.index}/${id}/status`,
+        token: pending.token,
+        body: recordIds?.length ? { status, records: recordIds } : { status },
+      });
     } catch (error) {
       // A Forest server that predates record ids on a status update refuses them: the status still lands.
       if (recordIds?.length && httpStatusOf(error) === BAD_REQUEST) {
@@ -395,5 +378,5 @@ export function createActivityLogger(options: BrowserActivityLoggerOptions): Bro
       });
   }
 
-  return { forestServer: { serverUrl, serverToken, renderingId, source }, run, record };
+  return { run, record };
 }

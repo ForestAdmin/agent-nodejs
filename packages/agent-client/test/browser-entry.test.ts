@@ -22,7 +22,28 @@ async function bundleForTheBrowser(options = browserBuildOptions) {
   });
 }
 
+const FOREST_SERVER = {
+  source: 'front' as const,
+  url: 'https://forest.example.com',
+  token: 'saas-token',
+  renderingId: 42,
+  collectionIds: { users: 'users-id' },
+};
+const PAGE_CLIENT = `createRemoteAgentClient({
+  agent: { url: 'https://agent.example.com' },
+  forestServer: ${JSON.stringify(FOREST_SERVER)},
+})`;
+
 describe('browser entry', () => {
+  beforeEach(() => {
+    nock(FOREST_SERVER.url)
+      .persist()
+      .post('/api/activity-logs-requests')
+      .reply(200, { data: { id: 'log', attributes: { index: 'idx' } } })
+      .patch('/api/activity-logs-requests/idx/log/status')
+      .reply(200, {});
+  });
+
   afterEach(() => nock.cleanAll());
 
   it('bundles for the browser without a Node built-in or a server-only package', async () => {
@@ -35,13 +56,21 @@ describe('browser entry', () => {
     expect(serverOnly).toEqual([]);
   });
 
+  it('bundles no route that files a log under another source than the front', async () => {
+    const [bundle] = (await bundleForTheBrowser()).outputFiles;
+
+    expect(bundle.text).toContain('/api/activity-logs-requests');
+    expect(bundle.text).not.toContain('/api/activity-logs-requests/mcp');
+    expect(bundle.text).not.toContain('Forest-Application-Source');
+  });
+
   it('builds a client in a page that has none of the Node globals', async () => {
     const [bundle] = (await bundleForTheBrowser()).outputFiles;
     const page = vm.createContext({ console, URL, TextEncoder, btoa, setTimeout, clearTimeout });
 
     vm.runInContext(
       `${bundle.text};
-      globalThis.client = agentClient.createRemoteAgentClient({ agent: { url: 'https://agent.example.com' } });`,
+      globalThis.client = agentClient.${PAGE_CLIENT};`,
       page,
     );
 
@@ -62,7 +91,7 @@ describe('browser entry', () => {
     vm.runInContext(
       `const module = { exports: {} };
       ${bundle.text};
-      globalThis.client = module.exports.createRemoteAgentClient({ agent: { url: 'https://agent.example.com' } });`,
+      globalThis.client = module.exports.${PAGE_CLIENT};`,
       page,
     );
 
@@ -98,9 +127,9 @@ describe('browser entry', () => {
   });
 
   it('refuses to build a client without an agent url', () => {
-    expect(() => createRemoteAgentClient({ agent: { url: '' } })).toThrow(
-      'An agent client needs `agent: { url }`',
-    );
+    expect(() =>
+      createRemoteAgentClient({ agent: { url: '' }, forestServer: FOREST_SERVER }),
+    ).toThrow('An agent client needs `agent: { url }`');
   });
 
   it('builds a client that reads the agent like the server entry does', async () => {
@@ -112,6 +141,7 @@ describe('browser entry', () => {
 
     const client = createRemoteAgentClient({
       agent: { url: 'https://agent.example.com' },
+      forestServer: FOREST_SERVER,
       token: 'token',
       timezone: 'America/New_York',
     });
@@ -127,6 +157,7 @@ describe('browser entry', () => {
 
       const client = createRemoteAgentClient({
         agent: { url: 'https://agent.example.com' },
+        forestServer: FOREST_SERVER,
         token: 'token',
         onUnauthorized,
       });
@@ -141,6 +172,7 @@ describe('browser entry', () => {
 
       const client = createRemoteAgentClient({
         agent: { url: 'https://agent.example.com' },
+        forestServer: FOREST_SERVER,
         token: 'token',
         onUnauthorized,
       });
@@ -163,6 +195,7 @@ describe('browser entry', () => {
       it('logs the failure and still rejects with the agent error', async () => {
         const client = createRemoteAgentClient({
           agent: { url: 'https://agent.example.com' },
+          forestServer: FOREST_SERVER,
           token: 'token',
           onUnauthorized: () => {
             throw failure;
@@ -178,6 +211,7 @@ describe('browser entry', () => {
       it('logs an asynchronous failure instead of leaving it unhandled', async () => {
         const client = createRemoteAgentClient({
           agent: { url: 'https://agent.example.com' },
+          forestServer: FOREST_SERVER,
           token: 'token',
           onUnauthorized: () => Promise.reject(failure),
         });
@@ -200,6 +234,7 @@ describe('browser entry', () => {
 
         const client = createRemoteAgentClient({
           agent: { url: 'https://agent.example.com' },
+          forestServer: FOREST_SERVER,
           token,
           onUnauthorized,
         });
@@ -218,6 +253,7 @@ describe('browser entry', () => {
 
       const client = createRemoteAgentClient({
         agent: { url: 'https://agent.example.com' },
+        forestServer: FOREST_SERVER,
         token,
       });
 
@@ -239,6 +275,7 @@ describe('browser entry', () => {
 
       const client = createRemoteAgentClient({
         agent: { url: 'https://agent.example.com' },
+        forestServer: FOREST_SERVER,
         token: () => token,
         onUnauthorized,
       });
@@ -280,6 +317,11 @@ describe('browser entry', () => {
 
     afterEach(() => jest.restoreAllMocks());
 
+    const toTheAgent = (spy: jest.SpyInstance) =>
+      spy.mock.calls.filter((_, call) =>
+        spy.mock.contexts[call].url.startsWith('https://agent.example.com'),
+      );
+
     async function countThenBan(client: RemoteAgentClient) {
       await client.collection('users').count();
       await (await client.collection('users').action('Ban', { recordIds: ['1'] })).execute();
@@ -287,24 +329,29 @@ describe('browser entry', () => {
 
     it('sends the session cookie and waits as long as the agent takes', async () => {
       await countThenBan(
-        createRemoteAgentClient({ agent: { url: 'https://agent.example.com' }, schema }),
+        createRemoteAgentClient({
+          agent: { url: 'https://agent.example.com' },
+          forestServer: FOREST_SERVER,
+          schema,
+        }),
       );
 
-      expect(withCredentials.mock.calls).toEqual([[], []]);
-      expect(timeout.mock.calls).toEqual([[0], [0]]);
+      expect(toTheAgent(withCredentials)).toEqual([[], []]);
+      expect(toTheAgent(timeout)).toEqual([[0], [0]]);
     });
 
     it('bounds the calls with the timeouts the caller sets', async () => {
       await countThenBan(
         createRemoteAgentClient({
           agent: { url: 'https://agent.example.com' },
+          forestServer: FOREST_SERVER,
           schema,
           timeoutMs: 2500,
           actionTimeoutMs: 45_000,
         }),
       );
 
-      expect(timeout.mock.calls).toEqual([[2500], [45_000]]);
+      expect(toTheAgent(timeout)).toEqual([[2500], [45_000]]);
     });
   });
 });
