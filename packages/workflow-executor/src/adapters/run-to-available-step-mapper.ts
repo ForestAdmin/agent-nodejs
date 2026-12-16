@@ -133,7 +133,10 @@ function tryMapStep(s: ServerStepHistory): Step | null {
       stepDefinition: toStepDefinition(s.stepDefinition),
       stepOutcome: toStepOutcome(s),
       ...(s.originalStepIndex !== undefined && { originalStepIndex: s.originalStepIndex }),
-      ...(s.context?.manuallyCompleted === true && { manuallyCompleted: true as const }),
+      // A load that reported records before a person completed it is not empty: the orchestrator
+      // reads it the same way, so both sides run the steps using it.
+      ...(s.context?.manuallyCompleted === true &&
+        !s.context.loadedRecordCount && { manuallyCompleted: true as const }),
     };
   } catch (err) {
     // Sub-workflow navigation steps (start-sub-workflow, close-sub-workflow) are not

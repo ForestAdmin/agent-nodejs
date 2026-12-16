@@ -382,6 +382,35 @@ describe('toAvailableStepExecution', () => {
       expect(steps?.map(step => step.manuallyCompleted)).toEqual([true, undefined]);
     });
 
+    it.each([
+      [3, undefined],
+      [0, true],
+    ])(
+      'reads a load completed by hand after reporting %i records as manuallyCompleted: %s',
+      (loadedRecordCount, expected) => {
+        const run = makeRun({
+          workflowHistory: [
+            makeStepHistory({
+              stepName: 's0',
+              stepIndex: 0,
+              done: true,
+              context: { manuallyCompleted: true, loadedRecordCount },
+              stepDefinition: makeTaskStepDef({
+                taskType: ServerTaskTypeEnum.LoadRelatedRecord,
+                title: 't',
+              }),
+            }),
+            makeStepHistory({ stepName: 's1', stepIndex: 1, done: false }),
+          ],
+        });
+
+        const [load] = toAvailableStepExecution(run)?.previousSteps ?? [];
+
+        expect(load.stepDefinition.type).toBe(StepType.LoadRelatedRecord);
+        expect(load.manuallyCompleted).toBe(expected);
+      },
+    );
+
     it('should include done steps preceding the available step', () => {
       const run = makeRun({
         workflowHistory: [
