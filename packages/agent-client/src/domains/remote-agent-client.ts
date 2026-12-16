@@ -1,8 +1,9 @@
 import type { ActionEndpointsByCollection } from './action';
-import type { CreateApprovalRequest } from '../approval-request-creator';
+import type { CallLogger } from '../activity-log';
+import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
-import type { ActivityLogger, RawTreeWithSources } from '@forestadmin/forestadmin-client';
+import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
 import Chart from './chart';
 import Collection from './collection';
@@ -42,7 +43,7 @@ export default class RemoteAgentClient<
   protected actionEndpoints?: ActionEndpointsByCollection;
   readonly schema?: AgentSchema;
   protected createApprovalRequest?: CreateApprovalRequest;
-  protected activityLogger?: ActivityLogger;
+  protected activityLogger?: CallLogger;
   protected actionTimeoutMs?: number;
 
   private overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
@@ -53,7 +54,7 @@ export default class RemoteAgentClient<
     httpRequester: HttpRequester;
     overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
     createApprovalRequest?: CreateApprovalRequest;
-    activityLogger?: ActivityLogger;
+    activityLogger?: CallLogger;
     actionTimeoutMs?: number;
   }) {
     super();
