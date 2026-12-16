@@ -4,16 +4,14 @@ import type {
   PermissionsOverride,
   SmartActionPermissionsOverride,
 } from './domains/remote-agent-client';
-import type { AgentToken } from './http-requester';
 import type { AgentDispatcher } from './in-process-http-requester';
 import type { ClientOptions } from './types';
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import makeCreateApprovalRequest from './approval-request-creator';
-import RemoteAgentClient from './domains/remote-agent-client';
+import remoteAgentClientOf from './client-factory';
 import HttpRequester from './http-requester';
 import InProcessHttpRequester from './in-process-http-requester';
-import agentSchemaOf from './schema/agent-schema';
 
 export * from './shared-exports';
 export { HttpRequester };
@@ -28,28 +26,6 @@ export type AgentConnection =
   | { url: string; dispatcher?: never }
   | { dispatcher: AgentDispatcher; url?: never };
 
-function requesterOf(params: {
-  agent: AgentConnection;
-  token?: AgentToken;
-  timeoutMs?: number;
-  timezone?: string;
-}): HttpRequester {
-  const { agent, token, timeoutMs, timezone } = params;
-
-  if (agent?.dispatcher) {
-    return new InProcessHttpRequester(token, agent.dispatcher, {
-      timezone,
-      defaultTimeoutMs: timeoutMs,
-    });
-  }
-
-  if (!agent?.url) {
-    throw new Error('An agent client needs `agent: { url }` or `agent: { dispatcher }`');
-  }
-
-  return new HttpRequester(token, { url: agent.url, timezone, defaultTimeoutMs: timeoutMs });
-}
-
 export function createRemoteAgentClient(
   params: ClientOptions & {
     agent: AgentConnection;
@@ -61,15 +37,18 @@ export function createRemoteAgentClient(
     activityLogger?: ActivityLogger;
   },
 ) {
-  const { activityLogger } = params;
-  const forestServer = activityLogger?.forestServer;
+  const { agent } = params;
+  const forestServer = params.activityLogger?.forestServer;
 
-  return new RemoteAgentClient({
-    schema: params.schema && agentSchemaOf(params.schema),
-    httpRequester: requesterOf(params),
-    overridePermissions: params.overridePermissions,
-    activityLogger,
-    actionTimeoutMs: params.actionTimeoutMs,
+  if (!agent?.dispatcher && !agent?.url) {
+    throw new Error('An agent client needs `agent: { url }` or `agent: { dispatcher }`');
+  }
+
+  return remoteAgentClientOf(params, {
+    requesterOf: (token, options) =>
+      agent.dispatcher
+        ? new InProcessHttpRequester(token, agent.dispatcher, options)
+        : new HttpRequester(token, { ...options, url: agent.url }),
     createApprovalRequest: forestServer ? makeCreateApprovalRequest(forestServer) : undefined,
   });
 }

@@ -1,4 +1,4 @@
-const { build } = require('esbuild');
+const { build, context } = require('esbuild');
 const path = require('path');
 
 const browserBuildOptions = {
@@ -22,8 +22,18 @@ const browserCjsBuildOptions = {
   outfile: path.join(__dirname, '../dist/browser.cjs'),
 };
 
+async function buildBrowserBundles({ watch }) {
+  const allOptions = [browserBuildOptions, browserCjsBuildOptions];
+
+  if (!watch) return Promise.all(allOptions.map(options => build(options)));
+
+  const contexts = await Promise.all(allOptions.map(options => context(options)));
+
+  return Promise.all(contexts.map(watched => watched.watch()));
+}
+
 if (require.main === module) {
-  Promise.all([build(browserBuildOptions), build(browserCjsBuildOptions)]).catch(error => {
+  buildBrowserBundles({ watch: process.argv.includes('--watch') }).catch(error => {
     console.error(error);
     process.exit(1);
   });

@@ -25,6 +25,7 @@ type Recorded = {
 
 type Behaviour = {
   logCreation: number;
+  logHangs: boolean;
   logAnswer: unknown;
   statusFailures: number;
   statusFailureCode: number;
@@ -38,6 +39,9 @@ type Behaviour = {
 type LogBody = { action?: string; data?: { attributes?: { action?: string } } };
 
 const LONGER_THAN_A_STATUS_RETRY_MS = 700;
+const LONGER_THAN_THE_FOREST_SERVER_TIMEOUT_MS = 10_001;
+const STATUS_ATTEMPTS = 5;
+const LONGER_THAN_ALL_STATUS_RETRIES_MS = 4 * LONGER_THAN_A_STATUS_RETRY_MS;
 
 const SCHEMA = [
   {
@@ -110,6 +114,8 @@ describe('browser activity logger', () => {
           return reply(behaviour.approvalStatus, behaviour.approvalAnswer);
         }
 
+        if (behaviour.logHangs) return undefined;
+
         const logged = (raw ? JSON.parse(raw) : {}) as LogBody;
         const action = logged.action ?? logged.data?.attributes?.action;
 
@@ -144,6 +150,7 @@ describe('browser activity logger', () => {
     logger = jest.fn();
     behaviour = {
       logCreation: 200,
+      logHangs: false,
       logAnswer: undefined,
       statusFailures: 0,
       statusFailureCode: 503,
@@ -558,7 +565,54 @@ describe('browser activity logger', () => {
     );
   });
 
+  it('gives up a status update the Forest server keeps refusing, and logs it', async () => {
+    behaviour.statusFailures = STATUS_ATTEMPTS + 1;
+
+    await browserClientOf().collection('users').list();
+    await settled(1 + STATUS_ATTEMPTS);
+    await new Promise(resolve => {
+      setTimeout(resolve, LONGER_THAN_ALL_STATUS_RETRIES_MS);
+    });
+
+    expect(recorded.map(({ method }) => method)).toEqual([
+      'POST',
+      ...Array(STATUS_ATTEMPTS).fill('PATCH'),
+    ]);
+    expect(logger).toHaveBeenCalledWith(
+      'Error',
+      "Failed to mark the activity log as 'completed'",
+      expect.objectContaining({ activityLogId: 'index-log', index: 'idx' }),
+    );
+  }, 10_000);
+
   describe('when the activity log cannot be created', () => {
+    it('refuses a write whose entry the Forest server never answers, without calling the agent', async () => {
+      behaviour.logHangs = true;
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+
+      try {
+        const deletion = browserClientOf().collection('users').delete([1]);
+        const failure = deletion.catch((error: unknown) => error);
+
+        while (recorded.length === 0) {
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise(resolve => {
+            setImmediate(resolve);
+          });
+        }
+
+        jest.advanceTimersByTime(LONGER_THAN_THE_FOREST_SERVER_TIMEOUT_MS);
+
+        expect(await failure).toMatchObject({
+          name: 'ActivityLogBlockedError',
+          reason: 'unavailable',
+        });
+        expect(timeline).toEqual(['POST /api/activity-logs-requests/mcp']);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('refuses a write, without calling the agent', async () => {
       behaviour.logCreation = 500;
 

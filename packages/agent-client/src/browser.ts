@@ -1,4 +1,5 @@
 import type { BrowserActivityLogger } from './browser-activity-logger';
+import type RemoteAgentClient from './domains/remote-agent-client';
 import type { AgentToken } from './http-requester';
 import type { ClientOptions } from './types';
 
@@ -8,9 +9,8 @@ import {
   queryForestServer,
   resolveForestServerToken,
 } from './browser-activity-logger';
-import RemoteAgentClient from './domains/remote-agent-client';
+import remoteAgentClientOf from './client-factory';
 import HttpRequester from './http-requester';
-import agentSchemaOf from './schema/agent-schema';
 
 export * from './shared-exports';
 export { createActivityLogger } from './browser-activity-logger';
@@ -61,19 +61,17 @@ export function createRemoteAgentClient(
 ): RemoteAgentClient {
   if (!params.agent?.url) throw new Error('An agent client needs `agent: { url }`');
 
-  const { activityLogger } = params;
+  const { agent, onUnauthorized, activityLogger } = params;
 
-  return new RemoteAgentClient({
-    schema: params.schema && agentSchemaOf(params.schema),
-    httpRequester: new HttpRequester(params.token, {
-      url: params.agent.url,
-      timezone: params.timezone,
-      defaultTimeoutMs: params.timeoutMs ?? NO_TIMEOUT,
-      withCredentials: true,
-      onUnauthorized: params.onUnauthorized,
-    }),
-    actionTimeoutMs: params.actionTimeoutMs ?? NO_TIMEOUT,
-    activityLogger,
+  return remoteAgentClientOf(params, {
+    requesterOf: (token, options) =>
+      new HttpRequester(token, {
+        ...options,
+        url: agent.url,
+        withCredentials: true,
+        onUnauthorized,
+      }),
+    defaultTimeoutMs: NO_TIMEOUT,
     createApprovalRequest: activityLogger ? makeCreateApprovalRequest(activityLogger) : undefined,
   });
 }

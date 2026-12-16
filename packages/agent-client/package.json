@@ -55,7 +55,7 @@
   ],
   "scripts": {
     "build": "tsc && yarn build:browser",
-    "build:watch": "tsc --watch",
+    "build:watch": "tsc --watch & yarn build:browser --watch",
     "clean": "rm -rf coverage dist",
     "lint": "eslint src test",
     "test": "jest",
