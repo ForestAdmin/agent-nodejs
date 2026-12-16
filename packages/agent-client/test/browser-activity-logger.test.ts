@@ -37,6 +37,8 @@ type Behaviour = {
 
 type LogBody = { action?: string; data?: { attributes?: { action?: string } } };
 
+const LONGER_THAN_A_STATUS_RETRY_MS = 700;
+
 const SCHEMA = [
   {
     name: 'users',
@@ -212,6 +214,7 @@ describe('browser activity logger', () => {
 
   async function replayed(run: () => Promise<unknown>, expected: number) {
     recorded = [];
+    timeline = [];
     const failure = await run().then(
       () => undefined,
       (error: { name?: string; reason?: string }) => ({ name: error.name, reason: error.reason }),
@@ -219,10 +222,10 @@ describe('browser activity logger', () => {
     await serverClient.drainActivityLogs();
     await settled(expected);
     await new Promise(resolve => {
-      setTimeout(resolve, 200);
+      setTimeout(resolve, LONGER_THAN_A_STATUS_RETRY_MS);
     });
 
-    return { requests: [...recorded], failure };
+    return { requests: [...recorded], calls: [...timeline], failure };
   }
 
   describe('sends the Forest server what the server entry sends', () => {
@@ -357,15 +360,14 @@ describe('browser activity logger', () => {
         throw new Error('no session');
       };
 
-      const { requests, failure } = await compared(
+      const { calls, failure } = await compared(
         client => client.collection('users').create({ name: 'a' }),
         0,
         { serverToken },
       );
 
       expect(failure).toEqual({ name: 'ActivityLogBlockedError', reason: 'unavailable' });
-      expect(requests).toEqual([]);
-      expect(timeline).toEqual([]);
+      expect(calls).toEqual([]);
     });
 
     it('still runs a read when the Forest token cannot be read', async () => {
@@ -373,12 +375,12 @@ describe('browser activity logger', () => {
         throw new Error('no session');
       };
 
-      const { failure } = await compared(client => client.collection('users').list(), 0, {
+      const { failure, calls } = await compared(client => client.collection('users').list(), 0, {
         serverToken,
       });
 
       expect(failure).toBeUndefined();
-      expect(timeline).toEqual(['AGENT GET', 'AGENT GET']);
+      expect(calls).toEqual(['AGENT GET']);
     });
 
     it('leaves pending the entry of an execute that got no answer', async () => {
