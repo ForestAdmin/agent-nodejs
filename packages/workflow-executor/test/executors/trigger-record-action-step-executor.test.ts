@@ -4830,11 +4830,7 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
       ...contextOverrides,
     });
 
-    const allRecords = {
-      title: 'Load stores',
-      records,
-      listCut: loadOverrides.pendingData?.hasMoreRecords === true,
-    };
+    const allRecords = { records };
     const executor = new TriggerRecordActionStepExecutor(context, allRecords);
     const savedRow = async () =>
       (await runStore.getStepExecutions('run-1')).find(
@@ -5063,7 +5059,8 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
     });
   });
 
-  it('refuses to run when the Multiple step listed only the first records of its relation', async () => {
+  it('runs once on the records kept when the Multiple step listed only the first records', async () => {
+    const kept = [stores[0], stores[2]];
     const { executor, agentPort } = await setUp(
       {},
       {
@@ -5074,18 +5071,19 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
           hasMoreRecords: true,
         },
       },
+      {},
+      kept,
     );
 
     const result = await executor.execute();
 
-    expect(result.stepOutcome).toEqual(
-      expect.objectContaining({
-        status: 'error',
-        errorKind: 'configuration',
-        error: expect.stringContaining('filter'),
-      }),
+    expect(result.stepOutcome.status).toBe('success');
+    expect(agentPort.executeAction).toHaveBeenCalledTimes(1);
+    expect(agentPort.executeAction).toHaveBeenCalledWith(
+      expect.objectContaining({ collection: 'stores', action: 'close-stores', ids: [[1], [3]] }),
+      expect.anything(),
+      expect.anything(),
     );
-    expect(agentPort.executeAction).not.toHaveBeenCalled();
   });
 
   describe('when the run view ran the action', () => {

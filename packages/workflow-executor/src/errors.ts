@@ -214,16 +214,6 @@ export class ApprovalOutcomesPerRecordError extends WorkflowConfigurationError {
   }
 }
 
-export class SourceListCutError extends WorkflowConfigurationError {
-  constructor(sourceStepTitle?: string) {
-    const source = sourceStepTitle ? `"${sourceStepTitle}"` : 'The step loading the records';
-    super(
-      'A Bulk action would run once on a Multiple step whose list was cut at its cap',
-      `${source} listed only part of its records, and this action runs once on all of them. Add filters to that step so it lists every record the action needs.`,
-    );
-  }
-}
-
 export class ConfirmedRecordsMismatchError extends WorkflowOperatorError {
   constructor(runId: string, stepIndex: number, approvalRequestId?: string) {
     // A request filed from the form ran nothing yet, and stays open linked to no run: naming it is

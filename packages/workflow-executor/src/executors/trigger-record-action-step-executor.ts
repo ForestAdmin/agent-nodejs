@@ -23,7 +23,6 @@ import {
   ConfirmedRecordsMismatchError,
   NoActionsError,
   PinnedArgNotFoundError,
-  SourceListCutError,
   StepStateError,
 } from '../errors';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
@@ -76,9 +75,7 @@ function recordIdsOf(target: ActionTarget): Pick<GetActionFormQuery, 'id' | 'ids
 
 // The records a Bulk action runs once on: the Multiple step's, read once by the factory.
 export interface AllRecordsSource {
-  title: string;
   records: RecordRef[];
-  listCut: boolean;
 }
 
 // A once-on-all step is one whose row carries the records it runs on: the factory routes a started
@@ -230,9 +227,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     // "On record" pins the source by stable step id (revise-safe); legacy steps without it fall
     // back to AI record selection among the available source records.
-    const selectedRecordRefs = this.allRecordsSource
-      ? this.readAllRecords(this.allRecordsSource)
-      : undefined;
+    const selectedRecordRefs = this.allRecordsSource?.records;
     let selectedRecordRef: RecordRef;
 
     if (selectedRecordRefs) {
@@ -635,14 +630,6 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       ...row,
       ...(this.allRecordsSource && { selectedRecordRefs: this.allRecordsSource.records }),
     });
-  }
-
-  // A list cut at its cap would make the action compute over part of the group, so the step
-  // refuses it rather than give a confident wrong result.
-  private readAllRecords({ title, records, listCut }: AllRecordsSource): RecordRef[] {
-    if (listCut) throw new SourceListCutError(title);
-
-    return records;
   }
 
   private async selectAction(

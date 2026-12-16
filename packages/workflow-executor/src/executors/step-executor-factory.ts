@@ -129,11 +129,7 @@ async function findAllRecordsSource(
   // Nothing loaded: the per-record path names the empty list, whatever the action's scope.
   if (records.length === 0) return LOADED_NOTHING;
 
-  const allRecords: AllRecordsSource = {
-    title: source.root.stepDefinition.title,
-    records,
-    listCut: loaded.pendingData?.hasMoreRecords === true,
-  };
+  const allRecords: AllRecordsSource = { records };
 
   // A step already started keeps the way it started, whatever the action's scope reads now:
   // switching would drop its paused form, its approval request or its write-ahead marker.

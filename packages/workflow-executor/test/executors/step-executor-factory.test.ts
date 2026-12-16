@@ -551,17 +551,7 @@ describe('StepExecutorFactory.create', () => {
 
         expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
         expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toEqual(
-          expect.objectContaining({ records: storeRecords, listCut: false }),
-        );
-      });
-
-      it('marks the list as cut when the Multiple step listed only part of its records', async () => {
-        const loadedCut = { ...loadedStores, pendingData: { hasMoreRecords: true } };
-
-        const executor = await create(triggerRefund(), withRefundScope('bulk', [loadedCut]));
-
-        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toEqual(
-          expect.objectContaining({ records: storeRecords, listCut: true }),
+          expect.objectContaining({ records: storeRecords }),
         );
       });
 
