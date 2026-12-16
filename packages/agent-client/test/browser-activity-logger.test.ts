@@ -707,17 +707,24 @@ describe('browser activity logger', () => {
   it('logs with its own logger, whatever activityLogger a caller slips in', async () => {
     const slipped = { run: jest.fn(), record: jest.fn() };
 
-    await createBrowserClient({
-      agent: { url },
-      token: 'agent-token',
-      forestServer: frontServer(),
-      ...({ activityLogger: slipped } as object),
-    })
-      .collection('users')
-      .list();
+    const requests = await requestsOf(
+      () =>
+        createBrowserClient({
+          agent: { url },
+          token: 'agent-token',
+          forestServer: frontServer(),
+          ...({ activityLogger: slipped } as object),
+        })
+          .collection('users')
+          .list(),
+      2,
+    );
 
     expect(slipped.run).not.toHaveBeenCalled();
-    expect(timeline[0]).toBe('POST /api/activity-logs-requests');
+    expect(requests.map(({ method, url: path }) => `${method} ${path}`)).toEqual([
+      'POST /api/activity-logs-requests',
+      'PATCH /api/activity-logs-requests/idx/index-log/status',
+    ]);
   });
 
   describe('through the browser entry, on an action that needs an approval', () => {
