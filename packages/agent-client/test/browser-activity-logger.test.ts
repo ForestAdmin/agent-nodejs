@@ -477,6 +477,87 @@ describe('browser activity logger', () => {
     expect(requests[1]).toMatchObject({ method: 'PATCH', body: { status: 'failed' } });
   });
 
+  it('writes to the console when given no logger', async () => {
+    behaviour.logCreation = 500;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const client = new RemoteAgentClient({
+      httpRequester: new HttpRequester('agent-token', { url }),
+      activityLogger: createActivityLogger({
+        serverUrl: url,
+        serverToken: 'saas-token',
+        renderingId: 42,
+      }),
+    });
+
+    await client.collection('users').list();
+
+    expect(warn).toHaveBeenCalledWith(
+      "Activity log for 'index' could not be created, so the read ran without it",
+      expect.objectContaining({ collectionName: 'users', renderingId: 42 }),
+    );
+    warn.mockRestore();
+  });
+
+  it('keeps the default status when an outcome cannot be read, as the server entry does', async () => {
+    const throwing = {
+      outcome: {
+        ofResult: (): never => {
+          throw new Error('unreadable');
+        },
+      },
+    };
+    const options = { serverUrl: url, serverToken: 'saas-token', renderingId: 42, logger };
+
+    const fromServer = await replayed(
+      () =>
+        serverClient
+          .createActivityLogger({ ...options, source: serverClient.ActivityLogSource.MCP })
+          .run({ action: 'index', collectionName: 'users' }, async () => 'done', throwing),
+      2,
+    );
+    const fromBrowser = await replayed(
+      () =>
+        createActivityLogger({ ...options, source: 'MCP' }).run(
+          { action: 'index', collectionName: 'users' },
+          async () => 'done',
+          throwing,
+        ),
+      2,
+    );
+
+    expect(fromBrowser).toEqual(fromServer);
+    expect(fromBrowser.requests[1].body).toEqual({ status: 'completed' });
+    expect(logger).toHaveBeenCalledWith(
+      'Error',
+      "The 'index' activity log outcome could not be read, its default is used",
+      { collectionName: 'users', cause: 'Error: unreadable' },
+    );
+  });
+
+  it('logs, and fails nothing, when an entry written after the fact cannot be created', async () => {
+    behaviour.logCreation = 500;
+
+    createActivityLogger({
+      serverUrl: url,
+      serverToken: 'saas-token',
+      renderingId: 42,
+      logger,
+    }).record({
+      action: 'createApproval',
+      collectionName: 'users',
+    });
+    await settled(1);
+    await new Promise(resolve => {
+      setTimeout(resolve, 50);
+    });
+
+    expect(logger).toHaveBeenCalledWith(
+      'Error',
+      "The 'createApproval' activity log could not be written",
+      expect.objectContaining({ collectionName: 'users' }),
+    );
+  });
+
   describe('when the activity log cannot be created', () => {
     it('refuses a write, without calling the agent', async () => {
       behaviour.logCreation = 500;
@@ -511,6 +592,31 @@ describe('browser activity logger', () => {
 
       expect(failure).toBeInstanceOf(ActivityLogBlockedError);
       expect(failure).toMatchObject({ reason: 'notAuthorized' });
+    });
+
+    it('refuses a write when the Forest server cannot be reached, without calling the agent', async () => {
+      const client = new RemoteAgentClient({
+        httpRequester: new HttpRequester('agent-token', { url }),
+        activityLogger: createActivityLogger({
+          serverUrl: 'http://localhost:1',
+          serverToken: 'saas-token',
+          renderingId: 42,
+          logger,
+        }),
+      });
+
+      await expect(client.collection('users').create({ name: 'a' })).rejects.toMatchObject({
+        name: 'ActivityLogBlockedError',
+        reason: 'unavailable',
+      });
+      expect(timeline).toEqual([]);
+    });
+
+    it('still runs a read whose answer carries no id to close it with', async () => {
+      behaviour.logAnswer = { data: { id: null, attributes: {} } };
+
+      await expect(browserClientOf().collection('users').list()).resolves.toEqual([]);
+      expect(timeline).toEqual(['POST /api/activity-logs-requests/mcp', 'AGENT GET']);
     });
 
     it('refuses a write whose answer carries no id to close it with', async () => {
