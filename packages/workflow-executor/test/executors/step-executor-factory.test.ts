@@ -513,6 +513,8 @@ describe('StepExecutorFactory.create', () => {
     const withRefundScope = (type: string, executions: unknown[] = [loadedStores]) => {
       const config = makeContextConfig() as unknown as Record<string, unknown>;
       config.runStore = { getStepExecutions: jest.fn().mockResolvedValue(executions) };
+      // The form read is where the step names its records: stop there, the query is what we check.
+      config.agentPort = { getActionForm: jest.fn().mockRejectedValue(new Error('stop at form')) };
       config.workflowPort = {
         getCollectionSchema: jest.fn().mockResolvedValue({
           collectionName: 'stores',
@@ -538,6 +540,20 @@ describe('StepExecutorFactory.create', () => {
         jest.fn().mockResolvedValue({ tools: [], mcpServerName: 'srv' }),
       );
 
+    // The records the executor the factory built names on its first agent call.
+    const recordsNamedByFormRead = async (
+      executor: { execute: () => Promise<unknown> },
+      config: StepContextConfig,
+    ) => {
+      await executor.execute();
+      const { getActionForm } = config.agentPort as unknown as { getActionForm: jest.Mock };
+
+      expect(getActionForm).toHaveBeenCalledTimes(1);
+      const [query] = getActionForm.mock.calls[0];
+
+      return { id: query.id, ids: query.ids };
+    };
+
     const triggerRefund = (overrides: Record<string, unknown> = {}) => ({
       type: StepType.TriggerAction,
       executionType: StepExecutionMode.FullyAutomated,
@@ -547,12 +563,14 @@ describe('StepExecutorFactory.create', () => {
 
     describe('a Trigger Action whose pinned action is Bulk', () => {
       it('runs it once on every record of the Multiple step', async () => {
-        const executor = await create(triggerRefund(), withRefundScope('bulk'));
+        const config = withRefundScope('bulk');
+        const executor = await create(triggerRefund(), config);
 
         expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
-        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toEqual(
-          expect.objectContaining({ records: storeRecords }),
-        );
+        await expect(recordsNamedByFormRead(executor, config)).resolves.toEqual({
+          id: undefined,
+          ids: [[1], [2]],
+        });
       });
 
       it('runs it once on the records kept when the Multiple step listed only the first records', async () => {
@@ -567,11 +585,13 @@ describe('StepExecutorFactory.create', () => {
           executionResult: { ...loadedStores.executionResult, records: [storeRecords[1]] },
         };
 
-        const executor = await create(triggerRefund(), withRefundScope('bulk', [keptFromCutList]));
+        const config = withRefundScope('bulk', [keptFromCutList]);
+        const executor = await create(triggerRefund(), config);
 
         expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
-        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toEqual({
-          records: [storeRecords[1]],
+        await expect(recordsNamedByFormRead(executor, config)).resolves.toEqual({
+          id: undefined,
+          ids: [[2]],
         });
       });
 
@@ -676,6 +696,41 @@ describe('StepExecutorFactory.create', () => {
         );
 
         expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+      });
+
+      it('fails naming the pinned action when the schema no longer has it', async () => {
+        const config = withRefundScope('bulk');
+        const executor = await create(
+          triggerRefund({
+            approvalOutcomes: true,
+            preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'archive' },
+          }),
+          config,
+        );
+
+        await expect(executor.execute()).resolves.toEqual({
+          stepOutcome: expect.objectContaining({
+            status: 'error',
+            errorKind: 'configuration',
+            error:
+              'The action pinned on this step no longer exists on this record. Edit the step to pick another one.',
+          }),
+        });
+      });
+
+      it('fails the step, running nothing, when the action scope cannot be read', async () => {
+        const config = withRefundScope('bulk');
+        (config.workflowPort as unknown as { getCollectionSchema: jest.Mock }).getCollectionSchema =
+          jest.fn().mockRejectedValue(new Error('orchestrator unreachable'));
+
+        const executor = await create(triggerRefund(), config);
+
+        await expect(executor.execute()).resolves.toEqual({
+          stepOutcome: expect.objectContaining({ status: 'error' }),
+        });
+        expect(
+          (config.agentPort as unknown as { getActionForm: jest.Mock }).getActionForm,
+        ).not.toHaveBeenCalled();
       });
 
       it('runs it once per record when the action is chosen by the AI', async () => {

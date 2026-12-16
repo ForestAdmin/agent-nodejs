@@ -33,6 +33,7 @@ import {
   ApprovalOutcomesPerRecordError,
   CallRecordNotLoadedError,
   OAuthReauthRequiredError,
+  PinnedArgNotFoundError,
   SourceRecordMissingError,
   SourceRecordStepNotReachedError,
   SourceRunsOncePerRecordError,
@@ -138,8 +139,11 @@ async function findAllRecordsSource(
 
   const schema = await context.schemaResolver.resolve(records[0].collectionName);
   const action = schema.actions.find(({ name }) => name === args.actionName);
+  // A pinned action the schema no longer has is named here, before approval branches could blame
+  // the step's record for it.
+  if (!action) throw new PinnedArgNotFoundError('action', args.actionName, schema.collectionName);
 
-  return action?.type === 'bulk' ? allRecords : null;
+  return action.type === 'bulk' ? allRecords : null;
 }
 
 // The record a call opened once per record runs on: its Multiple step's record at the call's
