@@ -118,17 +118,20 @@ export async function queryForestServer<T>(
   } catch (error) {
     const { timeout, response } = (error ?? {}) as {
       timeout?: unknown;
-      response?: { status?: number };
+      response?: { status?: number; body?: { errors?: { detail?: string }[] } };
     };
 
     if (timeout) throw new ForestServerHttpError(TIMEOUT, `The Forest server timed out on ${url}`);
 
     if (response) {
+      const detail = response.body?.errors?.[0]?.detail;
+      const answer = `The Forest server answered ${request.method.toUpperCase()} ${
+        request.path
+      } with HTTP ${response.status ?? 0}`;
+
       throw new ForestServerHttpError(
         response.status ?? 0,
-        `The Forest server answered ${request.method.toUpperCase()} ${request.path} with HTTP ${
-          response.status ?? 0
-        }`,
+        detail ? `${answer}: ${detail}` : answer,
       );
     }
 

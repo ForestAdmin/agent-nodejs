@@ -9,6 +9,7 @@ export {
   AgentCallError,
   AgentTimeoutError,
   AgentUnreachableError,
+  ApprovalRequestCreationError,
   InvalidActionFileValueError,
   RecordNotFoundError,
   UnknownActionFieldError,

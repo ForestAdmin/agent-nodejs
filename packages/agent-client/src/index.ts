@@ -76,7 +76,7 @@ export function createRemoteAgentClient(
 
 export { default as toAgentTokenClaims } from './agent-token-claims';
 export { AGENT_DISPATCH_TIMEOUT_CODE } from './in-process-http-requester';
-export { ApprovalRequestCreationError, InProcessStreamingUnsupportedError } from './errors';
+export { InProcessStreamingUnsupportedError } from './errors';
 export type {
   AgentDispatcher,
   AgentDispatchRequest,
