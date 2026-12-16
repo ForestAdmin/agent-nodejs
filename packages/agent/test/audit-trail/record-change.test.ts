@@ -348,14 +348,16 @@ describe('context.auditTrail.record()', () => {
     expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining(message));
   });
 
-  it('logs which record and request are not audited', async () => {
+  it('logs the reason when an invalid change has a bigint id', async () => {
     const { agent, logger } = setup();
 
-    await agent.runActionRecording(change({ after: undefined }));
+    await agent.runActionRecording(
+      change({ recordId: BigInt(42) as unknown as number, after: undefined }),
+    );
 
     expect(logger).toHaveBeenCalledWith(
       'Error',
-      expect.stringContaining('the change of record 1 of "accounts" (request r-action)'),
+      expect.stringMatching(/record 42 .*must be given/),
     );
   });
 
@@ -368,14 +370,20 @@ describe('context.auditTrail.record()', () => {
     expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining('no change was given'));
   });
 
-  it('lets the action succeed when the store fails, even when critical', async () => {
-    const { agent, store, logger } = setup({ critical: true });
-    jest.spyOn(store, 'insertPendingBatch').mockRejectedValue(new Error('database is down'));
+  it.each(['insertPendingBatch', 'confirm'] as const)(
+    'logs which record and request are not audited when %s fails, even when critical',
+    async method => {
+      const { agent, store, logger } = setup({ critical: true });
+      jest.spyOn(store, method).mockRejectedValue(new Error('database is down'));
 
-    await expect(agent.runActionRecording(change())).resolves.toBeUndefined();
+      await expect(agent.runActionRecording(change())).resolves.toBeUndefined();
 
-    expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining('database is down'));
-  });
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        expect.stringMatching(/record 1 of "accounts" \(request r-action\).*database is down/),
+      );
+    },
+  );
 
   it('does nothing but warn once when the audit trail is not configured', async () => {
     const { agent, logger, listTimeline } = setup(null);

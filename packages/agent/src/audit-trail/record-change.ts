@@ -5,7 +5,7 @@ import type { DataSource, Logger } from '@forestadmin/datasource-toolkit';
 
 import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
-import { buildPendingRecord, buildRecorder, changedValues, pickColumns } from './instrument';
+import { buildPendingRecord, changedValues, pickColumns } from './instrument';
 
 const PREFIX = '[ForestAdmin] Audit trail: context.auditTrail.record()';
 
@@ -37,8 +37,6 @@ export default function buildChangeRecorder(
   }
 
   const { store, redact } = auditTrail;
-  // Never `critical`: the change already happened, there is nothing left to refuse.
-  const recorder = buildRecorder(store, undefined, false, logger);
 
   const getSchema = (name: string) => {
     const schema = dataSource.collections.find(collection => collection.name === name)?.schema;
@@ -147,11 +145,11 @@ export default function buildChangeRecorder(
       const redactedFields = redact?.[change.collection] ?? [];
       const record = buildPendingRecord(caller, change.collection, redactedFields, entry);
 
-      const [id] = await recorder.insertPendingBatch([record]);
-      await recorder.confirm(id, record);
+      const [id] = await store.insertPendingBatch([record]);
+      await store.confirm(id, record);
     } catch (error) {
-      // The change already happened: the action goes on without its entry.
-      const target = `record ${JSON.stringify(change?.recordId)} of "${change?.collection}"`;
+      // The change already happened: the action goes on without its entry, even when `critical`.
+      const target = `record ${change?.recordId} of "${change?.collection}"`;
       logger(
         'Error',
         `${PREFIX} failed, the change of ${target} (request ${caller.requestId}) is not audited: ${
