@@ -363,14 +363,24 @@ describe('context.auditTrail.record()', () => {
     expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining(message));
   });
 
-  it('accepts an id object which turns into its key value', async () => {
+  it.each([
+    ['an object id', { toJSON: () => '65f0' }, '65f0'],
+    ['a date', new Date(0), '1970-01-01T00:00:00.000Z'],
+    ['a composite key holding a boolean', [12, true], '12|true'],
+  ])('stores the key value of %s', async (_, recordId, expected) => {
     const { agent, listTimeline } = setup();
+    const collection = Array.isArray(recordId) ? 'memberships' : 'accounts';
 
     await agent.runActionRecording(
-      change({ recordId: { toJSON: () => '65f0', toString: () => '65f0' } as unknown as string }),
+      change({
+        collection,
+        recordId: recordId as unknown as string,
+        before: { role: 'admin', status: 'active' },
+        after: { role: 'reader', status: 'closed' },
+      }),
     );
 
-    expect(listTimeline()).toEqual([expect.objectContaining({ recordId: '65f0' })]);
+    expect(listTimeline()).toEqual([expect.objectContaining({ recordId: expected })]);
   });
 
   it('logs the reason when an invalid change has a bigint id', async () => {

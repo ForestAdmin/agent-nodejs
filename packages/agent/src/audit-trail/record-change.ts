@@ -19,11 +19,8 @@ const suppliedFields = (record: Record<string, unknown> | null): string[] =>
   Object.keys(record ?? {}).filter(name => record[name] !== undefined);
 
 // An ObjectId is an object which serializes to its key, unlike a whole record given by mistake.
-const isKeyValue = (value: unknown): boolean => {
-  const key = (value as { toJSON?: () => unknown }).toJSON?.() ?? value;
-
-  return ['string', 'number', 'bigint'].includes(typeof key);
-};
+const toKey = (value: unknown): unknown =>
+  (value as { toJSON?: () => unknown }).toJSON?.() ?? value;
 
 /** Records the changes a smart action declares, since no hook can see a write made outside Forest. */
 export default function buildChangeRecorder(
@@ -66,11 +63,13 @@ export default function buildChangeRecorder(
       throw new Error(`missing record id for "${collection}"`);
     }
 
-    if (!values.every(isKeyValue)) {
+    const keys = values.map(toKey);
+
+    if (!keys.every(key => ['string', 'number', 'bigint', 'boolean'].includes(typeof key))) {
       throw new Error(`the record id for "${collection}" is not a key value`);
     }
 
-    const packedId = values.map(String).join('|');
+    const packedId = keys.map(String).join('|');
     const keyCount = schema ? SchemaUtils.getPrimaryKeys(schema).length : null;
 
     if (keyCount !== null && packedId.split('|').length !== keyCount) {
