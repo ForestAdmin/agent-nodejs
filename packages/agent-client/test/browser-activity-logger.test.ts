@@ -38,6 +38,7 @@ type Behaviour = {
 
 type LogBody = { data?: { attributes?: { action?: string } } };
 
+const DROPPED_CONNECTION = 0;
 const LONGER_THAN_A_STATUS_RETRY_MS = 700;
 const LONGER_THAN_THE_FOREST_SERVER_TIMEOUT_MS = 10_001;
 const STATUS_ATTEMPTS = 5;
@@ -103,6 +104,8 @@ describe('browser activity logger', () => {
         if (req.url?.endsWith('/status')) {
           if (behaviour.statusFailures > 0) {
             behaviour.statusFailures -= 1;
+
+            if (behaviour.statusFailureCode === DROPPED_CONNECTION) return res.destroy();
 
             return reply(behaviour.statusFailureCode, {});
           }
@@ -365,6 +368,17 @@ describe('browser activity logger', () => {
         { status: 'completed', records: ['1'] },
         { status: 'completed' },
       ]);
+    });
+
+    it.each([
+      ['a dropped connection', DROPPED_CONNECTION],
+      ['a 429', 429],
+    ])('retries a status update that fails on %s', async (_, code) => {
+      behaviour.statusFailures = 1;
+      behaviour.statusFailureCode = code;
+      const { requests } = await compared(client => client.collection('users').list(), 3);
+
+      expect(requests.map(({ method }) => method)).toEqual(['POST', 'PATCH', 'PATCH']);
     });
 
     it('does not retry a status update the Forest server forbids', async () => {
