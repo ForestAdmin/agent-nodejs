@@ -5080,9 +5080,14 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
     expect(result.stepOutcome.status).toBe('success');
     expect(agentPort.executeAction).toHaveBeenCalledTimes(1);
     expect(agentPort.executeAction).toHaveBeenCalledWith(
-      expect.objectContaining({ collection: 'stores', action: 'close-stores', ids: [[1], [3]] }),
-      expect.anything(),
-      expect.anything(),
+      {
+        collection: 'stores',
+        action: 'close-stores',
+        ids: [[1], [3]],
+        approvalMessage: 'Close the stores',
+      },
+      expect.objectContaining({ id: 1 }),
+      expect.objectContaining({ beforeCall: expect.any(Function) }),
     );
   });
 

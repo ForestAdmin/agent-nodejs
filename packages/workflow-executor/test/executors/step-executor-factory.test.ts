@@ -555,6 +555,26 @@ describe('StepExecutorFactory.create', () => {
         );
       });
 
+      it('runs it once on the records kept when the Multiple step listed only the first records', async () => {
+        const keptFromCutList = {
+          ...loadedStores,
+          pendingData: {
+            availableFields: [],
+            suggestedField: { name: 'stores', displayName: 'Stores' },
+            availableRecordIds: [],
+            hasMoreRecords: true,
+          },
+          executionResult: { ...loadedStores.executionResult, records: [storeRecords[1]] },
+        };
+
+        const executor = await create(triggerRefund(), withRefundScope('bulk', [keptFromCutList]));
+
+        expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
+        expect((executor as unknown as { allRecordsSource: unknown }).allRecordsSource).toEqual({
+          records: [storeRecords[1]],
+        });
+      });
+
       it('keeps running it once on all the records after its action stops reading Bulk', async () => {
         const startedOnAll = {
           type: 'trigger-action',
