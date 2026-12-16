@@ -1,0 +1,275 @@
+import type { AuditTrailRuntime } from '../../src/types';
+import type { AuditedChange } from '@forestadmin/datasource-customizer';
+import type { Caller } from '@forestadmin/datasource-toolkit';
+
+import { Filter } from '@forestadmin/datasource-toolkit';
+
+import InMemoryAuditStore from './in-memory-store';
+import Agent from '../../src/agent';
+import * as factories from '../__factories__';
+
+const caller = {
+  id: 7,
+  email: 'jane@forest.dev',
+  firstName: 'Jane',
+  lastName: 'Doe',
+  requestId: 'r-action',
+  timezone: 'Europe/Paris',
+} as unknown as Caller;
+
+const change = (overrides: Partial<AuditedChange> = {}): AuditedChange => ({
+  collection: 'accounts',
+  recordId: 1,
+  before: { id: 1, status: 'active', limit: 10 },
+  after: { id: 1, status: 'suspended', limit: 10 },
+  ...overrides,
+});
+
+class TestAgent extends Agent {
+  /** Builds the real stack and runs a smart action declaring `changes`. */
+  async runActionRecording(...changes: AuditedChange[]): Promise<void> {
+    this.addDataSource(async () =>
+      factories.dataSource.buildWithCollections([
+        factories.collection.build({
+          name: 'accounts',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.numericPrimaryKey().build(),
+              status: factories.columnSchema.build(),
+              limit: factories.columnSchema.build({ columnType: 'Number' }),
+              iban: factories.columnSchema.build(),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'memberships',
+          schema: factories.collectionSchema.build({
+            fields: {
+              accountId: factories.columnSchema.numericPrimaryKey().build(),
+              userId: factories.columnSchema.numericPrimaryKey().build(),
+              role: factories.columnSchema.build(),
+            },
+          }),
+        }),
+      ]),
+    );
+    this.customizeCollection('accounts', accounts =>
+      accounts.renameField('iban', 'bankAccount').addAction('Suspend', {
+        scope: 'Global',
+        execute: async context => {
+          for (const item of changes) await context.auditTrail.record(item); // eslint-disable-line no-await-in-loop
+        },
+      }),
+    );
+
+    // eslint-disable-next-line @typescript-eslint/dot-notation
+    const dataSource = await this['buildNoCodeDataSource']();
+    await dataSource.getCollection('accounts').execute(caller, 'Suspend', {}, new Filter({}));
+  }
+}
+
+function setup(auditTrail: Partial<AuditTrailRuntime> | null = {}) {
+  const store = new InMemoryAuditStore();
+  const logger = jest.fn();
+  const agent = new TestAgent(
+    factories.forestAdminHttpDriverOptions.build({
+      logger,
+      auditTrail: auditTrail && { connectionString: 'sqlite::memory:' },
+    }),
+  );
+  // eslint-disable-next-line @typescript-eslint/dot-notation
+  if (auditTrail) Object.assign(agent['options'].auditTrail, { store, ...auditTrail });
+
+  const listTimeline = () =>
+    store.listTimeline({
+      collections: ['accounts', 'memberships', 'elsewhere'],
+      limit: 10,
+      order: 'asc',
+    });
+
+  return { agent, store, logger, listTimeline };
+}
+
+describe('context.auditTrail.record()', () => {
+  it('stores only the changed fields, with the caller and the correlation key', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(change());
+
+    expect(listTimeline()).toEqual([
+      {
+        id: 1,
+        timestamp: expect.any(String),
+        status: 'done',
+        operation: 'update',
+        collection: 'accounts',
+        recordId: '1',
+        userId: 7,
+        userFirstName: 'Jane',
+        userLastName: 'Doe',
+        userEmail: 'jane@forest.dev',
+        actionName: null,
+        correlationKey: 'r-action',
+        previousValues: { status: 'active' },
+        newValues: { status: 'suspended' },
+      },
+    ]);
+  });
+
+  it('stores one entry per impacted record, whatever its collection', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change(),
+      change({
+        collection: 'memberships',
+        recordId: [1, 2],
+        before: { role: 'admin' },
+        after: { role: 'none' },
+      }),
+    );
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({ collection: 'accounts', recordId: '1' }),
+      expect.objectContaining({
+        collection: 'memberships',
+        recordId: '1|2',
+        previousValues: { role: 'admin' },
+        newValues: { role: 'none' },
+        correlationKey: 'r-action',
+      }),
+    ]);
+  });
+
+  it('stores a create when there is no before', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(change({ before: null }));
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        operation: 'create',
+        previousValues: {},
+        newValues: { id: 1, status: 'suspended', limit: 10 },
+      }),
+    ]);
+  });
+
+  it('stores a delete when there is no after', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(change({ after: null }));
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        operation: 'delete',
+        previousValues: { id: 1, status: 'active', limit: 10 },
+        newValues: {},
+      }),
+    ]);
+  });
+
+  it('stores nothing when the record did not change', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(change({ after: change().before }));
+
+    expect(listTimeline()).toEqual([]);
+  });
+
+  it('redacts a renamed field the action passes under its original name', async () => {
+    const { agent, listTimeline } = setup({ redact: { accounts: ['bankAccount'] } });
+
+    await agent.runActionRecording(change({ before: { iban: 'FR76' }, after: { iban: 'DE89' } }));
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        previousValues: { bankAccount: '[redacted]' },
+        newValues: { bankAccount: '[redacted]' },
+      }),
+    ]);
+  });
+
+  it('ignores the fields given on one side only, and warns about them', async () => {
+    const { agent, logger, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({
+        before: { status: 'active', limit: 10 },
+        after: { status: 'suspended', limit: undefined },
+      }),
+    );
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        previousValues: { status: 'active' },
+        newValues: { status: 'suspended' },
+      }),
+    ]);
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      expect.stringContaining('missing from "before" or "after": limit.'),
+    );
+  });
+
+  it('ignores what is not a column of the collection, and warns about it', async () => {
+    const { agent, logger, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({ before: null, after: { status: 'active', holder: { name: 'Jane' } } }),
+    );
+
+    expect(listTimeline()).toEqual([expect.objectContaining({ newValues: { status: 'active' } })]);
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      expect.stringContaining('not columns of "accounts": holder.'),
+    );
+  });
+
+  it('stores a change on a collection the agent does not expose, and warns once', async () => {
+    const { agent, logger, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({ collection: 'elsewhere' }),
+      change({ collection: 'elsewhere' }),
+    );
+
+    expect(listTimeline()).toHaveLength(2);
+    expect(logger.mock.calls.filter(([level]) => level === 'Warn')).toEqual([
+      ['Warn', expect.stringContaining('"elsewhere", which this agent does not expose')],
+    ]);
+  });
+
+  it.each([
+    ['the record id is missing', { recordId: undefined }, 'missing record id'],
+    ['a composite id is incomplete', { collection: 'memberships' }, 'expected 2 primary key'],
+    ['both states are missing', { before: null, after: null }, 'both empty'],
+  ])('logs and lets the action succeed when %s', async (_, overrides, message) => {
+    const { agent, logger, listTimeline } = setup();
+
+    await expect(agent.runActionRecording(change(overrides))).resolves.toBeUndefined();
+
+    expect(listTimeline()).toEqual([]);
+    expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining(message));
+  });
+
+  it('lets the action succeed when the store fails, even when critical', async () => {
+    const { agent, store, logger } = setup({ critical: true });
+    jest.spyOn(store, 'insertPendingBatch').mockRejectedValue(new Error('database is down'));
+
+    await expect(agent.runActionRecording(change())).resolves.toBeUndefined();
+
+    expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining('database is down'));
+  });
+
+  it('does nothing but warn once when the audit trail is not configured', async () => {
+    const { agent, logger, listTimeline } = setup(null);
+
+    await agent.runActionRecording(change(), change());
+
+    expect(listTimeline()).toEqual([]);
+    expect(logger.mock.calls.filter(([level]) => level === 'Warn')).toEqual([
+      ['Warn', expect.stringContaining('"auditTrail" option of the agent is not set')],
+    ]);
+  });
+});

@@ -2,7 +2,7 @@ import type { DataSource } from '@forestadmin/datasource-toolkit';
 
 import { DataSourceDecorator } from '@forestadmin/datasource-toolkit';
 
-import ActionCollectionDecorator from './actions/collection';
+import ActionDataSourceDecorator from './actions/datasource';
 import BinaryCollectionDecorator from './binary/collection';
 import ChartDataSourceDecorator from './chart/datasource';
 import ComputedCollectionDecorator from './computed/collection';
@@ -59,7 +59,7 @@ export default class DecoratorsStack extends DecoratorsStackBase {
     // audit trail recording a write that already happened) should register on this layer instead of
     // reaching for a "run first" option on `hook` itself.
     last = this.internalHook = new DataSourceDecorator(last, HookCollectionDecorator);
-    last = this.action = new DataSourceDecorator(last, ActionCollectionDecorator);
+    last = this.action = new ActionDataSourceDecorator(last, this.recordChange);
     last = this.schema = new DataSourceDecorator(last, SchemaCollectionDecorator);
     last = this.write = new WriteDataSourceDecorator(last);
     last = this.hook = new DataSourceDecorator(last, HookCollectionDecorator);

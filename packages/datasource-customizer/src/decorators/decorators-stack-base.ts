@@ -1,4 +1,5 @@
 import type ActionCollectionDecorator from './actions/collection';
+import type { AuditRecorder } from './actions/types/audit-trail';
 import type BinaryCollectionDecorator from './binary/collection';
 import type ChartDataSourceDecorator from './chart/datasource';
 import type ComputedCollectionDecorator from './computed/collection';
@@ -14,7 +15,12 @@ import type SegmentCollectionDecorator from './segment/collection';
 import type SortEmulateCollectionDecorator from './sort-emulate/collection';
 import type ValidationCollectionDecorator from './validation/collection';
 import type WriteDataSourceDecorator from './write/datasource';
-import type { DataSource, DataSourceDecorator, Logger } from '@forestadmin/datasource-toolkit';
+import type {
+  DataSource,
+  DataSourceDecorator,
+  Logger,
+  RecordData,
+} from '@forestadmin/datasource-toolkit';
 
 import { MissingSchemaElementError } from '@forestadmin/datasource-toolkit';
 
@@ -27,6 +33,8 @@ export default abstract class DecoratorsStackBase {
   private options: Required<Options>;
 
   public dataSource: DataSource;
+
+  auditRecorder: AuditRecorder | null = null;
 
   action: DataSourceDecorator<ActionCollectionDecorator>;
   binary: DataSourceDecorator<BinaryCollectionDecorator>;
@@ -54,6 +62,26 @@ export default abstract class DecoratorsStackBase {
       ...(options || {}),
     };
   }
+
+  // Actions run below `renameField`, while the audit trail and its `redact` option use the names the
+  // agent exposes: without the translation, a renamed field would escape redaction.
+  protected recordChange: AuditRecorder = async (caller, change) => {
+    const collection = this.renameField.collections.find(({ name }) => name === change.collection);
+    const rename = (record: RecordData | null) =>
+      record &&
+      Object.fromEntries(
+        Object.entries(record).map(([name, value]) => [
+          collection?.getExposedName(name) ?? name,
+          value,
+        ]),
+      );
+
+    await this.auditRecorder?.(caller, {
+      ...change,
+      before: rename(change.before),
+      after: rename(change.after),
+    });
+  };
 
   abstract buildStack(dataSource: DataSource): void;
 

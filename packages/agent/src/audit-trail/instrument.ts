@@ -131,7 +131,7 @@ const toPackedRecordId = (record: RecordData, primaryKeys: string[]): string => 
   return primaryKeys.map(pk => String(record[pk])).join('|');
 };
 
-const pickColumns = (record: RecordData, columns: string[]): Record<string, unknown> =>
+export const pickColumns = (record: RecordData, columns: string[]): Record<string, unknown> =>
   Object.fromEntries(columns.map(column => [column, toJsonSafe(record[column]) ?? null]));
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -192,7 +192,7 @@ const diff = (before: unknown, after: unknown): Delta | null => {
 
 // Diffs against the record actually persisted by the write (`after`), not the requested patch, so
 // the log reflects normalization/coercion/side effects applied by the datasource or a decorator.
-const changedValues = (
+export const changedValues = (
   before: RecordData,
   after: RecordData,
   columns: string[],
@@ -214,7 +214,7 @@ const changedValues = (
 
 export const REDACTED = '[redacted]';
 
-const redactValues = (
+export const redactValues = (
   values: Record<string, unknown>,
   redactedFields: string[],
 ): Record<string, unknown> => {

@@ -1,0 +1,160 @@
+import type { PendingAuditRecord } from './types';
+import type { AuditTrailRuntime } from '../types';
+import type { AuditRecorder, AuditedChange } from '@forestadmin/datasource-customizer';
+import type { DataSource, Logger } from '@forestadmin/datasource-toolkit';
+
+import { SchemaUtils } from '@forestadmin/datasource-toolkit';
+
+import { buildRecorder, changedValues, pickColumns, redactValues } from './instrument';
+
+const PREFIX = '[ForestAdmin] Audit trail: context.auditTrail.record()';
+
+type ChangeEntry = Pick<
+  PendingAuditRecord,
+  'operation' | 'recordId' | 'previousValues' | 'newValues'
+>;
+
+const suppliedFields = (record: Record<string, unknown> | null): string[] =>
+  Object.keys(record ?? {}).filter(name => record[name] !== undefined);
+
+/** Records the changes a smart action declares, since no hook can see a write made outside Forest. */
+export default function buildChangeRecorder(
+  auditTrail: AuditTrailRuntime | null,
+  dataSource: DataSource,
+  logger: Logger,
+): AuditRecorder {
+  const alreadyWarned = new Set<string>();
+
+  const warnOnce = (message: string): void => {
+    if (alreadyWarned.has(message)) return;
+
+    alreadyWarned.add(message);
+    logger('Warn', `${PREFIX} ${message}`);
+  };
+
+  if (!auditTrail) {
+    return async () => warnOnce('is ignored: the "auditTrail" option of the agent is not set.');
+  }
+
+  const { store, redact } = auditTrail;
+  // Never `critical`: the change already happened, there is nothing left to refuse.
+  const recorder = buildRecorder(store, undefined, false, logger);
+
+  const getSchema = (name: string) => {
+    const schema = dataSource.collections.find(collection => collection.name === name)?.schema;
+    if (!schema) warnOnce(`received the collection "${name}", which this agent does not expose.`);
+
+    return schema;
+  };
+
+  const packRecordId = (
+    { collection, recordId }: AuditedChange,
+    schema: ReturnType<typeof getSchema>,
+  ): string => {
+    const values = Array.isArray(recordId) ? recordId : [recordId];
+
+    if (
+      !values.length ||
+      values.some(value => value === undefined || value === null || value === '')
+    ) {
+      throw new Error(`missing record id for "${collection}"`);
+    }
+
+    const packedId = values.map(String).join('|');
+    const keyCount = schema ? SchemaUtils.getPrimaryKeys(schema).length : null;
+
+    if (keyCount !== null && packedId.split('|').length !== keyCount) {
+      throw new Error(`expected ${keyCount} primary key value(s) for "${collection}"`);
+    }
+
+    return packedId;
+  };
+
+  const toEntry = (change: AuditedChange): ChangeEntry | null => {
+    const { collection, before, after } = change;
+    if (!before && !after) throw new Error(`"before" and "after" are both empty`);
+
+    const schema = getSchema(collection);
+    const recordId = packRecordId(change, schema);
+
+    const keepColumns = (names: string[]): string[] => {
+      const ignored = names.filter(name => schema && schema.fields[name]?.type !== 'Column');
+
+      if (ignored.length) {
+        warnOnce(`ignored fields which are not columns of "${collection}": ${ignored.join(', ')}.`);
+      }
+
+      return names.filter(name => !ignored.includes(name));
+    };
+
+    const beforeColumns = keepColumns(suppliedFields(before));
+    const afterColumns = keepColumns(suppliedFields(after));
+
+    if (!before) {
+      return {
+        operation: 'create',
+        recordId,
+        previousValues: {},
+        newValues: pickColumns(after, afterColumns),
+      };
+    }
+
+    if (!after) {
+      return {
+        operation: 'delete',
+        recordId,
+        previousValues: pickColumns(before, beforeColumns),
+        newValues: {},
+      };
+    }
+
+    // A field given on one side only can't be told apart from one really added or removed: storing
+    // it would write a change which may never have happened.
+    const compared = beforeColumns.filter(name => afterColumns.includes(name));
+    const oneSided = [...new Set([...beforeColumns, ...afterColumns])].filter(
+      name => !compared.includes(name),
+    );
+
+    if (oneSided.length) {
+      warnOnce(
+        `ignored fields of "${collection}" missing from "before" or "after": ${oneSided.join(
+          ', ',
+        )}.`,
+      );
+    }
+
+    const changes = changedValues(before, after, compared);
+    const hasChanged = [changes.previousValues, changes.newValues].some(
+      values => Object.keys(values).length > 0,
+    );
+
+    return hasChanged ? { operation: 'update', recordId, ...changes } : null;
+  };
+
+  return async (caller, change) => {
+    try {
+      const entry = toEntry(change);
+      if (!entry) return;
+
+      const redactedFields = redact?.[change.collection] ?? [];
+      const record: PendingAuditRecord = {
+        timestamp: new Date().toISOString(),
+        collection: change.collection,
+        userId: caller.id,
+        userFirstName: caller.firstName,
+        userLastName: caller.lastName,
+        userEmail: caller.email,
+        actionName: null,
+        correlationKey: caller.requestId,
+        ...entry,
+        previousValues: redactValues(entry.previousValues, redactedFields),
+        newValues: redactValues(entry.newValues, redactedFields),
+      };
+
+      const [id] = await recorder.insertPendingBatch([record]);
+      await recorder.confirm(id, record);
+    } catch (error) {
+      logger('Error', `${PREFIX} failed, the change is not audited: ${(error as Error).message}`);
+    }
+  };
+}
