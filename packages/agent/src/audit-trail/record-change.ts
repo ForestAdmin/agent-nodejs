@@ -4,6 +4,7 @@ import type { AuditRecorder, AuditedChange } from '@forestadmin/datasource-custo
 import type { DataSource, Logger } from '@forestadmin/datasource-toolkit';
 
 import { SchemaUtils } from '@forestadmin/datasource-toolkit';
+import { inspect } from 'node:util';
 
 import { buildPendingRecord, changedValues, pickColumns } from './instrument';
 
@@ -56,6 +57,10 @@ export default function buildChangeRecorder(
       values.some(value => value === undefined || value === null || value === '')
     ) {
       throw new Error(`missing record id for "${collection}"`);
+    }
+
+    if (values.some(value => String(value).startsWith('[object '))) {
+      throw new Error(`the record id for "${collection}" is an object, not a key value`);
     }
 
     const packedId = values.map(String).join('|');
@@ -149,12 +154,14 @@ export default function buildChangeRecorder(
       await store.confirm(id, record);
     } catch (error) {
       // The change already happened: the action goes on without its entry, even when `critical`.
-      const target = `record ${change?.recordId} of "${change?.collection}"`;
+      // The depth keeps the values of an object given as id out of the logs.
+      const recordId = inspect(change?.recordId, {
+        depth: Array.isArray(change?.recordId) ? 0 : -1,
+      });
+      const collection = inspect(change?.collection, { depth: -1 });
       logger(
         'Error',
-        `${PREFIX} failed, the change of ${target} (request ${caller.requestId}) is not audited: ${
-          (error as Error).message
-        }`,
+        `${PREFIX} failed, the change of record ${recordId} of ${collection} (request ${caller.requestId}) may be missing from the audit trail: ${error}`,
       );
     }
   };

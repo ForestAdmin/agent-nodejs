@@ -334,6 +334,11 @@ describe('context.auditTrail.record()', () => {
   it.each([
     ['the record id is missing', { recordId: undefined }, 'missing record id'],
     ['the record id is null', { recordId: null }, 'missing record id'],
+    [
+      'the record id is an object',
+      { recordId: { id: 1 } as unknown as number },
+      'is an object, not a key value',
+    ],
     ['the id has too many values', { recordId: [1, 2] }, 'expected 1 primary key'],
     ['the after state is undefined', { after: undefined }, 'must be given'],
     ['the before state is undefined', { before: undefined }, 'must be given'],
@@ -348,6 +353,16 @@ describe('context.auditTrail.record()', () => {
     expect(logger).toHaveBeenCalledWith('Error', expect.stringContaining(message));
   });
 
+  it('accepts an id object which turns into its key value', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({ recordId: { toString: () => '65f0' } as unknown as string }),
+    );
+
+    expect(listTimeline()).toEqual([expect.objectContaining({ recordId: '65f0' })]);
+  });
+
   it('logs the reason when an invalid change has a bigint id', async () => {
     const { agent, logger } = setup();
 
@@ -357,7 +372,35 @@ describe('context.auditTrail.record()', () => {
 
     expect(logger).toHaveBeenCalledWith(
       'Error',
-      expect.stringMatching(/record 42 .*must be given/),
+      expect.stringMatching(/record 42n .*must be given/),
+    );
+  });
+
+  it.each([
+    ['an object', { ssn: '123' }, '[Object]'],
+    ['an object without prototype', Object.create(null), '[Object: null prototype] {}'],
+    ['a list holding an object', [{ ssn: '123' }, 1], '[ [Object], 1 ]'],
+  ])('logs the kind of id but not its values when it is %s', async (_, recordId, logged) => {
+    const { agent, logger } = setup();
+
+    await expect(agent.runActionRecording(change({ recordId }))).resolves.toBeUndefined();
+
+    expect(logger).toHaveBeenCalledWith(
+      'Error',
+      expect.stringContaining(`the change of record ${logged} of 'accounts'`),
+    );
+  });
+
+  it('logs the name of a store error which has no message', async () => {
+    const { agent, store, logger } = setup();
+    const error = Object.assign(new Error(''), { name: 'SequelizeConnectionRefusedError' });
+    jest.spyOn(store, 'insertPendingBatch').mockRejectedValue(error);
+
+    await agent.runActionRecording(change());
+
+    expect(logger).toHaveBeenCalledWith(
+      'Error',
+      expect.stringContaining('SequelizeConnectionRefusedError'),
     );
   });
 
@@ -380,7 +423,9 @@ describe('context.auditTrail.record()', () => {
 
       expect(logger).toHaveBeenCalledWith(
         'Error',
-        expect.stringMatching(/record 1 of "accounts" \(request r-action\).*database is down/),
+        expect.stringMatching(
+          /record 1 of 'accounts' \(request r-action\) may be missing.*database is down/,
+        ),
       );
     },
   );
