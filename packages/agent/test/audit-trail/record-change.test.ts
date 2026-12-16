@@ -337,7 +337,17 @@ describe('context.auditTrail.record()', () => {
     [
       'the record id is an object',
       { recordId: { id: 1 } as unknown as number },
-      'is an object, not a key value',
+      'is not a key value',
+    ],
+    [
+      'the record id is a whole document',
+      {
+        recordId: {
+          toJSON: () => ({ id: 1, ssn: '123' }),
+          toString: () => "{ id: 1, ssn: '123' }",
+        } as unknown as number,
+      },
+      'is not a key value',
     ],
     ['the id has too many values', { recordId: [1, 2] }, 'expected 1 primary key'],
     ['the after state is undefined', { after: undefined }, 'must be given'],
@@ -357,7 +367,7 @@ describe('context.auditTrail.record()', () => {
     const { agent, listTimeline } = setup();
 
     await agent.runActionRecording(
-      change({ recordId: { toString: () => '65f0' } as unknown as string }),
+      change({ recordId: { toJSON: () => '65f0', toString: () => '65f0' } as unknown as string }),
     );
 
     expect(listTimeline()).toEqual([expect.objectContaining({ recordId: '65f0' })]);

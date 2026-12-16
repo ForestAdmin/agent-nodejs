@@ -18,6 +18,13 @@ type ChangeEntry = Pick<
 const suppliedFields = (record: Record<string, unknown> | null): string[] =>
   Object.keys(record ?? {}).filter(name => record[name] !== undefined);
 
+// An ObjectId is an object which serializes to its key, unlike a whole record given by mistake.
+const isKeyValue = (value: unknown): boolean => {
+  const key = (value as { toJSON?: () => unknown }).toJSON?.() ?? value;
+
+  return ['string', 'number', 'bigint'].includes(typeof key);
+};
+
 /** Records the changes a smart action declares, since no hook can see a write made outside Forest. */
 export default function buildChangeRecorder(
   auditTrail: AuditTrailRuntime | null,
@@ -59,8 +66,8 @@ export default function buildChangeRecorder(
       throw new Error(`missing record id for "${collection}"`);
     }
 
-    if (values.some(value => String(value).startsWith('[object '))) {
-      throw new Error(`the record id for "${collection}" is an object, not a key value`);
+    if (!values.every(isKeyValue)) {
+      throw new Error(`the record id for "${collection}" is not a key value`);
     }
 
     const packedId = values.map(String).join('|');
