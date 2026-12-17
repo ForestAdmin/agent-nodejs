@@ -118,8 +118,19 @@ function loadedNothing(load: Step, execution: StepExecutionData | undefined): bo
 
 // The load a step could skip for (PRD-2399): the one it is pinned to, run in its frame. Decided
 // without awaiting, so a step with none reaches its executor as soon as before.
-function findSkipCandidate(step: AvailableStepExecution): Step | null {
+function findSkipCandidate(
+  step: AvailableStepExecution,
+  perRecordSource: PerRecordSource | null,
+): Step | null {
   if (!PER_RECORD_STEP_TYPES.includes(step.stepDefinition.type)) return null;
+  // A Multiple load on another Multiple load never runs: skipping it would hide the configuration
+  // error until the first load finds a record.
+  if (
+    perRecordSource &&
+    (step.stepDefinition as LoadRelatedRecordStepDefinition).preRecordedArgs?.multiple === true
+  ) {
+    return null;
+  }
   // A skip must take a branch, which only the operator can pick.
   if ((step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true) return null;
 
@@ -262,7 +273,7 @@ export default class StepExecutorFactory {
         runStore: await scopeToRecordCalls(step, builtContext.runStore),
       };
       const perRecordSource = findPerRecordSource(step);
-      const skipCandidate = findSkipCandidate(step);
+      const skipCandidate = findSkipCandidate(step, perRecordSource);
       const emptySourceStepIndex = skipCandidate
         ? await findSkippingLoad(step, skipCandidate, perRecordSource, context.runStore)
         : null;

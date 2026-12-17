@@ -417,6 +417,27 @@ describe('a step using a load that loaded no record', () => {
       });
     });
 
+    // Skipping it would hide the configuration error until the first load finds a record.
+    it('reports a Multiple load on it as a configuration error, rather than skipping it', async () => {
+      const step = makeStep(
+        {
+          type: StepType.LoadRelatedRecord,
+          title: 'Load documents',
+          preRecordedArgs: {
+            selectedRecordStepId: 'load-ubos',
+            relationName: 'documents',
+            multiple: true,
+          },
+        },
+        multiple({}),
+      );
+
+      const { stepOutcome } = await run(step, [emptyLoad(1)]);
+
+      expect(stepOutcome).toMatchObject({ status: 'error', errorKind: 'configuration' });
+      expect(stepOutcome).not.toHaveProperty('skippedForNoRecord');
+    });
+
     it('is skipped when a load between it and the Multiple load was completed by hand', async () => {
       const previous = [
         ...multiple({}),
