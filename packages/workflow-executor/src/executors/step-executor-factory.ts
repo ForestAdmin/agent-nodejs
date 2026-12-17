@@ -123,6 +123,7 @@ function findSkipCandidate(
   perRecordSource: PerRecordSource | null,
 ): Step | null {
   if (!PER_RECORD_STEP_TYPES.includes(step.stepDefinition.type)) return null;
+
   // A Multiple load on another Multiple load never runs: skipping it would hide the configuration
   // error until the first load finds a record.
   if (
@@ -131,6 +132,7 @@ function findSkipCandidate(
   ) {
     return null;
   }
+
   // A skip must take a branch, which only the operator can pick.
   if ((step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true) return null;
 
