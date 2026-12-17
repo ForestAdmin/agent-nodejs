@@ -1,27 +1,27 @@
 import type { ForestServerClient } from '../../src/http-client';
 import type { Logger } from '../../src/server';
+import type { RegisteredToolConfig } from '../helpers/registered-tool-config';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
+import { AgentUnreachableError } from '@forestadmin/agent-client';
+
 import declareUpdateTool from '../../src/tools/update';
 import buildClient from '../../src/utils/agent-caller';
-import withActivityLog from '../../src/utils/with-activity-log';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('../../src/utils/with-activity-log');
 
 const mockLogger: Logger = jest.fn();
 
 const mockBuildClient = buildClient as jest.MockedFunction<typeof buildClient>;
-const mockWithActivityLog = withActivityLog as jest.MockedFunction<typeof withActivityLog>;
 
 describe('declareUpdateTool', () => {
   let mcpServer: McpServer;
   let mockForestServerClient: jest.Mocked<ForestServerClient>;
   let registeredToolHandler: (options: unknown, extra: unknown) => Promise<unknown>;
-  let registeredToolConfig: { title: string; description: string; inputSchema: unknown };
+  let registeredToolConfig: RegisteredToolConfig;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -34,14 +34,15 @@ describe('declareUpdateTool', () => {
         registeredToolHandler = handler;
       }),
     } as unknown as McpServer;
-
-    // By default, withActivityLog executes the operation and returns its result
-    mockWithActivityLog.mockImplementation(async options => options.operation());
   });
 
   describe('tool registration', () => {
     it('should register a tool named "update"', () => {
-      declareUpdateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(mcpServer.registerTool).toHaveBeenCalledWith(
         'update',
@@ -51,7 +52,11 @@ describe('declareUpdateTool', () => {
     });
 
     it('should register tool with correct title and description', () => {
-      declareUpdateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.title).toBe('Update a record');
       expect(registeredToolConfig.description).toBe(
@@ -59,8 +64,22 @@ describe('declareUpdateTool', () => {
       );
     });
 
+    it('should not be annotated as read-only', () => {
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.annotations?.readOnlyHint).toBeUndefined();
+    });
+
     it('should define correct input schema', () => {
-      declareUpdateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.inputSchema).toHaveProperty('collectionName');
       expect(registeredToolConfig.inputSchema).toHaveProperty('recordId');
@@ -68,7 +87,11 @@ describe('declareUpdateTool', () => {
     });
 
     it('should use string type for collectionName when no collection names provided', () => {
-      declareUpdateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -79,7 +102,11 @@ describe('declareUpdateTool', () => {
     });
 
     it('should use enum type for collectionName when collection names provided', () => {
-      declareUpdateTool(mcpServer, mockForestServerClient, mockLogger, ['users', 'products']);
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: ['users', 'products'],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -91,7 +118,11 @@ describe('declareUpdateTool', () => {
     });
 
     it('should accept both string and number for recordId', () => {
-      declareUpdateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -114,7 +145,11 @@ describe('declareUpdateTool', () => {
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
     beforeEach(() => {
-      declareUpdateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareUpdateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
     });
 
     it('should call buildClient with the extra parameter', async () => {
@@ -130,7 +165,10 @@ describe('declareUpdateTool', () => {
         mockExtra,
       );
 
-      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra);
+      expect(mockBuildClient).toHaveBeenCalledWith(
+        mockExtra,
+        expect.objectContaining({ forestServerClient: mockForestServerClient, logger: mockLogger }),
+      );
     });
 
     it('should call rpcClient.collection with the collection name', async () => {
@@ -184,51 +222,6 @@ describe('declareUpdateTool', () => {
       });
     });
 
-    describe('activity logging', () => {
-      beforeEach(() => {
-        const mockUpdate = jest.fn().mockResolvedValue({ id: 1 });
-        const mockCollection = jest.fn().mockReturnValue({ update: mockUpdate });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-      });
-
-      it('should call withActivityLog with correct parameters', async () => {
-        await registeredToolHandler(
-          { collectionName: 'users', recordId: 42, attributes: { name: 'Updated' } },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'update',
-          context: { collectionName: 'users', recordId: 42 },
-          logger: mockLogger,
-          operation: expect.any(Function),
-        });
-      });
-
-      it('should wrap the update operation with activity logging', async () => {
-        const mockUpdate = jest.fn().mockResolvedValue({ id: 1, name: 'Updated' });
-        const mockCollection = jest.fn().mockReturnValue({ update: mockUpdate });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-
-        await registeredToolHandler(
-          { collectionName: 'users', recordId: 42, attributes: { name: 'Updated' } },
-          mockExtra,
-        );
-
-        // Verify the operation was executed through withActivityLog
-        expect(mockWithActivityLog).toHaveBeenCalled();
-        expect(mockUpdate).toHaveBeenCalledWith(42, { name: 'Updated' });
-      });
-    });
-
     describe('attributes parsing', () => {
       it('should parse attributes sent as JSON string (LLM workaround)', () => {
         const attributes = { name: 'Updated', age: 31 };
@@ -279,15 +272,46 @@ describe('declareUpdateTool', () => {
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
         } as unknown as ReturnType<typeof buildClient>);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', recordId: 999, attributes: {} },
-            mockExtra,
-          ),
-        ).rejects.toThrow('Record not found');
+        const result = await registeredToolHandler(
+          { collectionName: 'users', recordId: 999, attributes: {} },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Record not found') }],
+          isError: true,
+        });
       });
 
-      it('should rethrow original error when no parsable error found', async () => {
+      it('should say an update cut after it was sent may have run', async () => {
+        const reset = new AgentUnreachableError(
+          Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+        );
+        const mockUpdate = jest.fn().mockRejectedValue(reset);
+        const mockCollection = jest.fn().mockReturnValue({ update: mockUpdate });
+        mockBuildClient.mockReturnValue({
+          rpcClient: { collection: mockCollection },
+          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+        } as unknown as ReturnType<typeof buildClient>);
+
+        const result = await registeredToolHandler(
+          { collectionName: 'users', recordId: 1, attributes: { name: 'a' } },
+          mockExtra,
+        );
+
+        expect(result).toEqual({
+          content: [
+            {
+              type: 'text',
+              text:
+                'The agent gave no answer. The request was sent, so it may have run. Check ' +
+                'whether it did before running it again.',
+            },
+          ],
+          isError: true,
+        });
+      });
+
+      it('should return error result when no parsable error found', async () => {
         const agentError = { unknownProperty: 'some value' };
         const mockUpdate = jest.fn().mockRejectedValue(agentError);
         const mockCollection = jest.fn().mockReturnValue({ update: mockUpdate });
@@ -296,12 +320,14 @@ describe('declareUpdateTool', () => {
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
         } as unknown as ReturnType<typeof buildClient>);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', recordId: 1, attributes: {} },
-            mockExtra,
-          ),
-        ).rejects.toEqual(agentError);
+        const result = await registeredToolHandler(
+          { collectionName: 'users', recordId: 1, attributes: {} },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: '[object Object]' }],
+          isError: true,
+        });
       });
     });
   });

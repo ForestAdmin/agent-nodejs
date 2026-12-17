@@ -5,6 +5,9 @@ import type { DataSource } from '@forestadmin/datasource-toolkit';
 
 import CollectionApiChartRoute from './access/api-chart-collection';
 import DataSourceApiChartRoute from './access/api-chart-datasource';
+import AuditTrailRoute from './access/audit-trail';
+import AuditTrailCorrelationRoute from './access/audit-trail-correlation';
+import AuditTrailTimelineRoute from './access/audit-trail-timeline';
 import Chart from './access/chart';
 import Count from './access/count';
 import CountRelated from './access/count-related';
@@ -29,6 +32,7 @@ import ScopeInvalidation from './security/scope-invalidation';
 import ErrorHandling from './system/error-handling';
 import HealthCheck from './system/healthcheck';
 import Logger from './system/logger';
+import WorkflowExecutorProxyRoute from './workflow/workflow-executor-proxy';
 
 export const ROOT_ROUTES_CTOR = [
   Authentication,
@@ -164,6 +168,33 @@ function getActionRoutes(
   return routes;
 }
 
+function getWorkflowExecutorRoutes(options: Options, services: Services): BaseRoute[] {
+  if (!options.workflowExecutorUrl) return [];
+
+  return [new WorkflowExecutorProxyRoute(services, options)];
+}
+
+function getAuditTrailRoutes(
+  dataSource: DataSource,
+  options: Options,
+  services: Services,
+): BaseRoute[] {
+  if (!options.auditTrail) return [];
+
+  return [
+    // Registered before the per-collection routes: if a collection is named "correlation", its
+    // `/_audit-trail/correlation/:id` route would otherwise shadow this one.
+    new AuditTrailCorrelationRoute(services, options, dataSource),
+    // A store written before the cross-collection timeline existed simply doesn't serve it.
+    ...(options.auditTrail.store.listTimeline
+      ? [new AuditTrailTimelineRoute(services, options, dataSource)]
+      : []),
+    ...dataSource.collections.map(
+      collection => new AuditTrailRoute(services, options, dataSource, collection.name),
+    ),
+  ];
+}
+
 export default function makeRoutes(
   dataSource: DataSource,
   options: Options,
@@ -177,6 +208,8 @@ export default function makeRoutes(
     ...getApiChartRoutes(dataSource, options, services),
     ...getRelatedRoutes(dataSource, options, services),
     ...getActionRoutes(dataSource, options, services),
+    ...getWorkflowExecutorRoutes(options, services),
+    ...getAuditTrailRoutes(dataSource, options, services),
   ];
 
   // Ensure routes and middlewares are loaded in the right order.

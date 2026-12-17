@@ -1,8 +1,8 @@
 {
   "name": "@forestadmin/datasource-mongo",
-  "version": "1.6.1",
+  "version": "1.6.22",
   "main": "dist/index.js",
-  "license": "GPL-3.0",
+  "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
   },
@@ -12,10 +12,10 @@
     "directory": "packages/datasource-mongo"
   },
   "dependencies": {
-    "@forestadmin/datasource-mongoose": "1.12.5",
-    "@forestadmin/datasource-toolkit": "1.50.1",
+    "@forestadmin/datasource-mongoose": "1.16.2",
+    "@forestadmin/datasource-toolkit": "1.59.0",
     "json-stringify-pretty-compact": "^3.0.0",
-    "mongoose": "9.1.4",
+    "mongoose": "8.24.10",
     "tunnel-ssh": "^5.2.0"
   },
   "files": [

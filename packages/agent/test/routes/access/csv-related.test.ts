@@ -4,6 +4,7 @@ import { createMockContext } from '@shopify/jest-koa-mocks';
 import CsvRoute from '../../../src/routes/access/csv-related';
 import ContextFilterFactory from '../../../src/utils/context-filter-factory';
 import CsvGenerator from '../../../src/utils/csv-generator';
+import RelationScopes from '../../../src/utils/relation-scopes';
 import * as factories from '../../__factories__';
 import readCsv from '../../__helper__/read-csv';
 
@@ -60,6 +61,30 @@ describe('CsvRelatedRoute', () => {
     );
   });
 
+  test('refuses the export of the related records when their live query segment is not allowed', async () => {
+    const { options, services, dataSource } = setupWithOneToManyRelation();
+    (services.authorization.assertCanExecuteLiveQuerySegment as jest.Mock).mockRejectedValueOnce(
+      new Error('Forbidden'),
+    );
+    const listRelation = jest.spyOn(CollectionUtils, 'listRelation').mockResolvedValue([]);
+    const csvRoute = new CsvRoute(services, options, dataSource, 'books', 'myPersons');
+    const context = createMockContext({
+      customProperties: {
+        params: { parentId: '2d162303-78bf-599e-b197-93590ac3d315' },
+        query: { 'fields[persons]': 'name', timezone: 'Europe/Paris' },
+      },
+    });
+
+    await expect(csvRoute.handleRelatedCsv(context)).rejects.toThrow('Forbidden');
+
+    expect(services.authorization.assertCanExecuteLiveQuerySegment).toHaveBeenCalledWith(
+      context,
+      'persons',
+    );
+    expect(listRelation).not.toHaveBeenCalled();
+    listRelation.mockRestore();
+  });
+
   describe('handleRelatedCsv', () => {
     it('should set the response headers correctly', async () => {
       const { options, services, dataSource } = setupWithOneToManyRelation();
@@ -80,6 +105,70 @@ describe('CsvRelatedRoute', () => {
         'cache-control': 'no-cache',
         'content-type': 'application/octet-stream',
       });
+    });
+
+    it('should give precedence to the Forest-Projection header over query params', async () => {
+      const { options, services, dataSource } = setupWithOneToManyRelation();
+      const csvRoute = new CsvRoute(services, options, dataSource, 'books', 'myPersons');
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        headers: { 'forest-projection': 'name' },
+        customProperties: {
+          query: { 'fields[persons]': 'id', header: 'Name column', timezone: 'Europe/Paris' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      jest.spyOn(CollectionUtils, 'listRelation').mockResolvedValue([]);
+      const csvGenerator = jest.spyOn(CsvGenerator, 'generate');
+
+      await csvRoute.handleRelatedCsv(context);
+
+      await readCsv(context.response.body as AsyncGenerator<string>);
+      expect(csvGenerator).toHaveBeenCalledWith(
+        expect.anything(),
+        ['name'],
+        'Name column',
+        expect.anything(),
+        limitExportSize,
+        dataSource.getCollection('persons'),
+        expect.any(Function),
+      );
+    });
+
+    it('should not fall back to query params when the header is invalid', async () => {
+      const { options, services, dataSource } = setupWithOneToManyRelation();
+      const csvRoute = new CsvRoute(services, options, dataSource, 'books', 'myPersons');
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        headers: { 'forest-projection': 'field-that-do-not-exist' },
+        customProperties: {
+          query: { 'fields[persons]': 'id', header: 'id', timezone: 'Europe/Paris' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      await expect(csvRoute.handleRelatedCsv(context)).rejects.toThrow(
+        'Invalid Forest-Projection header',
+      );
+    });
+
+    it('should not set the download headers when the projection is invalid', async () => {
+      const { options, services, dataSource } = setupWithOneToManyRelation();
+      const csvRoute = new CsvRoute(services, options, dataSource, 'books', 'myPersons');
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        headers: { 'forest-projection': 'field-that-do-not-exist' },
+        customProperties: {
+          query: { filename: 'export', header: 'id', timezone: 'Europe/Paris' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      await expect(csvRoute.handleRelatedCsv(context)).rejects.toThrow(
+        'Invalid Forest-Projection header',
+      );
+      expect(context.response.headers['content-disposition']).toBeUndefined();
     });
 
     it('calls the csv generator with the right params', async () => {
@@ -117,7 +206,13 @@ describe('CsvRelatedRoute', () => {
       await csvRoute.handleRelatedCsv(context);
 
       // then
-      expect(buildPaginated).toHaveBeenCalledWith(personsCollection, context, scopeCondition);
+      expect(buildPaginated).toHaveBeenCalledWith(
+        personsCollection,
+        context,
+        scopeCondition,
+        undefined,
+        expect.any(RelationScopes),
+      );
 
       expect(services.authorization.assertCanBrowse).toHaveBeenCalledWith(context, 'persons');
       expect(services.authorization.assertCanExport).toHaveBeenCalledWith(context, 'persons');
@@ -222,7 +317,13 @@ describe('CsvRelatedRoute', () => {
       await csvRoute.handleRelatedCsv(context);
 
       // then
-      expect(buildPaginated).toHaveBeenCalledWith(personsCollection, context, scopeCondition);
+      expect(buildPaginated).toHaveBeenCalledWith(
+        personsCollection,
+        context,
+        scopeCondition,
+        undefined,
+        expect.any(RelationScopes),
+      );
 
       expect(services.authorization.assertCanBrowse).toHaveBeenCalledWith(context, 'persons');
       expect(services.authorization.assertCanExport).toHaveBeenCalledWith(context, 'persons');

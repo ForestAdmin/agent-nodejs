@@ -1,5 +1,6 @@
 import type {
   Caller,
+  Collection,
   ConditionTreeBranch,
   DateOperation,
   Filter,
@@ -21,6 +22,7 @@ import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
   FilterFactory,
+  Projection,
   SchemaUtils,
   ValidationError,
 } from '@forestadmin/datasource-toolkit';
@@ -29,6 +31,7 @@ import { DateTime } from 'luxon';
 import { v1 as uuidv1 } from 'uuid';
 
 import ContextFilterFactory from '../../utils/context-filter-factory';
+import FieldPathUtils from '../../utils/field-path';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
 
@@ -67,6 +70,11 @@ export default class ChartRoute extends CollectionRoute {
       chartRequest,
     });
 
+    await this.services.authorization.assertCanReadQueryFields(context, this.collection, [
+      'filter',
+      'search',
+    ]);
+
     switch (chartRequest.type) {
       case ChartType.Value:
         return this.makeValueChart(context);
@@ -87,22 +95,20 @@ export default class ChartRoute extends CollectionRoute {
     context: Context,
   ): Promise<{ countCurrent: number; countPrevious?: number }> {
     const caller = QueryStringParser.parseCaller(context);
-    const currentFilter = await this.getFilter(context);
     const result = {
-      countCurrent: await this.computeValue(context, currentFilter),
+      countCurrent: await this.computeValue(context, await this.getFilter(context)),
       countPrevious: undefined,
     };
 
-    const isAndAggregator =
-      (currentFilter.conditionTree as ConditionTreeBranch)?.aggregator === 'And';
-    const withCountPrevious = currentFilter.conditionTree?.someLeaf(
-      leaf => leaf.useIntervalOperator,
-    );
+    // Decided on the chart's own filter: the scopes added to it are never shifted in time.
+    const chartTree = QueryStringParser.parseConditionTree(this.collection, context);
+    const isAndAggregator = (chartTree as ConditionTreeBranch)?.aggregator === 'And';
+    const withCountPrevious = chartTree?.someLeaf(leaf => leaf.useIntervalOperator);
 
     if (withCountPrevious && !isAndAggregator) {
       result.countPrevious = await this.computeValue(
         context,
-        FilterFactory.getPreviousPeriodFilter(currentFilter, caller.timezone),
+        await this.getFilter(context, caller.timezone),
       );
     }
 
@@ -119,6 +125,11 @@ export default class ChartRoute extends CollectionRoute {
       aggregator,
       aggregateFieldName: aggregateField,
     } = <PieChart>context.request.body;
+
+    await this.assertCanReadAggregatedFields(context, this.collection, [
+      ['group a chart by', groupByField],
+      ['aggregate a chart on', aggregateField],
+    ]);
 
     const rows = await this.collection.aggregate(
       QueryStringParser.parseCaller(context),
@@ -143,6 +154,11 @@ export default class ChartRoute extends CollectionRoute {
       groupByFieldName: groupByDateField,
       timeRange,
     } = <LineChart>context.request.body;
+
+    await this.assertCanReadAggregatedFields(context, this.collection, [
+      ['group a chart by', groupByDateField],
+      ['aggregate a chart on', aggregateField],
+    ]);
 
     const filter = await this.getFilter(context);
     const filterOnlyWithValues = filter.override({
@@ -208,7 +224,11 @@ export default class ChartRoute extends CollectionRoute {
 
       if (inverse) {
         collection = field.foreignCollection;
-        filter = (await this.getFilter(context)).nest(inverse);
+        filter = await this.intersectScopes(
+          context,
+          (await this.getFilter(context)).nest(inverse),
+          [{ collectionName: field.foreignCollection }],
+        );
         aggregation = new Aggregation({
           operation: body.aggregator,
           field: body.aggregateFieldName,
@@ -223,7 +243,10 @@ export default class ChartRoute extends CollectionRoute {
 
       if (origin && target) {
         collection = field.throughCollection;
-        filter = (await this.getFilter(context)).nest(origin);
+        filter = await this.intersectScopes(context, (await this.getFilter(context)).nest(origin), [
+          { collectionName: field.throughCollection },
+          { collectionName: field.foreignCollection, prefix: target },
+        ]);
         aggregation = new Aggregation({
           operation: body.aggregator,
           field: body.aggregateFieldName ? `${target}:${body.aggregateFieldName}` : null,
@@ -233,9 +256,25 @@ export default class ChartRoute extends CollectionRoute {
     }
 
     if (collection && filter && aggregation) {
-      const rows = await this.dataSource
-        .getCollection(collection)
-        .aggregate(QueryStringParser.parseCaller(context), filter, aggregation, Number(body.limit));
+      const aggregatedCollection = this.dataSource.getCollection(collection);
+
+      await this.assertCanReadAggregatedFields(context, aggregatedCollection, [
+        ['group a leaderboard by', aggregation.groups[0].field],
+        ['aggregate a leaderboard on', aggregation.field],
+      ]);
+
+      // A count exposes the cardinality of the relation, which `/relationships/<name>/count` puts
+      // behind `browse`. Added with the related-read checks, so it goes away with them.
+      if (!aggregation.field && !this.options.skipRelationReadPermissions) {
+        await this.services.authorization.assertCanBrowse(context, field.foreignCollection);
+      }
+
+      const rows = await aggregatedCollection.aggregate(
+        QueryStringParser.parseCaller(context),
+        filter,
+        aggregation,
+        Number(body.limit),
+      );
 
       return rows.map(row => ({
         key: row.group[aggregation.groups[0].field] as string,
@@ -254,6 +293,10 @@ export default class ChartRoute extends CollectionRoute {
     );
     const aggregation = new Aggregation({ operation: aggregator, field: aggregateField });
 
+    await this.assertCanReadAggregatedFields(context, this.collection, [
+      ['aggregate a chart on', aggregateField],
+    ]);
+
     const rows = await this.collection.aggregate(
       QueryStringParser.parseCaller(context),
       filter,
@@ -263,9 +306,112 @@ export default class ChartRoute extends CollectionRoute {
     return rows.length ? (rows[0].value as number) : 0;
   }
 
-  private async getFilter(context: Context): Promise<Filter> {
-    const scope = await this.services.authorization.getScope(this.collection, context);
+  private async assertCanReadAggregatedFields(
+    context: Context,
+    pathCollection: Collection,
+    fields: Array<[action: string, path: string]>,
+  ): Promise<void> {
+    await this.services.authorization.assertCanReadUsages(
+      context,
+      this.collection.name,
+      fields
+        .filter(([, path]) => path)
+        .map(([action, path]) => ({
+          action,
+          path,
+          collectionName: FieldPathUtils.getLeafCollection(pathCollection, path).name,
+        })),
+    );
+  }
 
-    return ContextFilterFactory.build(this.collection, context, scope);
+  /** No record of an aggregation can be redacted afterwards, so each aggregated scope filters. */
+  private async intersectScopes(
+    context: Context,
+    filter: Filter,
+    scoped: Array<{ collectionName: string; prefix?: string }>,
+  ): Promise<Filter> {
+    const scopes = await Promise.all(
+      scoped.map(async ({ collectionName, prefix }) => {
+        const collection = this.dataSource.getCollection(collectionName);
+        const scope = await this.services.authorization.getScopeForRelatedRecords(
+          collection,
+          context,
+        );
+
+        return prefix ? scope?.nest(prefix) : scope;
+      }),
+    );
+
+    return filter.override({
+      conditionTree: ConditionTreeFactory.intersect(filter.conditionTree, ...scopes),
+    });
+  }
+
+  /** With `previousPeriodTimezone`, the chart's own filter is shifted to the previous period. */
+  private async getFilter(context: Context, previousPeriodTimezone?: string): Promise<Filter> {
+    await this.services.authorization.assertCanExecuteLiveQuerySegment(
+      context,
+      this.collection.name,
+    );
+
+    const scope = await this.services.authorization.getScope(this.collection, context);
+    const queryScopes = await this.services.authorization.getQueryRelationScopes(
+      context,
+      this.collection,
+      ['filter', 'search'],
+    );
+    let filter = ContextFilterFactory.build(
+      this.collection,
+      context,
+      scope,
+      undefined,
+      queryScopes,
+    );
+
+    if (previousPeriodTimezone) {
+      const chartFilter = filter.override({
+        conditionTree: QueryStringParser.parseConditionTree(this.collection, context),
+      });
+      const previousTree = FilterFactory.getPreviousPeriodFilter(
+        chartFilter,
+        previousPeriodTimezone,
+      ).conditionTree;
+      filter = filter.override({
+        conditionTree: ContextFilterFactory.restrictTree(previousTree, scope, queryScopes),
+      });
+    }
+
+    // Rows are grouped and totalled on related records in scope or absent, as lists serve them.
+    // A leaderboard names fields of another collection, scoped by `intersectScopes`.
+    const chartFields = ChartRoute.getRowFields(context.request.body as Chart);
+    const chartScopes = chartFields.length
+      ? await this.services.authorization.getRelationScopes(
+          context,
+          this.collection,
+          new Projection(...chartFields),
+        )
+      : null;
+
+    return filter.override({
+      conditionTree: ConditionTreeFactory.intersect(
+        filter.conditionTree,
+        chartScopes?.rowRestriction,
+      ),
+    });
+  }
+
+  /** The fields of the charted collection a chart groups or aggregates its rows on. */
+  private static getRowFields(chart: Chart): string[] {
+    if (chart.type === ChartType.Pie || chart.type === ChartType.Line) {
+      const { groupByFieldName, aggregateFieldName } = chart as PieChart | LineChart;
+
+      return [groupByFieldName, aggregateFieldName].filter(Boolean);
+    }
+
+    if (chart.type === ChartType.Value || chart.type === ChartType.Objective) {
+      return [(chart as ValueChart | ObjectiveChart).aggregateFieldName].filter(Boolean);
+    }
+
+    return [];
   }
 }

@@ -1,16 +1,29 @@
 #!/usr/bin/env node
 
+import parseMcpEnv from './mcp-env';
 import ForestMCPServer from './server';
+import loadFileUploads from './utils/load-file-uploads';
 
-// Start the server when run directly as CLI
-const server = new ForestMCPServer({
-  forestServerUrl: process.env.FOREST_SERVER_URL || 'https://api.forestadmin.com',
-  forestAppUrl: process.env.FOREST_APP_URL || 'https://app.forestadmin.com',
-  envSecret: process.env.FOREST_ENV_SECRET,
-  authSecret: process.env.FOREST_AUTH_SECRET,
-});
+const DEPRECATION_WARNING =
+  'forest-mcp-server is deprecated: it keeps working, but new deployments should run ' +
+  'forest-gateway (@forestadmin/gateway): ' +
+  'https://docs.forestadmin.com/product/embed/gateway-standalone';
 
-server.run().catch(error => {
+async function main() {
+  console.warn(DEPRECATION_WARNING);
+
+  const { options, uploadStorageModule } = parseMcpEnv(process.env);
+  const fileUploads = await loadFileUploads(uploadStorageModule);
+
+  const server = new ForestMCPServer({
+    ...options,
+    ...(fileUploads !== undefined && { fileUploads }),
+  });
+
+  await server.run();
+}
+
+main().catch(error => {
   console.error('[FATAL] Server crashed:', error);
   process.exit(1);
 });

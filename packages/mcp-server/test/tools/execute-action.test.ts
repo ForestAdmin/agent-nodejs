@@ -1,32 +1,66 @@
 import type { ForestServerClient } from '../../src/http-client';
 import type { Logger } from '../../src/server';
+import type { RegisteredToolConfig } from '../helpers/registered-tool-config';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
+import { createRemoteAgentClient } from '@forestadmin/agent-client';
+
+import { UPLOADED_FILE_PREFIX } from '../../src/file-uploads/file-reference';
+import { signUploadHandle } from '../../src/file-uploads/handles';
+import { resolveFileUploads } from '../../src/file-uploads/types';
 import declareExecuteActionTool from '../../src/tools/execute-action';
 import { buildClientWithActions } from '../../src/utils/agent-caller';
-import withActivityLog from '../../src/utils/with-activity-log';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('../../src/utils/with-activity-log');
 
 const mockLogger: Logger = jest.fn();
 const mockForestServerClient: ForestServerClient = {
+  forestServerUrl: 'https://api.forestadmin.com',
   fetchSchema: jest.fn(),
-  createActivityLog: jest.fn(),
-  updateActivityLogStatus: jest.fn(),
+  listMcpEnabledWorkflows: jest.fn(),
+  getMcpWorkflowById: jest.fn(),
+  triggerMcpWorkflow: jest.fn(),
+  getMcpWorkflowRun: jest.fn(),
+  getSemanticLayerCollection: jest.fn(),
+  getSemanticLayerActionDescription: jest.fn(),
 };
 
 const mockBuildClientWithActions = buildClientWithActions as jest.MockedFunction<
   typeof buildClientWithActions
 >;
-const mockWithActivityLog = withActivityLog as jest.MockedFunction<typeof withActivityLog>;
+
+function collectionRunning(mockAction: jest.Mock) {
+  return { action: mockAction };
+}
+
+function realClientFor(query: jest.Mock, fields: Record<string, unknown>[] = []) {
+  return createRemoteAgentClient({
+    agent: {
+      dispatcher: { request: async request => ({ status: 200, body: await query(request) }) },
+    },
+    schema: [
+      {
+        name: 'users',
+        actions: [
+          {
+            id: 'users-refund',
+            name: 'refund',
+            endpoint: '/forest/actions/refund',
+            hooks: { load: false, change: [] },
+            fields,
+          },
+        ],
+      },
+    ] as never,
+  });
+}
 
 describe('declareExecuteActionTool', () => {
   let mcpServer: McpServer;
   let registeredToolHandler: (options: unknown, extra: unknown) => Promise<unknown>;
-  let registeredToolConfig: { title: string; description: string; inputSchema: unknown };
+  let registeredToolConfig: RegisteredToolConfig;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -37,14 +71,74 @@ describe('declareExecuteActionTool', () => {
         registeredToolHandler = handler;
       }),
     } as unknown as McpServer;
+  });
 
-    // By default, withActivityLog executes the operation and returns its result
-    mockWithActivityLog.mockImplementation(async options => options.operation());
+  it('should run the action on the record whose id is 0', async () => {
+    const query = jest.fn().mockResolvedValue({ success: 'done' });
+    mockBuildClientWithActions.mockResolvedValue({
+      rpcClient: realClientFor(query),
+      authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+    } as unknown as Awaited<ReturnType<typeof buildClientWithActions>>);
+    declareExecuteActionTool(mcpServer, {
+      forestServerClient: mockForestServerClient,
+      logger: mockLogger,
+      collectionNames: [],
+    });
+
+    await registeredToolHandler(
+      { collectionName: 'users', actionName: 'refund', recordIds: [0] },
+      { authInfo: { token: 't' } },
+    );
+
+    expect(query).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          data: expect.objectContaining({
+            attributes: expect.objectContaining({ ids: ['0'] }),
+          }),
+        }),
+      }),
+    );
+  });
+
+  describe('when a required field is left empty', () => {
+    it('should refuse with the missing fields and never send the execute', async () => {
+      const query = jest.fn();
+      const rpcClient = realClientFor(query, [
+        { field: 'reason', type: 'String', isRequired: true, isReadOnly: false },
+      ]);
+      mockBuildClientWithActions.mockResolvedValue({
+        rpcClient,
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as Awaited<ReturnType<typeof buildClientWithActions>>);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      await expect(
+        registeredToolHandler(
+          { collectionName: 'users', actionName: 'refund', recordIds: [1] },
+          { authInfo: { token: 't' } },
+        ),
+      ).resolves.toEqual({
+        content: [
+          { type: 'text', text: 'The action cannot run: required fields left empty: reason.' },
+        ],
+        isError: true,
+      });
+      expect(query).not.toHaveBeenCalled();
+    });
   });
 
   describe('tool registration', () => {
     it('should register a tool named "executeAction"', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(mcpServer.registerTool).toHaveBeenCalledWith(
         'executeAction',
@@ -54,7 +148,11 @@ describe('declareExecuteActionTool', () => {
     });
 
     it('should register tool with correct title and description', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.title).toBe('Execute an action');
       expect(registeredToolConfig.description).toContain(
@@ -63,8 +161,34 @@ describe('declareExecuteActionTool', () => {
       expect(registeredToolConfig.description).toContain('MUST call getActionForm first');
     });
 
+    it('tells the model to fill revealed fields before executing', () => {
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.description).toContain(
+        "If a call revealed fields the user's request covers",
+      );
+    });
+
+    it('should not be annotated as read-only', () => {
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.annotations?.readOnlyHint).toBeUndefined();
+    });
+
     it('should define correct input schema', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.inputSchema).toHaveProperty('collectionName');
       expect(registeredToolConfig.inputSchema).toHaveProperty('actionName');
@@ -73,7 +197,11 @@ describe('declareExecuteActionTool', () => {
     });
 
     it('should use string type for collectionName when no collection names provided', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -84,10 +212,11 @@ describe('declareExecuteActionTool', () => {
     });
 
     it('should use enum type for collectionName when collection names provided', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger, [
-        'users',
-        'products',
-      ]);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: ['users', 'products'],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -99,7 +228,11 @@ describe('declareExecuteActionTool', () => {
     });
 
     it('should accept array of strings or numbers for recordIds', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -111,7 +244,11 @@ describe('declareExecuteActionTool', () => {
     });
 
     it('should accept null for recordIds (global actions)', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -121,7 +258,11 @@ describe('declareExecuteActionTool', () => {
     });
 
     it('should accept optional values parameter', () => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -144,7 +285,11 @@ describe('declareExecuteActionTool', () => {
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
     beforeEach(() => {
-      declareExecuteActionTool(mcpServer, mockForestServerClient, mockLogger);
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
     });
 
     it('should call buildClientWithActions with the extra parameter and forestServerUrl', async () => {
@@ -154,7 +299,7 @@ describe('declareExecuteActionTool', () => {
         execute: mockExecute,
         setFields: mockSetFields,
       });
-      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -165,7 +310,10 @@ describe('declareExecuteActionTool', () => {
         mockExtra,
       );
 
-      expect(mockBuildClientWithActions).toHaveBeenCalledWith(mockExtra, mockForestServerClient);
+      expect(mockBuildClientWithActions).toHaveBeenCalledWith(
+        mockExtra,
+        expect.objectContaining({ forestServerClient: mockForestServerClient, logger: mockLogger }),
+      );
     });
 
     it('should call rpcClient.collection with the collection name', async () => {
@@ -175,7 +323,7 @@ describe('declareExecuteActionTool', () => {
         execute: mockExecute,
         setFields: mockSetFields,
       });
-      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -196,7 +344,7 @@ describe('declareExecuteActionTool', () => {
         execute: mockExecute,
         setFields: mockSetFields,
       });
-      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -218,7 +366,7 @@ describe('declareExecuteActionTool', () => {
         execute: mockExecute,
         setFields: mockSetFields,
       });
-      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -239,7 +387,7 @@ describe('declareExecuteActionTool', () => {
         execute: mockExecute,
         setFields: mockSetFields,
       });
-      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -261,7 +409,7 @@ describe('declareExecuteActionTool', () => {
         execute: mockExecute,
         setFields: mockSetFields,
       });
-      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -283,7 +431,7 @@ describe('declareExecuteActionTool', () => {
         execute: mockExecute,
         setFields: mockSetFields,
       });
-      const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
       mockBuildClientWithActions.mockResolvedValue({
         rpcClient: { collection: mockCollection },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -300,63 +448,83 @@ describe('declareExecuteActionTool', () => {
       });
     });
 
-    describe('activity logging', () => {
-      beforeEach(() => {
-        const mockExecute = jest.fn().mockResolvedValue({ success: 'Action executed' });
-        const mockSetFields = jest.fn().mockResolvedValue(undefined);
-        const mockAction = jest.fn().mockResolvedValue({
-          execute: mockExecute,
-          setFields: mockSetFields,
-        });
-        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
-        mockBuildClientWithActions.mockResolvedValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClientWithActions>);
+    it('should return an "approval requested" message when the action requires approval', async () => {
+      const mockExecute = jest.fn().mockResolvedValue({ approvalRequested: true });
+      const mockSetFields = jest.fn().mockResolvedValue(undefined);
+      const mockAction = jest.fn().mockResolvedValue({
+        execute: mockExecute,
+        setFields: mockSetFields,
       });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
+      mockBuildClientWithActions.mockResolvedValue({
+        rpcClient: { collection: mockCollection },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClientWithActions>);
 
-      it('should call withActivityLog with correct parameters', async () => {
-        const recordIds = [1, 2, 3];
-        await registeredToolHandler(
-          { collectionName: 'users', actionName: 'sendEmail', recordIds },
-          mockExtra,
-        );
+      const result = await registeredToolHandler(
+        { collectionName: 'users', actionName: 'refund', recordIds: [1] },
+        mockExtra,
+      );
 
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'action',
-          context: {
-            collectionName: 'users',
-            recordIds,
-            label: 'triggered the action "sendEmail"',
+      expect(result).toEqual({
+        content: [{ type: 'text', text: expect.stringContaining('Approval requested') }],
+      });
+    });
+
+    it('should return the id of the approval request it filed', async () => {
+      const mockAction = jest.fn().mockResolvedValue({
+        execute: jest.fn().mockResolvedValue({
+          approvalRequested: true,
+          approvalRequest: { id: 'approval-7' },
+        }),
+        setFields: jest.fn(),
+      });
+      mockBuildClientWithActions.mockResolvedValue({
+        rpcClient: { collection: jest.fn().mockReturnValue(collectionRunning(mockAction)) },
+      } as unknown as ReturnType<typeof buildClientWithActions>);
+
+      const result = await registeredToolHandler(
+        { collectionName: 'users', actionName: 'refund', recordIds: [1] },
+        mockExtra,
+      );
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: 'text',
+            text:
+              'Approval requested: this action requires approval by another user before it ' +
+              'runs. A request has been created and is pending review. Approval request id: ' +
+              'approval-7.',
           },
-          logger: mockLogger,
-          operation: expect.any(Function),
-        });
+        ],
       });
+    });
 
-      it('should wrap the action execution with activity logging', async () => {
-        const mockExecute = jest.fn().mockResolvedValue({ success: 'Action executed' });
-        const mockSetFields = jest.fn().mockResolvedValue(undefined);
-        const mockAction = jest.fn().mockResolvedValue({
-          execute: mockExecute,
-          setFields: mockSetFields,
-        });
-        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
-        mockBuildClientWithActions.mockResolvedValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClientWithActions>);
+    it('should forward the reasoning to execute so it reaches the approval request', async () => {
+      const mockExecute = jest.fn().mockResolvedValue({ approvalRequested: true });
+      const mockAction = jest.fn().mockResolvedValue({
+        execute: mockExecute,
+        setFields: jest.fn().mockResolvedValue(undefined),
+      });
+      const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
+      mockBuildClientWithActions.mockResolvedValue({
+        rpcClient: { collection: mockCollection },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClientWithActions>);
 
-        await registeredToolHandler(
-          { collectionName: 'users', actionName: 'sendEmail', recordIds: [1] },
-          mockExtra,
-        );
+      await registeredToolHandler(
+        {
+          collectionName: 'users',
+          actionName: 'refund',
+          recordIds: [1],
+          reasoning: 'Duplicate payment detected on order #42',
+        },
+        mockExtra,
+      );
 
-        // Verify the operation was executed through withActivityLog
-        expect(mockWithActivityLog).toHaveBeenCalled();
-        expect(mockExecute).toHaveBeenCalled();
+      expect(mockExecute).toHaveBeenCalledWith({
+        approvalRequestMessage: 'Duplicate payment detected on order #42',
       });
     });
 
@@ -381,7 +549,7 @@ describe('declareExecuteActionTool', () => {
           execute: mockExecute,
           setFields: mockSetFields,
         });
-        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+        const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
         mockBuildClientWithActions.mockResolvedValue({
           rpcClient: { collection: mockCollection },
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
@@ -411,36 +579,175 @@ describe('declareExecuteActionTool', () => {
         };
         const agentError = new Error(JSON.stringify(errorPayload));
         const mockAction = jest.fn().mockRejectedValue(agentError);
-        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+        const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
         mockBuildClientWithActions.mockResolvedValue({
           rpcClient: { collection: mockCollection },
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
         } as unknown as ReturnType<typeof buildClientWithActions>);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', actionName: 'sendEmail', recordIds: [1] },
-            mockExtra,
-          ),
-        ).rejects.toThrow('Cannot execute action on these records');
+        const result = await registeredToolHandler(
+          { collectionName: 'users', actionName: 'sendEmail', recordIds: [1] },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [
+            {
+              type: 'text',
+              text: expect.stringContaining('Cannot execute action on these records'),
+            },
+          ],
+          isError: true,
+        });
       });
 
-      it('should rethrow original error when no parsable error found', async () => {
+      it('should return error result when no parsable error found', async () => {
         const agentError = { unknownProperty: 'some value' };
         const mockAction = jest.fn().mockRejectedValue(agentError);
-        const mockCollection = jest.fn().mockReturnValue({ action: mockAction });
+        const mockCollection = jest.fn().mockReturnValue(collectionRunning(mockAction));
         mockBuildClientWithActions.mockResolvedValue({
           rpcClient: { collection: mockCollection },
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
         } as unknown as ReturnType<typeof buildClientWithActions>);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', actionName: 'sendEmail', recordIds: [1] },
-            mockExtra,
-          ),
-        ).rejects.toEqual(agentError);
+        const result = await registeredToolHandler(
+          { collectionName: 'users', actionName: 'sendEmail', recordIds: [1] },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: '[object Object]' }],
+          isError: true,
+        });
       });
+    });
+  });
+
+  describe('file uploads', () => {
+    const AUTH_SECRET = 'test-auth-secret';
+
+    const fileUploads = () =>
+      resolveFileUploads(
+        {
+          storage: {
+            createUploadUrl: jest.fn().mockResolvedValue({ url: 'https://storage.example/put' }),
+            download: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4')),
+            getSize: jest.fn().mockResolvedValue(undefined),
+          },
+        },
+        AUTH_SECRET,
+      );
+
+    const uploadExtra = {
+      authInfo: {
+        token: 'test-token',
+        extra: { userId: 42, forestServerToken: 'forest-token', renderingId: '123' },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    const makeHandle = () =>
+      `${UPLOADED_FILE_PREFIX}${signUploadHandle(
+        {
+          key: 'mcp-uploads/uuid/report.pdf',
+          name: 'rapport final.pdf',
+          mimeType: 'application/pdf',
+          userId: 42,
+        },
+        AUTH_SECRET,
+        60,
+      )}`;
+
+    const mockAgentAction = () => {
+      const mockSetFields = jest.fn().mockResolvedValue(undefined);
+      const mockAction = jest.fn().mockResolvedValue({
+        execute: jest.fn().mockResolvedValue({ success: 'Action executed' }),
+        setFields: mockSetFields,
+      });
+      mockBuildClientWithActions.mockResolvedValue({
+        rpcClient: { collection: jest.fn().mockReturnValue(collectionRunning(mockAction)) },
+        authData: { userId: 42, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClientWithActions>);
+
+      return mockSetFields;
+    };
+
+    it('documents the upload workflow in the description when uploads are enabled', () => {
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+        fileUploads: fileUploads(),
+      });
+
+      expect(registeredToolConfig.description).toContain('requestActionFileUpload');
+      expect(registeredToolConfig.description).toContain('never inline base64');
+    });
+
+    it('does not mention uploads in the description when disabled', () => {
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.description).not.toContain('requestActionFileUpload');
+    });
+
+    it('hands the uploaded file to agent-client, which owns the encoding', async () => {
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+        fileUploads: fileUploads(),
+      });
+      const mockSetFields = mockAgentAction();
+
+      await registeredToolHandler(
+        {
+          collectionName: 'users',
+          actionName: 'attachDocument',
+          recordIds: [1],
+          values: { document: makeHandle(), note: 'untouched' },
+        },
+        uploadExtra,
+      );
+
+      expect(mockSetFields).toHaveBeenCalledWith({
+        document: {
+          buffer: Buffer.from('%PDF-1.4'),
+          mimeType: 'application/pdf',
+          name: 'rapport final.pdf',
+        },
+        note: 'untouched',
+      });
+    });
+
+    it('returns a tool error when a handle is sent but uploads are not configured', async () => {
+      declareExecuteActionTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+      const mockSetFields = mockAgentAction();
+
+      const result = await registeredToolHandler(
+        {
+          collectionName: 'users',
+          actionName: 'attachDocument',
+          recordIds: [1],
+          values: { document: makeHandle() },
+        },
+        uploadExtra,
+      );
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: 'text',
+            text: expect.stringContaining('File uploads are not configured on this server'),
+          },
+        ],
+        isError: true,
+      });
+      expect(mockSetFields).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,5 +1,6 @@
 import type { ForestServerClient } from '../../src/http-client';
 import type { Logger } from '../../src/server';
+import type { RegisteredToolConfig } from '../helpers/registered-tool-config';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
@@ -7,15 +8,12 @@ import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sd
 import declareListRelatedTool from '../../src/tools/list-related';
 import buildClient from '../../src/utils/agent-caller';
 import * as schemaFetcher from '../../src/utils/schema-fetcher';
-import withActivityLog from '../../src/utils/with-activity-log';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('../../src/utils/with-activity-log');
 jest.mock('../../src/utils/schema-fetcher');
 
 const mockBuildClient = buildClient as jest.MockedFunction<typeof buildClient>;
-const mockWithActivityLog = withActivityLog as jest.MockedFunction<typeof withActivityLog>;
 const mockFetchForestSchema = schemaFetcher.fetchForestSchema as jest.MockedFunction<
   typeof schemaFetcher.fetchForestSchema
 >;
@@ -28,10 +26,12 @@ describe('declareListRelatedTool', () => {
   let mockLogger: Logger;
   let mockForestServerClient: jest.Mocked<ForestServerClient>;
   let registeredToolHandler: (options: unknown, extra: unknown) => Promise<unknown>;
-  let registeredToolConfig: { title: string; description: string; inputSchema: unknown };
+  let registeredToolConfig: RegisteredToolConfig;
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFetchForestSchema.mockResolvedValue({ collections: [] });
+    mockGetFieldsOfCollection.mockReturnValue([]);
 
     mockForestServerClient = createMockForestServerClient();
 
@@ -45,42 +45,15 @@ describe('declareListRelatedTool', () => {
         registeredToolHandler = handler;
       }),
     } as unknown as McpServer;
-
-    // By default, withActivityLog executes the operation and handles errors with enhancement
-    mockWithActivityLog.mockImplementation(async options => {
-      try {
-        return await options.operation();
-      } catch (error) {
-        let errorMessage = error instanceof Error ? error.message : String(error);
-
-        // Try to parse JSON:API error format
-        try {
-          const parsed = JSON.parse(errorMessage);
-
-          if (parsed.error?.text) {
-            const textParsed = JSON.parse(parsed.error.text);
-
-            if (textParsed.errors?.[0]?.detail) {
-              errorMessage = textParsed.errors[0].detail;
-            }
-          }
-        } catch {
-          // Not a JSON error, use as-is
-        }
-
-        // Apply error enhancer if provided
-        if (options.errorEnhancer) {
-          errorMessage = await options.errorEnhancer(errorMessage, error);
-        }
-
-        throw new Error(errorMessage);
-      }
-    });
   });
 
   describe('tool registration', () => {
     it('should register a tool named "listRelated"', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(mcpServer.registerTool).toHaveBeenCalledWith(
         'listRelated',
@@ -90,16 +63,34 @@ describe('declareListRelatedTool', () => {
     });
 
     it('should register tool with correct title and description', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.title).toBe('List records from a relation');
       expect(registeredToolConfig.description).toBe(
-        'Retrieve a list of records from a one-to-many or many-to-many relation.',
+        'Retrieve a list of records from a one-to-many or many-to-many relation. Send schema field names; read each value under its `recordKey` when describeCollection publishes one. Never read a field whose `recordKey` is null; project a field listing `sharesRecordKeyWith` without the fields it lists.',
       );
     });
 
+    it('should be annotated as read-only', () => {
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.annotations).toEqual({ readOnlyHint: true });
+    });
+
     it('should define correct input schema', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.inputSchema).toHaveProperty('collectionName');
       expect(registeredToolConfig.inputSchema).toHaveProperty('relationName');
@@ -110,7 +101,11 @@ describe('declareListRelatedTool', () => {
     });
 
     it('should use string type for collectionName when no collection names provided', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -123,7 +118,11 @@ describe('declareListRelatedTool', () => {
     });
 
     it('should use string type for collectionName when empty array provided', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger, []);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -136,11 +135,11 @@ describe('declareListRelatedTool', () => {
     });
 
     it('should use enum type for collectionName when collection names provided', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger, [
-        'users',
-        'products',
-        'orders',
-      ]);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: ['users', 'products', 'orders'],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -156,7 +155,11 @@ describe('declareListRelatedTool', () => {
     });
 
     it('should accept string parentRecordId', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -166,7 +169,11 @@ describe('declareListRelatedTool', () => {
     });
 
     it('should accept number parentRecordId', () => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -188,7 +195,11 @@ describe('declareListRelatedTool', () => {
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
     beforeEach(() => {
-      declareListRelatedTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListRelatedTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
     });
 
     it('should call buildClient with the extra parameter', async () => {
@@ -205,7 +216,11 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
-      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra);
+      expect(mockBuildClient).toHaveBeenCalledWith(
+        mockExtra,
+        expect.objectContaining({ forestServerClient: mockForestServerClient, logger: mockLogger }),
+        { collections: [] },
+      );
     });
 
     it('should call rpcClient.collection with the collection name', async () => {
@@ -240,6 +255,58 @@ describe('declareListRelatedTool', () => {
       );
 
       expect(mockRelation).toHaveBeenCalledWith('orders', 42);
+    });
+
+    it('hands the client the schema, so the relation is listed on the collection it references', async () => {
+      const mockList = jest.fn().mockResolvedValue([]);
+      const mockRelation = jest.fn().mockReturnValue({ list: mockList });
+      mockBuildClient.mockReturnValue({
+        rpcClient: { collection: jest.fn().mockReturnValue({ relation: mockRelation }) },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClient>);
+      mockFetchForestSchema.mockResolvedValue({
+        collections: [
+          {
+            name: 'employees',
+            fields: [{ field: 'reports', reference: 'employees.id', relationship: 'HasMany' }],
+            actions: [],
+          },
+        ],
+      } as unknown as Awaited<ReturnType<typeof schemaFetcher.fetchForestSchema>>);
+      const schema = await mockFetchForestSchema(mockForestServerClient);
+
+      await registeredToolHandler(
+        { collectionName: 'employees', relationName: 'reports', parentRecordId: 42 },
+        mockExtra,
+      );
+
+      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra, expect.anything(), schema);
+      expect(mockRelation).toHaveBeenCalledWith('reports', 42);
+    });
+
+    it('lists the relation under its own name when the schema cannot be fetched', async () => {
+      const mockList = jest.fn().mockResolvedValue([{ id: 1 }]);
+      const mockRelation = jest.fn().mockReturnValue({ list: mockList });
+      mockBuildClient.mockReturnValue({
+        rpcClient: { collection: jest.fn().mockReturnValue({ relation: mockRelation }) },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClient>);
+      mockFetchForestSchema.mockRejectedValueOnce(new Error('Forest server unreachable'));
+
+      const result = await registeredToolHandler(
+        { collectionName: 'employees', relationName: 'reports', parentRecordId: 42 },
+        mockExtra,
+      );
+
+      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra, expect.anything(), undefined);
+      expect(mockLogger).toHaveBeenCalledWith(
+        'Warn',
+        'Listing relation "reports" without its target collection: Error: Forest server unreachable',
+      );
+      expect(mockRelation).toHaveBeenCalledWith('reports', 42);
+      expect(result).toEqual({
+        content: [{ type: 'text', text: JSON.stringify({ records: [{ id: 1 }] }) }],
+      });
     });
 
     it('should call relation with string parentRecordId', async () => {
@@ -284,9 +351,11 @@ describe('declareListRelatedTool', () => {
 
     it('should return records with totalCount when enableCount is true', async () => {
       const mockData = [{ id: 1, name: 'Order 1' }];
-      const mockList = jest.fn().mockResolvedValue(mockData);
-      const mockCount = jest.fn().mockResolvedValue(42);
-      const mockRelation = jest.fn().mockReturnValue({ list: mockList, count: mockCount });
+      const mockList = jest.fn();
+      const mockListAndCount = jest.fn().mockResolvedValue({ records: mockData, totalCount: 42 });
+      const mockRelation = jest
+        .fn()
+        .mockReturnValue({ list: mockList, listAndCount: mockListAndCount });
       const mockCollection = jest.fn().mockReturnValue({ relation: mockRelation });
       mockBuildClient.mockReturnValue({
         rpcClient: { collection: mockCollection },
@@ -298,155 +367,62 @@ describe('declareListRelatedTool', () => {
         mockExtra,
       );
 
+      expect(mockList).not.toHaveBeenCalled();
+      expect(mockListAndCount).toHaveBeenCalledWith({
+        collectionName: 'users',
+        relationName: 'orders',
+        parentRecordId: 1,
+        enableCount: true,
+      });
       expect(result).toEqual({
         content: [{ type: 'text', text: JSON.stringify({ records: mockData, totalCount: 42 }) }],
       });
     });
 
-    it('should call list and count in parallel when enableCount is true', async () => {
-      const mockList = jest.fn().mockResolvedValue([]);
-      const mockCount = jest.fn().mockResolvedValue(0);
-      const mockRelation = jest.fn().mockReturnValue({ list: mockList, count: mockCount });
-      const mockCollection = jest.fn().mockReturnValue({ relation: mockRelation });
+    it('should answer a null totalCount when count is deactivated for the listed collection', async () => {
+      const mockRelation = jest.fn().mockReturnValue({
+        listAndCount: jest.fn().mockResolvedValue({ records: [{ id: 1 }], totalCount: null }),
+      });
       mockBuildClient.mockReturnValue({
-        rpcClient: { collection: mockCollection },
+        rpcClient: { collection: jest.fn().mockReturnValue({ relation: mockRelation }) },
         authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
       } as unknown as ReturnType<typeof buildClient>);
 
-      await registeredToolHandler(
+      const result = await registeredToolHandler(
         { collectionName: 'users', relationName: 'orders', parentRecordId: 1, enableCount: true },
         mockExtra,
       );
 
-      expect(mockList).toHaveBeenCalled();
-      expect(mockCount).toHaveBeenCalled();
+      expect(result).toEqual({
+        content: [
+          { type: 'text', text: JSON.stringify({ records: [{ id: 1 }], totalCount: null }) },
+        ],
+      });
     });
 
-    describe('activity logging', () => {
+    describe('activity log label', () => {
+      let mockList: jest.Mock;
+
       beforeEach(() => {
-        const mockList = jest.fn().mockResolvedValue([]);
+        mockList = jest.fn().mockResolvedValue([]);
         const mockRelation = jest.fn().mockReturnValue({ list: mockList });
         const mockCollection = jest.fn().mockReturnValue({ relation: mockRelation });
         mockBuildClient.mockReturnValue({
           rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
         } as unknown as ReturnType<typeof buildClient>);
       });
 
-      it('should call withActivityLog with "listRelatedData" action and relation label', async () => {
-        await registeredToolHandler(
-          { collectionName: 'users', relationName: 'orders', parentRecordId: 42 },
-          mockExtra,
-        );
+      it('should leave the label to agent-client, which reads the refinements it really applies', async () => {
+        const options = {
+          collectionName: 'users',
+          relationName: 'orders',
+          parentRecordId: 1,
+          search: '   ',
+        };
 
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'listRelatedData',
-          context: {
-            collectionName: 'users',
-            recordId: 42,
-            label: 'list relation "orders"',
-          },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
+        await registeredToolHandler(options, mockExtra);
 
-      it('should include parentRecordId in activity log context', async () => {
-        await registeredToolHandler(
-          { collectionName: 'products', relationName: 'reviews', parentRecordId: 'prod-123' },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'listRelatedData',
-          context: {
-            collectionName: 'products',
-            recordId: 'prod-123',
-            label: 'list relation "reviews"',
-          },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
-
-      it('should include "with search" in label when search is used', async () => {
-        await registeredToolHandler(
-          { collectionName: 'users', relationName: 'orders', parentRecordId: 1, search: 'test' },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'listRelatedData',
-          context: {
-            collectionName: 'users',
-            recordId: 1,
-            label: 'list relation "orders" with search',
-          },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
-
-      it('should include "with filter" in label when filters are used', async () => {
-        await registeredToolHandler(
-          {
-            collectionName: 'users',
-            relationName: 'orders',
-            parentRecordId: 1,
-            filters: { field: 'status', operator: 'Equal', value: 'pending' },
-          },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'listRelatedData',
-          context: {
-            collectionName: 'users',
-            recordId: 1,
-            label: 'list relation "orders" with filter',
-          },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
-
-      it('should include "with search and filter" in label when both are used', async () => {
-        await registeredToolHandler(
-          {
-            collectionName: 'users',
-            relationName: 'orders',
-            parentRecordId: 1,
-            search: 'test',
-            filters: { field: 'status', operator: 'Equal', value: 'pending' },
-          },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'listRelatedData',
-          context: {
-            collectionName: 'users',
-            recordId: 1,
-            label: 'list relation "orders" with search and filter',
-          },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
+        expect(mockList.mock.calls).toEqual([[options]]);
       });
     });
 
@@ -610,12 +586,14 @@ describe('declareListRelatedTool', () => {
         mockFetchForestSchema.mockResolvedValue({ collections: [] });
         mockGetFieldsOfCollection.mockReturnValue([]);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow('Invalid filters provided');
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Invalid filters provided') }],
+          isError: true,
+        });
       });
 
       it('should parse error with direct text property in message', async () => {
@@ -630,12 +608,14 @@ describe('declareListRelatedTool', () => {
         mockFetchForestSchema.mockResolvedValue({ collections: [] });
         mockGetFieldsOfCollection.mockReturnValue([]);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow('Direct text error');
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Direct text error') }],
+          isError: true,
+        });
       });
 
       it('should provide helpful error message for Invalid sort errors', async () => {
@@ -655,7 +635,7 @@ describe('declareListRelatedTool', () => {
             field: 'id',
             type: 'Number',
             isSortable: true,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: false,
             isRequired: true,
@@ -665,7 +645,7 @@ describe('declareListRelatedTool', () => {
             field: 'total',
             type: 'Number',
             isSortable: true,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: false,
             isRequired: false,
@@ -675,7 +655,7 @@ describe('declareListRelatedTool', () => {
             field: 'computed',
             type: 'String',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: true,
             isRequired: false,
@@ -688,14 +668,21 @@ describe('declareListRelatedTool', () => {
         mockFetchForestSchema.mockResolvedValue(mockSchema);
         mockGetFieldsOfCollection.mockReturnValue(mockFields);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow(
-          'The sort field provided is invalid for this collection. Available fields for the collection users are: id, total.',
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
+          mockExtra,
         );
+        expect(result).toEqual({
+          content: [
+            {
+              type: 'text',
+              text: expect.stringContaining(
+                'The sort field provided is invalid for this collection. Available fields for the collection users are: id, total.',
+              ),
+            },
+          ],
+          isError: true,
+        });
 
         expect(mockFetchForestSchema).toHaveBeenCalledWith(mockForestServerClient);
         expect(mockGetFieldsOfCollection).toHaveBeenCalledWith(mockSchema, 'users');
@@ -710,7 +697,7 @@ describe('declareListRelatedTool', () => {
             field: 'id',
             type: 'Number',
             isSortable: true,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: false,
             isRequired: true,
@@ -721,7 +708,7 @@ describe('declareListRelatedTool', () => {
             field: 'orders',
             type: 'HasMany',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: 'orders',
             isReadOnly: true,
             isRequired: false,
@@ -732,7 +719,7 @@ describe('declareListRelatedTool', () => {
             field: 'reviews',
             type: 'HasMany',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: 'reviews',
             isReadOnly: true,
             isRequired: false,
@@ -746,14 +733,21 @@ describe('declareListRelatedTool', () => {
         mockFetchForestSchema.mockResolvedValue(mockSchema);
         mockGetFieldsOfCollection.mockReturnValue(mockFields);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'invalidRelation', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow(
-          'The relation name provided is invalid for this collection. Available relations for collection users are: orders, reviews.',
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'invalidRelation', parentRecordId: 1 },
+          mockExtra,
         );
+        expect(result).toEqual({
+          content: [
+            {
+              type: 'text',
+              text: expect.stringContaining(
+                'The relation name provided is invalid for this collection. Available relations for collection users are: orders, reviews.',
+              ),
+            },
+          ],
+          isError: true,
+        });
       });
 
       it('should include BelongsToMany relations in available relations error message', async () => {
@@ -765,7 +759,7 @@ describe('declareListRelatedTool', () => {
             field: 'orders',
             type: 'HasMany',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: 'orders',
             isReadOnly: true,
             isRequired: false,
@@ -776,7 +770,7 @@ describe('declareListRelatedTool', () => {
             field: 'tags',
             type: 'BelongsToMany',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: 'tags',
             isReadOnly: true,
             isRequired: false,
@@ -790,14 +784,21 @@ describe('declareListRelatedTool', () => {
         mockFetchForestSchema.mockResolvedValue(mockSchema);
         mockGetFieldsOfCollection.mockReturnValue(mockFields);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'invalidRelation', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow(
-          'The relation name provided is invalid for this collection. Available relations for collection users are: orders, tags.',
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'invalidRelation', parentRecordId: 1 },
+          mockExtra,
         );
+        expect(result).toEqual({
+          content: [
+            {
+              type: 'text',
+              text: expect.stringContaining(
+                'The relation name provided is invalid for this collection. Available relations for collection users are: orders, tags.',
+              ),
+            },
+          ],
+          isError: true,
+        });
       });
 
       it('should not show relation error when relation exists but error is different', async () => {
@@ -809,7 +810,7 @@ describe('declareListRelatedTool', () => {
             field: 'orders',
             type: 'HasMany',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: 'orders',
             isReadOnly: true,
             isRequired: false,
@@ -823,13 +824,15 @@ describe('declareListRelatedTool', () => {
         mockFetchForestSchema.mockResolvedValue(mockSchema);
         mockGetFieldsOfCollection.mockReturnValue(mockFields);
 
-        // Should throw the original error message since 'orders' relation exists
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow('Some other error');
+        // Should return the original error message since 'orders' relation exists
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Some other error') }],
+          isError: true,
+        });
       });
 
       it('should fall back to error.message when message is not valid JSON', async () => {
@@ -841,7 +844,7 @@ describe('declareListRelatedTool', () => {
             field: 'orders',
             type: 'HasMany',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: 'orders',
             isReadOnly: true,
             isRequired: false,
@@ -854,12 +857,14 @@ describe('declareListRelatedTool', () => {
         });
         mockGetFieldsOfCollection.mockReturnValue(mockFields);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow('Plain error message');
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Plain error message') }],
+          isError: true,
+        });
       });
 
       it('should handle string errors thrown directly', async () => {
@@ -871,7 +876,7 @@ describe('declareListRelatedTool', () => {
             field: 'orders',
             type: 'HasMany',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: 'orders',
             isReadOnly: true,
             isRequired: false,
@@ -884,12 +889,14 @@ describe('declareListRelatedTool', () => {
         });
         mockGetFieldsOfCollection.mockReturnValue(mockFields);
 
-        await expect(
-          registeredToolHandler(
-            { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
-            mockExtra,
-          ),
-        ).rejects.toThrow('Connection failed');
+        const result = await registeredToolHandler(
+          { collectionName: 'users', relationName: 'orders', parentRecordId: 1 },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Connection failed') }],
+          isError: true,
+        });
       });
     });
   });

@@ -1,4 +1,4 @@
-import { Filter } from '@forestadmin/datasource-toolkit';
+import { Filter, Projection } from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
 
 import AssociateRelatedRoute from '../../../src/routes/modification/associate-related';
@@ -58,6 +58,36 @@ describe('AssociateRelatedRoute', () => {
       );
     });
 
+    test('refuses the association before updating when the live query segment is not allowed', async () => {
+      const { services, dataSource, options } = setupWithOneToManyRelation();
+      (services.authorization.assertCanExecuteLiveQuerySegment as jest.Mock).mockRejectedValueOnce(
+        new Error('Forbidden'),
+      );
+      const route = new AssociateRelatedRoute(
+        services,
+        options,
+        dataSource,
+        'books',
+        'myBookPersons',
+      );
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        requestBody: { data: [{ id: '123e4567-e89b-12d3-a456-222222222222' }] },
+        customProperties: {
+          query: { timezone: 'Europe/Paris' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      await expect(route.handleAssociateRelatedRoute(context)).rejects.toThrow('Forbidden');
+
+      expect(services.authorization.assertCanExecuteLiveQuerySegment).toHaveBeenCalledWith(
+        context,
+        'bookPersons',
+      );
+      expect(dataSource.getCollection('bookPersons').update).not.toHaveBeenCalled();
+    });
+
     test('should update the related records', async () => {
       // given
       const { services, dataSource, options } = setupWithOneToManyRelation();
@@ -112,8 +142,75 @@ describe('AssociateRelatedRoute', () => {
         }),
         { bookId: '123e4567-e89b-12d3-a456-111111111111' },
       );
-      expect(services.authorization.assertCanEdit).toHaveBeenCalledWith(context, 'books');
+      expect(services.authorization.assertCanEdit).toHaveBeenCalledTimes(1);
+      expect(services.authorization.assertCanEdit).toHaveBeenCalledWith(context, 'bookPersons');
+      expect(services.authorization.assertCanEdit).not.toHaveBeenCalledWith(context, 'books');
       expect(context.response.status).toEqual(HttpCode.NoContent);
+    });
+
+    test('updates the related record by its id alone when the request carries a search', async () => {
+      const { services, dataSource, options } = setupWithOneToManyRelation();
+      const route = new AssociateRelatedRoute(
+        services,
+        options,
+        dataSource,
+        'books',
+        'myBookPersons',
+      );
+      services.authorization.getScope = jest.fn().mockResolvedValue(null);
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        requestBody: { data: [{ id: '123e4567-e89b-12d3-a456-222222222222' }] },
+        customProperties: {
+          query: { timezone: 'Europe/Paris', search: 'martin', searchExtended: 'true' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      await route.handleAssociateRelatedRoute(context);
+
+      expect(dataSource.getCollection('bookPersons').update).toHaveBeenCalledTimes(1);
+      expect(dataSource.getCollection('bookPersons').update).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'john.doe@domain.com' }),
+        expect.objectContaining({
+          conditionTree: factories.conditionTreeLeaf.build({
+            operator: 'Equal',
+            value: '123e4567-e89b-12d3-a456-222222222222',
+            field: 'id',
+          }),
+          search: null,
+          searchExtended: false,
+        }),
+        { bookId: '123e4567-e89b-12d3-a456-111111111111' },
+      );
+    });
+
+    test('does not update the related records when the user cannot edit the foreign collection', async () => {
+      const { services, dataSource, options } = setupWithOneToManyRelation();
+
+      const route = new AssociateRelatedRoute(
+        services,
+        options,
+        dataSource,
+        'books',
+        'myBookPersons',
+      );
+
+      const error = new Error('Forbidden');
+      (services.authorization.assertCanEdit as jest.Mock).mockRejectedValueOnce(error);
+
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        requestBody: { data: [{ id: '123e4567-e89b-12d3-a456-222222222222' }] },
+        customProperties: {
+          query: { timezone: 'Europe/Paris' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      await expect(route.handleAssociateRelatedRoute(context)).rejects.toThrow(error);
+
+      expect(dataSource.getCollection('bookPersons').update).not.toHaveBeenCalled();
     });
   });
 
@@ -128,6 +225,7 @@ describe('AssociateRelatedRoute', () => {
         schema: factories.collectionSchema.build({
           fields: {
             id: factories.columnSchema.uuidPrimaryKey().build(),
+            reference: factories.columnSchema.build({ columnType: 'Uuid' }),
             manyToManyRelationField: factories.manyToManySchema.build({
               throughCollection: 'librariesBooks',
               foreignCollection: 'books',
@@ -165,13 +263,14 @@ describe('AssociateRelatedRoute', () => {
         schema: factories.collectionSchema.build({
           fields: {
             id: factories.columnSchema.uuidPrimaryKey().build(),
+            reference: factories.columnSchema.build({ columnType: 'Uuid' }),
             manyToManyRelationField: factories.manyToManySchema.build({
               throughCollection: 'librariesBooks',
               foreignCollection: 'libraries',
               foreignKey: 'libraryId',
-              foreignKeyTarget: 'id',
+              foreignKeyTarget: 'reference',
               originKey: 'bookId',
-              originKeyTarget: 'id',
+              originKeyTarget: 'reference',
             }),
           },
         }),
@@ -199,6 +298,14 @@ describe('AssociateRelatedRoute', () => {
 
       const scope = factories.conditionTreeLeaf.build();
       services.authorization.getScope = jest.fn().mockResolvedValue(scope);
+      const resolvedReference = 'aaaaaaaa-e89b-12d3-a456-999999999999';
+      const resolvedOrigin = 'bbbbbbbb-e89b-12d3-a456-888888888888';
+      jest
+        .spyOn(dataSource.getCollection('libraries'), 'list')
+        .mockResolvedValue([{ reference: resolvedReference }]);
+      jest
+        .spyOn(dataSource.getCollection('books'), 'list')
+        .mockResolvedValue([{ reference: resolvedOrigin }]);
       const context = createMockContext({
         state: { user: { email: 'john.doe@domain.com' } },
         requestBody: { data: [{ id: '123e4567-e89b-12d3-a456-222222222222' }] },
@@ -212,6 +319,23 @@ describe('AssociateRelatedRoute', () => {
       await route.handleAssociateRelatedRoute(context);
 
       // then
+      expect(dataSource.getCollection('libraries').list).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'john.doe@domain.com' }),
+        new Filter({
+          conditionTree: factories.conditionTreeBranch.build({
+            aggregator: 'And',
+            conditions: [
+              factories.conditionTreeLeaf.build({
+                operator: 'Equal',
+                value: '123e4567-e89b-12d3-a456-222222222222',
+                field: 'id',
+              }),
+              scope,
+            ],
+          }),
+        }),
+        new Projection('reference'),
+      );
       expect(dataSource.getCollection('librariesBooks').create).toHaveBeenCalledWith(
         {
           email: 'john.doe@domain.com',
@@ -221,13 +345,72 @@ describe('AssociateRelatedRoute', () => {
         },
         [
           {
-            bookId: '123e4567-e89b-12d3-a456-111111111111',
-            libraryId: '123e4567-e89b-12d3-a456-222222222222',
+            bookId: resolvedOrigin,
+            libraryId: resolvedReference,
           },
         ],
       );
-      expect(services.authorization.assertCanEdit).toHaveBeenCalledWith(context, 'books');
+      expect(services.authorization.assertCanEdit).toHaveBeenCalledTimes(1);
+      expect(services.authorization.assertCanEdit).toHaveBeenCalledWith(context, 'libraries');
+      expect(services.authorization.assertCanEdit).not.toHaveBeenCalledWith(context, 'books');
       expect(context.response.status).toEqual(HttpCode.NoContent);
+    });
+
+    test('does not create the relation when the scoped lookup returns no record', async () => {
+      const { services, dataSource, options } = setupWithManyToManyRelation();
+
+      const route = new AssociateRelatedRoute(
+        services,
+        options,
+        dataSource,
+        'books',
+        'manyToManyRelationField',
+      );
+
+      services.authorization.getScope = jest
+        .fn()
+        .mockResolvedValue(factories.conditionTreeLeaf.build());
+      jest.spyOn(dataSource.getCollection('libraries'), 'list').mockResolvedValue([]);
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        requestBody: { data: [{ id: '123e4567-e89b-12d3-a456-222222222222' }] },
+        customProperties: {
+          query: { timezone: 'Europe/Paris' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      await route.handleAssociateRelatedRoute(context);
+
+      expect(dataSource.getCollection('librariesBooks').create).not.toHaveBeenCalled();
+      expect(context.response.status).toEqual(HttpCode.NoContent);
+    });
+
+    test('does not create the relation when the user cannot edit the foreign collection', async () => {
+      const { services, dataSource, options } = setupWithManyToManyRelation();
+
+      const route = new AssociateRelatedRoute(
+        services,
+        options,
+        dataSource,
+        'books',
+        'manyToManyRelationField',
+      );
+
+      const error = new Error('Forbidden');
+      (services.authorization.assertCanEdit as jest.Mock).mockRejectedValueOnce(error);
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        requestBody: { data: [{ id: '123e4567-e89b-12d3-a456-222222222222' }] },
+        customProperties: {
+          query: { timezone: 'Europe/Paris' },
+          params: { parentId: '123e4567-e89b-12d3-a456-111111111111' },
+        },
+      });
+
+      await expect(route.handleAssociateRelatedRoute(context)).rejects.toThrow(error);
+
+      expect(dataSource.getCollection('librariesBooks').create).not.toHaveBeenCalled();
     });
   });
 

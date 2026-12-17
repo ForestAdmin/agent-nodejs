@@ -50,7 +50,40 @@ describe('FilterGenerator', () => {
         const pipeline = FilterGenerator.filter(model, stack, filter);
         expect(pipeline).toStrictEqual([
           { $addFields: { 'author.string_identifier': { $toString: '$author.identifier' } } },
-          { $match: { 'author.string_identifier': { $not: /.*something.*/ } } },
+          { $match: { 'author.string_identifier': { $not: /something/ } } },
+        ]);
+      });
+
+      it('filter should stringify an ObjectId for NotIContains', () => {
+        const filter = new PaginatedFilter({
+          conditionTree: new ConditionTreeLeaf('author:identifier', 'NotIContains', 'ABC'),
+        });
+
+        const pipeline = FilterGenerator.filter(model, stack, filter);
+        expect(pipeline).toStrictEqual([
+          { $addFields: { 'author.string_identifier': { $toString: '$author.identifier' } } },
+          { $match: { 'author.string_identifier': { $not: /ABC/i } } },
+        ]);
+      });
+
+      it('filter should generate a $nin for NotIn', () => {
+        const filter = new PaginatedFilter({
+          conditionTree: new ConditionTreeLeaf('title', 'NotIn', ['Foundation', 'Dune']),
+        });
+
+        const pipeline = FilterGenerator.filter(model, stack, filter);
+        expect(pipeline).toStrictEqual([{ $match: { title: { $nin: ['Foundation', 'Dune'] } } }]);
+      });
+
+      it('filter should cast the ObjectIds of a NotIn', () => {
+        const id = '5a934e000102030405000000';
+        const filter = new PaginatedFilter({
+          conditionTree: new ConditionTreeLeaf('author:identifier', 'NotIn', [id]),
+        });
+
+        const pipeline = FilterGenerator.filter(model, stack, filter);
+        expect(pipeline).toStrictEqual([
+          { $match: { 'author.identifier': { $nin: [new mongoose.Types.ObjectId(id)] } } },
         ]);
       });
 

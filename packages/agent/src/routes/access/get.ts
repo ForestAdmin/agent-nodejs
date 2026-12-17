@@ -24,10 +24,23 @@ export default class GetRoute extends CollectionRoute {
       ),
     });
 
-    const records = await this.collection.list(
-      QueryStringParser.parseCaller(context),
-      filter,
-      QueryStringParser.parseProjectionWithPks(this.collection, context),
+    const projection = await this.services.authorization.redactProjection(
+      context,
+      this.collection,
+      QueryStringParser.parseProjectionFromHeaderOrQuery(this.collection, context),
+    );
+
+    const caller = QueryStringParser.parseCaller(context);
+    const queried = projection.withPks(this.collection);
+    const relationScopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.collection,
+      queried,
+    );
+    const records = await relationScopes.redact(
+      await this.collection.list(caller, filter, relationScopes.withRelatedKeys(queried)),
+      queried,
+      caller,
     );
 
     if (!records.length) {

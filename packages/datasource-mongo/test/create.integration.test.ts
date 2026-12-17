@@ -7,14 +7,15 @@ import { createMongoDataSource } from '../src';
 describe('create', () => {
   beforeEach(async () => {
     const connection = await mongoose.createConnection(
-      'mongodb://forest:secret@127.0.0.1:27017/movies?authSource=admin',
+      'mongodb://forest:secret@127.0.0.1:27017/movies_create_test?authSource=admin',
     );
 
-    connection.dropDatabase();
+    await connection.dropDatabase();
 
     try {
       const movieSchema = new Schema({ title: String });
       const Movie = connection.model('Movies', movieSchema);
+      await Movie.createCollection();
       await new Movie({ title: 'Inception' }).save();
     } finally {
       await connection.close(true);
@@ -23,7 +24,7 @@ describe('create', () => {
 
   async function createDataSource() {
     const dataSourceFactory = createMongoDataSource({
-      uri: 'mongodb://forest:secret@127.0.0.1:27017/movies?authSource=admin',
+      uri: 'mongodb://forest:secret@127.0.0.1:27017/movies_create_test?authSource=admin',
       dataSource: {},
     });
 

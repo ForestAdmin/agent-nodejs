@@ -109,6 +109,32 @@ describe('QueryStringParser', () => {
 
       expect(fn).toThrow(ValidationError);
     });
+
+    test('should reject a bulk action selection holding an empty nested group', () => {
+      const context = createMockContext({
+        requestBody: {
+          data: {
+            attributes: {
+              all_records_subset_query: {
+                filters: JSON.stringify({
+                  aggregator: 'and',
+                  conditions: [
+                    { field: 'name', operator: 'equal', value: 'Foundation' },
+                    { aggregator: 'or', conditions: [] },
+                  ],
+                }),
+              },
+            },
+          },
+        },
+      });
+
+      const fn = () => QueryStringParser.parseConditionTree(collectionSimple, context);
+
+      expect(fn).toThrow(
+        new ValidationError('Invalid filters (A nested group of conditions cannot be empty)'),
+      );
+    });
   });
 
   describe('parseProjection', () => {
@@ -210,40 +236,104 @@ describe('QueryStringParser', () => {
           customProperties: { query: { 'fields[cars]': 'id,owner', 'fields[owner]': 'name' } },
         });
 
-        const projection = QueryStringParser.parseProjectionWithPks(
+        const projection = QueryStringParser.parseProjection(
           dataSource.getCollection('cars'),
           context,
         );
 
-        expect(projection).toEqual(new Projection('id', 'owner:name', 'owner:id'));
+        expect(projection).toEqual(new Projection('id', 'owner:name'));
       });
     });
   });
 
-  describe('parseProjectionWithPks', () => {
-    describe('when the request does not contain the primary keys', () => {
-      test('should return the requested project with the primary keys', () => {
-        const context = createMockContext({
-          customProperties: { query: { 'fields[books]': 'name' } },
-        });
-
-        const projection = QueryStringParser.parseProjectionWithPks(collectionSimple, context);
-
-        expect(projection).toEqual(new Projection('name', 'id'));
+  describe('parseProjectionFromHeader', () => {
+    test('should return null when the header is missing', () => {
+      const context = createMockContext({
+        customProperties: { query: { 'fields[books]': 'id' } },
       });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(projection).toBeNull();
     });
 
-    describe('on a collection with relationships', () => {
+    test('should return null when the header is empty', () => {
+      const context = createMockContext({ headers: { 'forest-projection': '' } });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(projection).toBeNull();
+    });
+
+    test('should return null when the header only contains whitespace', () => {
+      const context = createMockContext({ headers: { 'forest-projection': '  ' } });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(projection).toBeNull();
+    });
+
+    test('should handle a repeated header sent as an array of values', () => {
+      const context = createMockContext({
+        headers: { 'forest-projection': ['id', 'name'] as unknown as string },
+      });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(projection).toEqual(new Projection('id', 'name'));
+    });
+
+    test('should keep duplicated fields as-is, like the query string parsing', () => {
+      const context = createMockContext({ headers: { 'forest-projection': 'id,id' } });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(projection).toEqual(new Projection('id', 'id'));
+    });
+
+    test('should throw a ValidationError on a trailing comma', () => {
+      const context = createMockContext({ headers: { 'forest-projection': 'id,' } });
+
+      const fn = () => QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(fn).toThrow(ValidationError);
+    });
+
+    test('should throw a ValidationError when a subfield targets a column', () => {
+      const context = createMockContext({ headers: { 'forest-projection': 'name:foo' } });
+
+      const fn = () => QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(fn).toThrow(ValidationError);
+    });
+
+    test('should convert the header to a valid projection', () => {
+      const context = createMockContext({ headers: { 'forest-projection': 'id,name' } });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(projection).toEqual(new Projection('id', 'name'));
+    });
+
+    test('should trim spaces around field names', () => {
+      const context = createMockContext({ headers: { 'forest-projection': 'id, name' } });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(projection).toEqual(new Projection('id', 'name'));
+    });
+
+    test('should support relation fields with the colon notation', () => {
       const dataSource = factories.dataSource.buildWithCollections([
         factories.collection.build({
           name: 'cars',
           schema: factories.collectionSchema.build({
             fields: {
               id: factories.columnSchema.uuidPrimaryKey().build(),
-              name: factories.columnSchema.build(),
               owner: factories.oneToOneSchema.build({
                 foreignCollection: 'owner',
                 originKey: 'id',
+                originKeyTarget: 'id',
               }),
             },
           }),
@@ -259,18 +349,178 @@ describe('QueryStringParser', () => {
         }),
       ]);
 
-      test('should convert the request to a valid projection', () => {
-        const context = createMockContext({
-          customProperties: { query: { 'fields[cars]': 'id,owner', 'fields[owner]': 'name' } },
-        });
-
-        const projection = QueryStringParser.parseProjectionWithPks(
-          dataSource.getCollection('cars'),
-          context,
-        );
-
-        expect(projection).toEqual(new Projection('id', 'owner:name', 'owner:id'));
+      const context = createMockContext({
+        headers: { 'forest-projection': 'id,owner:id,owner:name' },
       });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(
+        dataSource.getCollection('cars'),
+        context,
+      );
+
+      expect(projection).toEqual(new Projection('id', 'owner:id', 'owner:name'));
+    });
+
+    test('should support nested projections through to-one relation chains', () => {
+      const dataSource = factories.dataSource.buildWithCollections([
+        factories.collection.build({
+          name: 'cars',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              owner: factories.oneToOneSchema.build({
+                foreignCollection: 'owner',
+                originKey: 'id',
+                originKeyTarget: 'id',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'owner',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              addressId: factories.columnSchema.build({ columnType: 'Uuid' }),
+              address: factories.manyToOneSchema.build({
+                foreignCollection: 'address',
+                foreignKey: 'addressId',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'address',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              street: factories.columnSchema.build(),
+              countryId: factories.columnSchema.build({ columnType: 'Uuid' }),
+              country: factories.manyToOneSchema.build({
+                foreignCollection: 'country',
+                foreignKey: 'countryId',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'country',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              name: factories.columnSchema.build(),
+            },
+          }),
+        }),
+      ]);
+
+      const context = createMockContext({
+        headers: {
+          'forest-projection': 'id,owner:address:street,owner:address:country:name',
+        },
+      });
+
+      const projection = QueryStringParser.parseProjectionFromHeader(
+        dataSource.getCollection('cars'),
+        context,
+      );
+
+      expect(projection).toEqual(
+        new Projection('id', 'owner:address:street', 'owner:address:country:name'),
+      );
+    });
+
+    test('should throw a ValidationError when the header contains an unknown field', () => {
+      const context = createMockContext({
+        headers: { 'forest-projection': 'field-that-do-not-exist' },
+      });
+
+      const fn = () => QueryStringParser.parseProjectionFromHeader(collectionSimple, context);
+
+      expect(fn).toThrow(ValidationError);
+      expect(fn).toThrow(
+        "Invalid Forest-Projection header: The 'books.field-that-do-not-exist' field was not found. Available fields are: [id,name]. Please check if the field name is correct.",
+      );
+    });
+  });
+
+  describe('parseProjectionFromHeaderOrQuery', () => {
+    test('should give precedence to the header over the query string', () => {
+      const context = createMockContext({
+        headers: { 'forest-projection': 'name' },
+        customProperties: { query: { 'fields[books]': 'id' } },
+      });
+
+      const projection = QueryStringParser.parseProjectionFromHeaderOrQuery(
+        collectionSimple,
+        context,
+      );
+
+      expect(projection).toEqual({ projection: new Projection('name'), namedByCaller: true });
+    });
+
+    test('should fallback to the query string when the header is missing', () => {
+      const context = createMockContext({
+        customProperties: { query: { 'fields[books]': 'name' } },
+      });
+
+      const projection = QueryStringParser.parseProjectionFromHeaderOrQuery(
+        collectionSimple,
+        context,
+      );
+
+      expect(projection).toEqual({ projection: new Projection('name'), namedByCaller: true });
+    });
+
+    test('should fallback to the query string when the header is empty', () => {
+      const context = createMockContext({
+        headers: { 'forest-projection': '' },
+        customProperties: { query: { 'fields[books]': 'name' } },
+      });
+
+      const projection = QueryStringParser.parseProjectionFromHeaderOrQuery(
+        collectionSimple,
+        context,
+      );
+
+      expect(projection).toEqual({ projection: new Projection('name'), namedByCaller: true });
+    });
+
+    test('should report the default expansion as not named by the caller', () => {
+      const context = createMockContext({ customProperties: { query: {} } });
+
+      const { namedByCaller } = QueryStringParser.parseProjectionFromHeaderOrQuery(
+        collectionSimple,
+        context,
+      );
+
+      expect(namedByCaller).toBe(false);
+    });
+
+    test('should report an empty fields query param as not named by the caller', () => {
+      const context = createMockContext({
+        customProperties: { query: { 'fields[books]': '' } },
+      });
+
+      const { namedByCaller } = QueryStringParser.parseProjectionFromHeaderOrQuery(
+        collectionSimple,
+        context,
+      );
+
+      expect(namedByCaller).toBe(false);
+    });
+
+    test('should throw on an invalid header instead of falling back to the query string', () => {
+      const context = createMockContext({
+        headers: { 'forest-projection': 'field-that-do-not-exist' },
+        customProperties: { query: { 'fields[books]': 'name' } },
+      });
+
+      const fn = () =>
+        QueryStringParser.parseProjectionFromHeaderOrQuery(collectionSimple, context);
+
+      expect(fn).toThrow(ValidationError);
+      expect(fn).toThrow(/Invalid Forest-Projection header/);
     });
   });
 
@@ -418,6 +668,46 @@ describe('QueryStringParser', () => {
         );
       });
     });
+
+    describe('when the live query segment is provided in the bulk action subset query', () => {
+      test('should parse it from all_records_subset_query', () => {
+        const context = {
+          request: {
+            query: {},
+            body: {
+              data: {
+                attributes: {
+                  all_records_subset_query: {
+                    segmentQuery: 'SELECT * FROM toto',
+                    connectionName: 'main',
+                  },
+                },
+              },
+            },
+          },
+        } as unknown as Context;
+
+        expect(QueryStringParser.parseLiveQuerySegment(context)).toEqual({
+          query: 'SELECT * FROM toto',
+          connectionName: 'main',
+        });
+      });
+
+      test('should throw when connectionName is missing in the subset query', () => {
+        const context = {
+          request: {
+            query: {},
+            body: {
+              data: { attributes: { all_records_subset_query: { segmentQuery: 'SELECT 1' } } },
+            },
+          },
+        } as unknown as Context;
+
+        expect(() => QueryStringParser.parseLiveQuerySegment(context)).toThrow(
+          new UnprocessableError('Missing native query connection attribute'),
+        );
+      });
+    });
   });
 
   describe('parseCaller', () => {
@@ -435,6 +725,50 @@ describe('QueryStringParser', () => {
       });
     });
 
+    test('should turn tags signed as a key/value array into an object', () => {
+      const context = createMockContext({
+        state: {
+          user: { email: 'john.doe@domain.com', tags: [{ key: 'department', value: 'sales' }] },
+        },
+        customProperties: { query: { timezone: 'America/Los_Angeles' } },
+      });
+
+      expect(QueryStringParser.parseCaller(context).tags).toEqual({ department: 'sales' });
+    });
+
+    test('should keep tags signed as an object', () => {
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com', tags: { department: 'sales' } } },
+        customProperties: { query: { timezone: 'America/Los_Angeles' } },
+      });
+
+      expect(QueryStringParser.parseCaller(context).tags).toEqual({ department: 'sales' });
+    });
+
+    test('should reuse the same requestId across calls within one request', () => {
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        customProperties: { query: { timezone: 'America/Los_Angeles' } },
+      });
+
+      const first = QueryStringParser.parseCaller(context).requestId;
+      const second = QueryStringParser.parseCaller(context).requestId;
+
+      expect(first).toBe(second);
+    });
+
+    test('should generate a different requestId for different requests', () => {
+      const makeContext = () =>
+        createMockContext({
+          state: { user: { email: 'john.doe@domain.com' } },
+          customProperties: { query: { timezone: 'America/Los_Angeles' } },
+        });
+
+      expect(QueryStringParser.parseCaller(makeContext()).requestId).not.toBe(
+        QueryStringParser.parseCaller(makeContext()).requestId,
+      );
+    });
+
     test('should throw a ValidationError when the timezone is missing', () => {
       const context = createMockContext({
         customProperties: { query: {} },
@@ -443,6 +777,28 @@ describe('QueryStringParser', () => {
       const fn = () => QueryStringParser.parseCaller(context);
 
       expect(fn).toThrow('Missing timezone');
+    });
+
+    test('falls back to the provided defaultTimezone when the timezone is missing', () => {
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        customProperties: { query: {} },
+      });
+
+      expect(QueryStringParser.parseCaller(context, { defaultTimezone: 'UTC' })).toEqual(
+        expect.objectContaining({ timezone: 'UTC' }),
+      );
+    });
+
+    test('keeps the request timezone when both query and defaultTimezone are set', () => {
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        customProperties: { query: { timezone: 'America/Los_Angeles' } },
+      });
+
+      expect(QueryStringParser.parseCaller(context, { defaultTimezone: 'UTC' })).toEqual(
+        expect.objectContaining({ timezone: 'America/Los_Angeles' }),
+      );
     });
 
     test('should throw a ValidationError when the timezone is invalid', () => {
@@ -633,6 +989,60 @@ describe('QueryStringParser', () => {
           expect(fn).toThrow('Invalid sort: name,-fieldThatDoesNotExist');
         });
       });
+    });
+  });
+
+  describe('parseChartParameters', () => {
+    test('should merge query and body into a flat Record<string, string>', () => {
+      const context = createMockContext({
+        customProperties: { query: { timezone: 'Europe/Paris', startDate: '2024-01-01' } },
+        requestBody: { endDate: '2024-12-31' },
+      });
+
+      expect(QueryStringParser.parseChartParameters(context)).toStrictEqual({
+        timezone: 'Europe/Paris',
+        startDate: '2024-01-01',
+        endDate: '2024-12-31',
+      });
+    });
+
+    test('body values should override query values', () => {
+      const context = createMockContext({
+        customProperties: { query: { key: 'fromQuery' } },
+        requestBody: { key: 'fromBody' },
+      });
+
+      expect(QueryStringParser.parseChartParameters(context)).toStrictEqual({
+        key: 'fromBody',
+      });
+    });
+
+    test('should ignore null, undefined and object values', () => {
+      const context = createMockContext({
+        customProperties: { query: { valid: 'yes' } },
+        requestBody: { nested: { a: 1 }, empty: null },
+      });
+
+      expect(QueryStringParser.parseChartParameters(context)).toStrictEqual({
+        valid: 'yes',
+      });
+    });
+
+    test('should convert non-string primitives to strings', () => {
+      const context = createMockContext({
+        customProperties: { query: { count: 42, active: true } },
+      });
+
+      expect(QueryStringParser.parseChartParameters(context)).toStrictEqual({
+        count: '42',
+        active: 'true',
+      });
+    });
+
+    test('should return empty object when no query and no body', () => {
+      const context = createMockContext({});
+
+      expect(QueryStringParser.parseChartParameters(context)).toStrictEqual({});
     });
   });
 });

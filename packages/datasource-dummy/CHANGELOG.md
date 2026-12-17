@@ -1,3 +1,253 @@
+## @forestadmin/datasource-dummy [1.1.83](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.82...@forestadmin/datasource-dummy@1.1.83) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+## @forestadmin/datasource-dummy [1.1.82](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.81...@forestadmin/datasource-dummy@1.1.82) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.75.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+
+## @forestadmin/datasource-dummy [1.1.81](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.80...@forestadmin/datasource-dummy@1.1.81) (2026-11-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.74.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+
+## @forestadmin/datasource-dummy [1.1.80](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.79...@forestadmin/datasource-dummy@1.1.80) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.3
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+
+## @forestadmin/datasource-dummy [1.1.79](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.78...@forestadmin/datasource-dummy@1.1.79) (2026-10-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+
+## @forestadmin/datasource-dummy [1.1.78](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.77...@forestadmin/datasource-dummy@1.1.78) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+
+## @forestadmin/datasource-dummy [1.1.77](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.76...@forestadmin/datasource-dummy@1.1.77) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+
+## @forestadmin/datasource-dummy [1.1.76](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.75...@forestadmin/datasource-dummy@1.1.76) (2026-10-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.72.0
+
+## @forestadmin/datasource-dummy [1.1.75](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.74...@forestadmin/datasource-dummy@1.1.75) (2026-08-27)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.3
+
+## @forestadmin/datasource-dummy [1.1.74](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.73...@forestadmin/datasource-dummy@1.1.74) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+
+## @forestadmin/datasource-dummy [1.1.73](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.72...@forestadmin/datasource-dummy@1.1.73) (2026-08-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.1
+
+## @forestadmin/datasource-dummy [1.1.72](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.71...@forestadmin/datasource-dummy@1.1.72) (2026-08-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.0
+
+## @forestadmin/datasource-dummy [1.1.71](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.70...@forestadmin/datasource-dummy@1.1.71) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.70.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+
+## @forestadmin/datasource-dummy [1.1.70](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.69...@forestadmin/datasource-dummy@1.1.70) (2026-07-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.70.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.54.0
+
+## @forestadmin/datasource-dummy [1.1.69](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.68...@forestadmin/datasource-dummy@1.1.69) (2026-04-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.3
+
+## @forestadmin/datasource-dummy [1.1.68](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.67...@forestadmin/datasource-dummy@1.1.68) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+
+## @forestadmin/datasource-dummy [1.1.67](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.66...@forestadmin/datasource-dummy@1.1.67) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.1
+
+## @forestadmin/datasource-dummy [1.1.66](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.65...@forestadmin/datasource-dummy@1.1.66) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+
+## @forestadmin/datasource-dummy [1.1.65](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.64...@forestadmin/datasource-dummy@1.1.65) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+
+## @forestadmin/datasource-dummy [1.1.64](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.63...@forestadmin/datasource-dummy@1.1.64) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+
+## @forestadmin/datasource-dummy [1.1.63](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.62...@forestadmin/datasource-dummy@1.1.63) (2026-02-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+
+## @forestadmin/datasource-dummy [1.1.62](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.61...@forestadmin/datasource-dummy@1.1.62) (2026-02-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.4
+
+## @forestadmin/datasource-dummy [1.1.61](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.60...@forestadmin/datasource-dummy@1.1.61) (2026-01-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.3
+
 ## @forestadmin/datasource-dummy [1.1.60](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-dummy@1.1.59...@forestadmin/datasource-dummy@1.1.60) (2026-01-05)
 
 

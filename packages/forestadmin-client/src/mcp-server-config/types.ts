@@ -1,5 +1,5 @@
-import type { McpConfiguration } from '@forestadmin/ai-proxy';
+export type ToolConfig = Record<string, unknown>;
 
 export interface McpServerConfigService {
-  getConfiguration(): Promise<McpConfiguration>;
+  getConfiguration(): Promise<Record<string, ToolConfig>>;
 }

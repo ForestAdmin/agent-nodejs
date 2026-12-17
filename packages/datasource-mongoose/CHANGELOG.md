@@ -1,3 +1,213 @@
+## @forestadmin/datasource-mongoose [1.16.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.16.1...@forestadmin/datasource-mongoose@1.16.2) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+## @forestadmin/datasource-mongoose [1.16.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.16.0...@forestadmin/datasource-mongoose@1.16.1) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+
+# @forestadmin/datasource-mongoose [1.16.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.15.1...@forestadmin/datasource-mongoose@1.16.0) (2026-11-18)
+
+
+### Features
+
+* **datasource-toolkit:** carry a database list through the datasource schema ([#2083](https://github.com/ForestAdmin/agent-nodejs/issues/2083)) ([5c70615](https://github.com/ForestAdmin/agent-nodejs/commit/5c706158928dc643aaec4f518a2cafe8fd3f963e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+
+## @forestadmin/datasource-mongoose [1.15.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.15.0...@forestadmin/datasource-mongoose@1.15.1) (2026-11-17)
+
+
+### Bug Fixes
+
+* **security:** patch 30 Dependabot alerts ([#2078](https://github.com/ForestAdmin/agent-nodejs/issues/2078)) ([4dc3ddd](https://github.com/ForestAdmin/agent-nodejs/commit/4dc3ddd75629b88d0c5ccf88edad630e49cb6c12))
+
+# @forestadmin/datasource-mongoose [1.15.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.8...@forestadmin/datasource-mongoose@1.15.0) (2026-11-06)
+
+
+### Features
+
+* allow nested condition tree ([#2029](https://github.com/ForestAdmin/agent-nodejs/issues/2029)) ([1417b5b](https://github.com/ForestAdmin/agent-nodejs/commit/1417b5b4a04c9e876933d8370ab4ef83b79f740f))
+
+## @forestadmin/datasource-mongoose [1.14.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.7...@forestadmin/datasource-mongoose@1.14.8) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+
+## @forestadmin/datasource-mongoose [1.14.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.6...@forestadmin/datasource-mongoose@1.14.7) (2026-10-29)
+
+
+### Bug Fixes
+
+* **forest-cloud:** point unexpected errors to the support form instead of the community forum ([#2045](https://github.com/ForestAdmin/agent-nodejs/issues/2045)) ([e1ba495](https://github.com/ForestAdmin/agent-nodejs/commit/e1ba49534694008d2ec0f767e740631eb6eaa930))
+
+## @forestadmin/datasource-mongoose [1.14.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.5...@forestadmin/datasource-mongoose@1.14.6) (2026-10-16)
+
+
+### Performance Improvements
+
+* port the list, search and permission optimizations to agent-nodejs (PRD-1578) ([#2019](https://github.com/ForestAdmin/agent-nodejs/issues/2019)) ([57d8e15](https://github.com/ForestAdmin/agent-nodejs/commit/57d8e15f1ee5a56bd54b2f2c6c01a9da081a6db8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+
+## @forestadmin/datasource-mongoose [1.14.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.4...@forestadmin/datasource-mongoose@1.14.5) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+
+## @forestadmin/datasource-mongoose [1.14.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.3...@forestadmin/datasource-mongoose@1.14.4) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+
+## @forestadmin/datasource-mongoose [1.14.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.2...@forestadmin/datasource-mongoose@1.14.3) (2026-09-23)
+
+
+### Bug Fixes
+
+* **datasource-mongoose:** support the NotIn operator it already declares ([#1918](https://github.com/ForestAdmin/agent-nodejs/issues/1918)) ([b7142f4](https://github.com/ForestAdmin/agent-nodejs/commit/b7142f4a50b2c43e44ef00f3e975a4e7508073c6))
+
+## @forestadmin/datasource-mongoose [1.14.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.1...@forestadmin/datasource-mongoose@1.14.2) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+
+## @forestadmin/datasource-mongoose [1.14.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.14.0...@forestadmin/datasource-mongoose@1.14.1) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+
+# @forestadmin/datasource-mongoose [1.14.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.13.4...@forestadmin/datasource-mongoose@1.14.0) (2026-07-22)
+
+
+### Features
+
+* **datasource mongoose:** handle nested enums ([#1765](https://github.com/ForestAdmin/agent-nodejs/issues/1765)) ([7114afd](https://github.com/ForestAdmin/agent-nodejs/commit/7114afda4d448ed5fac0e27fe300f1407f4b8c2e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.54.0
+
+## @forestadmin/datasource-mongoose [1.13.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.13.3...@forestadmin/datasource-mongoose@1.13.4) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+
+## @forestadmin/datasource-mongoose [1.13.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.13.2...@forestadmin/datasource-mongoose@1.13.3) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+
+## @forestadmin/datasource-mongoose [1.13.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.13.1...@forestadmin/datasource-mongoose@1.13.2) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+
+## @forestadmin/datasource-mongoose [1.13.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.13.0...@forestadmin/datasource-mongoose@1.13.1) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+
+# @forestadmin/datasource-mongoose [1.13.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.12.6...@forestadmin/datasource-mongoose@1.13.0) (2026-02-20)
+
+
+### Features
+
+* add capabilities on aggregate ([#1465](https://github.com/ForestAdmin/agent-nodejs/issues/1465)) ([4734d6a](https://github.com/ForestAdmin/agent-nodejs/commit/4734d6ab3f6ff68bb8626a6efe0e42d6fb55a054))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+
+## @forestadmin/datasource-mongoose [1.12.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.12.5...@forestadmin/datasource-mongoose@1.12.6) (2026-01-22)
+
+
+### Bug Fixes
+
+* **datasource mongoose:** bump mongoose to 8.21 to fix vulnerability ([#1422](https://github.com/ForestAdmin/agent-nodejs/issues/1422)) ([5d33068](https://github.com/ForestAdmin/agent-nodejs/commit/5d33068c44bb145791eb10eb2a4e390245c7124f)), closes [#1421](https://github.com/ForestAdmin/agent-nodejs/issues/1421)
+
 ## @forestadmin/datasource-mongoose [1.12.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongoose@1.12.4...@forestadmin/datasource-mongoose@1.12.5) (2026-01-06)
 
 

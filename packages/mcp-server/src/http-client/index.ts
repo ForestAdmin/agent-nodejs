@@ -1,6 +1,6 @@
 import type { ForestServerClient } from './types';
 
-import { ActivityLogsService, ForestHttpApi, SchemaService } from '@forestadmin/forestadmin-client';
+import { ForestHttpApi, SchemaService, WorkflowsService } from '@forestadmin/forestadmin-client';
 
 import ForestServerClientImpl from './mcp-http-client';
 
@@ -23,25 +23,30 @@ export function createForestServerClient(
   };
 
   const schemaService = new SchemaService(forestHttpApi, serviceOptions);
-  const activityLogsService = new ActivityLogsService(forestHttpApi, {
-    ...serviceOptions,
+  const workflowsService = new WorkflowsService(forestHttpApi, {
+    forestServerUrl: options.forestServerUrl,
     headers: { 'Forest-Application-Source': 'MCP' },
   });
 
-  return new ForestServerClientImpl(schemaService, activityLogsService);
+  return new ForestServerClientImpl(schemaService, workflowsService, options.forestServerUrl);
 }
 
 export { ForestServerClientImpl };
 export type {
-  ActivityLogAction,
-  ActivityLogResponse,
-  ActivityLogsServiceInterface,
-  ActivityLogType,
-  CreateActivityLogParams,
   ForestServerClient,
-  UpdateActivityLogStatusParams,
+  GetMcpWorkflowByIdParams,
+  GetMcpWorkflowRunParams,
+  ListMcpWorkflowsParams,
+  McpWorkflow,
+  McpWorkflowLookup,
+  TriggerMcpWorkflowParams,
+  HydratedWorkflowRun,
+  WorkflowRunTriggerResult,
   ForestSchemaCollection,
   ForestSchemaField,
   ForestSchemaAction,
   SchemaServiceInterface,
+  WorkflowsServiceInterface,
+  SemanticLayerCollection,
+  SemanticLayerDescription,
 } from './types';

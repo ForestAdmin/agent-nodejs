@@ -3,10 +3,16 @@ import type { RawTreeWithSources } from './types';
 import type { ForestAdminClientOptionsWithDefaults, ForestAdminServerInterface } from '../types';
 
 import generateActionsFromPermissions from './generate-actions-from-permissions';
+import isActionAllowedForRole from './is-action-allowed-for-role';
+import RefetchThrottle from '../utils/refetch-throttle';
 import TTLCache from '../utils/ttl-cache';
+
+const CACHE_KEY = 'currentEnvironment';
 
 export default class ActionPermissionService {
   private permissionsCache: TTLCache<ActionPermissions>;
+  private readonly refetchThrottle = new RefetchThrottle();
+  private forcedRefetch?: Promise<void>;
 
   constructor(
     private readonly options: ForestAdminClientOptionsWithDefaults,
@@ -44,10 +50,10 @@ export default class ActionPermissionService {
     allowRefetch: boolean;
   }): Promise<boolean> {
     const permissions = await this.getPermissions();
-    const isAllowed = this.isAllowed({ permissions, actionName, roleId });
+    const isAllowed = isActionAllowedForRole(permissions, roleId, actionName);
 
     if (!isAllowed && allowRefetch) {
-      this.invalidateCache();
+      if (this.refetchThrottle.tryAcquire(`${roleId}:${actionName}`)) this.forceRefetch();
 
       return this.hasPermissionOrRefetch({
         roleId,
@@ -64,25 +70,19 @@ export default class ActionPermissionService {
     return isAllowed;
   }
 
-  private isAllowed({
-    permissions,
-    actionName,
-    roleId,
-  }: {
-    permissions: ActionPermissions;
-    actionName: string;
-    roleId: number;
-  }): boolean {
-    // In development everything is allowed
-    return Boolean(
-      permissions.isDevelopment ||
-        permissions.actionsGloballyAllowed.has(actionName) ||
-        permissions.actionsByRole.get(actionName)?.allowedRoles.has(roleId),
-    );
+  private forceRefetch(): void {
+    if (this.forcedRefetch) return;
+
+    const done = () => {
+      this.forcedRefetch = undefined;
+    };
+
+    this.invalidateCache();
+    this.forcedRefetch = this.getPermissions().then(done, done);
   }
 
   private async getPermissions(): Promise<ActionPermissions> {
-    return this.permissionsCache.fetch('currentEnvironment');
+    return this.permissionsCache.fetch(CACHE_KEY);
   }
 
   private async fetchEnvironmentPermissions(): Promise<ActionPermissions> {

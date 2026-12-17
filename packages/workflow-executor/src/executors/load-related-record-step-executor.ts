@@ -1,0 +1,980 @@
+import type { PickerAi } from './related-record-picker';
+import type { StepExecutionResult } from '../types/execution-context';
+import type {
+  LoadRelatedRecordCandidate,
+  LoadRelatedRecordStepExecutionData,
+  RelationRef,
+} from '../types/step-execution-data';
+import type {
+  CollectionSchema,
+  FieldSchema,
+  RecordData,
+  RecordRef,
+} from '../types/validated/collection';
+import type { LoadRelatedRecordStepDefinition } from '../types/validated/step-definition';
+
+import { DynamicStructuredTool, HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
+import { z } from 'zod';
+
+import {
+  AiAssistUnavailableError,
+  InvalidAIResponseError,
+  InvalidPreRecordedArgsError,
+  NoRelationshipFieldsError,
+  RecordNotOfferedError,
+  RelatedRecordNotFoundError,
+  RelationNotFoundError,
+  RelationPathEmptyError,
+  RelationPathSourceEmptyError,
+  StepStateError,
+} from '../errors';
+import RecordStepExecutor from './record-step-executor';
+import {
+  selectBestRecordIndex,
+  selectRelevantFields,
+  selectRelevantRecordIndexes,
+} from './related-record-picker';
+import { MAX_SELECTED_RECORDS } from '../http/pending-data-validators';
+import { serializeRecordId } from '../record-id';
+import { StepExecutionMode } from '../types/validated/step-definition';
+
+const SELECT_RELATION_SYSTEM_PROMPT = `You are an AI agent loading a related record based on a user request.
+You are given relations to follow, each shown as "<source record> → <relation> (→ <target collection>)".
+Choose the relation that LEADS TO the collection the user wants to load — decide from each
+relation's target collection, NOT from which source record happens to resemble the request.
+
+Important rules:
+- Pick the relation whose target collection matches the requested record.
+- Final answer is definitive, you won't receive any other input from the user.
+- Do not refer to yourself as "I" in the response, use a passive formulation instead.`;
+
+interface RelationTarget extends RelationRef {
+  selectedRecordRef: RecordRef;
+  relationType?: 'BelongsTo' | 'HasMany' | 'HasOne' | 'BelongsToMany';
+  relatedCollectionName: string;
+}
+
+// A relationship reachable from one available record — the unit the AI chooses among.
+// `relatedCollectionName` is guaranteed non-null (buildRelationCandidates resolves it, statically
+// or — for polymorphic relations — per record from the discriminator).
+interface RelationCandidate {
+  record: RecordRef;
+  schema: CollectionSchema;
+  field: FieldSchema & { relatedCollectionName: string };
+}
+
+// Followable = has a static target (relatedCollectionName) or is a polymorphic relation resolvable
+// per record (polymorphicTypeField names the discriminator). The concrete target is resolved later.
+function isFollowableRelation(field: FieldSchema): boolean {
+  return field.isRelationship && Boolean(field.relatedCollectionName || field.polymorphicTypeField);
+}
+
+// A Multiple step's candidates and the AI's pick among them. `sure` is whether Full AI may load
+// the pick without asking: the AI saw every candidate, picked some, and is confident.
+interface MultipleCandidates {
+  availableRecordIds: LoadRelatedRecordCandidate[];
+  suggestedRecords?: LoadRelatedRecordCandidate[];
+  hasMoreRecords: boolean;
+  sure: boolean;
+}
+
+export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<LoadRelatedRecordStepDefinition> {
+  protected async doExecute(): Promise<StepExecutionResult> {
+    // Branch A -- Re-entry after pending execution found in RunStore
+    const pending = await this.patchAndReloadPendingData<LoadRelatedRecordStepExecutionData>(
+      this.context.incomingPendingData,
+    );
+
+    if (pending) {
+      const conf = pending.userConfirmation;
+
+      if (conf?.userConfirmed === undefined && conf?.fieldName !== undefined) {
+        return this.refreshCandidatesForField(pending, conf.fieldName);
+      }
+
+      return this.handleConfirmationFlow<LoadRelatedRecordStepExecutionData>(pending, async exec =>
+        this.isMultiple ? this.resolveRecordsFromSelection(exec) : this.resolveFromSelection(exec),
+      );
+    }
+
+    // Branches B & C -- First call
+    return this.handleFirstCall();
+  }
+
+  private async refreshCandidatesForField(
+    execution: LoadRelatedRecordStepExecutionData,
+    fieldName: string,
+  ): Promise<StepExecutionResult> {
+    if (!execution.pendingData || !execution.selectedRecordRef) {
+      throw new StepStateError(`Step at index ${this.context.stepIndex} has no pending data`);
+    }
+
+    if (this.isMultiple) this.refuseRelationSwitch(fieldName);
+
+    const useAi = this.context.stepDefinition.executionType !== StepExecutionMode.Manual;
+    const schema = await this.getCollectionSchema(execution.selectedRecordRef.collectionName);
+    const target = await this.buildTarget(schema, fieldName, execution.selectedRecordRef);
+
+    // AI failure while re-listing → degrade to the no-AI list, not a run error (see AiAssistUnavailableError).
+    let aiSuggested = useAi;
+    let candidates;
+
+    try {
+      candidates = await this.collectCandidateIds(target, useAi);
+    } catch (error) {
+      if (!(useAi && error instanceof AiAssistUnavailableError)) throw error;
+      this.logAiDegrade(error.reason);
+      aiSuggested = false;
+      candidates = await this.collectCandidateIds(target, false);
+    }
+
+    const { availableRecordIds, suggestedRecord } = candidates;
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      ...execution,
+      userConfirmation: undefined,
+      // Rebuild pendingData for the new relation from scratch (retain only the immutable field list)
+      // so no stale suggestion state — suggestedRecord or suggestNoRecord — survives the field switch.
+      pendingData: {
+        availableFields: execution.pendingData.availableFields,
+        suggestedField: { name: target.name, displayName: target.displayName },
+        availableRecordIds,
+        suggestedRecord,
+        ...(aiSuggested && !suggestedRecord && { suggestNoRecord: true }),
+      },
+    });
+
+    return this.buildOutcomeResult({ status: 'awaiting-input' });
+  }
+
+  private async handleFirstCall(): Promise<StepExecutionResult> {
+    const { stepDefinition: step } = this.context;
+    const useAi = step.executionType !== StepExecutionMode.Manual;
+
+    try {
+      if (step.executionType === StepExecutionMode.FullyAutomated) {
+        return await (this.isMultiple
+          ? this.resolveAndLoadRecordsAutomatic()
+          : this.resolveAndLoadAutomatic());
+      }
+
+      const target = await this.resolveTarget(useAi);
+      const sourceSchema = await this.getCollectionSchema(target.selectedRecordRef.collectionName);
+
+      return await this.saveAndAwaitInput(target, sourceSchema, useAi);
+    } catch (error) {
+      if (
+        error instanceof RelationPathEmptyError ||
+        error instanceof RelationPathSourceEmptyError
+      ) {
+        return this.persistEmptyRelationPath(error);
+      }
+
+      // AI failure in any AI mode → degrade to Manual (see AiAssistUnavailableError).
+      if (useAi && error instanceof AiAssistUnavailableError) {
+        this.logAiDegrade(error.reason);
+
+        return this.degradeToManualAwaitInput();
+      }
+
+      throw error;
+    }
+  }
+
+  // The re-run is AI-free (first eligible relation, no-AI list), so it can't re-trigger the failure.
+  private async degradeToManualAwaitInput(): Promise<StepExecutionResult> {
+    const target = await this.resolveTarget(false);
+    const sourceSchema = await this.getCollectionSchema(target.selectedRecordRef.collectionName);
+
+    return this.saveAndAwaitInput(target, sourceSchema, false);
+  }
+
+  // Picks the (record, relation) pair to follow. Unlike a separate record-then-relation choice,
+  // this lets the AI decide by what each relation LEADS TO — so "load the dvd" follows
+  // store→dvds rather than latching onto a previously-loaded dvd whose collection just matches.
+  private async resolveTarget(useAi: boolean): Promise<RelationTarget> {
+    const { preRecordedArgs } = this.context.stepDefinition;
+
+    const sourceRecords =
+      preRecordedArgs?.selectedRecordStepId !== undefined
+        ? [
+            await this.resolveSourceRecordRef(
+              preRecordedArgs.selectedRecordStepId,
+              preRecordedArgs.relationPath,
+            ),
+          ]
+        : await this.getAvailableRecordRefs();
+
+    const candidates = await this.buildRelationCandidates(sourceRecords);
+
+    if (candidates.length === 0) {
+      throw new NoRelationshipFieldsError(sourceRecords[0]?.collectionName ?? 'unknown');
+    }
+
+    // Pre-recorded relations are pinned by their stable technical name, matched exactly.
+    const pinned = preRecordedArgs?.relationName;
+    const eligible =
+      pinned !== undefined ? candidates.filter(c => c.field.fieldName === pinned) : candidates;
+
+    if (eligible.length === 0) {
+      // Relations exist, but the pre-recorded one doesn't match any of them.
+      throw new InvalidPreRecordedArgsError(
+        `No relation matching "${pinned}" on the selected record`,
+      );
+    }
+
+    // No-AI path picks eligible[0]: the first listed record's first relation, the call's record
+    // inside a call pinned to one, else the base record. The user switches relation at runtime.
+    const chosen =
+      eligible.length > 1 && useAi ? await this.selectRelationToFollow(eligible) : eligible[0];
+
+    return this.targetFromCandidate(chosen);
+  }
+
+  private targetFromCandidate(candidate: RelationCandidate): RelationTarget {
+    const { record, field } = candidate;
+
+    return {
+      selectedRecordRef: record,
+      displayName: field.displayName,
+      name: field.fieldName,
+      relationType: field.relationType,
+      relatedCollectionName: field.relatedCollectionName,
+    };
+  }
+
+  private async buildRelationCandidates(records: RecordRef[]): Promise<RelationCandidate[]> {
+    const candidates: RelationCandidate[] = [];
+
+    for (const record of records) {
+      // eslint-disable-next-line no-await-in-loop
+      const schema = await this.getCollectionSchema(record.collectionName);
+
+      for (const field of schema.fields) {
+        if (isFollowableRelation(field)) {
+          // eslint-disable-next-line no-await-in-loop
+          const relatedCollectionName = await this.resolveTargetCollection(field, record);
+
+          // A polymorphic relation with no linked target on this record can't be followed → skip it.
+          if (relatedCollectionName) {
+            candidates.push({ record, schema, field: { ...field, relatedCollectionName } });
+          }
+        }
+      }
+    }
+
+    return candidates;
+  }
+
+  // Resolves the concrete target collection of a relation for a given source record, or null when
+  // it can't be followed. Static relations expose `relatedCollectionName`; multi-target polymorphic
+  // ones expose only `polymorphicTypeField` + candidate models, so the linkage type is read per
+  // record and mapped to one of the candidates.
+  private async resolveTargetCollection(
+    field: FieldSchema,
+    record: RecordRef,
+  ): Promise<string | null> {
+    if (field.relatedCollectionName) return field.relatedCollectionName;
+    if (!field.polymorphicTypeField) return null;
+
+    const linkage = await this.context.agent.resolvePolymorphicType({
+      collection: record.collectionName,
+      id: record.recordId,
+      relation: field.fieldName,
+    });
+    const discriminator = linkage?.type;
+    if (!discriminator) return null;
+
+    const models = field.polymorphicReferencedModels ?? [];
+
+    return (
+      models.find(m => m === discriminator) ??
+      models.find(m => m.toLowerCase() === discriminator.toLowerCase()) ??
+      null
+    );
+  }
+
+  private async buildTarget(
+    schema: CollectionSchema,
+    relationName: string,
+    selectedRecordRef: RecordRef,
+  ): Promise<RelationTarget> {
+    const field = this.findFieldByTechnicalName(schema, relationName);
+
+    if (!field) {
+      throw new RelationNotFoundError(relationName, schema.collectionName);
+    }
+
+    const relatedCollectionName = await this.resolveTargetCollection(field, selectedRecordRef);
+
+    if (!relatedCollectionName) {
+      throw new StepStateError(
+        `Step at index ${this.context.stepIndex} could not resolve relatedCollectionName for relation "${relationName}"`,
+      );
+    }
+
+    return {
+      selectedRecordRef,
+      displayName: field.displayName,
+      name: field.fieldName,
+      relationType: field.relationType,
+      relatedCollectionName,
+    };
+  }
+
+  // Save errors propagate directly — the relation-load hasn't run yet, so the step can be retried.
+  private async saveAndAwaitInput(
+    target: RelationTarget,
+    sourceSchema: CollectionSchema,
+    suggestViaAi: boolean,
+  ): Promise<StepExecutionResult> {
+    if (this.isMultiple) {
+      const candidates = await this.collectMultipleCandidates(target, suggestViaAi);
+
+      return this.persistAwaitInput(target, sourceSchema, {
+        ...this.multiplePendingFields(candidates),
+        suggestNoRecord: suggestViaAi && candidates.suggestedRecords?.length === 0,
+      });
+    }
+
+    const { availableRecordIds, suggestedRecord } = await this.collectCandidateIds(
+      target,
+      suggestViaAi,
+    );
+
+    return this.persistAwaitInput(target, sourceSchema, {
+      availableRecordIds,
+      suggestedRecord,
+      // An AI pass that yields no record is a deliberate "nothing relevant" → pre-check "No X to load".
+      // A Manual pass with no suggestion just means the user picks, so no pre-check.
+      suggestNoRecord: suggestViaAi && !suggestedRecord,
+    });
+  }
+
+  private followableRelationFields(sourceSchema: CollectionSchema): RelationRef[] {
+    return sourceSchema.fields
+      .filter(isFollowableRelation)
+      .map(f => ({ name: f.fieldName, displayName: f.displayName }));
+  }
+
+  private async persistAwaitInput(
+    target: RelationTarget,
+    sourceSchema: CollectionSchema,
+    pending: {
+      availableRecordIds: LoadRelatedRecordCandidate[];
+      suggestedRecord?: LoadRelatedRecordCandidate;
+      suggestedRecords?: LoadRelatedRecordCandidate[];
+      hasMoreRecords?: true;
+      suggestNoRecord: boolean;
+    },
+  ): Promise<StepExecutionResult> {
+    const { selectedRecordRef, name, displayName } = target;
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'load-related-record',
+      stepIndex: this.context.stepIndex,
+      pendingData: {
+        availableFields: this.followableRelationFields(sourceSchema),
+        suggestedField: { name, displayName },
+        availableRecordIds: pending.availableRecordIds,
+        ...(!this.isMultiple && { suggestedRecord: pending.suggestedRecord }),
+        ...(pending.suggestedRecords && { suggestedRecords: pending.suggestedRecords }),
+        ...(pending.hasMoreRecords && { hasMoreRecords: true }),
+        ...(pending.suggestNoRecord && { suggestNoRecord: true }),
+      },
+      selectedRecordRef,
+    });
+
+    return this.buildOutcomeResult({ status: 'awaiting-input' });
+  }
+
+  private async collectCandidateIds(
+    target: RelationTarget,
+    suggestViaAi: boolean,
+  ): Promise<{
+    availableRecordIds: LoadRelatedRecordCandidate[];
+    suggestedRecord?: LoadRelatedRecordCandidate;
+    // Full AI only: the AI returned a best guess but could not confidently single one out among
+    // several viable candidates. Routes Full AI to a confirmation instead of an auto-load.
+    ambiguous: boolean;
+  }> {
+    if (target.relationType === 'BelongsTo' || target.relationType === 'HasOne') {
+      const candidate = await this.fetchXToOneCandidate(target);
+
+      return candidate
+        ? { availableRecordIds: [candidate], suggestedRecord: candidate, ambiguous: false }
+        : { availableRecordIds: [], ambiguous: false };
+    }
+
+    const { relatedData, bestIndex, confident, relatedSchema } =
+      await this.selectBestFromRelatedData(
+        target,
+        50,
+        // allowNone: the AI may judge no candidate relevant (→ "No X to load"); only meaningful when
+        // ranking (Manual passes rank=false and never calls the AI).
+        suggestViaAi ? { rank: true, allowNone: true } : { rank: false },
+      );
+
+    if (relatedData.length === 0) {
+      return { availableRecordIds: [], ambiguous: false };
+    }
+
+    const referenceField = relatedSchema.referenceField ?? null;
+    const toCandidate = (r: RecordData): LoadRelatedRecordCandidate => ({
+      recordId: r.recordId,
+      referenceFieldValue: referenceField
+        ? this.extractReferenceFieldValue(r.values, referenceField)
+        : null,
+    });
+
+    return {
+      availableRecordIds: relatedData.map(toCandidate),
+      suggestedRecord: bestIndex >= 0 ? toCandidate(relatedData[bestIndex]) : undefined,
+      // -1 (none relevant) is not ambiguity; only a low-confidence positive pick is.
+      ambiguous: bestIndex >= 0 && !confident,
+    };
+  }
+
+  private extractReferenceFieldValue(
+    values: Record<string, unknown>,
+    referenceField: string,
+  ): string | null {
+    const v = values[referenceField];
+
+    return v === undefined || v === null ? null : String(v);
+  }
+
+  private async resolveAndLoadAutomatic(): Promise<StepExecutionResult> {
+    // No source record throws (like Manual/AI-assisted) → the front offers "continue without".
+    const target = await this.resolveTarget(true);
+    const { availableRecordIds, suggestedRecord, ambiguous } = await this.collectCandidateIds(
+      target,
+      true,
+    );
+
+    // Full AI with no candidate at all: a human couldn't pick one either, so continue without a
+    // record (skip) instead of handing off to AI-assisted (PRD-751 decision).
+    if (availableRecordIds.length === 0) {
+      return this.persistSkip(target);
+    }
+
+    // Otherwise Full AI auto-loads only a confident single pick; a non-empty list with no confident
+    // pick (ambiguous, or the AI judged none relevant) degrades to an AI-assisted confirmation
+    // ("No X to load" pre-checked when the AI found nothing relevant, else its best guess).
+    if (!suggestedRecord || ambiguous) {
+      const sourceSchema = await this.getCollectionSchema(target.selectedRecordRef.collectionName);
+
+      return this.persistAwaitInput(target, sourceSchema, {
+        availableRecordIds,
+        suggestedRecord,
+        suggestNoRecord: !suggestedRecord,
+      });
+    }
+
+    const record: RecordRef = {
+      collectionName: target.relatedCollectionName,
+      recordId: suggestedRecord.recordId,
+      stepIndex: this.context.stepIndex,
+    };
+
+    // Persist the candidates as pendingData on the completed step so the front's record dropdown keeps
+    // each candidate's referenceFieldValue label; without it Full AI's auto-load falls back to the
+    // raw recordId (AI-assisted already carries this through its await-then-confirm execution).
+    const sourceSchema = await this.getCollectionSchema(target.selectedRecordRef.collectionName);
+
+    return this.persistAndReturn({ record }, target, {
+      type: 'load-related-record',
+      stepIndex: this.context.stepIndex,
+      pendingData: {
+        availableFields: this.followableRelationFields(sourceSchema),
+        suggestedField: { name: target.name, displayName: target.displayName },
+        availableRecordIds,
+        suggestedRecord,
+      },
+    });
+  }
+
+  private get isMultiple(): boolean {
+    return this.context.stepDefinition.preRecordedArgs?.multiple === true;
+  }
+
+  // The relation a Multiple step loads is fixed once its records are offered: the run view never
+  // switches it, so a request to is refused rather than loading another relation's records.
+  private refuseRelationSwitch(fieldName: string): never {
+    throw new StepStateError(
+      `Step at index ${this.context.stepIndex} loads several records and cannot switch to relation "${fieldName}"`,
+    );
+  }
+
+  private multiplePendingFields(candidates: MultipleCandidates): {
+    availableRecordIds: LoadRelatedRecordCandidate[];
+    suggestedRecords?: LoadRelatedRecordCandidate[];
+    hasMoreRecords?: true;
+  } {
+    return {
+      availableRecordIds: candidates.availableRecordIds,
+      ...(candidates.suggestedRecords && { suggestedRecords: candidates.suggestedRecords }),
+      ...(candidates.hasMoreRecords && { hasMoreRecords: true as const }),
+    };
+  }
+
+  // One candidate more than the list shows is fetched, so a list cut at its cap says so.
+  private async collectMultipleCandidates(
+    target: RelationTarget,
+    suggestViaAi: boolean,
+  ): Promise<MultipleCandidates> {
+    if (target.relationType === 'BelongsTo' || target.relationType === 'HasOne') {
+      const candidate = await this.fetchXToOneCandidate(target);
+      const list = candidate ? [candidate] : [];
+
+      return {
+        availableRecordIds: list,
+        ...(suggestViaAi && { suggestedRecords: list }),
+        hasMoreRecords: false,
+        sure: list.length > 0,
+      };
+    }
+
+    const relatedSchema = await this.getCollectionSchema(target.relatedCollectionName);
+    const fetched = await this.fetchRelatedData(target, relatedSchema, MAX_SELECTED_RECORDS + 1);
+    const relatedData = fetched.slice(0, MAX_SELECTED_RECORDS);
+    const hasMoreRecords = fetched.length > MAX_SELECTED_RECORDS;
+    const referenceField = relatedSchema.referenceField ?? null;
+    const availableRecordIds = relatedData.map(r => ({
+      recordId: r.recordId,
+      referenceFieldValue: referenceField
+        ? this.extractReferenceFieldValue(r.values, referenceField)
+        : null,
+    }));
+
+    if (!suggestViaAi || relatedData.length === 0) {
+      return { availableRecordIds, hasMoreRecords, sure: false };
+    }
+
+    const { prompt } = this.context.stepDefinition;
+    const fieldNames = await this.withAiAssist(() =>
+      selectRelevantFields(this.pickerAi, relatedSchema, prompt),
+    );
+    const { indexes, confident, sawAll } = await this.withAiAssist(() =>
+      selectRelevantRecordIndexes(
+        this.pickerAi,
+        relatedData,
+        fieldNames,
+        prompt,
+        relatedSchema.collectionDisplayName,
+      ),
+    );
+
+    return {
+      availableRecordIds,
+      suggestedRecords: indexes.map(index => availableRecordIds[index]),
+      hasMoreRecords,
+      sure: confident && sawAll && !hasMoreRecords && indexes.length > 0,
+    };
+  }
+
+  // Full AI loads its pick only when it saw every candidate and is sure, and pauses otherwise
+  // with its pick pre-checked: a pick from a cut list can leave out records no later step notices.
+  private async resolveAndLoadRecordsAutomatic(): Promise<StepExecutionResult> {
+    const target = await this.resolveTarget(true);
+    const candidates = await this.collectMultipleCandidates(target, true);
+
+    if (candidates.availableRecordIds.length === 0) return this.persistSkip(target);
+
+    const sourceSchema = await this.getCollectionSchema(target.selectedRecordRef.collectionName);
+    const pendingFields = this.multiplePendingFields(candidates);
+
+    if (!candidates.sure) {
+      return this.persistAwaitInput(target, sourceSchema, {
+        ...pendingFields,
+        suggestNoRecord: candidates.suggestedRecords?.length === 0,
+      });
+    }
+
+    const records = (candidates.suggestedRecords ?? []).map(candidate => ({
+      collectionName: target.relatedCollectionName,
+      recordId: candidate.recordId,
+      stepIndex: this.context.stepIndex,
+    }));
+
+    return this.persistAndReturn({ records }, target, {
+      type: 'load-related-record',
+      stepIndex: this.context.stepIndex,
+      pendingData: {
+        availableFields: this.followableRelationFields(sourceSchema),
+        suggestedField: { name: target.name, displayName: target.displayName },
+        ...pendingFields,
+      },
+    });
+  }
+
+  // Every record picked, in the order picked, each among the candidates offered.
+  private async resolveRecordsFromSelection(
+    execution: LoadRelatedRecordStepExecutionData,
+  ): Promise<StepExecutionResult> {
+    const { selectedRecordRef, pendingData, userConfirmation } = execution;
+
+    if (!pendingData || !selectedRecordRef) {
+      throw new StepStateError(`Step at index ${this.context.stepIndex} has no pending data`);
+    }
+
+    const relationRef = pendingData.suggestedField;
+
+    if (
+      userConfirmation?.fieldName !== undefined &&
+      userConfirmation.fieldName !== relationRef.name
+    ) {
+      this.refuseRelationSwitch(userConfirmation.fieldName);
+    }
+
+    // One record picked for a step loading several would otherwise fall back to the AI's pick.
+    if (userConfirmation?.selectedRecordId !== undefined) {
+      throw new StepStateError(
+        `Step at index ${this.context.stepIndex} loads several records and cannot take selectedRecordId`,
+      );
+    }
+
+    const picked =
+      userConfirmation?.selectedRecordIds ??
+      pendingData.suggestedRecords?.map(candidate => candidate.recordId) ??
+      [];
+
+    if (picked.length === 0) {
+      throw new RelatedRecordNotFoundError(selectedRecordRef.collectionName, relationRef.name);
+    }
+
+    const offered = new Set(
+      pendingData.availableRecordIds.map(candidate => serializeRecordId(candidate.recordId)),
+    );
+    const notOffered = picked.find(recordId => !offered.has(serializeRecordId(recordId)));
+    if (notOffered) throw new RecordNotOfferedError(serializeRecordId(notOffered));
+
+    const schema = await this.getCollectionSchema(selectedRecordRef.collectionName);
+    const field = schema.fields.find(f => f.fieldName === relationRef.name);
+    const relatedCollectionName =
+      field && (await this.resolveTargetCollection(field, selectedRecordRef));
+
+    if (!relatedCollectionName) {
+      throw new StepStateError(
+        `Step at index ${this.context.stepIndex} could not resolve relatedCollectionName for relation "${relationRef.name}"`,
+      );
+    }
+
+    const records = picked.map(recordId => ({
+      collectionName: relatedCollectionName,
+      recordId,
+      stepIndex: this.context.stepIndex,
+    }));
+
+    return this.persistAndReturn(
+      { records },
+      { selectedRecordRef, name: relationRef.name, displayName: relationRef.displayName },
+      execution,
+    );
+  }
+
+  private async fetchXToOneCandidate(
+    target: RelationTarget,
+  ): Promise<LoadRelatedRecordCandidate | null> {
+    const relatedSchema = await this.getCollectionSchema(target.relatedCollectionName);
+    const referenceField = relatedSchema.referenceField ?? null;
+    await this.reloadSourceSchemaIfExpired(target);
+
+    const candidate = await this.context.agent.getSingleRelatedData({
+      collection: target.selectedRecordRef.collectionName,
+      id: target.selectedRecordRef.recordId,
+      relation: target.name,
+      relatedSchema,
+      ...(referenceField && { fields: [referenceField] }),
+    });
+
+    if (!candidate) return null;
+
+    return {
+      recordId: candidate.recordId,
+      referenceFieldValue: referenceField
+        ? this.extractReferenceFieldValue(candidate.values, referenceField)
+        : null,
+    };
+  }
+
+  // Branch A: builds RecordRef from the user-confirmed selection without a new getRelatedData call.
+  private async resolveFromSelection(
+    execution: LoadRelatedRecordStepExecutionData,
+  ): Promise<StepExecutionResult> {
+    const { selectedRecordRef, pendingData, userConfirmation } = execution;
+
+    if (!pendingData || !selectedRecordRef) {
+      throw new StepStateError(`Step at index ${this.context.stepIndex} has no pending data`);
+    }
+
+    const relationRef = userConfirmation?.fieldName
+      ? pendingData.availableFields.find(f => f.name === userConfirmation.fieldName)
+      : pendingData.suggestedField;
+
+    if (!relationRef) {
+      throw new StepStateError(
+        `Step at index ${this.context.stepIndex} could not resolve relation "${userConfirmation?.fieldName}" from available fields`,
+      );
+    }
+
+    // Records picked for a step loading one would otherwise fall back to the AI's suggestion.
+    if (userConfirmation?.selectedRecordIds !== undefined) {
+      throw new StepStateError(
+        `Step at index ${this.context.stepIndex} loads one record and cannot take selectedRecordIds`,
+      );
+    }
+
+    const { name, displayName } = relationRef;
+    const selectedRecordId =
+      userConfirmation?.selectedRecordId ?? pendingData.suggestedRecord?.recordId;
+
+    if (!selectedRecordId) {
+      throw new RelatedRecordNotFoundError(selectedRecordRef.collectionName, name);
+    }
+
+    // Re-derive the target collection from the live schema — frontend never sends it. Handles both
+    // static relations and polymorphic ones (resolved per record from the discriminator).
+    const schema = await this.getCollectionSchema(selectedRecordRef.collectionName);
+    const field = schema.fields.find(f => f.fieldName === name);
+    const relatedCollectionName =
+      field && (await this.resolveTargetCollection(field, selectedRecordRef));
+
+    if (!relatedCollectionName) {
+      throw new StepStateError(
+        `Step at index ${this.context.stepIndex} could not resolve relatedCollectionName for relation "${name}"`,
+      );
+    }
+
+    const record: RecordRef = {
+      collectionName: relatedCollectionName,
+      recordId: selectedRecordId,
+      stepIndex: this.context.stepIndex,
+    };
+
+    return this.persistAndReturn({ record }, { selectedRecordRef, name, displayName }, execution);
+  }
+
+  private async selectBestFromRelatedData(
+    target: Pick<RelationTarget, 'selectedRecordRef' | 'name' | 'relatedCollectionName'>,
+    limit: number,
+    // allowNone is meaningful only when ranking, so it's absent from the rank:false variant.
+    opts: { rank: true; allowNone: boolean } | { rank: false } = { rank: true, allowNone: false },
+  ): Promise<{
+    relatedData: RecordData[];
+    bestIndex: number;
+    // Whether the suggested record is a confident pick. Deterministic/short-circuit paths (single
+    // candidate, no ranking) are confident by construction; the ranked path reflects the AI's flag.
+    confident: boolean;
+    suggestedFields: string[];
+    relatedSchema: CollectionSchema;
+  }> {
+    const relatedSchema = await this.getCollectionSchema(target.relatedCollectionName);
+    const relatedData = await this.fetchRelatedData(target, relatedSchema, limit);
+
+    // Empty lists have nothing to rank or pre-select.
+    if (relatedData.length === 0) {
+      return { relatedData, bestIndex: -1, confident: true, suggestedFields: [], relatedSchema };
+    }
+
+    // Manual: no AI. A sole candidate is pre-selected (the only possible choice, as for an xToOne
+    // relation); with several, the user picks from the list.
+    if (!opts.rank) {
+      return {
+        relatedData,
+        bestIndex: relatedData.length === 1 ? 0 : -1,
+        confident: true,
+        suggestedFields: [],
+        relatedSchema,
+      };
+    }
+
+    // Ranking (AI-assisted / Full AI): even a lone candidate goes through the AI so Full AI can
+    // decline it (-1 → "No X to load") rather than auto-loading a possibly-irrelevant sole record.
+
+    // The final record stays AI-suggested + user-confirmed (or AI-decided in Full AI): only the
+    // source and relation are pinned deterministically, not the record index (not revise-safe).
+    const suggestedFields = await this.withAiAssist(() =>
+      selectRelevantFields(this.pickerAi, relatedSchema, this.context.stepDefinition.prompt),
+    );
+    const { index: bestIndex, confident } = await this.withAiAssist(() =>
+      selectBestRecordIndex(
+        this.pickerAi,
+        relatedData,
+        suggestedFields,
+        this.context.stepDefinition.prompt,
+        relatedSchema.collectionDisplayName,
+        opts.allowNone,
+      ),
+    );
+
+    return { relatedData, bestIndex, confident, suggestedFields, relatedSchema };
+  }
+
+  private async fetchRelatedData(
+    target: Pick<RelationTarget, 'selectedRecordRef' | 'name'>,
+    relatedSchema: CollectionSchema,
+    limit: number,
+  ): Promise<RecordData[]> {
+    await this.reloadSourceSchemaIfExpired(target);
+
+    return this.context.agent.getRelatedData({
+      collection: target.selectedRecordRef.collectionName,
+      id: target.selectedRecordRef.recordId,
+      relation: target.name,
+      relatedSchema,
+      limit,
+      filters: this.context.stepDefinition.preRecordedArgs?.filters,
+    });
+  }
+
+  // agent-client names the relation in the activity log from the source collection's schema, which
+  // the client only holds while its cache entry is live.
+  private async reloadSourceSchemaIfExpired(
+    target: Pick<RelationTarget, 'selectedRecordRef'>,
+  ): Promise<void> {
+    await this.getCollectionSchema(target.selectedRecordRef.collectionName);
+  }
+
+  private async persistSkip(
+    target: Pick<RelationTarget, 'selectedRecordRef' | 'name' | 'displayName'>,
+  ): Promise<StepExecutionResult> {
+    // Full AI made this call on its own — log it so an unexpectedly empty relation is auditable.
+    this.context.logger(
+      'Info',
+      'load-related-record: no candidate to load, continuing without a record',
+      { ...this.logCtx, relation: target.name },
+    );
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'load-related-record',
+      stepIndex: this.context.stepIndex,
+      executionParams: { name: target.name, displayName: target.displayName },
+      executionResult: { skipped: true },
+      selectedRecordRef: target.selectedRecordRef,
+    });
+
+    return this.buildOutcomeResult({ status: 'success' });
+  }
+
+  // No source record, so neither the record nor the relation is saved: a step pinned to this one
+  // then reads it as a step that loaded nothing, told what it was to load when the relation is pinned.
+  private async persistEmptyRelationPath(
+    error: RelationPathEmptyError | RelationPathSourceEmptyError,
+  ): Promise<StepExecutionResult> {
+    this.context.logger('Info', 'load-related-record: relation path leads to no record', {
+      ...this.logCtx,
+      reason: error.message,
+    });
+
+    const loadedCollectionName = await this.pinnedRelationTarget(error.targetCollectionName);
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'load-related-record',
+      stepIndex: this.context.stepIndex,
+      executionResult: { skipped: true },
+      ...(loadedCollectionName && { loadedCollectionName }),
+    });
+
+    return this.buildOutcomeResult({ status: 'success' });
+  }
+
+  private async pinnedRelationTarget(
+    pathTargetCollectionName: string | undefined,
+  ): Promise<string | undefined> {
+    const relationName = this.context.stepDefinition.preRecordedArgs?.relationName;
+    if (!pathTargetCollectionName || relationName === undefined) return undefined;
+
+    const schema = await this.getCollectionSchema(pathTargetCollectionName);
+
+    return schema.fields.find(f => f.isRelationship && f.fieldName === relationName)
+      ?.relatedCollectionName;
+  }
+
+  // One record for a Single step, several for a Multiple one.
+  private async persistAndReturn(
+    loaded: { record: RecordRef } | { records: RecordRef[] },
+    target: Pick<RelationTarget, 'selectedRecordRef' | 'name' | 'displayName'>,
+    existingExecution: LoadRelatedRecordStepExecutionData | undefined,
+  ): Promise<StepExecutionResult> {
+    const { selectedRecordRef, name, displayName } = target;
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      ...existingExecution,
+      type: 'load-related-record',
+      stepIndex: this.context.stepIndex,
+      executionParams: { displayName, name },
+      executionResult: { relation: { name, displayName }, ...loaded },
+      selectedRecordRef,
+    });
+
+    return this.buildOutcomeResult({
+      status: 'success',
+      ...('records' in loaded &&
+        loaded.records.length > 0 && { loadedRecordCount: loaded.records.length }),
+    });
+  }
+
+  // What the candidate ranking needs of this step: its AI, the context it gives the AI, its logs.
+  private get pickerAi(): PickerAi {
+    return {
+      invoke: (messages, tool) => this.invokeWithTool(messages, tool),
+      contextMessage: this.buildContextMessage(),
+      warn: (message, context) =>
+        this.context.logger('Warn', message, { ...this.logCtx, ...context }),
+    };
+  }
+
+  private relationOptionLabel(candidate: RelationCandidate): string {
+    const { record, schema, field } = candidate;
+
+    return `Step ${record.stepIndex} - ${schema.collectionDisplayName} #${record.recordId} → ${field.displayName} (→ ${field.relatedCollectionName})`;
+  }
+
+  private async selectRelationToFollow(
+    candidates: RelationCandidate[],
+  ): Promise<RelationCandidate> {
+    const labels = candidates.map(c => this.relationOptionLabel(c));
+    const labelTuple = labels as [string, ...string[]];
+
+    const tool = new DynamicStructuredTool({
+      name: 'select-relation-to-follow',
+      description: 'Select the relation to follow to load the requested related record.',
+      schema: z.object({
+        relation: z
+          .enum(labelTuple)
+          .describe('The relation to follow, chosen by the collection it leads to'),
+        reasoning: z.string().describe('Why this relation leads to the requested record'),
+      }),
+      func: undefined,
+    });
+
+    const messages = [
+      this.buildContextMessage(),
+      ...(await this.buildPreviousStepsMessages()),
+      new SystemMessage(SELECT_RELATION_SYSTEM_PROMPT),
+      new HumanMessage(
+        `**Request**: ${this.context.stepDefinition.prompt ?? 'Load the relevant related record.'}`,
+      ),
+    ];
+
+    // Wrap only the AI call + response validation: buildPreviousStepsMessages above reads the run
+    // store, and a store failure must surface, not be mistagged as an AI failure and degraded.
+    return this.withAiAssist(async () => {
+      const { relation } = await this.invokeWithTool<{ relation: string; reasoning: string }>(
+        messages,
+        tool,
+      );
+
+      const index = labels.indexOf(relation);
+
+      if (index === -1) {
+        throw new InvalidAIResponseError(
+          `AI selected relation "${relation}" which does not match any available option`,
+        );
+      }
+
+      return candidates[index];
+    });
+  }
+}

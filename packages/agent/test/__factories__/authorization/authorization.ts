@@ -13,8 +13,16 @@ export class AuthorizationsFactory extends Factory<AuthorizationService> {
       Authorizations.assertCanDelete = jest.fn();
       Authorizations.assertCanExport = jest.fn();
       Authorizations.getScope = jest.fn();
+      Authorizations.getScopeForRelatedRecords = jest.fn();
       Authorizations.assertCanExecuteChart = jest.fn();
+      Authorizations.assertCanExecuteLiveQuerySegment = jest.fn();
       Authorizations.invalidateScopeCache = jest.fn();
+      Authorizations.canRead = jest.fn().mockResolvedValue(true);
+      Authorizations.assertCanReadQueryFields = jest.fn();
+      Authorizations.assertCanReadUsages = jest.fn();
+      Authorizations.redactProjection = jest
+        .fn()
+        .mockImplementation(async (context, collection, requested) => requested.projection);
     });
   }
 }

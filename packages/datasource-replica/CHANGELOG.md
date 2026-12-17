@@ -1,3 +1,362 @@
+## @forestadmin/datasource-replica [1.9.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.9.2...@forestadmin/datasource-replica@1.9.3) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
+## @forestadmin/datasource-replica [1.9.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.9.1...@forestadmin/datasource-replica@1.9.2) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.0
+* **@forestadmin/datasource-sql:** upgraded to 1.18.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+## @forestadmin/datasource-replica [1.9.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.9.0...@forestadmin/datasource-replica@1.9.1) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.75.0
+* **@forestadmin/datasource-sequelize:** upgraded to 1.15.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+
+# @forestadmin/datasource-replica [1.9.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.21...@forestadmin/datasource-replica@1.9.0) (2026-11-18)
+
+
+### Features
+
+* **datasource-toolkit:** carry a database list through the datasource schema ([#2083](https://github.com/ForestAdmin/agent-nodejs/issues/2083)) ([5c70615](https://github.com/ForestAdmin/agent-nodejs/commit/5c706158928dc643aaec4f518a2cafe8fd3f963e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.74.0
+* **@forestadmin/datasource-sequelize:** upgraded to 1.15.0
+* **@forestadmin/datasource-sql:** upgraded to 1.18.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+
+## @forestadmin/datasource-replica [1.8.21](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.20...@forestadmin/datasource-replica@1.8.21) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.3
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.16
+* **@forestadmin/datasource-sql:** upgraded to 1.17.19
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+
+## @forestadmin/datasource-replica [1.8.20](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.19...@forestadmin/datasource-replica@1.8.20) (2026-10-29)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.17.18
+
+## @forestadmin/datasource-replica [1.8.19](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.18...@forestadmin/datasource-replica@1.8.19) (2026-10-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.2
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.15
+* **@forestadmin/datasource-sql:** upgraded to 1.17.17
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+
+## @forestadmin/datasource-replica [1.8.18](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.17...@forestadmin/datasource-replica@1.8.18) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.1
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.14
+* **@forestadmin/datasource-sql:** upgraded to 1.17.16
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+
+## @forestadmin/datasource-replica [1.8.17](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.16...@forestadmin/datasource-replica@1.8.17) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.0
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.13
+* **@forestadmin/datasource-sql:** upgraded to 1.17.15
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+
+## @forestadmin/datasource-replica [1.8.16](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.15...@forestadmin/datasource-replica@1.8.16) (2026-10-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.72.0
+
+## @forestadmin/datasource-replica [1.8.15](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.14...@forestadmin/datasource-replica@1.8.15) (2026-08-27)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.3
+
+## @forestadmin/datasource-replica [1.8.14](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.13...@forestadmin/datasource-replica@1.8.14) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.2
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.12
+* **@forestadmin/datasource-sql:** upgraded to 1.17.14
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+
+## @forestadmin/datasource-replica [1.8.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.12...@forestadmin/datasource-replica@1.8.13) (2026-08-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.1
+
+## @forestadmin/datasource-replica [1.8.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.11...@forestadmin/datasource-replica@1.8.12) (2026-08-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.0
+
+## @forestadmin/datasource-replica [1.8.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.10...@forestadmin/datasource-replica@1.8.11) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.11
+* **@forestadmin/datasource-sql:** upgraded to 1.17.13
+
+## @forestadmin/datasource-replica [1.8.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.9...@forestadmin/datasource-replica@1.8.10) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.70.1
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.10
+* **@forestadmin/datasource-sql:** upgraded to 1.17.12
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+
+## @forestadmin/datasource-replica [1.8.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.8...@forestadmin/datasource-replica@1.8.9) (2026-07-24)
+
+
+### Bug Fixes
+
+* all failled packages release ([#1783](https://github.com/ForestAdmin/agent-nodejs/issues/1783)) ([a89c379](https://github.com/ForestAdmin/agent-nodejs/commit/a89c379bc29fd8a59f5cdaf100c3bb8d3e61a4ec))
+
+## @forestadmin/datasource-replica [1.8.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.7...@forestadmin/datasource-replica@1.8.8) (2026-04-15)
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.3
+
+## @forestadmin/datasource-replica [1.8.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.6...@forestadmin/datasource-replica@1.8.7) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.2
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.8
+* **@forestadmin/datasource-sql:** upgraded to 1.17.10
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+
+## @forestadmin/datasource-replica [1.8.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.5...@forestadmin/datasource-replica@1.8.6) (2026-03-31)
+
+
+### Bug Fixes
+
+* address security vulnerabilities in dependencies ([#1516](https://github.com/ForestAdmin/agent-nodejs/issues/1516)) ([c52b1e1](https://github.com/ForestAdmin/agent-nodejs/commit/c52b1e1022b245ac63628a8c738567c727bbb74a))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.7
+* **@forestadmin/datasource-sql:** upgraded to 1.17.9
+
+## @forestadmin/datasource-replica [1.8.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.4...@forestadmin/datasource-replica@1.8.5) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.1
+
+## @forestadmin/datasource-replica [1.8.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.3...@forestadmin/datasource-replica@1.8.4) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.0
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.6
+* **@forestadmin/datasource-sql:** upgraded to 1.17.8
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+
+## @forestadmin/datasource-replica [1.8.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.2...@forestadmin/datasource-replica@1.8.3) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.2
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.5
+* **@forestadmin/datasource-sql:** upgraded to 1.17.7
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+
+## @forestadmin/datasource-replica [1.8.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.1...@forestadmin/datasource-replica@1.8.2) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.1
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.4
+* **@forestadmin/datasource-sql:** upgraded to 1.17.6
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+
+## @forestadmin/datasource-replica [1.8.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.8.0...@forestadmin/datasource-replica@1.8.1) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.17.5
+
+# @forestadmin/datasource-replica [1.8.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.7.10...@forestadmin/datasource-replica@1.8.0) (2026-02-20)
+
+
+### Features
+
+* add capabilities on aggregate ([#1465](https://github.com/ForestAdmin/agent-nodejs/issues/1465)) ([4734d6a](https://github.com/ForestAdmin/agent-nodejs/commit/4734d6ab3f6ff68bb8626a6efe0e42d6fb55a054))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.0
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.3
+* **@forestadmin/datasource-sql:** upgraded to 1.17.4
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+
+## @forestadmin/datasource-replica [1.7.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.7.9...@forestadmin/datasource-replica@1.7.10) (2026-02-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.4
+
+## @forestadmin/datasource-replica [1.7.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.7.8...@forestadmin/datasource-replica@1.7.9) (2026-02-12)
+
+
+### Bug Fixes
+
+* **datasource-replica:** fix flaky pull-delta schedule delay test ([#1468](https://github.com/ForestAdmin/agent-nodejs/issues/1468)) ([f4e5f5e](https://github.com/ForestAdmin/agent-nodejs/commit/f4e5f5ec7821440a0fe6811a158336d73735672a))
+
+## @forestadmin/datasource-replica [1.7.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.7.7...@forestadmin/datasource-replica@1.7.8) (2026-02-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.2
+* **@forestadmin/datasource-sql:** upgraded to 1.17.3
+
+## @forestadmin/datasource-replica [1.7.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.7.6...@forestadmin/datasource-replica@1.7.7) (2026-01-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.3
+
 ## @forestadmin/datasource-replica [1.7.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.7.5...@forestadmin/datasource-replica@1.7.6) (2026-01-06)
 
 

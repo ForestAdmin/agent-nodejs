@@ -1,30 +1,30 @@
 {
   "name": "@forestadmin/forest-cloud",
-  "version": "1.12.75",
+  "version": "1.12.295",
   "description": "Utility to bootstrap and publish forest admin cloud projects customization",
   "dependencies": {
-    "@forestadmin/agent": "1.70.9",
-    "@forestadmin/datasource-customizer": "1.67.2",
-    "@forestadmin/datasource-mongo": "1.6.1",
-    "@forestadmin/datasource-mongoose": "1.12.5",
-    "@forestadmin/datasource-sequelize": "1.13.1",
-    "@forestadmin/datasource-sql": "1.17.2",
-    "@forestadmin/datasource-toolkit": "1.50.1",
-    "adm-zip": "^0.5.10",
+    "@forestadmin/agent": "1.120.3",
+    "@forestadmin/datasource-customizer": "1.76.0",
+    "@forestadmin/datasource-mongo": "1.6.22",
+    "@forestadmin/datasource-mongoose": "1.16.2",
+    "@forestadmin/datasource-sequelize": "1.16.1",
+    "@forestadmin/datasource-sql": "1.18.3",
+    "@forestadmin/datasource-toolkit": "1.59.0",
+    "adm-zip": "^0.6.1",
     "apollo-cache-inmemory": "^1.6.6",
     "apollo-client": "^2.6.10",
     "apollo-link-ws": "^1.0.20",
-    "axios": "^1.6.7",
+    "axios": "^1.18.0",
     "commander": "^11.1.0",
     "dotenv": "^16.4.1",
-    "forest-cli": "5.3.0",
-    "form-data": "^4.0.4",
+    "forest-cli": "5.3.9",
+    "form-data": "^4.0.6",
     "graphql": "14.5.7",
     "graphql-tag": "^2.12.6",
-    "joi": "^17.12.2",
+    "joi": "^17.13.9",
     "ora": "^3.2.0",
     "subscriptions-transport-ws": "^0.9.19",
-    "ws": "^8.16.0"
+    "ws": "^8.23.0"
   },
   "publishConfig": {
     "access": "public"
@@ -36,7 +36,7 @@
     "dist/**/*.txt"
   ],
   "homepage": "https://github.com/ForestAdmin/agent-nodejs/forest-cloud",
-  "license": "GPL-3.0",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ForestAdmin/agent-nodejs.git",
@@ -59,7 +59,7 @@
   ],
   "devDependencies": {
     "@babel/core": "^7.26.10",
-    "@types/adm-zip": "^0.5.5",
+    "@types/adm-zip": "^0.5.7",
     "nodemon": "^3.0.3"
   }
 }

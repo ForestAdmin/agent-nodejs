@@ -1,4 +1,10 @@
+import type { DateOperation } from './query/aggregation';
 import type { Operator } from './query/condition-tree/nodes/operators';
+
+export type AggregationCapabilities = {
+  supportGroups: boolean;
+  supportedDateOperations: Set<DateOperation>;
+};
 
 export type ActionScope = 'Single' | 'Bulk' | 'Global';
 
@@ -8,10 +14,14 @@ export type ActionSchema = {
   staticForm?: boolean;
   description?: string;
   submitButtonLabel?: string;
+  pendingRefreshInterval?: number;
 };
+
+export type DataSourceDatabase = { type: string; name: string | null };
 
 export type DataSourceSchema = {
   charts: string[];
+  databases?: DataSourceDatabase[];
 };
 
 export type CollectionSchema = {
@@ -21,6 +31,7 @@ export type CollectionSchema = {
   fields: { [fieldName: string]: FieldSchema };
   searchable: boolean;
   segments: string[];
+  aggregationCapabilities?: AggregationCapabilities;
 };
 
 export type RelationSchema = ManyToOneSchema | OneToManySchema | OneToOneSchema | ManyToManySchema;
@@ -33,6 +44,7 @@ export type ColumnSchema = {
   filterOperators?: Set<Operator>;
   defaultValue?: unknown;
   enumValues?: string[];
+  isGroupable?: boolean;
   isPrimaryKey?: boolean;
   isReadOnly?: boolean;
   isSortable?: boolean;
@@ -45,6 +57,7 @@ export type ManyToOneSchema = {
   foreignCollection: string;
   foreignKey: string;
   foreignKeyTarget: string;
+  isFilterable?: boolean;
   type: 'ManyToOne';
 };
 
@@ -59,6 +72,7 @@ export type OneToOneSchema = {
   foreignCollection: string;
   originKey: string;
   originKeyTarget: string;
+  isFilterable?: boolean;
   type: 'OneToOne';
 };
 
@@ -72,7 +86,12 @@ export type ManyToManySchema = {
   type: 'ManyToMany';
 };
 
-export type ColumnType = PrimitiveTypes | { [key: string]: ColumnType } | [ColumnType];
+export type NestedEnumColumnType = { type: 'Enum'; enumValues: string[] };
+
+export type ColumnType =
+  | PrimitiveTypes
+  | { [key: string]: ColumnType | NestedEnumColumnType }
+  | [ColumnType];
 
 export type PrimitiveTypes =
   | 'Boolean'

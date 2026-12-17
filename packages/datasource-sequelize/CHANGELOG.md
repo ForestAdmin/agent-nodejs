@@ -1,3 +1,213 @@
+## @forestadmin/datasource-sequelize [1.16.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.16.0...@forestadmin/datasource-sequelize@1.16.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **datasource-sequelize:** cast array filter values on columns reached through a relation ([#2127](https://github.com/ForestAdmin/agent-nodejs/issues/2127)) ([ddc1e10](https://github.com/ForestAdmin/agent-nodejs/commit/ddc1e10983aa74e55a9e651930508c2e54896df7))
+
+# @forestadmin/datasource-sequelize [1.16.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.15.1...@forestadmin/datasource-sequelize@1.16.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** apply related-record scopes to filters, sorts, searches and charts ([#2120](https://github.com/ForestAdmin/agent-nodejs/issues/2120)) ([9922b76](https://github.com/ForestAdmin/agent-nodejs/commit/9922b767e8ad01df4676d96185a2c5058afc8c25))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+## @forestadmin/datasource-sequelize [1.15.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.15.0...@forestadmin/datasource-sequelize@1.15.1) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+
+# @forestadmin/datasource-sequelize [1.15.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.14.0...@forestadmin/datasource-sequelize@1.15.0) (2026-11-18)
+
+
+### Features
+
+* **datasource-toolkit:** carry a database list through the datasource schema ([#2083](https://github.com/ForestAdmin/agent-nodejs/issues/2083)) ([5c70615](https://github.com/ForestAdmin/agent-nodejs/commit/5c706158928dc643aaec4f518a2cafe8fd3f963e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+
+# @forestadmin/datasource-sequelize [1.14.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.16...@forestadmin/datasource-sequelize@1.14.0) (2026-11-06)
+
+
+### Features
+
+* allow nested condition tree ([#2029](https://github.com/ForestAdmin/agent-nodejs/issues/2029)) ([1417b5b](https://github.com/ForestAdmin/agent-nodejs/commit/1417b5b4a04c9e876933d8370ab4ef83b79f740f))
+
+## @forestadmin/datasource-sequelize [1.13.16](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.15...@forestadmin/datasource-sequelize@1.13.16) (2026-11-03)
+
+
+### Bug Fixes
+
+* **agent:** check the segment query permission wherever a live query segment is used ([#2046](https://github.com/ForestAdmin/agent-nodejs/issues/2046)) ([f1fb803](https://github.com/ForestAdmin/agent-nodejs/commit/f1fb803c64b6d1da0017f449be50b325fe382130))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+
+## @forestadmin/datasource-sequelize [1.13.15](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.14...@forestadmin/datasource-sequelize@1.13.15) (2026-10-16)
+
+
+### Performance Improvements
+
+* port the list, search and permission optimizations to agent-nodejs (PRD-1578) ([#2019](https://github.com/ForestAdmin/agent-nodejs/issues/2019)) ([57d8e15](https://github.com/ForestAdmin/agent-nodejs/commit/57d8e15f1ee5a56bd54b2f2c6c01a9da081a6db8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+
+## @forestadmin/datasource-sequelize [1.13.14](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.13...@forestadmin/datasource-sequelize@1.13.14) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+
+## @forestadmin/datasource-sequelize [1.13.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.12...@forestadmin/datasource-sequelize@1.13.13) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+
+## @forestadmin/datasource-sequelize [1.13.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.11...@forestadmin/datasource-sequelize@1.13.12) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+
+## @forestadmin/datasource-sequelize [1.13.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.10...@forestadmin/datasource-sequelize@1.13.11) (2026-08-17)
+
+
+### Bug Fixes
+
+* **datasource-sequelize:** keep parent records when a projected relation is scoped ([#1831](https://github.com/ForestAdmin/agent-nodejs/issues/1831)) ([95a63d0](https://github.com/ForestAdmin/agent-nodejs/commit/95a63d01ae4078ed7655607c525724d99d597afd))
+
+## @forestadmin/datasource-sequelize [1.13.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.9...@forestadmin/datasource-sequelize@1.13.10) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+
+## @forestadmin/datasource-sequelize [1.13.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.8...@forestadmin/datasource-sequelize@1.13.9) (2026-07-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.54.0
+
+## @forestadmin/datasource-sequelize [1.13.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.7...@forestadmin/datasource-sequelize@1.13.8) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+
+## @forestadmin/datasource-sequelize [1.13.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.6...@forestadmin/datasource-sequelize@1.13.7) (2026-03-31)
+
+
+### Bug Fixes
+
+* address security vulnerabilities in dependencies ([#1516](https://github.com/ForestAdmin/agent-nodejs/issues/1516)) ([c52b1e1](https://github.com/ForestAdmin/agent-nodejs/commit/c52b1e1022b245ac63628a8c738567c727bbb74a))
+
+## @forestadmin/datasource-sequelize [1.13.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.5...@forestadmin/datasource-sequelize@1.13.6) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+
+## @forestadmin/datasource-sequelize [1.13.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.4...@forestadmin/datasource-sequelize@1.13.5) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+
+## @forestadmin/datasource-sequelize [1.13.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.3...@forestadmin/datasource-sequelize@1.13.4) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+
+## @forestadmin/datasource-sequelize [1.13.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.2...@forestadmin/datasource-sequelize@1.13.3) (2026-02-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+
+## @forestadmin/datasource-sequelize [1.13.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.1...@forestadmin/datasource-sequelize@1.13.2) (2026-02-03)
+
+
+### Bug Fixes
+
+* **datasource-sequelize:** serialize Dateonly fields as YYYY-MM-DD format ([#1442](https://github.com/ForestAdmin/agent-nodejs/issues/1442)) ([db7b967](https://github.com/ForestAdmin/agent-nodejs/commit/db7b967d52b68573dcdb4817e3cf664897264c7b)), closes [#1441](https://github.com/ForestAdmin/agent-nodejs/issues/1441)
+
 ## @forestadmin/datasource-sequelize [1.13.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sequelize@1.13.0...@forestadmin/datasource-sequelize@1.13.1) (2026-01-06)
 
 

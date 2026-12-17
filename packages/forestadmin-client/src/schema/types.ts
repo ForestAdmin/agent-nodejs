@@ -1,4 +1,4 @@
-import type { PrimitiveTypes } from '@forestadmin/datasource-toolkit';
+import type { DataSourceDatabase, PrimitiveTypes } from '@forestadmin/datasource-toolkit';
 
 export type ForestSchema = {
   collections: ForestServerCollection[];
@@ -6,10 +6,10 @@ export type ForestSchema = {
     liana: string;
     liana_version: string;
     liana_features: Record<string, string> | null;
-    ai_llms?: Array<{ provider: string }> | null;
     stack: {
       engine: string;
       engine_version: string;
+      databases?: DataSourceDatabase[];
     };
   };
 };
@@ -17,7 +17,7 @@ export type ForestSchema = {
 export type ForestServerColumnType =
   | PrimitiveTypes
   | [ForestServerColumnType]
-  | { fields: Array<{ field: string; type: ForestServerColumnType }> };
+  | { fields: Array<{ field: string; type: ForestServerColumnType; enums?: string[] }> };
 
 export type ForestServerCollection = {
   name: string;
@@ -46,6 +46,7 @@ export type ForestServerAction = {
   layout?: ForestServerActionFormLayoutElement[];
   description?: string;
   submitButtonLabel?: string;
+  pendingRefreshInterval?: number;
   hooks: {
     load: boolean;
     change: Array<unknown>;
@@ -76,6 +77,7 @@ export type ForestServerActionFieldCommon<
   hook: string;
   isReadOnly: boolean;
   isRequired: boolean;
+  isPending?: boolean;
   enums: null | string[];
   widgetEdit: TWidgetEdit;
 };

@@ -1,8 +1,8 @@
 {
   "name": "@forestadmin/datasource-customizer",
-  "version": "1.67.2",
+  "version": "1.76.0",
   "main": "dist/index.js",
-  "license": "GPL-3.0",
+  "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
   },
@@ -29,11 +29,11 @@
     "@types/uuid": "^10.0.0"
   },
   "dependencies": {
-    "@forestadmin/datasource-toolkit": "1.50.1",
+    "@forestadmin/datasource-toolkit": "1.59.0",
     "antlr4": "^4.13.1-patch-1",
-    "file-type": "^16.5.4",
+    "magic-bytes.js": "^1.13.0",
     "luxon": "^3.2.1",
     "object-hash": "^3.0.0",
-    "uuid": "11.0.2"
+    "uuid": "11.1.1"
   }
 }

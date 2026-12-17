@@ -1,16 +1,18 @@
-import type { ActionEndpointsByCollection } from './schema-fetcher';
-import type { ForestServerClient } from '../http-client';
+import type { ForestSchema } from './schema-fetcher';
+import type { ToolContext } from '../tool-context';
+import type { AgentConnection } from '@forestadmin/agent-client';
+import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types.js';
 
 import { createRemoteAgentClient } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
 
-import { fetchForestSchema, getActionEndpoints } from './schema-fetcher';
+import getAuthContext from './auth-context';
+import { fetchForestSchema } from './schema-fetcher';
 
-interface BuildClientOptions {
-  request: RequestHandlerExtra<ServerRequest, ServerNotification>;
-  actionEndpoints?: ActionEndpointsByCollection;
-}
+type McpRequest = RequestHandlerExtra<ServerRequest, ServerNotification>;
+type ClientToolContext = Pick<ToolContext, 'forestServerClient' | 'logger' | 'agentDispatcher'>;
 
 export type AuthData = {
   userId: number;
@@ -18,10 +20,39 @@ export type AuthData = {
   environmentId?: number;
   projectId?: number;
   environmentApiEndpoint: string;
+  forestServerToken?: string;
 };
 
-function createClient(options: BuildClientOptions) {
-  const { request, actionEndpoints = {} } = options;
+export function activityLoggerOf(
+  request: McpRequest,
+  { forestServerClient, logger }: Pick<ToolContext, 'forestServerClient' | 'logger'>,
+): ActivityLogger {
+  const { forestServerToken, renderingId } = getAuthContext(request);
+
+  return createActivityLogger({
+    serverUrl: forestServerClient.forestServerUrl,
+    serverToken: forestServerToken,
+    renderingId,
+    source: ActivityLogSource.MCP,
+    logger,
+  });
+}
+
+function agentConnectionOf(
+  dispatcher: ClientToolContext['agentDispatcher'],
+  url: unknown,
+): AgentConnection {
+  if (dispatcher) return { dispatcher };
+  if (url && typeof url === 'string') return { url };
+
+  throw new Error('Environment API endpoint is missing or invalid');
+}
+
+export default function buildClient(
+  request: McpRequest,
+  ctx: ClientToolContext,
+  schema?: ForestSchema,
+) {
   const token = request.authInfo?.token;
   const url = request.authInfo?.extra?.environmentApiEndpoint;
 
@@ -29,14 +60,14 @@ function createClient(options: BuildClientOptions) {
     throw new Error('Authentication token is missing');
   }
 
-  if (!url || typeof url !== 'string') {
-    throw new Error('Environment API endpoint is missing or invalid');
-  }
+  const activityLogger = activityLoggerOf(request, ctx);
+  const agent = agentConnectionOf(ctx.agentDispatcher, url);
 
   const rpcClient = createRemoteAgentClient({
+    agent,
     token,
-    url,
-    actionEndpoints,
+    schema: schema?.collections,
+    activityLogger,
   });
 
   return {
@@ -45,22 +76,12 @@ function createClient(options: BuildClientOptions) {
   };
 }
 
-export default function buildClient(
-  request: RequestHandlerExtra<ServerRequest, ServerNotification>,
-) {
-  return createClient({ request });
-}
-
 /**
  * Builds a client with action endpoints loaded from the Forest schema.
  * Use this for tools that need to execute actions.
  */
-export async function buildClientWithActions(
-  request: RequestHandlerExtra<ServerRequest, ServerNotification>,
-  forestServerClient: ForestServerClient,
-) {
-  const schema = await fetchForestSchema(forestServerClient);
-  const actionEndpoints = getActionEndpoints(schema);
+export async function buildClientWithActions(request: McpRequest, ctx: ClientToolContext) {
+  const schema = await fetchForestSchema(ctx.forestServerClient);
 
-  return createClient({ request, actionEndpoints });
+  return buildClient(request, ctx, schema);
 }

@@ -260,6 +260,11 @@ describe('Utils > QueryConverter', () => {
           ['NotIn', [null], { __field_1__: { [Op.ne]: null } }],
           [
             'NotIn',
+            [],
+            { [Op.or]: [{ __field_1__: { [Op.ne]: null } }, { __field_1__: { [Op.is]: null } }] },
+          ],
+          [
+            'NotIn',
             simpleArrayValue,
             {
               [Op.or]: [
@@ -296,7 +301,9 @@ describe('Utils > QueryConverter', () => {
             stringValue,
             {
               [Op.or]: [
-                { __field_1__: { [Op.notLike]: `%${stringValue}%` } },
+                {
+                  __field_1__: { [Op.notLike]: { val: `'%${stringValue}%' ESCAPE '!'` } },
+                },
                 { __field_1__: { [Op.is]: null } },
               ],
             },
@@ -306,7 +313,9 @@ describe('Utils > QueryConverter', () => {
             stringValue,
             {
               [Op.or]: [
-                { __field_1__: { [Op.notILike]: `%${stringValue}%` } },
+                {
+                  __field_1__: { [Op.notILike]: { val: `'%${stringValue}%' ESCAPE '!'` } },
+                },
                 { __field_1__: { [Op.is]: null } },
               ],
             },
@@ -324,6 +333,51 @@ describe('Utils > QueryConverter', () => {
           },
         );
 
+        it.each([
+          ['Contains', Op.like, '%a!_b!%!!%'],
+          ['IContains', Op.iLike, '%a!_b!%!!%'],
+          ['StartsWith', Op.like, 'a!_b!%!!%'],
+          ['IStartsWith', Op.iLike, 'a!_b!%!!%'],
+          ['EndsWith', Op.like, '%a!_b!%!!'],
+          ['IEndsWith', Op.iLike, '%a!_b!%!!'],
+        ])('should escape the wildcards of a "%s" value', (operator, comparator, pattern) => {
+          const conditionTree = new ConditionTreeLeaf('__field_1__', operator as Operator, 'a_b%!');
+          const queryConverter = new QueryConverter(setupModel());
+
+          expect(queryConverter.getWhereFromConditionTree(conditionTree)).toEqual({
+            __field_1__: { [comparator]: { val: `'${pattern}' ESCAPE '!'` } },
+          });
+        });
+
+        it('should lower both sides on a dialect without case-insensitive LIKE', () => {
+          const model = setupModel();
+          jest.spyOn(model.sequelize, 'getDialect').mockReturnValue('oracle');
+          const queryConverter = new QueryConverter(model);
+          const conditionTree = new ConditionTreeLeaf('__field_1__', 'IContains', 'A_b');
+
+          expect(queryConverter.getWhereFromConditionTree(conditionTree)).toEqual({
+            attribute: { fn: 'LOWER', args: [{ col: 'model.__field_1__' }] },
+            comparator: 'LIKE',
+            logic: { val: "'%a!_b%' ESCAPE '!'" },
+          });
+        });
+
+        it.each([
+          ['mssql', 'IContains', { fn: 'LOWER', args: [{ col: '__field_1__' }] }],
+          ['sqlite', 'Contains', { col: '__field_1__' }],
+        ] as const)(
+          'should leave the column unqualified for an update or delete on %s',
+          async (dialect, operator, attribute) => {
+            const queryConverter = new QueryConverter(setupModel(dialect));
+
+            const where = await queryConverter.getWhereFromConditionTreeToByPassInclude(
+              new ConditionTreeLeaf('__field_1__', operator, 'x'),
+            );
+
+            expect(where).toEqual(expect.objectContaining({ attribute }));
+          },
+        );
+
         describe('with  "sqlite" dialect', () => {
           const model = setupModel('sqlite');
           const queryConverter = new QueryConverter(model);
@@ -334,7 +388,7 @@ describe('Utils > QueryConverter', () => {
             expect(sequelizeFilter).toEqual({
               [Op.or]: [
                 {
-                  attribute: { col: '__field_1__' },
+                  attribute: { col: 'model.__field_1__' },
                   comparator: 'NOT GLOB',
                   logic: '*test*',
                 },
@@ -350,23 +404,9 @@ describe('Utils > QueryConverter', () => {
 
         describe('with "Like" operator', () => {
           it.each([
-            [
-              'mariadb',
-              {
-                attribute: { fn: 'BINARY', args: [{ col: 'model.__field_1__' }] },
-                comparator: 'LIKE',
-                logic: 'VaLuE',
-              },
-            ],
+            ['mariadb', { __field_1__: { [Op.like]: { val: "CAST('VaLuE' AS BINARY)" } } }],
             ['mssql', { __field_1__: { [Op.like]: 'VaLuE' } }],
-            [
-              'mysql',
-              {
-                attribute: { fn: 'BINARY', args: [{ col: 'model.__field_1__' }] },
-                comparator: 'LIKE',
-                logic: 'VaLuE',
-              },
-            ],
+            ['mysql', { __field_1__: { [Op.like]: { val: "CAST('VaLuE' AS BINARY)" } } }],
             ['postgres', { __field_1__: { [Op.like]: 'VaLuE' } }],
           ])('should generate a "where" Sequelize filter for "%s"', (dialect, where) => {
             const tree = new ConditionTreeLeaf('__field_1__', 'Like', 'VaLuE');
@@ -474,6 +514,71 @@ describe('Utils > QueryConverter', () => {
           });
         });
       });
+
+      describe('with an array field reached through a relation', () => {
+        const setupModelWithArrayRelations = () => {
+          const sequelize = new Sequelize({ dialect: 'postgres' });
+          const model = sequelize.define('model', {
+            __field_1__: { type: DataTypes.STRING },
+          });
+          const team = sequelize.define('team', {
+            badges: {
+              type: DataTypes.ARRAY(DataTypes.ENUM('alpha', 'beta', 'gamma')),
+              field: 'badge_list',
+            },
+            name: { type: DataTypes.STRING },
+          });
+          const group = sequelize.define('group', {
+            labels: { type: DataTypes.ARRAY(DataTypes.STRING) },
+          });
+
+          team.belongsTo(group);
+          model.belongsTo(team);
+
+          return { model, sequelize };
+        };
+
+        it('should cast an enum array value to the column type', () => {
+          const { model, sequelize } = setupModelWithArrayRelations();
+          const queryConverter = new QueryConverter(model);
+
+          expect(
+            queryConverter.getWhereFromConditionTree(
+              new ConditionTreeLeaf('team:badges', 'IncludesAll', ['alpha', 'beta']),
+            ),
+          ).toEqual({
+            '$team.badge_list$': {
+              [Op.contains]: sequelize.literal(`ARRAY['alpha','beta']::"enum_teams_badge_list"[]`),
+            },
+          });
+        });
+
+        it('should cast a string array value to the column type through two relations', () => {
+          const { model, sequelize } = setupModelWithArrayRelations();
+          const queryConverter = new QueryConverter(model);
+
+          expect(
+            queryConverter.getWhereFromConditionTree(
+              new ConditionTreeLeaf('team:group:labels', 'Equal', ["o'clock", 'blue']),
+            ),
+          ).toEqual({
+            '$team.group.labels$': {
+              [Op.eq]: sequelize.literal(`ARRAY['o''clock','blue']::VARCHAR(255)[]`),
+            },
+          });
+        });
+
+        it('should leave the value unchanged on a field that is not an array', () => {
+          const { model } = setupModelWithArrayRelations();
+          const queryConverter = new QueryConverter(model);
+
+          expect(
+            queryConverter.getWhereFromConditionTree(
+              new ConditionTreeLeaf('team:name', 'IncludesAll', ['alpha']),
+            ),
+          ).toEqual({ '$team.name$': { [Op.contains]: ['alpha'] } });
+        });
+      });
     });
 
     describe('with array operator', () => {
@@ -543,7 +648,7 @@ describe('Utils > QueryConverter', () => {
         const queryConverter = new QueryConverter(model);
 
         expect(queryConverter.getIncludeFromProjection(projection)).toEqual([
-          { association: 'model', include: [], attributes: ['another_field'] },
+          { association: 'model', include: [], attributes: ['another_field'], required: false },
         ]);
       });
 
@@ -555,8 +660,16 @@ describe('Utils > QueryConverter', () => {
         expect(queryConverter.getIncludeFromProjection(projection)).toEqual([
           {
             association: 'model',
-            include: [{ association: 'another_model', include: [], attributes: ['a_field'] }],
+            include: [
+              {
+                association: 'another_model',
+                include: [],
+                attributes: ['a_field'],
+                required: false,
+              },
+            ],
             attributes: [],
+            required: false,
           },
         ]);
       });
@@ -567,7 +680,7 @@ describe('Utils > QueryConverter', () => {
         const queryConverter = new QueryConverter(model);
 
         expect(queryConverter.getIncludeFromProjection(new Projection(), projection)).toEqual([
-          { association: 'model', include: [], attributes: [] },
+          { association: 'model', include: [], attributes: [], required: false },
         ]);
       });
 
@@ -579,8 +692,11 @@ describe('Utils > QueryConverter', () => {
         expect(queryConverter.getIncludeFromProjection(new Projection(), projection)).toEqual([
           {
             association: 'model',
-            include: [{ association: 'another_model', include: [], attributes: [] }],
+            include: [
+              { association: 'another_model', include: [], attributes: [], required: false },
+            ],
             attributes: [],
+            required: false,
           },
         ]);
       });

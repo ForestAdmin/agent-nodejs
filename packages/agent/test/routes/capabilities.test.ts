@@ -27,6 +27,31 @@ describe('Capabilities', () => {
     expect(router.post).toHaveBeenCalledWith('/_internal/capabilities', expect.any(Function));
   });
 
+  test('should read the datasource collections once across requests, in datasource order', async () => {
+    const dataSource = factories.dataSource.buildWithCollections([
+      factories.collection.build({ name: 'books' }),
+      factories.collection.build({ name: 'authors' }),
+    ]);
+    const collectionsGetter = jest.fn().mockReturnValue(dataSource.collections);
+    Object.defineProperty(dataSource, 'collections', { get: collectionsGetter });
+    const route = new Capabilities(services, options, dataSource);
+
+    const fetch = async (collectionNames: string[]) => {
+      const context = createMockContext({ ...defaultContext, requestBody: { collectionNames } });
+      // @ts-expect-error: test private method
+      await route.fetchCapabilities(context);
+
+      return (context.response.body as { collections: { name: string }[] }).collections;
+    };
+
+    const first = await fetch(['authors', 'unknown']);
+    const second = await fetch(['authors', 'books']);
+
+    expect(first.map(({ name }) => name)).toEqual(['authors']);
+    expect(second.map(({ name }) => name)).toEqual(['books', 'authors']);
+    expect(collectionsGetter).toHaveBeenCalledTimes(1);
+  });
+
   describe('with the route mounted', () => {
     let route: Capabilities;
     beforeEach(() => {
@@ -77,6 +102,14 @@ describe('Capabilities', () => {
           nativeQueryConnections: [{ name: 'main' }, { name: 'replica' }],
           agentCapabilities: {
             canUseProjectionOnGetOne: true,
+            canUseProjectionViaHeader: true,
+            canUseProjectionViaHeaderOnList: true,
+            canUseMultipleFieldsProjectionOnRelation: true,
+            canUseAuditTrail: false,
+            canUseAuditTrailTimeline: false,
+            canSortAuditTrailTimeline: false,
+            checksRelationReadPermissions: true,
+            canUseNestedConditionTree: true,
           },
           collections: [],
         });
@@ -98,9 +131,30 @@ describe('Capabilities', () => {
           nativeQueryConnections: [],
           agentCapabilities: {
             canUseProjectionOnGetOne: true,
+            canUseProjectionViaHeader: true,
+            canUseProjectionViaHeaderOnList: true,
+            canUseMultipleFieldsProjectionOnRelation: true,
+            canUseAuditTrail: false,
+            canUseAuditTrailTimeline: false,
+            canSortAuditTrailTimeline: false,
+            checksRelationReadPermissions: true,
+            canUseNestedConditionTree: true,
           },
           collections: [],
         });
+      });
+
+      test('should return nothing when collectionNames is not an array', async () => {
+        const context = createMockContext({
+          ...defaultContext,
+          requestBody: { collectionNames: { books: true } },
+        });
+
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-ignore
+        await route.fetchCapabilities(context);
+
+        expect((context.response.body as { collections: unknown[] }).collections).toEqual([]);
       });
 
       test('should handle empty body', async () => {
@@ -117,9 +171,91 @@ describe('Capabilities', () => {
           nativeQueryConnections: [],
           agentCapabilities: {
             canUseProjectionOnGetOne: true,
+            canUseProjectionViaHeader: true,
+            canUseProjectionViaHeaderOnList: true,
+            canUseMultipleFieldsProjectionOnRelation: true,
+            canUseAuditTrail: false,
+            canUseAuditTrailTimeline: false,
+            canSortAuditTrailTimeline: false,
+            checksRelationReadPermissions: true,
+            canUseNestedConditionTree: true,
           },
           collections: [],
         });
+      });
+    });
+
+    describe('when skipRelationReadPermissions is set', () => {
+      test('reports checksRelationReadPermissions: false so the front stops pruning related columns', async () => {
+        const unsafeOptions = factories.forestAdminHttpDriverOptions.build({
+          skipRelationReadPermissions: true,
+        });
+        const dataSource = factories.dataSource.buildWithCollection(
+          factories.collection.build({ name: 'books' }),
+        );
+        const unsafeRoute = new Capabilities(services, unsafeOptions, dataSource);
+        const context = createMockContext({
+          ...defaultContext,
+          requestBody: { collectionNames: [] },
+        });
+
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-ignore
+        await unsafeRoute.fetchCapabilities(context);
+
+        expect(context.response.body).toMatchObject({
+          agentCapabilities: { checksRelationReadPermissions: false },
+        });
+      });
+    });
+
+    describe('when auditTrail is configured', () => {
+      test('reports canUseAuditTrail: true so the front can gate the History tab on it', async () => {
+        const auditTrailOptions = factories.forestAdminHttpDriverOptions.build({
+          auditTrail: { store: {}, close: jest.fn() } as never,
+        });
+        const dataSource = factories.dataSource.buildWithCollection(
+          factories.collection.build({ name: 'books' }),
+        );
+        const auditTrailRoute = new Capabilities(services, auditTrailOptions, dataSource);
+        const context = createMockContext({
+          ...defaultContext,
+          requestBody: { collectionNames: [] },
+        });
+
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-ignore
+        await auditTrailRoute.fetchCapabilities(context);
+
+        expect(context.response.body).toMatchObject({
+          agentCapabilities: { canUseAuditTrail: true },
+        });
+      });
+
+      test('reports canUseAuditTrailTimeline only when the store can list the timeline', async () => {
+        const fetchTimelineCapability = async (store: object) => {
+          const timelineOptions = factories.forestAdminHttpDriverOptions.build({
+            auditTrail: { store, close: jest.fn() } as never,
+          });
+          const dataSource = factories.dataSource.buildWithCollection(
+            factories.collection.build({ name: 'books' }),
+          );
+          const capabilities = new Capabilities(services, timelineOptions, dataSource);
+          const context = createMockContext({
+            ...defaultContext,
+            requestBody: { collectionNames: [] },
+          });
+
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          await capabilities.fetchCapabilities(context);
+
+          return (context.response.body as { agentCapabilities: Record<string, boolean> })
+            .agentCapabilities.canUseAuditTrailTimeline;
+        };
+
+        expect(await fetchTimelineCapability({ listTimeline: jest.fn() })).toBe(true);
+        expect(await fetchTimelineCapability({})).toBe(false);
       });
     });
 
@@ -138,6 +274,14 @@ describe('Capabilities', () => {
           nativeQueryConnections: [],
           agentCapabilities: {
             canUseProjectionOnGetOne: true,
+            canUseProjectionViaHeader: true,
+            canUseProjectionViaHeaderOnList: true,
+            canUseMultipleFieldsProjectionOnRelation: true,
+            canUseAuditTrail: false,
+            canUseAuditTrailTimeline: false,
+            canSortAuditTrailTimeline: false,
+            checksRelationReadPermissions: true,
+            canUseNestedConditionTree: true,
           },
           collections: [
             {
@@ -146,6 +290,7 @@ describe('Capabilities', () => {
                 {
                   name: 'id',
                   type: 'Uuid',
+                  isGroupable: true,
                   operators: [
                     'blank',
                     'equal',
@@ -161,6 +306,7 @@ describe('Capabilities', () => {
                 {
                   name: 'name',
                   type: 'String',
+                  isGroupable: true,
                   operators: [
                     'blank',
                     'equal',
@@ -188,6 +334,7 @@ describe('Capabilities', () => {
                 {
                   name: 'publishedAt',
                   type: 'Date',
+                  isGroupable: true,
                   operators: [
                     'blank',
                     'equal',
@@ -217,6 +364,7 @@ describe('Capabilities', () => {
                 {
                   name: 'price',
                   type: 'Number',
+                  isGroupable: true,
                   operators: [
                     'blank',
                     'equal',
@@ -236,6 +384,227 @@ describe('Capabilities', () => {
               ],
             },
           ],
+        });
+      });
+
+      describe('when collection has aggregationCapabilities', () => {
+        test('should include aggregationCapabilities with serialized supportedDateOperations', async () => {
+          const collectionWithCaps = factories.collection.build({
+            name: 'orders',
+            schema: factories.collectionSchema.build({
+              fields: {
+                id: factories.columnSchema.uuidPrimaryKey().build(),
+                author_id: factories.columnSchema.text().build({ isGroupable: true }),
+              },
+              aggregationCapabilities: {
+                supportGroups: true,
+                supportedDateOperations: new Set(['Year', 'Month']),
+              },
+            }),
+          });
+
+          const dsWithCaps = factories.dataSource.buildWithCollection(collectionWithCaps);
+          const routeWithCaps = new Capabilities(services, options, dsWithCaps);
+
+          const context = createMockContext({
+            ...defaultContext,
+            requestBody: { collectionNames: ['orders'] },
+          });
+
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          await routeWithCaps.fetchCapabilities(context);
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { collections } = context.response.body as any;
+
+          expect(collections[0].aggregationCapabilities).toEqual({
+            supportGroups: true,
+            supportedDateOperations: ['Year', 'Month'],
+          });
+        });
+
+        test('should derive supportGroups to false when no field is groupable', async () => {
+          const collectionWithCaps = factories.collection.build({
+            name: 'orders',
+            schema: factories.collectionSchema.build({
+              fields: {
+                id: factories.columnSchema.uuidPrimaryKey().build({ isGroupable: false }),
+              },
+              aggregationCapabilities: {
+                supportGroups: true,
+                supportedDateOperations: new Set(),
+              },
+            }),
+          });
+
+          const dsWithCaps = factories.dataSource.buildWithCollection(collectionWithCaps);
+          const routeWithCaps = new Capabilities(services, options, dsWithCaps);
+
+          const context = createMockContext({
+            ...defaultContext,
+            requestBody: { collectionNames: ['orders'] },
+          });
+
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          await routeWithCaps.fetchCapabilities(context);
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { collections } = context.response.body as any;
+
+          expect(collections[0].aggregationCapabilities.supportGroups).toBe(false);
+        });
+
+        test('should expose isGroupable per field', async () => {
+          const collectionWithCaps = factories.collection.build({
+            name: 'orders',
+            schema: factories.collectionSchema.build({
+              fields: {
+                id: factories.columnSchema.uuidPrimaryKey().build({ isGroupable: false }),
+                status: factories.columnSchema.text().build({ isGroupable: true }),
+              },
+              aggregationCapabilities: {
+                supportGroups: true,
+                supportedDateOperations: new Set(),
+              },
+            }),
+          });
+
+          const dsWithCaps = factories.dataSource.buildWithCollection(collectionWithCaps);
+          const routeWithCaps = new Capabilities(services, options, dsWithCaps);
+
+          const context = createMockContext({
+            ...defaultContext,
+            requestBody: { collectionNames: ['orders'] },
+          });
+
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          await routeWithCaps.fetchCapabilities(context);
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { collections } = context.response.body as any;
+          const idField = collections[0].fields.find(f => f.name === 'id');
+          const statusField = collections[0].fields.find(f => f.name === 'status');
+
+          expect(idField.isGroupable).toBe(false);
+          expect(statusField.isGroupable).toBe(true);
+        });
+      });
+
+      describe('when collection has ManyToOne relations', () => {
+        test('should return ManyToOne field with isGroupable from foreign key column', async () => {
+          const collectionWithRelation = factories.collection.build({
+            name: 'orders',
+            schema: factories.collectionSchema.build({
+              fields: {
+                id: factories.columnSchema.uuidPrimaryKey().build(),
+                authorId: factories.columnSchema.text().build({ isGroupable: true }),
+                author: factories.manyToOneSchema.build({
+                  foreignKey: 'authorId',
+                  foreignCollection: 'author',
+                }),
+              },
+            }),
+          });
+
+          const dsWithRelation = factories.dataSource.buildWithCollection(collectionWithRelation);
+          const routeWithRelation = new Capabilities(services, options, dsWithRelation);
+
+          const context = createMockContext({
+            ...defaultContext,
+            requestBody: { collectionNames: ['orders'] },
+          });
+
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          await routeWithRelation.fetchCapabilities(context);
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { collections } = context.response.body as any;
+          const authorField = collections[0].fields.find(f => f.name === 'author');
+
+          expect(authorField).toEqual({
+            name: 'author',
+            type: 'ManyToOne',
+            isGroupable: true,
+          });
+        });
+
+        test('should set isGroupable to false on ManyToOne when foreign key is not groupable', async () => {
+          const collectionWithRelation = factories.collection.build({
+            name: 'orders',
+            schema: factories.collectionSchema.build({
+              fields: {
+                id: factories.columnSchema.uuidPrimaryKey().build(),
+                authorId: factories.columnSchema.text().build({ isGroupable: false }),
+                author: factories.manyToOneSchema.build({
+                  foreignKey: 'authorId',
+                  foreignCollection: 'author',
+                }),
+              },
+            }),
+          });
+
+          const dsWithRelation = factories.dataSource.buildWithCollection(collectionWithRelation);
+          const routeWithRelation = new Capabilities(services, options, dsWithRelation);
+
+          const context = createMockContext({
+            ...defaultContext,
+            requestBody: { collectionNames: ['orders'] },
+          });
+
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          await routeWithRelation.fetchCapabilities(context);
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { collections } = context.response.body as any;
+          const authorField = collections[0].fields.find(f => f.name === 'author');
+
+          expect(authorField).toEqual({
+            name: 'author',
+            type: 'ManyToOne',
+            isGroupable: false,
+          });
+        });
+
+        test('should derive supportGroups to true when only ManyToOne field is groupable', async () => {
+          const collectionWithRelation = factories.collection.build({
+            name: 'orders',
+            schema: factories.collectionSchema.build({
+              fields: {
+                id: factories.columnSchema.uuidPrimaryKey().build({ isGroupable: false }),
+                authorId: factories.columnSchema.text().build({ isGroupable: true }),
+                author: factories.manyToOneSchema.build({
+                  foreignKey: 'authorId',
+                  foreignCollection: 'author',
+                }),
+              },
+              aggregationCapabilities: {
+                supportGroups: true,
+                supportedDateOperations: new Set(),
+              },
+            }),
+          });
+
+          const dsWithRelation = factories.dataSource.buildWithCollection(collectionWithRelation);
+          const routeWithRelation = new Capabilities(services, options, dsWithRelation);
+
+          const context = createMockContext({
+            ...defaultContext,
+            requestBody: { collectionNames: ['orders'] },
+          });
+
+          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+          // @ts-ignore
+          await routeWithRelation.fetchCapabilities(context);
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { collections } = context.response.body as any;
+
+          expect(collections[0].aggregationCapabilities.supportGroups).toBe(true);
         });
       });
 

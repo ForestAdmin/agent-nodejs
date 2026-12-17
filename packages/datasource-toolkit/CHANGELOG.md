@@ -1,3 +1,130 @@
+# @forestadmin/datasource-toolkit [1.59.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.58.0...@forestadmin/datasource-toolkit@1.59.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** apply related-record scopes to filters, sorts, searches and charts ([#2120](https://github.com/ForestAdmin/agent-nodejs/issues/2120)) ([9922b76](https://github.com/ForestAdmin/agent-nodejs/commit/9922b767e8ad01df4676d96185a2c5058afc8c25))
+
+# @forestadmin/datasource-toolkit [1.58.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.57.0...@forestadmin/datasource-toolkit@1.58.0) (2026-11-24)
+
+
+### Features
+
+* add SA field form isPending option ([#2086](https://github.com/ForestAdmin/agent-nodejs/issues/2086)) ([f6ba9d5](https://github.com/ForestAdmin/agent-nodejs/commit/f6ba9d52a1c740187c0fa65051cc4cdc63310687))
+
+# @forestadmin/datasource-toolkit [1.57.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.56.3...@forestadmin/datasource-toolkit@1.57.0) (2026-11-18)
+
+
+### Features
+
+* **datasource-toolkit:** carry a database list through the datasource schema ([#2083](https://github.com/ForestAdmin/agent-nodejs/issues/2083)) ([5c70615](https://github.com/ForestAdmin/agent-nodejs/commit/5c706158928dc643aaec4f518a2cafe8fd3f963e))
+
+## @forestadmin/datasource-toolkit [1.56.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.56.2...@forestadmin/datasource-toolkit@1.56.3) (2026-11-03)
+
+
+### Bug Fixes
+
+* **agent:** check the segment query permission wherever a live query segment is used ([#2046](https://github.com/ForestAdmin/agent-nodejs/issues/2046)) ([f1fb803](https://github.com/ForestAdmin/agent-nodejs/commit/f1fb803c64b6d1da0017f449be50b325fe382130))
+
+## @forestadmin/datasource-toolkit [1.56.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.56.1...@forestadmin/datasource-toolkit@1.56.2) (2026-10-16)
+
+
+### Performance Improvements
+
+* port the list, search and permission optimizations to agent-nodejs (PRD-1578) ([#2019](https://github.com/ForestAdmin/agent-nodejs/issues/2019)) ([57d8e15](https://github.com/ForestAdmin/agent-nodejs/commit/57d8e15f1ee5a56bd54b2f2c6c01a9da081a6db8))
+
+## @forestadmin/datasource-toolkit [1.56.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.56.0...@forestadmin/datasource-toolkit@1.56.1) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.2.1
+
+# @forestadmin/datasource-toolkit [1.56.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.55.1...@forestadmin/datasource-toolkit@1.56.0) (2026-10-07)
+
+
+### Features
+
+* allow disable filtering on relation ([#1975](https://github.com/ForestAdmin/agent-nodejs/issues/1975)) ([e942507](https://github.com/ForestAdmin/agent-nodejs/commit/e942507e609d02920d3b8dc31651bb467103434b))
+
+## @forestadmin/datasource-toolkit [1.55.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.55.0...@forestadmin/datasource-toolkit@1.55.1) (2026-08-25)
+
+
+### Bug Fixes
+
+* **agent:** serve only the columns of collections the caller may read ([#1840](https://github.com/ForestAdmin/agent-nodejs/issues/1840)) ([4d65c17](https://github.com/ForestAdmin/agent-nodejs/commit/4d65c176c7271a1b0850a6787ad2bca655315c08)), closes [throu#collection](https://github.com/throu/issues/collection) [throu#collection](https://github.com/throu/issues/collection)
+
+# @forestadmin/datasource-toolkit [1.55.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.54.0...@forestadmin/datasource-toolkit@1.55.0) (2026-08-17)
+
+
+### Features
+
+* upload files through the MCP server for action File fields ([#1815](https://github.com/ForestAdmin/agent-nodejs/issues/1815)) ([f09e88c](https://github.com/ForestAdmin/agent-nodejs/commit/f09e88cd3c8c542adf2f2bb89572fbc78c11e51a))
+
+# @forestadmin/datasource-toolkit [1.54.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.53.1...@forestadmin/datasource-toolkit@1.54.0) (2026-07-22)
+
+
+### Features
+
+* **datasource mongoose:** handle nested enums ([#1765](https://github.com/ForestAdmin/agent-nodejs/issues/1765)) ([7114afd](https://github.com/ForestAdmin/agent-nodejs/commit/7114afda4d448ed5fac0e27fe300f1407f4b8c2e))
+
+## @forestadmin/datasource-toolkit [1.53.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.53.0...@forestadmin/datasource-toolkit@1.53.1) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.2.0
+
+# @forestadmin/datasource-toolkit [1.53.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.52.0...@forestadmin/datasource-toolkit@1.53.0) (2026-03-18)
+
+
+### Features
+
+* **api chart:** allow customizing api chart with query or body parameters ([#1491](https://github.com/ForestAdmin/agent-nodejs/issues/1491)) ([a7237f2](https://github.com/ForestAdmin/agent-nodejs/commit/a7237f2d6907c3b983f7cad6b268899b6e9ae3ca))
+
+# @forestadmin/datasource-toolkit [1.52.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.51.1...@forestadmin/datasource-toolkit@1.52.0) (2026-02-25)
+
+
+### Features
+
+* **ai-proxy:** add UnauthorizedError/TooManyRequestsError and typed AI provider errors ([#1474](https://github.com/ForestAdmin/agent-nodejs/issues/1474)) ([4800784](https://github.com/ForestAdmin/agent-nodejs/commit/480078466952e3a70dc957479af306d94730f9a8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.1.0
+
+## @forestadmin/datasource-toolkit [1.51.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.51.0...@forestadmin/datasource-toolkit@1.51.1) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.0.1
+
+# @forestadmin/datasource-toolkit [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.50.1...@forestadmin/datasource-toolkit@1.51.0) (2026-02-20)
+
+
+### Features
+
+* add capabilities on aggregate ([#1465](https://github.com/ForestAdmin/agent-nodejs/issues/1465)) ([4734d6a](https://github.com/ForestAdmin/agent-nodejs/commit/4734d6ab3f6ff68bb8626a6efe0e42d6fb55a054))
+
 ## @forestadmin/datasource-toolkit [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-toolkit@1.50.0...@forestadmin/datasource-toolkit@1.50.1) (2026-01-05)
 
 

@@ -1,7 +1,16 @@
 import type { Logger } from '../server';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
+import type {
+  CallToolResult,
+  ServerNotification,
+  ServerRequest,
+  ToolAnnotations,
+} from '@modelcontextprotocol/sdk/types.js';
 
 import { z } from 'zod';
+
+import parseAgentError from './error-parser';
 
 // -----------------------------------------------------------------------------
 // Types
@@ -13,12 +22,12 @@ interface ToolConfig<TSchema extends ZodRawShape> {
   title: string;
   description: string;
   inputSchema: TSchema;
+  annotations?: ToolAnnotations;
 }
 
-type ToolResult = {
-  content: { type: string; text: string }[];
-  isError?: boolean;
-};
+type RegisterToolConfig = Parameters<McpServer['registerTool']>[1];
+
+type ToolHandlerExtra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
 // -----------------------------------------------------------------------------
 // Validation Helpers
@@ -60,8 +69,8 @@ function logValidationErrorsIfAny(
  * This wrapper logs validation errors with detailed field information,
  * which helps debug tool calls when clients send invalid arguments.
  *
- * Note: Execution errors are logged by the SSE response interceptor in server.ts,
- * so we don't duplicate that logging here.
+ * Note: Execution errors are caught and converted to { isError: true } tool results.
+ * The SSE response interceptor in server.ts additionally logs these errors from the stream.
  *
  * @example
  * registerToolWithLogging(
@@ -86,22 +95,38 @@ export default function registerToolWithLogging<
   mcpServer: McpServer,
   toolName: string,
   config: ToolConfig<TSchema>,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  handler: (args: TArgs, extra: any) => Promise<ToolResult>,
+  handler: (args: TArgs, extra: ToolHandlerExtra) => Promise<CallToolResult>,
   logger: Logger,
 ): string {
   const schema = z.object(config.inputSchema);
 
   mcpServer.registerTool(
     toolName,
-    config,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (async (args: any, extra: any) => {
+    config as RegisterToolConfig,
+    async (args: Record<string, unknown>, extra: ToolHandlerExtra) => {
       logValidationErrorsIfAny(args, schema, toolName, logger);
 
-      return handler(args as TArgs, extra);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    }) as any,
+      // Return errors as tool results (isError: true) instead of throwing.
+      // Per MCP spec, tool errors should be reported within the result object,
+      // not as protocol-level errors, so the LLM can see and handle them.
+      // See: https://modelcontextprotocol.io/docs/concepts/tools
+      try {
+        return await handler(args as TArgs, extra);
+      } catch (error) {
+        let message: string;
+
+        try {
+          message = parseAgentError(error) ?? JSON.stringify(error) ?? String(error);
+        } catch {
+          message = String(error);
+        }
+
+        return {
+          content: [{ type: 'text' as const, text: message }],
+          isError: true,
+        };
+      }
+    },
   );
 
   return toolName;

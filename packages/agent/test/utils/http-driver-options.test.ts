@@ -19,6 +19,69 @@ describe('OptionsValidator', () => {
       expect(options).toHaveProperty('instantCacheRefresh', true);
       expect(options).toHaveProperty('permissionsCacheDurationInSeconds', 31560000);
       expect(options).toHaveProperty('skipSchemaUpdate', false);
+      expect(options).toHaveProperty('skipRelationReadPermissions', false);
+    });
+
+    describe('skipRelationReadPermissions', () => {
+      test('keeps a configured value', () => {
+        const options = OptionsValidator.withDefaults({
+          ...mandatoryOptions,
+          skipRelationReadPermissions: true,
+          logger: jest.fn(),
+        });
+
+        expect(options).toHaveProperty('skipRelationReadPermissions', true);
+      });
+
+      test('warns on boot so the weakened posture shows in the logs', () => {
+        const logger = jest.fn();
+
+        OptionsValidator.withDefaults({
+          ...mandatoryOptions,
+          skipRelationReadPermissions: true,
+          logger,
+        });
+
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'options.skipRelationReadPermissions=true: columns of collections the caller has no ' +
+            'read permission on are served when a relation path reaches them',
+        );
+      });
+
+      test('stays quiet when the option is left off', () => {
+        const logger = jest.fn();
+
+        OptionsValidator.withDefaults({ ...mandatoryOptions, logger });
+
+        expect(logger).not.toHaveBeenCalledWith('Warn', expect.stringContaining('skipRelation'));
+      });
+    });
+
+    describe('maxRecordsForApproval', () => {
+      test('defaults to 500 when not configured', () => {
+        const options = OptionsValidator.withDefaults(mandatoryOptions);
+
+        expect(options).toHaveProperty('maxRecordsForApproval', 500);
+      });
+
+      test('defaults to 500 when NaN is passed (e.g. Number() on an unset env var)', () => {
+        const options = OptionsValidator.withDefaults({
+          ...mandatoryOptions,
+          maxRecordsForApproval: Number(process.env.SOME_UNSET_ENV_VAR),
+        });
+
+        expect(options).toHaveProperty('maxRecordsForApproval', 500);
+      });
+
+      test('keeps a configured value', () => {
+        const options = OptionsValidator.withDefaults({
+          ...mandatoryOptions,
+          maxRecordsForApproval: 100,
+        });
+
+        expect(options).toHaveProperty('maxRecordsForApproval', 100);
+      });
     });
 
     test('logger should be callable', () => {
@@ -117,6 +180,61 @@ describe('OptionsValidator', () => {
               'options.instantCacheRefresh=true permissions caches are instantly refreshed',
           );
         });
+      });
+    });
+
+    describe('auditTrail', () => {
+      test('defaults to null when not configured', () => {
+        const options = OptionsValidator.withDefaults(mandatoryOptions);
+
+        expect(options.auditTrail).toBeNull();
+      });
+
+      test('builds a runtime store and close function from the connection string', async () => {
+        const options = OptionsValidator.withDefaults({
+          ...mandatoryOptions,
+          auditTrail: { connectionString: 'sqlite::memory:' },
+        });
+
+        expect(options.auditTrail).toMatchObject({
+          connectionString: 'sqlite::memory:',
+          critical: false,
+          store: expect.objectContaining({ insertPending: expect.any(Function) }),
+          close: expect.any(Function),
+        });
+
+        await options.auditTrail.close();
+      });
+
+      test('keeps an explicit critical: true instead of defaulting it', async () => {
+        const options = OptionsValidator.withDefaults({
+          ...mandatoryOptions,
+          auditTrail: { connectionString: 'sqlite::memory:', critical: true },
+        });
+
+        expect(options.auditTrail).toMatchObject({ critical: true });
+
+        await options.auditTrail.close();
+      });
+
+      test('keeps the configured schema, tableName and redact alongside the built store', async () => {
+        const options = OptionsValidator.withDefaults({
+          ...mandatoryOptions,
+          auditTrail: {
+            connectionString: 'sqlite::memory:',
+            schema: 'custom_schema',
+            tableName: 'custom_table',
+            redact: { accounts: ['ssn'] },
+          },
+        });
+
+        expect(options.auditTrail).toMatchObject({
+          schema: 'custom_schema',
+          tableName: 'custom_table',
+          redact: { accounts: ['ssn'] },
+        });
+
+        await options.auditTrail.close();
       });
     });
   });

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { HttpCallback } from './types';
+import type { HttpCallback, RootHandler } from './types';
 import type { Logger } from '@forestadmin/datasource-toolkit';
 import type net from 'net';
 
@@ -8,11 +8,14 @@ import { createServer } from 'http';
 import Koa from 'koa';
 import path from 'path';
 
+import { isBffRoute } from './bff-routes';
 import FastifyAdapter from './fastify-adapter';
-import McpMiddleware from './mcp-middleware';
+import InProcessDispatcher from './mcp-in-process-dispatcher';
+import RootMiddleware from './root-middleware';
 
 export default class FrameworkMounter {
   public standaloneServerPort: number;
+  public standaloneServerHost?: string;
 
   private readonly onFirstStart: (() => Promise<void>)[] = [];
   private readonly onEachStart: ((router: Router) => Promise<void>)[] = [];
@@ -22,10 +25,12 @@ export default class FrameworkMounter {
   private readonly logger: Logger;
 
   private readonly fastifyAdapter: FastifyAdapter;
-  private readonly mcpMiddleware: McpMiddleware;
+  private readonly rootMiddleware: RootMiddleware;
+  private readonly inProcessDispatcher: InProcessDispatcher;
+  private inProcessHookRegistered = false;
 
   /** Compute the prefix that the main router should be mounted at in the client's application */
-  private get completeMountPrefix(): string {
+  protected get completeMountPrefix(): string {
     return path.posix.join('/', this.prefix, 'forest');
   }
 
@@ -33,14 +38,42 @@ export default class FrameworkMounter {
     this.prefix = prefix;
     this.logger = logger;
     this.fastifyAdapter = new FastifyAdapter(logger);
-    this.mcpMiddleware = new McpMiddleware();
+    this.rootMiddleware = new RootMiddleware(logger);
+    this.inProcessDispatcher = new InProcessDispatcher(logger);
   }
 
   /**
-   * Set the MCP HTTP callback. Call this before mount() or remount().
+   * Register the MCP server at the root of the host application, or `null` to unregister it. The
+   * matcher comes with the callback: there is no default pattern set, so nothing can claim host
+   * urls by accident. Call this before mount() or remount().
    */
-  protected setMcpCallback(callback: HttpCallback | null): void {
-    this.mcpMiddleware.setCallback(callback);
+  protected setMcpCallback(handler: RootHandler | null): void {
+    this.rootMiddleware.set('mcp', handler);
+  }
+
+  /** Serve an embedded BFF at `/bff`. Pass null to stop answering there. */
+  protected setGatewayCallback(handler: RootHandler): void {
+    this.rootMiddleware.set('gateway', handler);
+  }
+
+  protected setBffCallback(callback: HttpCallback | null): void {
+    this.rootMiddleware.set('bff', callback && { callback, matches: isBffRoute });
+  }
+
+  /**
+   * Dispatcher that runs agent-client requests against the agent's own `/forest` stack in-memory.
+   * The handler is rebuilt on every (re)mount so a captured reference never goes stale.
+   */
+  protected getInProcessDispatcher(): InProcessDispatcher {
+    if (!this.inProcessHookRegistered) {
+      this.inProcessHookRegistered = true;
+      this.onEachStart.push(async driverRouter => {
+        const router = new Router({ prefix: '/forest' }).use(driverRouter.routes());
+        this.inProcessDispatcher.setHandler(new Koa().use(router.routes()).callback());
+      });
+    }
+
+    return this.inProcessDispatcher;
   }
 
   protected async mount(router: Router): Promise<void> {
@@ -67,6 +100,7 @@ export default class FrameworkMounter {
   mountOnStandaloneServer(port?: number, host?: string): this {
     const portFromEnv = Number(process.env.PORT) || undefined;
     const chosenPort = port ?? portFromEnv ?? 3351;
+    this.standaloneServerHost = host;
     const server = createServer(this.getConnectCallback(true));
 
     this.onFirstStart.push(() => {
@@ -107,7 +141,7 @@ export default class FrameworkMounter {
    */
   mountOnExpress(express: any): this {
     // MCP middleware - the callback handles its own path filtering and calls next() for non-MCP routes
-    express.use(this.mcpMiddleware.getExpressMiddleware());
+    express.use(this.rootMiddleware.getExpressMiddleware());
 
     // Mount main forest routes at /{prefix}/forest
     express.use(this.completeMountPrefix, this.getConnectCallback(false));
@@ -123,7 +157,7 @@ export default class FrameworkMounter {
    */
   mountOnFastify(fastify: any): this {
     // MCP middleware at root - the callback handles its own path filtering
-    this.fastifyAdapter.useCallback(fastify, this.mcpMiddleware.getExpressMiddleware(), '/');
+    this.fastifyAdapter.useCallback(fastify, this.rootMiddleware.getExpressMiddleware(), '/');
 
     // Mount main forest routes
     const callback = this.getConnectCallback(false);
@@ -155,7 +189,7 @@ export default class FrameworkMounter {
     });
 
     // MCP middleware - intercepts MCP routes before they reach Koa's body parser
-    koa.use(this.mcpMiddleware.getKoaMiddleware());
+    koa.use(this.rootMiddleware.getKoaMiddleware());
     koa.use(parentRouter.routes());
     this.logger('Info', `Successfully mounted on Koa`);
 
@@ -172,12 +206,12 @@ export default class FrameworkMounter {
 
     if (adapter.constructor.name === 'ExpressAdapter') {
       // MCP middleware at root - the callback handles its own path filtering
-      nestJs.use(this.mcpMiddleware.getExpressMiddleware());
+      nestJs.use(this.rootMiddleware.getExpressMiddleware());
       // Mount main forest routes
       nestJs.use(this.completeMountPrefix, callback);
     } else {
       // Fastify adapter - MCP middleware at root
-      this.fastifyAdapter.useCallback(nestJs, this.mcpMiddleware.getExpressMiddleware(), '/');
+      this.fastifyAdapter.useCallback(nestJs, this.rootMiddleware.getExpressMiddleware(), '/');
       this.fastifyAdapter.useCallback(nestJs, callback, this.completeMountPrefix);
     }
 
@@ -202,10 +236,10 @@ export default class FrameworkMounter {
     return (req, res) => {
       // For standalone server (nested), check MCP callback first
       // The MCP callback handles its own path filtering
-      const mcpCallback = this.mcpMiddleware.getCallback();
+      const rootCallback = this.rootMiddleware.getCallback();
 
-      if (nested && mcpCallback) {
-        mcpCallback(req, res, () => {
+      if (nested && rootCallback) {
+        rootCallback(req, res, () => {
           // next() called means not an MCP route - forward to main handler
           if (handler) {
             handler(req, res);

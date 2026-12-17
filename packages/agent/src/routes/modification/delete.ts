@@ -36,17 +36,30 @@ export default class DeleteRoute extends CollectionRoute {
   }
 
   private async deleteRecords(context: Context, selectionIds: SelectionIds): Promise<void> {
+    await this.services.authorization.assertCanExecuteLiveQuerySegment(
+      context,
+      this.collection.name,
+    );
+
     let selectedIds = ConditionTreeFactory.matchIds(this.collection.schema, selectionIds.ids);
     if (selectionIds.areExcluded) selectedIds = selectedIds.inverse();
 
     const caller = QueryStringParser.parseCaller(context);
-    const filter = ContextFilterFactory.build(this.collection, context, null, {
-      conditionTree: ConditionTreeFactory.intersect(
-        QueryStringParser.parseConditionTree(this.collection, context),
+    const queryScopes = await this.services.authorization.getQueryRelationScopes(
+      context,
+      this.collection,
+      ['filter', 'search'],
+    );
+    const filter = ContextFilterFactory.build(
+      this.collection,
+      context,
+      ConditionTreeFactory.intersect(
         await this.services.authorization.getScope(this.collection, context),
         selectedIds,
       ),
-    });
+      undefined,
+      queryScopes,
+    );
 
     await this.collection.delete(caller, filter);
   }

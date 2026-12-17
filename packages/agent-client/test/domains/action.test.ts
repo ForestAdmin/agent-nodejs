@@ -2,6 +2,7 @@ import type FieldFormStates from '../../src/action-fields/field-form-states';
 import type HttpRequester from '../../src/http-requester';
 
 import Action from '../../src/domains/action';
+import AgentHttpError, { ActionRequiresApprovalError } from '../../src/errors';
 
 jest.mock('../../src/http-requester');
 jest.mock('../../src/action-fields/field-form-states');
@@ -25,14 +26,23 @@ describe('Action', () => {
       getField: jest.fn().mockReturnValue({
         getName: () => 'email',
         getType: () => 'String',
+        getTypeName: () => 'String',
+        getEffectiveTypeName: () => 'String',
+        getValue: () => 'test@example.com',
+        getPlainField: () => ({}),
       }),
+      getMultipleChoiceField: jest.fn().mockReturnValue({ getOptions: () => undefined }),
       getLayout: jest.fn().mockReturnValue([]),
     } as any;
 
-    action = new Action('users', httpRequester, '/forest/actions/send-email', fieldsFormStates, [
-      '1',
-      '2',
-    ]);
+    action = new Action({
+      collectionName: 'users',
+      actionName: 'send-email',
+      httpRequester,
+      actionPath: '/forest/actions/send-email',
+      fieldsFormStates,
+      ids: ['1', '2'],
+    });
   });
 
   describe('execute', () => {
@@ -59,11 +69,67 @@ describe('Action', () => {
       expect(result).toEqual({ success: 'Action executed' });
     });
 
+    it('should forward maxTimeAllowed to the request when given', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'Action executed' });
+
+      await action.execute({ maxTimeAllowed: 30_000 });
+
+      expect(httpRequester.query).toHaveBeenCalledWith(
+        expect.objectContaining({ method: 'post', maxTimeAllowed: 30_000 }),
+      );
+    });
+
+    it('should leave the request timeout alone when maxTimeAllowed is omitted', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'Action executed' });
+
+      await action.execute();
+
+      expect(httpRequester.query.mock.calls[0][0]).not.toHaveProperty('maxTimeAllowed');
+    });
+
+    it('should include smart_action_id when actionId is provided', async () => {
+      const actionWithId = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
+        httpRequester,
+        actionPath: '/forest/actions/send-email',
+        fieldsFormStates,
+        ids: ['1'],
+        actionId: 'users-0-send-email',
+      });
+
+      httpRequester.query.mockResolvedValue({ success: 'Action executed' });
+
+      await actionWithId.execute();
+
+      expect(httpRequester.query).toHaveBeenCalledWith({
+        method: 'post',
+        path: '/forest/actions/send-email',
+        body: {
+          data: {
+            attributes: expect.objectContaining({
+              smart_action_id: 'users-0-send-email',
+            }),
+            type: 'custom-action-requests',
+          },
+        },
+      });
+    });
+
+    it('should not include smart_action_id when actionId is not provided', async () => {
+      httpRequester.query.mockResolvedValue({ success: 'Action executed' });
+
+      await action.execute();
+
+      const body = httpRequester.query.mock.calls[0][0].body as any;
+      expect(body.data.attributes).not.toHaveProperty('smart_action_id');
+    });
+
     it('should include signed approval request when provided', async () => {
       httpRequester.query.mockResolvedValue({ success: 'Action executed' });
       const signedApprovalRequest = { token: 'approval-token', requesterId: '123' };
 
-      await action.execute(signedApprovalRequest);
+      await action.execute({ signedApprovalRequest });
 
       expect(httpRequester.query).toHaveBeenCalledWith({
         method: 'post',
@@ -77,6 +143,288 @@ describe('Action', () => {
           },
         },
       });
+    });
+
+    it('should translate a 403 approval rejection into ActionRequiresApprovalError', async () => {
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(403, {
+          errors: [
+            {
+              name: 'CustomActionRequiresApprovalError',
+              detail: 'Needs approval',
+              data: { roleIdsAllowedToApprove: [7, 9] },
+            },
+          ],
+        }),
+      );
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionRequiresApprovalError',
+        message: 'Needs approval',
+        roleIdsAllowedToApprove: [7, 9],
+      });
+    });
+
+    it('creates an approval request and returns approvalRequested when a creator is wired', async () => {
+      fieldsFormStates.getFields.mockReturnValue([
+        {
+          getName: () => 'email',
+          getType: () => 'String',
+          getValue: () => 'test@example.com',
+        },
+      ] as any);
+      const createApprovalRequest = jest.fn().mockResolvedValue(undefined);
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
+        httpRequester,
+        actionPath: '/forest/actions/send-email',
+        fieldsFormStates,
+        ids: ['1', '2'],
+        createApprovalRequest,
+      });
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(403, {
+          errors: [
+            {
+              name: 'CustomActionRequiresApprovalError',
+              detail: 'Needs approval',
+              data: { roleIdsAllowedToApprove: [7, 9] },
+            },
+          ],
+        }),
+      );
+
+      const result = await approvalAction.execute();
+
+      expect(createApprovalRequest).toHaveBeenCalledWith({
+        collectionName: 'users',
+        actionName: 'send-email',
+        recordIds: ['1', '2'],
+        inputs: [{ name: 'email', type: 'String', value: 'test@example.com' }],
+      });
+      expect(result).toEqual({ approvalRequested: true });
+    });
+
+    it('forwards the approval message to the approval request creator', async () => {
+      fieldsFormStates.getFields.mockReturnValue([] as any);
+      const createApprovalRequest = jest.fn().mockResolvedValue(undefined);
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
+        httpRequester,
+        actionPath: '/forest/actions/send-email',
+        fieldsFormStates,
+        ids: ['1'],
+        createApprovalRequest,
+      });
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(403, {
+          errors: [{ name: 'CustomActionRequiresApprovalError', detail: 'Needs approval' }],
+        }),
+      );
+
+      await approvalAction.execute({
+        approvalRequestMessage: 'AI reasoning: user asked for a resend',
+      });
+
+      expect(createApprovalRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'AI reasoning: user asked for a resend' }),
+      );
+    });
+
+    it('includes the approval request id when the creator returns one', async () => {
+      fieldsFormStates.getFields.mockReturnValue([] as any);
+      const createApprovalRequest = jest.fn().mockResolvedValue({ id: 'req_42' });
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
+        httpRequester,
+        actionPath: '/forest/actions/send-email',
+        fieldsFormStates,
+        ids: ['1'],
+        createApprovalRequest,
+      });
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(403, {
+          errors: [{ name: 'CustomActionRequiresApprovalError', detail: 'Needs approval' }],
+        }),
+      );
+
+      const result = await approvalAction.execute();
+
+      expect(result).toEqual({ approvalRequested: true, approvalRequest: { id: 'req_42' } });
+    });
+
+    it('throws ActionRequiresApprovalError without filing a request when asked to skip it', async () => {
+      fieldsFormStates.getFields.mockReturnValue([] as any);
+      const createApprovalRequest = jest.fn().mockResolvedValue({ id: 'req_42' });
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
+        httpRequester,
+        actionPath: '/forest/actions/send-email',
+        fieldsFormStates,
+        ids: ['1'],
+        createApprovalRequest,
+      });
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(403, {
+          errors: [
+            {
+              name: 'CustomActionRequiresApprovalError',
+              detail: 'Needs approval',
+              data: { roleIdsAllowedToApprove: [7] },
+            },
+          ],
+        }),
+      );
+
+      const error = await approvalAction.execute({ skipApprovalRequest: true }).catch(e => e);
+
+      expect(error).toBeInstanceOf(ActionRequiresApprovalError);
+      expect(error).toMatchObject({ message: 'Needs approval', roleIdsAllowedToApprove: [7] });
+      expect(createApprovalRequest).not.toHaveBeenCalled();
+    });
+
+    it('throws ApprovalRequestCreationError when filing the approval request fails', async () => {
+      fieldsFormStates.getFields.mockReturnValue([] as any);
+      const createApprovalRequest = jest.fn().mockRejectedValue(new Error('forest server down'));
+      const approvalAction = new Action({
+        collectionName: 'users',
+        actionName: 'send-email',
+        httpRequester,
+        actionPath: '/forest/actions/send-email',
+        fieldsFormStates,
+        ids: ['1'],
+        createApprovalRequest,
+      });
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(403, {
+          errors: [{ name: 'CustomActionRequiresApprovalError', detail: 'Needs approval' }],
+        }),
+      );
+
+      await expect(approvalAction.execute()).rejects.toMatchObject({
+        name: 'ApprovalRequestCreationError',
+        cause: expect.objectContaining({ message: 'forest server down' }),
+      });
+    });
+
+    it('should translate a 422 rejection into ActionFormValidationError', async () => {
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(422, { errors: [{ detail: 'Invalid value' }] }),
+      );
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'Invalid value',
+      });
+    });
+
+    it('preserves the server message from errors[0].message when detail is absent', async () => {
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(400, { errors: [{ message: 'S3 access denied' }] }),
+      );
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'S3 access denied',
+      });
+    });
+
+    it('keeps an unstructured responseText out of the validation error message', async () => {
+      const html = '<!DOCTYPE html><html><pre>Cannot POST /forest/actions/refund</pre></html>';
+
+      httpRequester.query.mockRejectedValue(new AgentHttpError(422, {}, html));
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'The action form values were rejected.',
+      });
+    });
+
+    it('keeps a raw string body out of the validation error message', async () => {
+      httpRequester.query.mockRejectedValue(new AgentHttpError(400, 'Internal Server Error'));
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'The action form values were rejected.',
+      });
+    });
+
+    it('rejects with a validation error when the body nests an object under error', async () => {
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(400, { error: { code: 'invalid_form' } }),
+      );
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'The action form values were rejected.',
+      });
+    });
+
+    it('carries the agent error as unstructuredCause when no detail could be read', async () => {
+      const agentError = new AgentHttpError(422, {}, '<!DOCTYPE html><html></html>');
+
+      httpRequester.query.mockRejectedValue(agentError);
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        unstructuredCause: agentError,
+      });
+    });
+
+    it('leaves unstructuredCause unset when the agent sent a readable detail', async () => {
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(400, { errors: [{ detail: 'Amount is required' }] }),
+      );
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'Amount is required',
+        unstructuredCause: undefined,
+      });
+    });
+
+    it('drops the html when the body carries no recognised detail', async () => {
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(400, { html: '<pre>at Model.findAll (sequelize.js:42)</pre>' }),
+      );
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'The action form values were rejected.',
+        html: undefined,
+      });
+    });
+
+    it('falls back to a generic message only when the server sends nothing', async () => {
+      httpRequester.query.mockRejectedValue(new AgentHttpError(400, {}));
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'The action form values were rejected.',
+      });
+    });
+
+    it('forwards the html from a native action Error result', async () => {
+      httpRequester.query.mockRejectedValue(
+        new AgentHttpError(400, { error: 'Refund failed', html: '<strong>Nope</strong>' }),
+      );
+
+      await expect(action.execute()).rejects.toMatchObject({
+        name: 'ActionFormValidationError',
+        message: 'Refund failed',
+        html: '<strong>Nope</strong>',
+      });
+    });
+
+    it('should propagate other HTTP errors unchanged', async () => {
+      const error = new AgentHttpError(500, null);
+      httpRequester.query.mockRejectedValue(error);
+
+      await expect(action.execute()).rejects.toBe(error);
     });
   });
 
@@ -107,14 +455,18 @@ describe('Action', () => {
       expect(callOrder).toEqual(['first', 'second', 'third']);
     });
 
-    it('should throw when field does not exist', async () => {
+    it('should throw a typed UnknownActionFieldError when field does not exist', async () => {
       fieldsFormStates.getField.mockReturnValue(null);
 
       await expect(
         action.setFields({
           nonexistent: 'value',
         }),
-      ).rejects.toThrow('Field "nonexistent" does not exist in this form');
+      ).rejects.toMatchObject({
+        name: 'UnknownActionFieldError',
+        fieldName: 'nonexistent',
+        message: 'Field "nonexistent" does not exist in this form',
+      });
     });
   });
 
@@ -170,6 +522,16 @@ describe('Action', () => {
   });
 
   describe('getField', () => {
+    it('should expose the reference of a record-picker field', () => {
+      fieldsFormStates.getField.mockReturnValue({
+        getName: () => 'assignee',
+        getType: () => 'Number',
+        getPlainField: () => ({ reference: 'users.id' }),
+      } as never);
+
+      expect(action.getField('assignee').getReference()).toBe('users.id');
+    });
+
     it('should return string field for String type', () => {
       fieldsFormStates.getField.mockReturnValue({
         getName: () => 'email',

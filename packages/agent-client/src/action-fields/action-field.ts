@@ -1,4 +1,5 @@
 import type FieldFormStates from './field-form-states';
+import type { PlainField } from './types';
 
 export default abstract class ActionField {
   private readonly fieldsFormStates: FieldFormStates;
@@ -17,8 +18,20 @@ export default abstract class ActionField {
     return this.name;
   }
 
-  getType(): string {
+  getType(): PlainField['type'] {
     return this.field?.getType();
+  }
+
+  getReference(): PlainField['reference'] {
+    return this.field?.getPlainField().reference;
+  }
+
+  getTypeName(): string {
+    return this.field?.getTypeName();
+  }
+
+  getEffectiveTypeName(): string {
+    return this.field?.getEffectiveTypeName();
   }
 
   getValue() {
@@ -27,6 +40,10 @@ export default abstract class ActionField {
 
   isRequired() {
     return this.field?.getPlainField().isRequired;
+  }
+
+  getPlainField() {
+    return this.field?.getPlainField();
   }
 
   getMultipleChoiceField() {

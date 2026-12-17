@@ -1,6 +1,8 @@
 import type { ListArgument } from './list';
 import type { ForestServerClient } from '../http-client';
 import type { Logger } from '../server';
+import type { ToolContext } from '../tool-context';
+import type { ForestSchema } from '../utils/schema-fetcher';
 import type { SelectOptions } from '@forestadmin/agent-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
@@ -9,8 +11,8 @@ import { z } from 'zod';
 import { createListArgumentShape } from './list';
 import buildClient from '../utils/agent-caller';
 import { fetchForestSchema, getFieldsOfCollection } from '../utils/schema-fetcher';
+import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
-import withActivityLog from '../utils/with-activity-log';
 
 function createHasManyArgumentShape(collectionNames: string[]) {
   return {
@@ -70,69 +72,60 @@ function createErrorEnhancer(
   };
 }
 
-export default function declareListRelatedTool(
-  mcpServer: McpServer,
+async function readSchema(
   forestServerClient: ForestServerClient,
+  options: HasManyArgument,
   logger: Logger,
-  collectionNames: string[] = [],
-): string {
+): Promise<ForestSchema | undefined> {
+  try {
+    return await fetchForestSchema(forestServerClient);
+  } catch (schemaError) {
+    logger(
+      'Warn',
+      `Listing relation "${options.relationName}" without its target collection: ${schemaError}`,
+    );
+
+    return undefined;
+  }
+}
+
+export default function declareListRelatedTool(mcpServer: McpServer, ctx: ToolContext): string {
+  const { forestServerClient, logger, collectionNames } = ctx;
   const listArgumentShape = createHasManyArgumentShape(collectionNames);
 
   return registerToolWithLogging(
     mcpServer,
     'listRelated',
     {
+      annotations: { readOnlyHint: true },
       title: 'List records from a relation',
-      description: 'Retrieve a list of records from a one-to-many or many-to-many relation.',
+      description:
+        'Retrieve a list of records from a one-to-many or many-to-many relation. Send schema field names; read each value under its `recordKey` when describeCollection publishes one. Never read a field whose `recordKey` is null; project a field listing `sharesRecordKeyWith` without the fields it lists.',
       inputSchema: listArgumentShape,
     },
     async (options: HasManyArgument, extra) => {
-      const { rpcClient } = buildClient(extra);
+      const { rpcClient } = buildClient(
+        extra,
+        ctx,
+        await readSchema(forestServerClient, options, logger),
+      );
 
-      const labelParts = [];
+      try {
+        const relation = rpcClient
+          .collection(options.collectionName)
+          .relation(options.relationName, options.parentRecordId);
 
-      if (options.search) {
-        labelParts.push('search');
+        const response = options.enableCount
+          ? await relation.listAndCount(options as SelectOptions)
+          : { records: await relation.list(options as SelectOptions) };
+
+        return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+      } catch (error) {
+        throw await toToolError(error, {
+          logger,
+          errorEnhancer: createErrorEnhancer(forestServerClient, options, logger),
+        });
       }
-
-      if (options.filters) {
-        labelParts.push('filter');
-      }
-
-      const extraLabel = labelParts.length > 0 ? ` with ${labelParts.join(' and ')}` : '';
-
-      return withActivityLog({
-        forestServerClient,
-        request: extra,
-        action: 'listRelatedData',
-        context: {
-          collectionName: options.collectionName,
-          recordId: options.parentRecordId,
-          label: `list relation "${options.relationName}"${extraLabel}`,
-        },
-        logger,
-        operation: async () => {
-          const relation = rpcClient
-            .collection(options.collectionName)
-            .relation(options.relationName, options.parentRecordId);
-
-          let response: { records: unknown[]; totalCount?: number };
-
-          if (options.enableCount) {
-            const [records, totalCount] = await Promise.all([
-              relation.list(options as SelectOptions),
-              relation.count(options as SelectOptions),
-            ]);
-            response = { records, totalCount };
-          } else {
-            const records = await relation.list(options as SelectOptions);
-            response = { records };
-          }
-
-          return { content: [{ type: 'text', text: JSON.stringify(response) }] };
-        },
-        errorEnhancer: createErrorEnhancer(forestServerClient, options, logger),
-      });
     },
     logger,
   );

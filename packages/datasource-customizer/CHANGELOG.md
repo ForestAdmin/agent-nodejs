@@ -1,3 +1,254 @@
+# @forestadmin/datasource-customizer [1.76.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.75.0...@forestadmin/datasource-customizer@1.76.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** apply related-record scopes to filters, sorts, searches and charts ([#2120](https://github.com/ForestAdmin/agent-nodejs/issues/2120)) ([9922b76](https://github.com/ForestAdmin/agent-nodejs/commit/9922b767e8ad01df4676d96185a2c5058afc8c25))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+# @forestadmin/datasource-customizer [1.75.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.74.0...@forestadmin/datasource-customizer@1.75.0) (2026-11-24)
+
+
+### Features
+
+* add SA field form isPending option ([#2086](https://github.com/ForestAdmin/agent-nodejs/issues/2086)) ([f6ba9d5](https://github.com/ForestAdmin/agent-nodejs/commit/f6ba9d52a1c740187c0fa65051cc4cdc63310687))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+
+# @forestadmin/datasource-customizer [1.74.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.73.3...@forestadmin/datasource-customizer@1.74.0) (2026-11-18)
+
+
+### Features
+
+* **datasource-toolkit:** carry a database list through the datasource schema ([#2083](https://github.com/ForestAdmin/agent-nodejs/issues/2083)) ([5c70615](https://github.com/ForestAdmin/agent-nodejs/commit/5c706158928dc643aaec4f518a2cafe8fd3f963e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+
+## @forestadmin/datasource-customizer [1.73.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.73.2...@forestadmin/datasource-customizer@1.73.3) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+
+## @forestadmin/datasource-customizer [1.73.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.73.1...@forestadmin/datasource-customizer@1.73.2) (2026-10-16)
+
+
+### Performance Improvements
+
+* port the list, search and permission optimizations to agent-nodejs (PRD-1578) ([#2019](https://github.com/ForestAdmin/agent-nodejs/issues/2019)) ([57d8e15](https://github.com/ForestAdmin/agent-nodejs/commit/57d8e15f1ee5a56bd54b2f2c6c01a9da081a6db8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+
+## @forestadmin/datasource-customizer [1.73.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.73.0...@forestadmin/datasource-customizer@1.73.1) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+
+# @forestadmin/datasource-customizer [1.73.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.72.0...@forestadmin/datasource-customizer@1.73.0) (2026-10-07)
+
+
+### Features
+
+* allow disable filtering on relation ([#1975](https://github.com/ForestAdmin/agent-nodejs/issues/1975)) ([e942507](https://github.com/ForestAdmin/agent-nodejs/commit/e942507e609d02920d3b8dc31651bb467103434b))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+
+# @forestadmin/datasource-customizer [1.72.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.71.3...@forestadmin/datasource-customizer@1.72.0) (2026-10-02)
+
+
+### Features
+
+* add disable field filtering option ([#1952](https://github.com/ForestAdmin/agent-nodejs/issues/1952)) ([b31ee98](https://github.com/ForestAdmin/agent-nodejs/commit/b31ee98aa7c5ff013e7ba96f9a030b2faf37dde7))
+
+## @forestadmin/datasource-customizer [1.71.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.71.2...@forestadmin/datasource-customizer@1.71.3) (2026-08-27)
+
+
+### Bug Fixes
+
+* **datasource-customizer:** let a narrowed search be permission-checked instead of refused ([#1852](https://github.com/ForestAdmin/agent-nodejs/issues/1852)) ([bb81798](https://github.com/ForestAdmin/agent-nodejs/commit/bb8179837b655f46e34d60fc0e6dda97cd68ca24)), closes [#1840](https://github.com/ForestAdmin/agent-nodejs/issues/1840)
+
+## @forestadmin/datasource-customizer [1.71.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.71.1...@forestadmin/datasource-customizer@1.71.2) (2026-08-25)
+
+
+### Bug Fixes
+
+* **agent:** serve only the columns of collections the caller may read ([#1840](https://github.com/ForestAdmin/agent-nodejs/issues/1840)) ([4d65c17](https://github.com/ForestAdmin/agent-nodejs/commit/4d65c176c7271a1b0850a6787ad2bca655315c08)), closes [throu#collection](https://github.com/throu/issues/collection) [throu#collection](https://github.com/throu/issues/collection)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+
+## @forestadmin/datasource-customizer [1.71.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.71.0...@forestadmin/datasource-customizer@1.71.1) (2026-08-24)
+
+
+### Bug Fixes
+
+* **datasource-customizer:** reject malformed binary filter values instead of crashing ([#1835](https://github.com/ForestAdmin/agent-nodejs/issues/1835)) ([73bc2f7](https://github.com/ForestAdmin/agent-nodejs/commit/73bc2f7be41fa65058661f0edac0100954e6c1d3))
+
+# @forestadmin/datasource-customizer [1.71.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.70.1...@forestadmin/datasource-customizer@1.71.0) (2026-08-19)
+
+
+### Features
+
+* **agent:** built-in audit trail — history, state-at-timestamp, and smart-action capture ([#1686](https://github.com/ForestAdmin/agent-nodejs/issues/1686)) ([0528f5d](https://github.com/ForestAdmin/agent-nodejs/commit/0528f5d4a292ff66e5d2bf06a2b44d11e0f068da))
+
+## @forestadmin/datasource-customizer [1.70.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.70.0...@forestadmin/datasource-customizer@1.70.1) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+
+# @forestadmin/datasource-customizer [1.70.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.69.3...@forestadmin/datasource-customizer@1.70.0) (2026-07-22)
+
+
+### Features
+
+* **datasource mongoose:** handle nested enums ([#1765](https://github.com/ForestAdmin/agent-nodejs/issues/1765)) ([7114afd](https://github.com/ForestAdmin/agent-nodejs/commit/7114afda4d448ed5fac0e27fe300f1407f4b8c2e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.54.0
+
+## @forestadmin/datasource-customizer [1.69.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.69.2...@forestadmin/datasource-customizer@1.69.3) (2026-04-15)
+
+
+### Bug Fixes
+
+* **vulnerability:** use magic-bytes instead of FileType ([#1554](https://github.com/ForestAdmin/agent-nodejs/issues/1554)) ([4f9c004](https://github.com/ForestAdmin/agent-nodejs/commit/4f9c004e1aa39120c13cb2db7d9bc7a96bde87dd))
+
+## @forestadmin/datasource-customizer [1.69.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.69.1...@forestadmin/datasource-customizer@1.69.2) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+
+## @forestadmin/datasource-customizer [1.69.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.69.0...@forestadmin/datasource-customizer@1.69.1) (2026-03-31)
+
+
+### Bug Fixes
+
+* **capabilities:** fix aggregation validation on computed field ([#1519](https://github.com/ForestAdmin/agent-nodejs/issues/1519)) ([79056f7](https://github.com/ForestAdmin/agent-nodejs/commit/79056f74996e795e1add5b5577cbbda70a8039f0))
+
+# @forestadmin/datasource-customizer [1.69.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.68.2...@forestadmin/datasource-customizer@1.69.0) (2026-03-18)
+
+
+### Features
+
+* **api chart:** allow customizing api chart with query or body parameters ([#1491](https://github.com/ForestAdmin/agent-nodejs/issues/1491)) ([a7237f2](https://github.com/ForestAdmin/agent-nodejs/commit/a7237f2d6907c3b983f7cad6b268899b6e9ae3ca))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+
+## @forestadmin/datasource-customizer [1.68.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.68.1...@forestadmin/datasource-customizer@1.68.2) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+
+## @forestadmin/datasource-customizer [1.68.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.68.0...@forestadmin/datasource-customizer@1.68.1) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+
+# @forestadmin/datasource-customizer [1.68.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.67.4...@forestadmin/datasource-customizer@1.68.0) (2026-02-20)
+
+
+### Features
+
+* add capabilities on aggregate ([#1465](https://github.com/ForestAdmin/agent-nodejs/issues/1465)) ([4734d6a](https://github.com/ForestAdmin/agent-nodejs/commit/4734d6ab3f6ff68bb8626a6efe0e42d6fb55a054))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+
+## @forestadmin/datasource-customizer [1.67.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.67.3...@forestadmin/datasource-customizer@1.67.4) (2026-02-18)
+
+
+### Bug Fixes
+
+* **lazy join:** avoid crash when using unknown field ([#1475](https://github.com/ForestAdmin/agent-nodejs/issues/1475)) ([abf4276](https://github.com/ForestAdmin/agent-nodejs/commit/abf427691c0f6a95730041daa404878fce097dc0))
+
+## @forestadmin/datasource-customizer [1.67.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.67.2...@forestadmin/datasource-customizer@1.67.3) (2026-01-26)
+
 ## @forestadmin/datasource-customizer [1.67.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-customizer@1.67.1...@forestadmin/datasource-customizer@1.67.2) (2026-01-05)
 
 

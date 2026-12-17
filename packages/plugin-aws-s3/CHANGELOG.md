@@ -1,3 +1,271 @@
+## @forestadmin/plugin-aws-s3 [1.6.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.11...@forestadmin/plugin-aws-s3@1.6.12) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+
+## @forestadmin/plugin-aws-s3 [1.6.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.10...@forestadmin/plugin-aws-s3@1.6.11) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.75.0
+
+## @forestadmin/plugin-aws-s3 [1.6.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.9...@forestadmin/plugin-aws-s3@1.6.10) (2026-11-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.74.0
+
+## @forestadmin/plugin-aws-s3 [1.6.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.8...@forestadmin/plugin-aws-s3@1.6.9) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.3
+
+## @forestadmin/plugin-aws-s3 [1.6.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.7...@forestadmin/plugin-aws-s3@1.6.8) (2026-10-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.2
+
+## @forestadmin/plugin-aws-s3 [1.6.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.6...@forestadmin/plugin-aws-s3@1.6.7) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.1
+
+## @forestadmin/plugin-aws-s3 [1.6.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.5...@forestadmin/plugin-aws-s3@1.6.6) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.0
+
+## @forestadmin/plugin-aws-s3 [1.6.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.4...@forestadmin/plugin-aws-s3@1.6.5) (2026-10-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.72.0
+
+## @forestadmin/plugin-aws-s3 [1.6.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.3...@forestadmin/plugin-aws-s3@1.6.4) (2026-08-27)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.3
+
+## @forestadmin/plugin-aws-s3 [1.6.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.2...@forestadmin/plugin-aws-s3@1.6.3) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.2
+
+## @forestadmin/plugin-aws-s3 [1.6.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.1...@forestadmin/plugin-aws-s3@1.6.2) (2026-08-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.1
+
+## @forestadmin/plugin-aws-s3 [1.6.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.6.0...@forestadmin/plugin-aws-s3@1.6.1) (2026-08-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.0
+
+# @forestadmin/plugin-aws-s3 [1.6.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.14...@forestadmin/plugin-aws-s3@1.6.0) (2026-08-17)
+
+
+### Features
+
+* upload files through the MCP server for action File fields ([#1815](https://github.com/ForestAdmin/agent-nodejs/issues/1815)) ([f09e88c](https://github.com/ForestAdmin/agent-nodejs/commit/f09e88cd3c8c542adf2f2bb89572fbc78c11e51a))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.70.1
+
+## @forestadmin/plugin-aws-s3 [1.5.14](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.13...@forestadmin/plugin-aws-s3@1.5.14) (2026-07-24)
+
+
+### Bug Fixes
+
+* all failled packages release ([#1783](https://github.com/ForestAdmin/agent-nodejs/issues/1783)) ([a89c379](https://github.com/ForestAdmin/agent-nodejs/commit/a89c379bc29fd8a59f5cdaf100c3bb8d3e61a4ec))
+
+## @forestadmin/plugin-aws-s3 [1.5.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.12...@forestadmin/plugin-aws-s3@1.5.13) (2026-07-22)
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.54.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.70.0
+
+## @forestadmin/plugin-aws-s3 [1.5.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.12...@forestadmin/plugin-aws-s3@1.5.13) (2026-04-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.3
+
+## @forestadmin/plugin-aws-s3 [1.5.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.11...@forestadmin/plugin-aws-s3@1.5.12) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.2
+
+## @forestadmin/plugin-aws-s3 [1.5.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.10...@forestadmin/plugin-aws-s3@1.5.11) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.1
+
+## @forestadmin/plugin-aws-s3 [1.5.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.9...@forestadmin/plugin-aws-s3@1.5.10) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.0
+
+## @forestadmin/plugin-aws-s3 [1.5.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.8...@forestadmin/plugin-aws-s3@1.5.9) (2026-02-26)
+
+
+### Bug Fixes
+
+* **deps:** fix critical vulnerabilities ([#1480](https://github.com/ForestAdmin/agent-nodejs/issues/1480)) ([b558f93](https://github.com/ForestAdmin/agent-nodejs/commit/b558f93b52a19f27bd9e271edeb6af746536e1fe))
+
+## @forestadmin/plugin-aws-s3 [1.5.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.7...@forestadmin/plugin-aws-s3@1.5.8) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.2
+
+## @forestadmin/plugin-aws-s3 [1.5.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.6...@forestadmin/plugin-aws-s3@1.5.7) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.1
+
+## @forestadmin/plugin-aws-s3 [1.5.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.5...@forestadmin/plugin-aws-s3@1.5.6) (2026-02-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.0
+
+## @forestadmin/plugin-aws-s3 [1.5.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.4...@forestadmin/plugin-aws-s3@1.5.5) (2026-02-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.4
+
+## @forestadmin/plugin-aws-s3 [1.5.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.3...@forestadmin/plugin-aws-s3@1.5.4) (2026-01-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.3
+
 ## @forestadmin/plugin-aws-s3 [1.5.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-aws-s3@1.5.2...@forestadmin/plugin-aws-s3@1.5.3) (2026-01-06)
 
 

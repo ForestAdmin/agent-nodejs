@@ -1,0 +1,58 @@
+{
+  "name": "@forestadmin/agent-bff",
+  "version": "1.49.2",
+  "main": "dist/index.js",
+  "bin": {
+    "forest-bff": "dist/cli.js"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ForestAdmin/agent-nodejs.git",
+    "directory": "packages/agent-bff"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
+  ],
+  "scripts": {
+    "build": "tsc && yarn build:copy",
+    "build:watch": "tsc --watch",
+    "build:copy": "node -e \"require('fs').copyFileSync(require.resolve('redoc/bundles/redoc.standalone.js'), 'dist/docs/redoc.standalone.js')\"",
+    "start": "node dist/cli.js",
+    "start:dev": "node --env-file=.env dist/cli.js",
+    "clean": "rm -rf coverage dist",
+    "lint": "eslint src test",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "8.5.0",
+    "@forestadmin/agent-client": "1.23.0",
+    "@forestadmin/ai-proxy": "1.18.1",
+    "@forestadmin/datasource-toolkit": "1.59.0",
+    "@forestadmin/forestadmin-client": "1.50.1",
+    "@koa/bodyparser": "^6.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "koa": "^3.0.1",
+    "sanitize-html": "^2.18.1",
+    "zod": "^4.3.5"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "@redocly/cli": "2.35.1",
+    "@types/jsonwebtoken": "^9.0.1",
+    "@types/koa": "^2.13.5",
+    "@types/sanitize-html": "^2.16.1",
+    "@types/supertest": "^6.0.2",
+    "joi": "^17.13.9",
+    "openapi3-ts": "4.6.1",
+    "redoc": "2.5.3",
+    "supertest": "^7.1.3"
+  }
+}

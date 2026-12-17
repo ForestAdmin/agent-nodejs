@@ -17,13 +17,33 @@ export default class CountRelatedRoute extends RelationRoute {
   }
 
   public async handleCountRelated(context: Context): Promise<void> {
-    await this.services.authorization.assertCanBrowse(context, this.collection.name);
+    await this.services.authorization.assertCanBrowse(context, this.foreignCollection.name);
+    await this.services.authorization.assertCanExecuteLiveQuerySegment(
+      context,
+      this.foreignCollection.name,
+    );
 
     if (this.foreignCollection.schema.countable) {
+      await this.services.authorization.assertCanReadQueryFields(context, this.foreignCollection, [
+        'filter',
+        'search',
+      ]);
+
       const parentId = IdUtils.unpackId(this.collection.schema, context.params.parentId);
       const scope = await this.services.authorization.getScope(this.foreignCollection, context);
       const caller = QueryStringParser.parseCaller(context);
-      const filter = ContextFilterFactory.build(this.foreignCollection, context, scope);
+      const queryScopes = await this.services.authorization.getQueryRelationScopes(
+        context,
+        this.foreignCollection,
+        ['filter', 'search'],
+      );
+      const filter = ContextFilterFactory.build(
+        this.foreignCollection,
+        context,
+        scope,
+        undefined,
+        queryScopes,
+      );
 
       const aggregationResult = await CollectionUtils.aggregateRelation(
         this.collection,

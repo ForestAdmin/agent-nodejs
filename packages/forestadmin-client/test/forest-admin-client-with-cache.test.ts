@@ -10,6 +10,63 @@ jest.mock('../src/permissions/verify-approval', () => ({
 const verifyAndExtractApprovalMock = verifyAndExtractApproval as jest.Mock;
 
 describe('ForestAdminClientWithCache', () => {
+  describe('constructor wiring', () => {
+    it('should assign each positional service to its matching property', () => {
+      const options = factories.forestAdminClientOptions.build();
+      const permissionService = factories.permission.build();
+      const renderingPermissionService = factories.renderingPermission.build();
+      const contextVariablesInstantiator = factories.contextVariablesInstantiator.build();
+      const chartHandler = factories.chartHandler.build();
+      const ipWhitelistService = factories.ipWhiteList.build();
+      const schemaService = factories.schema.build();
+      const activityLogsService = factories.activityLogs.build();
+      const authService = factories.auth.build();
+      const modelCustomizationService = factories.modelCustomization.build();
+      const mcpServerConfigService = factories.mcpServerConfig.build();
+      const eventsSubscription = factories.eventsSubscription.build();
+      const eventsHandler = factories.eventsHandler.build();
+      const workflowsService = factories.workflows.build();
+
+      const forestAdminClient = new ForestAdminClient(
+        options,
+        permissionService,
+        renderingPermissionService,
+        contextVariablesInstantiator,
+        chartHandler,
+        ipWhitelistService,
+        schemaService,
+        activityLogsService,
+        authService,
+        modelCustomizationService,
+        mcpServerConfigService,
+        eventsSubscription,
+        eventsHandler,
+        workflowsService,
+      );
+
+      // All 14 positions, not just the public ones: this test exists to catch a silent argument
+      // shift, and two adjacent services of the same shape (eventsSubscription / eventsHandler,
+      // renderingPermission / ipWhitelist) would swap unnoticed if only the public members were
+      // asserted. Reading the protected ones needs the cast.
+      const wired = forestAdminClient as unknown as Record<string, unknown>;
+
+      expect(wired.options).toBe(options);
+      expect(wired.permissionService).toBe(permissionService);
+      expect(wired.renderingPermissionService).toBe(renderingPermissionService);
+      expect(wired.contextVariablesInstantiator).toBe(contextVariablesInstantiator);
+      expect(wired.chartHandler).toBe(chartHandler);
+      expect(wired.ipWhitelistService).toBe(ipWhitelistService);
+      expect(wired.schemaService).toBe(schemaService);
+      expect(wired.activityLogsService).toBe(activityLogsService);
+      expect(wired.authService).toBe(authService);
+      expect(wired.modelCustomizationService).toBe(modelCustomizationService);
+      expect(wired.mcpServerConfigService).toBe(mcpServerConfigService);
+      expect(wired.eventsSubscription).toBe(eventsSubscription);
+      expect(wired.eventsHandler).toBe(eventsHandler);
+      expect(wired.workflowsService).toBe(workflowsService);
+    });
+  });
+
   describe('getIpWhitelistConfiguration', () => {
     it('should delegate to the given service', async () => {
       const whiteListService = factories.ipWhiteList.build({
@@ -30,6 +87,7 @@ describe('ForestAdminClientWithCache', () => {
         factories.mcpServerConfig.build(),
         factories.eventsSubscription.build(),
         factories.eventsHandler.build(),
+        factories.workflows.build(),
       );
 
       const config = await forestAdminClient.getIpWhitelistConfiguration();
@@ -58,6 +116,7 @@ describe('ForestAdminClientWithCache', () => {
         factories.mcpServerConfig.build(),
         factories.eventsSubscription.build(),
         factories.eventsHandler.build(),
+        factories.workflows.build(),
       );
 
       const result = await forestAdminClient.postSchema({
@@ -66,7 +125,6 @@ describe('ForestAdminClientWithCache', () => {
           liana: 'forest-nodejs-agent',
           liana_version: '1.0.0',
           liana_features: null,
-          ai_llms: null,
           stack: { engine: 'nodejs', engine_version: '16.0.0' },
         },
       });
@@ -93,6 +151,7 @@ describe('ForestAdminClientWithCache', () => {
         factories.mcpServerConfig.build(),
         factories.eventsSubscription.build(),
         factories.eventsHandler.build(),
+        factories.workflows.build(),
       );
 
       verifyAndExtractApprovalMock.mockReturnValue(signedParameters);
@@ -122,6 +181,7 @@ describe('ForestAdminClientWithCache', () => {
           factories.mcpServerConfig.build(),
           factories.eventsSubscription.build(),
           factories.eventsHandler.build(),
+          factories.workflows.build(),
         );
 
         await forestAdminClient.markScopesAsUpdated(42);
@@ -147,6 +207,7 @@ describe('ForestAdminClientWithCache', () => {
           factories.mcpServerConfig.build(),
           factories.eventsSubscription.build(),
           factories.eventsHandler.build(),
+          factories.workflows.build(),
         );
 
         await forestAdminClient.markScopesAsUpdated(42);
@@ -173,6 +234,7 @@ describe('ForestAdminClientWithCache', () => {
         factories.mcpServerConfig.build(),
         factories.eventsSubscription.build(),
         factories.eventsHandler.build(),
+        factories.workflows.build(),
       );
 
       (renderingPermissionService.getScope as jest.Mock).mockResolvedValue('scope');
@@ -189,6 +251,42 @@ describe('ForestAdminClientWithCache', () => {
         userId: 42,
       });
       expect(result).toBe('scope');
+    });
+  });
+
+  describe('scopeAppliesToRelatedRecords', () => {
+    it('should return the flag from the rendering service', async () => {
+      const renderingPermissionService = factories.renderingPermission.mockAllMethods().build();
+      const forestAdminClient = new ForestAdminClient(
+        factories.forestAdminClientOptions.build(),
+        factories.permission.build(),
+        renderingPermissionService,
+        factories.contextVariablesInstantiator.build(),
+        factories.chartHandler.build(),
+        factories.ipWhiteList.build(),
+        factories.schema.build(),
+        factories.activityLogs.build(),
+        factories.auth.build(),
+        factories.modelCustomization.build(),
+        factories.mcpServerConfig.build(),
+        factories.eventsSubscription.build(),
+        factories.eventsHandler.build(),
+        factories.workflows.build(),
+      );
+      (renderingPermissionService.scopeAppliesToRelatedRecords as jest.Mock).mockResolvedValue(
+        true,
+      );
+
+      const result = await forestAdminClient.scopeAppliesToRelatedRecords({
+        renderingId: 666,
+        collectionName: 'jedis',
+      });
+
+      expect(renderingPermissionService.scopeAppliesToRelatedRecords).toHaveBeenCalledWith({
+        renderingId: 666,
+        collectionName: 'jedis',
+      });
+      expect(result).toBe(true);
     });
   });
 
@@ -209,6 +307,7 @@ describe('ForestAdminClientWithCache', () => {
         factories.mcpServerConfig.build(),
         eventsSubscriptionService,
         factories.eventsHandler.build(),
+        factories.workflows.build(),
       );
 
       await forestAdminClient.subscribeToServerEvents();
@@ -234,6 +333,7 @@ describe('ForestAdminClientWithCache', () => {
         factories.mcpServerConfig.build(),
         eventsSubscriptionService,
         factories.eventsHandler.build(),
+        factories.workflows.build(),
       );
 
       forestAdminClient.close();
@@ -259,6 +359,7 @@ describe('ForestAdminClientWithCache', () => {
         factories.mcpServerConfig.build(),
         factories.eventsSubscription.build(),
         eventsHandlerService,
+        factories.workflows.build(),
       );
 
       const handler = jest.fn();
@@ -286,6 +387,7 @@ describe('ForestAdminClientWithCache', () => {
           factories.mcpServerConfig.build(),
           factories.eventsSubscription.build(),
           eventsHandlerService,
+          factories.workflows.build(),
         );
 
         const handler = jest.fn();

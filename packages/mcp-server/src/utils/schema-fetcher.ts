@@ -68,11 +68,16 @@ export function getCollectionNames(schema: ForestSchema): string[] {
   return schema.collections.map(collection => collection.name);
 }
 
+// A collection out of the caller's role must be refused exactly like a missing one.
+export function collectionNotFoundError(collectionName: string): Error {
+  return new Error(`Collection "${collectionName}" not found in schema`);
+}
+
 export function getFieldsOfCollection(schema: ForestSchema, collectionName: string): ForestField[] {
   const collection = schema.collections.find(col => col.name === collectionName);
 
   if (!collection) {
-    throw new Error(`Collection "${collectionName}" not found in schema`);
+    throw collectionNotFoundError(collectionName);
   }
 
   return collection.fields;
@@ -105,40 +110,8 @@ export function getActionsOfCollection(
   const collection = schema.collections.find(col => col.name === collectionName);
 
   if (!collection) {
-    throw new Error(`Collection "${collectionName}" not found in schema`);
+    throw collectionNotFoundError(collectionName);
   }
 
   return collection.actions || [];
-}
-
-export type ActionEndpointsByCollection = {
-  [collectionName: string]: {
-    [actionName: string]: { name: string; endpoint: string };
-  };
-};
-
-/**
- * Builds a mapping of action endpoints by collection from the Forest Admin schema.
- * This is used by the agent client to resolve action endpoints.
- *
- * @param schema - The Forest Admin schema
- * @returns A mapping of collection names to action names to their endpoints
- */
-export function getActionEndpoints(schema: ForestSchema): ActionEndpointsByCollection {
-  const actionEndpoints: ActionEndpointsByCollection = {};
-
-  for (const collection of schema.collections) {
-    if (collection.actions && collection.actions.length > 0) {
-      actionEndpoints[collection.name] = {};
-
-      for (const action of collection.actions) {
-        actionEndpoints[collection.name][action.name] = {
-          name: action.name,
-          endpoint: action.endpoint,
-        };
-      }
-    }
-  }
-
-  return actionEndpoints;
 }

@@ -2,6 +2,8 @@ import { Projection } from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
 
 import List from '../../../src/routes/access/list';
+import AuthorizationService from '../../../src/services/authorization/authorization';
+import SegmentQueryHandler from '../../../src/services/segment-query-handler';
 import * as factories from '../../__factories__';
 
 describe('ListRoute', () => {
@@ -147,6 +149,120 @@ describe('ListRoute', () => {
     });
   });
 
+  describe('with the Forest-Projection header', () => {
+    const setupWithRelation = () => {
+      const dataSource = factories.dataSource.buildWithCollections([
+        factories.collection.build({
+          name: 'books',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              name: factories.columnSchema.build({ columnType: 'String' }),
+              author: factories.oneToOneSchema.build({
+                foreignCollection: 'persons',
+                originKey: 'bookId',
+                originKeyTarget: 'id',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'persons',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              bookId: factories.columnSchema.build({ columnType: 'Uuid' }),
+            },
+          }),
+        }),
+      ]);
+      const options = factories.forestAdminHttpDriverOptions.build();
+      const services = factories.forestAdminHttpDriverServices.build();
+      services.serializer.serializeWithSearchMetadata = jest.fn().mockReturnValue('serialized');
+
+      return { dataSource, options, services };
+    };
+
+    test('it should read the projection from the Forest-Projection header', async () => {
+      const { dataSource, options, services } = setupWithRelation();
+      jest.spyOn(dataSource.getCollection('books'), 'list').mockResolvedValue([{ id: 1 }]);
+      const list = new List(services, options, dataSource, 'books');
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        headers: { 'forest-projection': 'name,author:id' },
+        customProperties: { query: { timezone: 'Europe/Paris' } },
+      });
+
+      await list.handleList(context);
+
+      expect(dataSource.getCollection('books').list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        ['name', 'author:id', 'id'],
+      );
+    });
+
+    test('it should give precedence to the Forest-Projection header over query params', async () => {
+      const { dataSource, options, services } = setupWithRelation();
+      jest.spyOn(dataSource.getCollection('books'), 'list').mockResolvedValue([{ id: 1 }]);
+      const list = new List(services, options, dataSource, 'books');
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        headers: { 'forest-projection': 'author:id' },
+        customProperties: {
+          query: { timezone: 'Europe/Paris', 'fields[books]': 'name' },
+        },
+      });
+
+      await list.handleList(context);
+
+      expect(dataSource.getCollection('books').list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        ['author:id', 'id'],
+      );
+    });
+
+    test('it should not fall back to query params when the header is invalid', async () => {
+      const { dataSource, options, services } = setupWithRelation();
+      const listSpy = jest
+        .spyOn(dataSource.getCollection('books'), 'list')
+        .mockResolvedValue([{ id: 1 }]);
+      const list = new List(services, options, dataSource, 'books');
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        headers: { 'forest-projection': 'field-that-do-not-exist' },
+        customProperties: {
+          query: { timezone: 'Europe/Paris', 'fields[books]': 'name' },
+        },
+      });
+
+      await expect(list.handleList(context)).rejects.toThrow('Invalid Forest-Projection header');
+      expect(listSpy).not.toHaveBeenCalled();
+    });
+
+    test('it should fall back to query params when the header is empty', async () => {
+      const { dataSource, options, services } = setupWithRelation();
+      jest.spyOn(dataSource.getCollection('books'), 'list').mockResolvedValue([{ id: 1 }]);
+      const list = new List(services, options, dataSource, 'books');
+      const context = createMockContext({
+        state: { user: { email: 'john.doe@domain.com' } },
+        headers: { 'forest-projection': '' },
+        customProperties: {
+          query: { timezone: 'Europe/Paris', 'fields[books]': 'name' },
+        },
+      });
+
+      await list.handleList(context);
+
+      expect(dataSource.getCollection('books').list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        ['name', 'id'],
+      );
+    });
+  });
+
   describe('with special characters in names', () => {
     it('should register routes with escaped characters', () => {
       const collection = factories.collection.build({
@@ -168,6 +284,93 @@ describe('ListRoute', () => {
       list.setupRoutes(router);
 
       expect(router.get).toHaveBeenCalledWith('/books\\+\\?\\*', expect.any(Function));
+    });
+  });
+
+  describe('with a live query segment and the real authorization service', () => {
+    const throwingThrow = () =>
+      jest.fn((status: number, message: string) => {
+        throw Object.assign(new Error(message), { status });
+      });
+
+    const setupWithRealAuthorization = (canExecuteSegmentQuery: boolean) => {
+      const { dataSource, options, collection } = setup();
+      const forestAdminClient = factories.forestAdminClient.build();
+      (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
+      (forestAdminClient.permissionService.canExecuteSegmentQuery as jest.Mock).mockResolvedValue(
+        canExecuteSegmentQuery,
+      );
+      (
+        forestAdminClient.contextVariablesInstantiator.buildContextVariables as jest.Mock
+      ).mockResolvedValue({ getValue: jest.fn() });
+      const services = factories.forestAdminHttpDriverServices.build({
+        authorization: new AuthorizationService(forestAdminClient),
+        segmentQueryHandler: new SegmentQueryHandler(
+          forestAdminClient.contextVariablesInstantiator,
+        ),
+      });
+      jest.spyOn(collection, 'list').mockResolvedValue([{ id: 1 }]);
+
+      return {
+        forestAdminClient,
+        list: new List(services, options, dataSource, collection.name),
+        collection,
+      };
+    };
+
+    const buildContext = () =>
+      createMockContext({
+        throw: throwingThrow(),
+        state: { user: { id: 35, renderingId: 42, email: 'john.doe@domain.com' } },
+        customProperties: {
+          query: {
+            timezone: 'Europe/Paris',
+            segmentQuery: 'SELECT id FROM books',
+            connectionName: 'main',
+          },
+        },
+      });
+
+    const expectedSegmentCheck = {
+      userId: 35,
+      collectionName: 'books',
+      renderingId: 42,
+      segmentQuery: 'SELECT id FROM books',
+      connectionName: 'main',
+    };
+
+    test('refuses to list a segment the user is not allowed to run', async () => {
+      const { forestAdminClient, list, collection } = setupWithRealAuthorization(false);
+      const context = buildContext();
+
+      await expect(list.handleList(context)).rejects.toMatchObject({ status: 403 });
+
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith(
+        expectedSegmentCheck,
+      );
+      expect(collection.list).not.toHaveBeenCalled();
+    });
+
+    test('lists a segment the user is allowed to run', async () => {
+      const { forestAdminClient, list, collection } = setupWithRealAuthorization(true);
+      const context = buildContext();
+
+      await list.handleList(context);
+
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith(
+        expectedSegmentCheck,
+      );
+      expect(collection.list).toHaveBeenCalledWith(
+        expect.objectContaining({ timezone: 'Europe/Paris' }),
+        expect.objectContaining({
+          liveQuerySegment: {
+            query: 'SELECT id FROM books',
+            connectionName: 'main',
+            contextVariables: {},
+          },
+        }),
+        ['id'],
+      );
     });
   });
 });

@@ -1,6 +1,8 @@
 import Serializer from '../../src/services/serializer';
 import * as factories from '../__factories__';
 
+const asSent = (body: unknown): unknown => JSON.parse(JSON.stringify(body));
+
 describe('Serializer', () => {
   const setupSerializer = (): Serializer => {
     return new Serializer();
@@ -38,7 +40,22 @@ describe('Serializer', () => {
 
     test('should serialize', () => {
       const result = setupSerializer().serialize(dataSource.collections[0], person);
-      expect(result).toStrictEqual(serializedPerson);
+      expect(asSent(result)).toStrictEqual(serializedPerson);
+    });
+
+    test('should leave an undefined attribute out of the sent body', () => {
+      const result = setupSerializer().serialize(dataSource.collections[0], {
+        ...person,
+        firstName: undefined,
+      });
+
+      expect(asSent(result)).toStrictEqual({
+        ...serializedPerson,
+        data: {
+          ...serializedPerson.data,
+          attributes: { idA: person.idA, idB: person.idB },
+        },
+      });
     });
 
     test('should deserialize', () => {
@@ -96,7 +113,7 @@ describe('Serializer', () => {
             [person],
             'Isaac',
           );
-          expect(result).toStrictEqual({
+          expect(asSent(result)).toStrictEqual({
             data: [
               {
                 type: 'person',
@@ -127,7 +144,7 @@ describe('Serializer', () => {
               [person],
               'Not Match',
             );
-            expect(result).toStrictEqual({
+            expect(asSent(result)).toStrictEqual({
               data: [
                 {
                   type: 'person',
@@ -162,7 +179,7 @@ describe('Serializer', () => {
               ],
               'MATCH',
             );
-            expect(result).toStrictEqual({
+            expect(asSent(result)).toStrictEqual({
               jsonapi: {
                 version: '1.0',
               },
@@ -228,7 +245,7 @@ describe('Serializer', () => {
                   },
                 },
               };
-              expect(result).toStrictEqual({
+              expect(asSent(result)).toStrictEqual({
                 meta,
                 jsonapi: {
                   version: '1.0',
@@ -284,7 +301,7 @@ describe('Serializer', () => {
             [person],
             '',
           );
-          expect(result).toStrictEqual({
+          expect(asSent(result)).toStrictEqual({
             data: [
               {
                 type: 'person',
@@ -308,7 +325,7 @@ describe('Serializer', () => {
             [person],
             null,
           );
-          expect(result).toStrictEqual({
+          expect(asSent(result)).toStrictEqual({
             data: [
               {
                 type: 'person',
@@ -367,7 +384,7 @@ describe('Serializer', () => {
         author: { id: 'asim00', name: 'Asimov' },
       });
 
-      expect(result).toStrictEqual({
+      expect(asSent(result)).toStrictEqual({
         data: {
           type: 'book',
           id: '9780345317988',
@@ -388,6 +405,75 @@ describe('Serializer', () => {
       });
     });
 
+    test('serialize should serialize nested relations of relations', () => {
+      const dataSource = factories.dataSource.buildWithCollections([
+        factories.collection.build({
+          name: 'book',
+          schema: factories.collectionSchema.build({
+            fields: {
+              isbn: factories.columnSchema.uuidPrimaryKey().build(),
+              authorId: factories.columnSchema.build(),
+              author: factories.manyToOneSchema.build({
+                foreignCollection: 'person',
+                foreignKey: 'authorId',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'person',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              name: factories.columnSchema.build(),
+              addressId: factories.columnSchema.build(),
+              address: factories.manyToOneSchema.build({
+                foreignCollection: 'address',
+                foreignKey: 'addressId',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'address',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              street: factories.columnSchema.build(),
+            },
+          }),
+        }),
+      ]);
+
+      const result = setupSerializer().serialize(dataSource.getCollection('book'), {
+        isbn: '9780345317988',
+        author: { id: 'asim00', name: 'Asimov', address: { id: 'addr01', street: 'Main street' } },
+      });
+
+      expect(asSent(result)).toStrictEqual({
+        data: {
+          type: 'book',
+          id: '9780345317988',
+          attributes: { isbn: '9780345317988' },
+          relationships: { author: { data: { type: 'person', id: 'asim00' } } },
+        },
+        included: [
+          {
+            type: 'address',
+            id: 'addr01',
+            attributes: { id: 'addr01', street: 'Main street' },
+          },
+          {
+            type: 'person',
+            id: 'asim00',
+            attributes: { id: 'asim00', name: 'Asimov' },
+            relationships: { address: { data: { type: 'address', id: 'addr01' } } },
+          },
+        ],
+        jsonapi: { version: '1.0' },
+      });
+    });
+
     test('serialize should encode the primary key', () => {
       const result = setupSerializer().serialize(setupWithRelation().collections[0], {
         isbn: '9780345317988',
@@ -395,7 +481,7 @@ describe('Serializer', () => {
         author: { id: 'must be / encoded', name: 'Asimov' },
       });
 
-      expect(result).toStrictEqual({
+      expect(asSent(result)).toStrictEqual({
         data: {
           type: 'book',
           id: '9780345317988',

@@ -1,12 +1,11 @@
-import type { ForestServerClient } from '../http-client';
-import type { Logger } from '../server';
+import type { ToolContext } from '../tool-context';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { z } from 'zod';
 
 import buildClient from '../utils/agent-caller';
+import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
-import withActivityLog from '../utils/with-activity-log';
 
 // Preprocess to handle LLM sending attributes as JSON string instead of object
 const attributesWithPreprocess = z.preprocess(val => {
@@ -34,12 +33,8 @@ function createArgumentShape(collectionNames: string[]) {
   };
 }
 
-export default function declareCreateTool(
-  mcpServer: McpServer,
-  forestServerClient: ForestServerClient,
-  logger: Logger,
-  collectionNames: string[] = [],
-): string {
+export default function declareCreateTool(mcpServer: McpServer, ctx: ToolContext): string {
+  const { logger, collectionNames } = ctx;
   const argumentShape = createArgumentShape(collectionNames);
 
   return registerToolWithLogging(
@@ -51,22 +46,17 @@ export default function declareCreateTool(
       inputSchema: argumentShape,
     },
     async (options: CreateArgument, extra) => {
-      const { rpcClient } = buildClient(extra);
+      const { rpcClient } = buildClient(extra, ctx);
 
-      return withActivityLog({
-        forestServerClient,
-        request: extra,
-        action: 'create',
-        context: { collectionName: options.collectionName },
-        logger,
-        operation: async () => {
-          const record = await rpcClient
-            .collection(options.collectionName)
-            .create(options.attributes);
+      try {
+        const record = await rpcClient
+          .collection(options.collectionName)
+          .create(options.attributes);
 
-          return { content: [{ type: 'text', text: JSON.stringify({ record }) }] };
-        },
-      });
+        return { content: [{ type: 'text', text: JSON.stringify({ record }) }] };
+      } catch (error) {
+        throw await toToolError(error, { logger, isWrite: true });
+      }
     },
     logger,
   );

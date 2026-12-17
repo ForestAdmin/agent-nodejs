@@ -1,142 +1,86 @@
+import { AgentHttpError } from '@forestadmin/agent-client';
+
 import parseAgentError from '../../src/utils/error-parser';
 
 describe('parseAgentError', () => {
-  describe('nested error.text structure', () => {
-    it('should parse error with nested error.text containing JSON:API errors', () => {
-      const errorPayload = {
-        error: {
-          status: 400,
-          text: JSON.stringify({
-            errors: [{ name: 'ValidationError', detail: 'Invalid filters provided' }],
-          }),
-        },
-      };
-      const error = new Error(JSON.stringify(errorPayload));
-
-      expect(parseAgentError(error)).toBe('Invalid filters provided');
+  it('appends the HTTP status to the JSON:API detail from the parsed body', () => {
+    const error = new AgentHttpError(400, {
+      errors: [{ name: 'ValidationError', detail: 'Invalid filters provided' }],
     });
 
-    it('should return null when error.text has no errors array', () => {
-      const errorPayload = {
-        error: {
-          status: 400,
-          text: JSON.stringify({ success: false }),
-        },
-      };
-      const error = new Error(JSON.stringify(errorPayload));
-
-      expect(parseAgentError(error)).toBeNull();
-    });
+    expect(parseAgentError(error)).toBe('Invalid filters provided (HTTP 400)');
   });
 
-  describe('direct text property', () => {
-    it('should parse error with direct text property containing JSON:API errors', () => {
-      const errorPayload = {
-        text: JSON.stringify({
-          errors: [{ name: 'ValidationError', detail: 'Direct text error' }],
-        }),
-      };
-      const error = new Error(JSON.stringify(errorPayload));
-
-      expect(parseAgentError(error)).toBe('Direct text error');
-    });
-
-    it('should return null when text has no errors array', () => {
-      const errorPayload = {
-        text: JSON.stringify({ success: false }),
-      };
-      const error = new Error(JSON.stringify(errorPayload));
-
-      expect(parseAgentError(error)).toBeNull();
-    });
+  it('appends the HTTP status to the message of a flat 4xx body', () => {
+    expect(parseAgentError(new AgentHttpError(403, { error: 'Not allowed on this record' }))).toBe(
+      'Not allowed on this record (HTTP 403)',
+    );
   });
 
-  describe('message property fallback', () => {
-    it('should use message property from parsed JSON when no text field', () => {
-      const errorPayload = {
-        message: 'Error message from JSON payload',
-      };
-      const error = new Error(JSON.stringify(errorPayload));
+  it("leaves out the agent's detail of a 5xx", () => {
+    const error = new AgentHttpError(500, { errors: [{ detail: 'at Object.<anonymous>' }] });
 
-      expect(parseAgentError(error)).toBe('Error message from JSON payload');
-    });
+    expect(parseAgentError(error)).toBe('Agent responded with HTTP 500');
   });
 
-  describe('plain error message fallback', () => {
-    it('should fall back to error.message when message is not valid JSON', () => {
-      const error = new Error('Plain error message');
-
-      expect(parseAgentError(error)).toBe('Plain error message');
-    });
+  it('returns the generic HTTP message when the body has no JSON:API detail', () => {
+    expect(parseAgentError(new AgentHttpError(400, { success: false }))).toBe(
+      'Agent responded with HTTP 400',
+    );
   });
 
-  describe('error priority', () => {
-    it('should prioritize error.text over direct text', () => {
-      const errorPayload = {
-        error: {
-          text: JSON.stringify({
-            errors: [{ detail: 'From error.text' }],
-          }),
-        },
-        text: JSON.stringify({
-          errors: [{ detail: 'From direct text' }],
-        }),
-      };
-      const error = new Error(JSON.stringify(errorPayload));
-
-      expect(parseAgentError(error)).toBe('From error.text');
-    });
-
-    it('should prioritize text over message', () => {
-      const errorPayload = {
-        text: JSON.stringify({
-          errors: [{ detail: 'From text' }],
-        }),
-        message: 'From message',
-      };
-      const error = new Error(JSON.stringify(errorPayload));
-
-      expect(parseAgentError(error)).toBe('From text');
-    });
+  it('returns the generic HTTP message for an empty errors array', () => {
+    expect(parseAgentError(new AgentHttpError(422, { errors: [] }))).toBe(
+      'Agent responded with HTTP 422',
+    );
   });
 
-  describe('edge cases', () => {
-    it('should return null for object without message property', () => {
-      const error = { unknownProperty: 'some value' };
+  it('does not append a second HTTP status when the body is not JSON:API', () => {
+    expect(parseAgentError(new AgentHttpError(500, '<html>Internal Server Error</html>'))).toBe(
+      'Agent responded with HTTP 500',
+    );
+  });
 
-      expect(parseAgentError(error)).toBeNull();
+  it('returns the message of a plain Error', () => {
+    expect(parseAgentError(new Error('Plain error message'))).toBe('Plain error message');
+  });
+
+  it('returns null for an object without a message', () => {
+    expect(parseAgentError({ unknownProperty: 'some value' })).toBeNull();
+  });
+
+  it('appends the cause detail of a wrapper error (e.g. ApprovalRequestCreationError)', () => {
+    const error = new Error(
+      'The action requires an approval, but the approval request could not be created.',
+    ) as Error & { cause: unknown };
+    error.cause = new AgentHttpError(422, {
+      errors: [
+        { detail: 'Approval requests are limited to 500 records; please narrow your selection' },
+      ],
     });
 
-    it('should return null for null error', () => {
-      expect(parseAgentError(null)).toBeNull();
-    });
+    expect(parseAgentError(error)).toBe(
+      'The action requires an approval, but the approval request could not be created. ' +
+        'Approval requests are limited to 500 records; please narrow your selection (HTTP 422)',
+    );
+  });
 
-    it('should return null for undefined error', () => {
-      expect(parseAgentError(undefined)).toBeNull();
-    });
+  it('ignores a cause without extractable detail', () => {
+    const error = new Error('Wrapper message') as Error & { cause: unknown };
+    error.cause = { foo: 'bar' };
 
-    it('should handle empty errors array', () => {
-      const errorPayload = {
-        error: {
-          text: JSON.stringify({ errors: [] }),
-        },
-      };
-      const error = new Error(JSON.stringify(errorPayload));
+    expect(parseAgentError(error)).toBe('Wrapper message');
+  });
 
-      expect(parseAgentError(error)).toBeNull();
-    });
+  it('does not recurse forever on a cyclic cause chain', () => {
+    const error = new Error('Cyclic') as Error & { cause: unknown };
+    error.cause = error;
 
-    it('should handle error without detail property', () => {
-      const errorPayload = {
-        error: {
-          text: JSON.stringify({
-            errors: [{ name: 'ValidationError' }],
-          }),
-        },
-      };
-      const error = new Error(JSON.stringify(errorPayload));
+    expect(parseAgentError(error)).toBe('Cyclic Cyclic Cyclic Cyclic');
+  });
 
-      expect(parseAgentError(error)).toBeNull();
-    });
+  it('returns null for null/undefined', () => {
+    expect(parseAgentError(null)).toBeNull();
+    expect(parseAgentError(undefined)).toBeNull();
   });
 });

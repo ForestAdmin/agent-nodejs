@@ -17,6 +17,61 @@ describe('QuerySerializer', () => {
       expect(result.search).toBe('john');
     });
 
+    describe('search', () => {
+      it('should trim the search', () => {
+        const result = QuerySerializer.serialize({ search: ' john ' }, 'users');
+
+        expect(result.search).toBe('john');
+      });
+
+      it('should leave a blank search out', () => {
+        const result = QuerySerializer.serialize({ search: '   ' }, 'users');
+
+        expect(result).not.toHaveProperty('search');
+      });
+
+      it('should send searchExtended when the search reaches related collections', () => {
+        const result = QuerySerializer.serialize(
+          { search: 'john', shouldSearchInRelation: true },
+          'users',
+        );
+
+        expect(result.searchExtended).toBe(true);
+      });
+
+      it('should leave searchExtended out when the search stays on the collection', () => {
+        const result = QuerySerializer.serialize(
+          { search: 'john', shouldSearchInRelation: false },
+          'users',
+        );
+
+        expect(result).not.toHaveProperty('searchExtended');
+      });
+
+      it('should leave searchExtended out when there is no search to extend', () => {
+        const result = QuerySerializer.serialize(
+          { search: ' ', shouldSearchInRelation: true },
+          'users',
+        );
+
+        expect(result).not.toHaveProperty('searchExtended');
+      });
+    });
+
+    describe('timezone', () => {
+      it('should send the time zone of the call', () => {
+        const result = QuerySerializer.serialize({ timezone: 'Asia/Tokyo' }, 'users');
+
+        expect(result.timezone).toBe('Asia/Tokyo');
+      });
+
+      it('should carry no time zone key when the call names none, so the client default applies', () => {
+        const result = QuerySerializer.serialize({ search: 'john' }, 'users');
+
+        expect(result).toStrictEqual({ search: 'john' });
+      });
+    });
+
     describe('pagination', () => {
       it('should serialize pagination with both size and number', () => {
         const result = QuerySerializer.serialize({ pagination: { size: 10, number: 2 } }, 'users');
@@ -81,13 +136,23 @@ describe('QuerySerializer', () => {
         expect(result.search).toBe('john');
         expect(result['page[size]']).toBe(15);
         expect(result['page[number]']).toBe(3);
-        expect(result['fields[users]']).toEqual(['id', 'name']);
+        expect(result['fields[users]']).toBe('id,name');
       });
     });
 
     it('should serialize fields with escaped collection name', () => {
       const result = QuerySerializer.serialize({ fields: ['id', 'name', 'email'] }, 'users');
-      expect(result['fields[users]']).toEqual(['id', 'name', 'email']);
+      expect(result['fields[users]']).toBe('id,name,email');
+    });
+
+    it('should serialize fields as a single comma-separated value, not an array', () => {
+      // Regression: an array serializes as repeated params that Ruby agents collapse to one.
+      const result = QuerySerializer.serialize(
+        { fields: ['first_name', 'last_name', 'email'] },
+        'users',
+      );
+      expect(result['fields[users]']).toBe('first_name,last_name,email');
+      expect(Array.isArray(result['fields[users]'])).toBe(false);
     });
 
     it('should serialize ascending sort', () => {
@@ -106,14 +171,91 @@ describe('QuerySerializer', () => {
       expect(result.sort).toBe('-name');
     });
 
-    it('should serialize filters with conditionTree', () => {
+    it('should join an array of sort clauses in order', () => {
+      const result = QuerySerializer.serialize(
+        {
+          sort: [
+            { field: 'created_at', ascending: false },
+            { field: 'owner.name', ascending: true },
+            { field: 'id', ascending: true },
+          ],
+        },
+        'users',
+      );
+      expect(result.sort).toBe('-created_at,owner.name,id');
+    });
+
+    it('should serialize a single-clause array like a single clause', () => {
+      const result = QuerySerializer.serialize(
+        { sort: [{ field: 'name', ascending: false }] },
+        'users',
+      );
+      expect(result.sort).toBe('-name');
+    });
+
+    it('should leave sort undefined for an empty array', () => {
+      const result = QuerySerializer.serialize({ sort: [] }, 'users');
+      expect(result.sort).toBeUndefined();
+    });
+
+    it('should serialize filters with conditionTree and convert operators to snake_case', () => {
       const filters = {
         field: 'status',
         operator: 'Equal' as const,
         value: 'active',
       };
       const result = QuerySerializer.serialize({ filters }, 'users');
-      expect(result.filters).toBe(JSON.stringify(filters));
+      expect(result.filters).toBe(
+        JSON.stringify({ field: 'status', operator: 'equal', value: 'active' }),
+      );
+    });
+
+    it('should convert PascalCase operators to snake_case in nested conditions', () => {
+      const filters = {
+        aggregator: 'And' as const,
+        conditions: [
+          { field: 'status', operator: 'Equal' as const, value: 'active' },
+          { field: 'age', operator: 'GreaterThan' as const, value: 18 },
+        ],
+      };
+      const result = QuerySerializer.serialize({ filters }, 'users');
+      const parsed = JSON.parse(result.filters as string);
+      expect(parsed.aggregator).toBe('and');
+      expect(parsed.conditions[0].operator).toBe('equal');
+      expect(parsed.conditions[1].operator).toBe('greater_than');
+    });
+
+    it('should convert multi-word PascalCase operators to snake_case', () => {
+      const filters = {
+        aggregator: 'Or' as const,
+        conditions: [
+          { field: 'date', operator: 'PreviousXDaysToDate' as const, value: 7 },
+          { field: 'name', operator: 'NotContains' as const, value: 'test' },
+          { field: 'time', operator: 'BeforeXHoursAgo' as const, value: 24 },
+        ],
+      };
+      const result = QuerySerializer.serialize({ filters }, 'users');
+      const parsed = JSON.parse(result.filters as string);
+      expect(parsed.aggregator).toBe('or');
+      expect(parsed.conditions[0].operator).toBe('previous_x_days_to_date');
+      expect(parsed.conditions[1].operator).toBe('not_contains');
+      expect(parsed.conditions[2].operator).toBe('before_x_hours_ago');
+    });
+
+    it('should convert I-prefixed operators to snake_case', () => {
+      const filters = {
+        aggregator: 'And' as const,
+        conditions: [
+          { field: 'name', operator: 'IContains' as const, value: 'foo' },
+          { field: 'name', operator: 'ILike' as const, value: '%bar%' },
+          { field: 'name', operator: 'NotIContains' as const, value: 'baz' },
+        ],
+      };
+      const result = QuerySerializer.serialize({ filters }, 'users');
+      const parsed = JSON.parse(result.filters as string);
+      expect(parsed.conditions[0].operator).toBe('i_contains');
+      expect(parsed.conditions[1].operator).toBe('i_like');
+      expect(parsed.conditions[2].operator).toBe('not_i_contains');
     });
 
     it('should serialize complex query with multiple options', () => {
@@ -138,15 +280,20 @@ describe('QuerySerializer', () => {
       expect(result.search).toBe('john');
       expect(result['page[size]']).toBe(20);
       expect(result['page[number]']).toBe(1);
-      expect(result['fields[users]']).toEqual(['id', 'name']);
+      expect(result['fields[users]']).toBe('id,name');
       expect(result.sort).toBe('-createdAt');
-      expect(result.filters).toBe(JSON.stringify(filters));
+      const parsed = JSON.parse(result.filters as string);
+      expect(parsed.conditions[0].operator).toBe('equal');
+      expect(parsed.conditions[1].operator).toBe('greater_than');
     });
 
-    it('should handle collection names with special characters', () => {
-      const result = QuerySerializer.serialize({ fields: ['id'] }, 'user+data');
-      expect(result['fields[user\\+data]']).toEqual(['id']);
-    });
+    it.each(['user+data', 'user data', 'utilisé', 'what?', 'a*b'])(
+      'keys the projection on the raw collection name %s, the key the agent reads',
+      collectionName => {
+        const result = QuerySerializer.serialize({ fields: ['id'] }, collectionName);
+        expect(result).toEqual({ [`fields[${collectionName}]`]: 'id' });
+      },
+    );
 
     it('should handle undefined sort', () => {
       const result = QuerySerializer.serialize({ sort: undefined }, 'users');
@@ -162,11 +309,8 @@ describe('QuerySerializer', () => {
       it('should handle single relation field with @@@ separator', () => {
         const result = QuerySerializer.serialize({ fields: ['id', 'customer@@@name'] }, 'orders');
 
-        // Main collection should have id and the relation name (customer)
-        expect(result['fields[orders]']).toContain('id');
-        expect(result['fields[orders]']).toContain('customer');
-        // Related collection should have the field name
-        expect(result['fields[customer]']).toContain('name');
+        expect(result['fields[orders]']).toBe('id,customer');
+        expect(result['fields[customer]']).toBe('name');
       });
 
       it('should handle multiple relation fields from the same relation', () => {
@@ -175,12 +319,8 @@ describe('QuerySerializer', () => {
           'orders',
         );
 
-        // Main collection should have id and the relation name (customer) - may appear twice
-        expect(result['fields[orders]']).toContain('id');
-        expect(result['fields[orders]']).toContain('customer');
-        // Related collection should have both field names
-        expect(result['fields[customer]']).toContain('name');
-        expect(result['fields[customer]']).toContain('email');
+        expect(result['fields[orders]']).toBe('id,customer');
+        expect(result['fields[customer]']).toBe('name,email');
       });
 
       it('should handle multiple different relations', () => {
@@ -189,13 +329,9 @@ describe('QuerySerializer', () => {
           'orders',
         );
 
-        // Main collection should have id and both relation names
-        expect(result['fields[orders]']).toContain('id');
-        expect(result['fields[orders]']).toContain('customer');
-        expect(result['fields[orders]']).toContain('product');
-        // Each related collection should have its field
-        expect(result['fields[customer]']).toContain('name');
-        expect(result['fields[product]']).toContain('title');
+        expect(result['fields[orders]']).toBe('id,customer,product');
+        expect(result['fields[customer]']).toBe('name');
+        expect(result['fields[product]']).toBe('title');
       });
 
       it('should only process first level of relation with multiple @@@ separators', () => {
@@ -204,12 +340,9 @@ describe('QuerySerializer', () => {
           'orders',
         );
 
-        // Main collection should have id and customer relation
-        expect(result['fields[orders]']).toContain('id');
-        expect(result['fields[orders]']).toContain('customer');
-        // Only first level is processed - "address@@@city" becomes the field name
-        expect(result['fields[customer]']).toContain('address@@@city');
-        // No further nesting - address collection should not exist
+        // "address@@@city" stays the field name — no nesting beyond the first level
+        expect(result['fields[orders]']).toBe('id,customer');
+        expect(result['fields[customer]']).toBe('address@@@city');
         expect(result['fields[address]']).toBeUndefined();
       });
 
@@ -219,21 +352,14 @@ describe('QuerySerializer', () => {
           'orders',
         );
 
-        // Main collection should only have the relation name
-        expect(result['fields[orders]']).toContain('customer');
-        expect(result['fields[orders]']).not.toContain('name');
-        expect(result['fields[orders]']).not.toContain('email');
-        // Related collection should have both fields
-        expect(result['fields[customer]']).toContain('name');
-        expect(result['fields[customer]']).toContain('email');
+        expect(result['fields[orders]']).toBe('customer');
+        expect(result['fields[customer]']).toBe('name,email');
       });
 
-      it('should escape special characters in relation names', () => {
-        const result = QuerySerializer.serialize({ fields: ['id', 'user+data@@@name'] }, 'orders');
+      it('keys a related projection on the raw relation name', () => {
+        const result = QuerySerializer.serialize({ fields: ['id', 'user data@@@name'] }, 'orders');
 
-        expect(result['fields[orders]']).toContain('id');
-        expect(result['fields[orders]']).toContain('user+data');
-        expect(result['fields[user\\+data]']).toContain('name');
+        expect(result).toEqual({ 'fields[orders]': 'id,user data', 'fields[user data]': 'name' });
       });
 
       it('should handle empty fields array', () => {
@@ -246,28 +372,28 @@ describe('QuerySerializer', () => {
       it('should skip empty strings in fields', () => {
         const result = QuerySerializer.serialize({ fields: ['', 'name', ''] }, 'users');
 
-        expect(result['fields[users]']).toEqual(['name']);
+        expect(result['fields[users]']).toBe('name');
       });
 
       it('should skip malformed @@@ separator with missing relation name', () => {
         const result = QuerySerializer.serialize({ fields: ['id', '@@@fieldName'] }, 'orders');
 
         // Should only include 'id', skip the malformed '@@@fieldName'
-        expect(result['fields[orders]']).toEqual(['id']);
+        expect(result['fields[orders]']).toBe('id');
       });
 
       it('should skip malformed @@@ separator with missing field name', () => {
         const result = QuerySerializer.serialize({ fields: ['id', 'customer@@@'] }, 'orders');
 
         // Should only include 'id', skip the malformed 'customer@@@'
-        expect(result['fields[orders]']).toEqual(['id']);
+        expect(result['fields[orders]']).toBe('id');
       });
 
       it('should skip standalone @@@ separator', () => {
         const result = QuerySerializer.serialize({ fields: ['id', '@@@'] }, 'orders');
 
         // Should only include 'id', skip the malformed '@@@'
-        expect(result['fields[orders]']).toEqual(['id']);
+        expect(result['fields[orders]']).toBe('id');
       });
 
       it('should not include duplicate relation names', () => {
@@ -276,29 +402,27 @@ describe('QuerySerializer', () => {
           'orders',
         );
 
-        // customer should only appear once in the orders fields
-        const ordersFields = result['fields[orders]'] as string[];
-        const customerCount = ordersFields.filter(f => f === 'customer').length;
-        expect(customerCount).toBe(1);
+        // customer appears once even though two of its fields were requested
+        expect(result['fields[orders]']).toBe('id,customer');
       });
 
       it('should not include duplicate field names', () => {
         const result = QuerySerializer.serialize({ fields: ['id', 'id', 'name', 'name'] }, 'users');
 
-        expect(result['fields[users]']).toEqual(['id', 'name']);
+        expect(result['fields[users]']).toBe('id,name');
       });
 
       it('should handle whitespace in field names', () => {
         const result = QuerySerializer.serialize({ fields: ['  id  ', '  name  '] }, 'users');
 
-        expect(result['fields[users]']).toEqual(['id', 'name']);
+        expect(result['fields[users]']).toBe('id,name');
       });
 
       it('should handle whitespace around @@@ separator', () => {
         const result = QuerySerializer.serialize({ fields: ['  customer  @@@  name  '] }, 'orders');
 
-        expect(result['fields[orders]']).toContain('customer');
-        expect(result['fields[customer]']).toContain('name');
+        expect(result['fields[orders]']).toBe('customer');
+        expect(result['fields[customer]']).toBe('name');
       });
     });
   });

@@ -1,5 +1,6 @@
 import type { ForestServerClient } from '../../src/http-client';
 import type { Logger } from '../../src/server';
+import type { RegisteredToolConfig } from '../helpers/registered-tool-config';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
@@ -7,17 +8,14 @@ import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sd
 import declareListTool from '../../src/tools/list';
 import buildClient from '../../src/utils/agent-caller';
 import * as schemaFetcher from '../../src/utils/schema-fetcher';
-import withActivityLog from '../../src/utils/with-activity-log';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('../../src/utils/with-activity-log');
 jest.mock('../../src/utils/schema-fetcher');
 
 const mockLogger: Logger = jest.fn();
 
 const mockBuildClient = buildClient as jest.MockedFunction<typeof buildClient>;
-const mockWithActivityLog = withActivityLog as jest.MockedFunction<typeof withActivityLog>;
 const mockFetchForestSchema = schemaFetcher.fetchForestSchema as jest.MockedFunction<
   typeof schemaFetcher.fetchForestSchema
 >;
@@ -29,7 +27,7 @@ describe('declareListTool', () => {
   let mcpServer: McpServer;
   let mockForestServerClient: jest.Mocked<ForestServerClient>;
   let registeredToolHandler: (options: unknown, extra: unknown) => Promise<unknown>;
-  let registeredToolConfig: { title: string; description: string; inputSchema: unknown };
+  let registeredToolConfig: RegisteredToolConfig;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -43,42 +41,15 @@ describe('declareListTool', () => {
         registeredToolHandler = handler;
       }),
     } as unknown as McpServer;
-
-    // By default, withActivityLog executes the operation and handles errors with enhancement
-    mockWithActivityLog.mockImplementation(async options => {
-      try {
-        return await options.operation();
-      } catch (error) {
-        let errorMessage = error instanceof Error ? error.message : String(error);
-
-        // Try to parse JSON:API error format
-        try {
-          const parsed = JSON.parse(errorMessage);
-
-          if (parsed.error?.text) {
-            const textParsed = JSON.parse(parsed.error.text);
-
-            if (textParsed.errors?.[0]?.detail) {
-              errorMessage = textParsed.errors[0].detail;
-            }
-          }
-        } catch {
-          // Not a JSON error, use as-is
-        }
-
-        // Apply error enhancer if provided
-        if (options.errorEnhancer) {
-          errorMessage = await options.errorEnhancer(errorMessage, error);
-        }
-
-        throw new Error(errorMessage);
-      }
-    });
   });
 
   describe('tool registration', () => {
     it('should register a tool named "list"', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(mcpServer.registerTool).toHaveBeenCalledWith(
         'list',
@@ -88,16 +59,34 @@ describe('declareListTool', () => {
     });
 
     it('should register tool with correct title and description', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.title).toBe('List records from a collection');
       expect(registeredToolConfig.description).toBe(
-        'Retrieve a list of records from the specified collection.',
+        'Retrieve a list of records from the specified collection. Send schema field names; read each value under its `recordKey` when describeCollection publishes one. Never read a field whose `recordKey` is null; project a field listing `sharesRecordKeyWith` without the fields it lists.',
       );
     });
 
+    it('should be annotated as read-only', () => {
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.annotations).toEqual({ readOnlyHint: true });
+    });
+
     it('should define correct input schema', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.inputSchema).toHaveProperty('collectionName');
       expect(registeredToolConfig.inputSchema).toHaveProperty('search');
@@ -109,7 +98,11 @@ describe('declareListTool', () => {
     });
 
     it('should have fields schema with description mentioning @@@ separator for relations', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const schema = registeredToolConfig.inputSchema as any;
@@ -122,7 +115,11 @@ describe('declareListTool', () => {
     });
 
     it('should use string type for collectionName when no collection names provided', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -135,7 +132,11 @@ describe('declareListTool', () => {
     });
 
     it('should use string type for collectionName when empty array provided', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -148,11 +149,11 @@ describe('declareListTool', () => {
     });
 
     it('should use enum type for collectionName when collection names provided', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger, [
-        'users',
-        'products',
-        'orders',
-      ]);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: ['users', 'products', 'orders'],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -168,7 +169,11 @@ describe('declareListTool', () => {
     });
 
     it('should make ascending optional in sort schema with default value true', () => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -192,7 +197,11 @@ describe('declareListTool', () => {
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
     beforeEach(() => {
-      declareListTool(mcpServer, mockForestServerClient, mockLogger);
+      declareListTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
     });
 
     it('should call buildClient with the extra parameter', async () => {
@@ -205,7 +214,10 @@ describe('declareListTool', () => {
 
       await registeredToolHandler({ collectionName: 'users' }, mockExtra);
 
-      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra);
+      expect(mockBuildClient).toHaveBeenCalledWith(
+        mockExtra,
+        expect.objectContaining({ forestServerClient: mockForestServerClient, logger: mockLogger }),
+      );
     });
 
     it('should call rpcClient.collection with the collection name', async () => {
@@ -237,101 +249,6 @@ describe('declareListTool', () => {
 
       expect(result).toEqual({
         content: [{ type: 'text', text: JSON.stringify({ records: mockData }) }],
-      });
-    });
-
-    describe('activity logging', () => {
-      beforeEach(() => {
-        const mockList = jest.fn().mockResolvedValue([]);
-        const mockCollection = jest.fn().mockReturnValue({ list: mockList });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-      });
-
-      it('should call withActivityLog with "index" action type for basic list', async () => {
-        await registeredToolHandler({ collectionName: 'users' }, mockExtra);
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'index',
-          context: { collectionName: 'users' },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
-
-      it('should call withActivityLog with "search" action type when search is provided', async () => {
-        await registeredToolHandler({ collectionName: 'users', search: 'john' }, mockExtra);
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'search',
-          context: { collectionName: 'users' },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
-
-      it('should call withActivityLog with "filter" action type when filters are provided', async () => {
-        await registeredToolHandler(
-          {
-            collectionName: 'users',
-            filters: { field: 'status', operator: 'Equal', value: 'active' },
-          },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'filter',
-          context: { collectionName: 'users' },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
-
-      it('should prioritize "search" over "filter" when both are provided', async () => {
-        await registeredToolHandler(
-          {
-            collectionName: 'users',
-            search: 'john',
-            filters: { field: 'status', operator: 'Equal', value: 'active' },
-          },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'search',
-          context: { collectionName: 'users' },
-          logger: mockLogger,
-          operation: expect.any(Function),
-          errorEnhancer: expect.any(Function),
-        });
-      });
-
-      it('should wrap the list operation with activity logging', async () => {
-        const mockList = jest.fn().mockResolvedValue([{ id: 1 }]);
-        const mockCollection = jest.fn().mockReturnValue({ list: mockList });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-
-        await registeredToolHandler({ collectionName: 'users' }, mockExtra);
-
-        // Verify the operation was executed through withActivityLog
-        expect(mockWithActivityLog).toHaveBeenCalled();
-        expect(mockList).toHaveBeenCalled();
       });
     });
 
@@ -524,7 +441,7 @@ describe('declareListTool', () => {
                     field: 'id',
                     type: 'Number',
                     isSortable: true,
-                    enum: null,
+                    enums: null,
                     reference: null,
                     isReadOnly: false,
                     isRequired: true,
@@ -534,7 +451,7 @@ describe('declareListTool', () => {
                     field: 'name',
                     type: 'String',
                     isSortable: true,
-                    enum: null,
+                    enums: null,
                     reference: null,
                     isReadOnly: false,
                     isRequired: false,
@@ -544,7 +461,7 @@ describe('declareListTool', () => {
                     field: 'email',
                     type: 'String',
                     isSortable: true,
-                    enum: null,
+                    enums: null,
                     reference: null,
                     isReadOnly: false,
                     isRequired: false,
@@ -594,7 +511,7 @@ describe('declareListTool', () => {
                     field: 'id',
                     type: 'Number',
                     isSortable: true,
-                    enum: null,
+                    enums: null,
                     reference: null,
                     isReadOnly: false,
                     isRequired: true,
@@ -604,7 +521,7 @@ describe('declareListTool', () => {
                     field: 'name',
                     type: 'String',
                     isSortable: true,
-                    enum: null,
+                    enums: null,
                     reference: null,
                     isReadOnly: false,
                     isRequired: false,
@@ -718,37 +635,40 @@ describe('declareListTool', () => {
 
       describe('enableCount parameter', () => {
         let listMock: jest.Mock;
-        let countMock: jest.Mock;
+        let listAndCountMock: jest.Mock;
         let collectionMock: jest.Mock;
 
         beforeEach(() => {
           listMock = jest.fn().mockResolvedValue([{ id: 1 }, { id: 2 }]);
-          countMock = jest.fn().mockResolvedValue(42);
-          collectionMock = jest.fn().mockReturnValue({ list: listMock, count: countMock });
+          listAndCountMock = jest
+            .fn()
+            .mockResolvedValue({ records: [{ id: 1 }, { id: 2 }], totalCount: 42 });
+          collectionMock = jest
+            .fn()
+            .mockReturnValue({ list: listMock, listAndCount: listAndCountMock });
           mockBuildClient.mockReturnValue({
             rpcClient: { collection: collectionMock },
             authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
           } as unknown as ReturnType<typeof buildClient>);
         });
 
-        it('should not call count when enableCount is false (default)', async () => {
+        it('should not count when enableCount is false (default)', async () => {
           const result = await registeredToolHandler({ collectionName: 'users' }, mockExtra);
 
           expect(listMock).toHaveBeenCalled();
-          expect(countMock).not.toHaveBeenCalled();
+          expect(listAndCountMock).not.toHaveBeenCalled();
           expect(result).toEqual({
             content: [{ type: 'text', text: JSON.stringify({ records: [{ id: 1 }, { id: 2 }] }) }],
           });
         });
 
-        it('should call both list and count when enableCount is true', async () => {
+        it('should list and count under one call when enableCount is true', async () => {
           const result = await registeredToolHandler(
             { collectionName: 'users', enableCount: true },
             mockExtra,
           );
 
-          expect(listMock).toHaveBeenCalled();
-          expect(countMock).toHaveBeenCalled();
+          expect(listMock).not.toHaveBeenCalled();
           expect(result).toEqual({
             content: [
               {
@@ -759,7 +679,25 @@ describe('declareListTool', () => {
           });
         });
 
-        it('should pass the same options to both list and count', async () => {
+        it('should answer a null totalCount when count is deactivated for the collection', async () => {
+          listAndCountMock.mockResolvedValue({ records: [{ id: 1 }, { id: 2 }], totalCount: null });
+
+          const result = await registeredToolHandler(
+            { collectionName: 'users', enableCount: true },
+            mockExtra,
+          );
+
+          expect(result).toEqual({
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ records: [{ id: 1 }, { id: 2 }], totalCount: null }),
+              },
+            ],
+          });
+        });
+
+        it('should pass the tool options to the list and its count', async () => {
           const filters = { field: 'status', operator: 'Equal', value: 'active' };
 
           await registeredToolHandler(
@@ -772,51 +710,12 @@ describe('declareListTool', () => {
             mockExtra,
           );
 
-          expect(listMock).toHaveBeenCalledWith({
+          expect(listAndCountMock).toHaveBeenCalledWith({
             collectionName: 'users',
             filters,
             search: 'test',
             enableCount: true,
           });
-          expect(countMock).toHaveBeenCalledWith({
-            collectionName: 'users',
-            filters,
-            search: 'test',
-            enableCount: true,
-          });
-        });
-
-        it('should execute list and count in parallel', async () => {
-          // Track call order
-          const callOrder: string[] = [];
-          listMock.mockImplementation(async () => {
-            callOrder.push('list-start');
-            await new Promise<void>(resolve => {
-              setTimeout(resolve, 10);
-            });
-            callOrder.push('list-end');
-
-            return [{ id: 1 }];
-          });
-          countMock.mockImplementation(async () => {
-            callOrder.push('count-start');
-            await new Promise<void>(resolve => {
-              setTimeout(resolve, 10);
-            });
-            callOrder.push('count-end');
-
-            return 10;
-          });
-
-          await registeredToolHandler({ collectionName: 'users', enableCount: true }, mockExtra);
-
-          // Both should start before either ends (parallel execution)
-          expect(callOrder.indexOf('list-start')).toBeLessThan(callOrder.indexOf('list-end'));
-          expect(callOrder.indexOf('count-start')).toBeLessThan(callOrder.indexOf('count-end'));
-          // Both starts should happen before both ends
-          expect(callOrder.indexOf('list-start') < 2 && callOrder.indexOf('count-start') < 2).toBe(
-            true,
-          );
         });
       });
 
@@ -907,9 +806,11 @@ describe('declareListTool', () => {
         const agentError = new Error(JSON.stringify(errorPayload));
         mockList.mockRejectedValue(agentError);
 
-        await expect(registeredToolHandler({ collectionName: 'users' }, mockExtra)).rejects.toThrow(
-          'Invalid filters provided',
-        );
+        const result = await registeredToolHandler({ collectionName: 'users' }, mockExtra);
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Invalid filters provided') }],
+          isError: true,
+        });
       });
 
       it('should parse error with direct text property in message', async () => {
@@ -922,9 +823,11 @@ describe('declareListTool', () => {
         const agentError = new Error(JSON.stringify(errorPayload));
         mockList.mockRejectedValue(agentError);
 
-        await expect(registeredToolHandler({ collectionName: 'users' }, mockExtra)).rejects.toThrow(
-          'Direct text error',
-        );
+        const result = await registeredToolHandler({ collectionName: 'users' }, mockExtra);
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Direct text error') }],
+          isError: true,
+        });
       });
 
       it('should use message property from parsed JSON when no text field', async () => {
@@ -935,9 +838,13 @@ describe('declareListTool', () => {
         const agentError = new Error(JSON.stringify(errorPayload));
         mockList.mockRejectedValue(agentError);
 
-        await expect(registeredToolHandler({ collectionName: 'users' }, mockExtra)).rejects.toThrow(
-          'Error message from JSON payload',
-        );
+        const result = await registeredToolHandler({ collectionName: 'users' }, mockExtra);
+        expect(result).toEqual({
+          content: [
+            { type: 'text', text: expect.stringContaining('Error message from JSON payload') },
+          ],
+          isError: true,
+        });
       });
 
       it('should fall back to error.message when message is not valid JSON', async () => {
@@ -945,18 +852,22 @@ describe('declareListTool', () => {
         const agentError = new Error('Plain error message');
         mockList.mockRejectedValue(agentError);
 
-        await expect(registeredToolHandler({ collectionName: 'users' }, mockExtra)).rejects.toThrow(
-          'Plain error message',
-        );
+        const result = await registeredToolHandler({ collectionName: 'users' }, mockExtra);
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Plain error message') }],
+          isError: true,
+        });
       });
 
       it('should handle string errors thrown directly', async () => {
         // Some libraries throw string errors directly
         mockList.mockRejectedValue('Connection failed');
 
-        await expect(registeredToolHandler({ collectionName: 'users' }, mockExtra)).rejects.toThrow(
-          'Connection failed',
-        );
+        const result = await registeredToolHandler({ collectionName: 'users' }, mockExtra);
+        expect(result).toEqual({
+          content: [{ type: 'text', text: expect.stringContaining('Connection failed') }],
+          isError: true,
+        });
       });
 
       it('should provide helpful error message for Invalid sort errors', async () => {
@@ -978,7 +889,7 @@ describe('declareListTool', () => {
             field: 'id',
             type: 'Number',
             isSortable: true,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: false,
             isRequired: true,
@@ -988,7 +899,7 @@ describe('declareListTool', () => {
             field: 'name',
             type: 'String',
             isSortable: true,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: false,
             isRequired: false,
@@ -998,7 +909,7 @@ describe('declareListTool', () => {
             field: 'email',
             type: 'String',
             isSortable: true,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: false,
             isRequired: false,
@@ -1008,7 +919,7 @@ describe('declareListTool', () => {
             field: 'computed',
             type: 'String',
             isSortable: false,
-            enum: null,
+            enums: null,
             reference: null,
             isReadOnly: true,
             isRequired: false,
@@ -1021,9 +932,18 @@ describe('declareListTool', () => {
         mockFetchForestSchema.mockResolvedValue(mockSchema);
         mockGetFieldsOfCollection.mockReturnValue(mockFields);
 
-        await expect(registeredToolHandler({ collectionName: 'users' }, mockExtra)).rejects.toThrow(
-          'The sort field provided is invalid for this collection. Available fields for the collection users are: id, name, email.',
-        );
+        const result = await registeredToolHandler({ collectionName: 'users' }, mockExtra);
+        expect(result).toEqual({
+          content: [
+            {
+              type: 'text',
+              text: expect.stringContaining(
+                'The sort field provided is invalid for this collection. Available fields for the collection users are: id, name, email.',
+              ),
+            },
+          ],
+          isError: true,
+        });
 
         expect(mockFetchForestSchema).toHaveBeenCalledWith(mockForestServerClient);
         expect(mockGetFieldsOfCollection).toHaveBeenCalledWith(mockSchema, 'users');

@@ -1,3 +1,249 @@
+## @forestadmin/plugin-flattener [1.5.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.12...@forestadmin/plugin-flattener@1.5.13) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+
+## @forestadmin/plugin-flattener [1.5.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.11...@forestadmin/plugin-flattener@1.5.12) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.75.0
+
+## @forestadmin/plugin-flattener [1.5.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.10...@forestadmin/plugin-flattener@1.5.11) (2026-11-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.74.0
+
+## @forestadmin/plugin-flattener [1.5.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.9...@forestadmin/plugin-flattener@1.5.10) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.3
+
+## @forestadmin/plugin-flattener [1.5.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.8...@forestadmin/plugin-flattener@1.5.9) (2026-10-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.2
+
+## @forestadmin/plugin-flattener [1.5.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.7...@forestadmin/plugin-flattener@1.5.8) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.1
+
+## @forestadmin/plugin-flattener [1.5.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.6...@forestadmin/plugin-flattener@1.5.7) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.0
+
+## @forestadmin/plugin-flattener [1.5.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.5...@forestadmin/plugin-flattener@1.5.6) (2026-10-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.72.0
+
+## @forestadmin/plugin-flattener [1.5.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.4...@forestadmin/plugin-flattener@1.5.5) (2026-08-27)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.3
+
+## @forestadmin/plugin-flattener [1.5.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.3...@forestadmin/plugin-flattener@1.5.4) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.2
+
+## @forestadmin/plugin-flattener [1.5.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.2...@forestadmin/plugin-flattener@1.5.3) (2026-08-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.1
+
+## @forestadmin/plugin-flattener [1.5.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.1...@forestadmin/plugin-flattener@1.5.2) (2026-08-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.0
+
+## @forestadmin/plugin-flattener [1.5.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.0...@forestadmin/plugin-flattener@1.5.1) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.70.1
+
+# @forestadmin/plugin-flattener [1.5.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.27...@forestadmin/plugin-flattener@1.5.0) (2026-07-23)
+
+
+### Features
+
+* **datasource mongoose:** handle nested enums ([#1765](https://github.com/ForestAdmin/agent-nodejs/issues/1765)) ([7114afd](https://github.com/ForestAdmin/agent-nodejs/commit/7114afda4d448ed5fac0e27fe300f1407f4b8c2e))
+
+## @forestadmin/plugin-flattener [1.4.27](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.26...@forestadmin/plugin-flattener@1.4.27) (2026-04-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.3
+
+## @forestadmin/plugin-flattener [1.4.26](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.25...@forestadmin/plugin-flattener@1.4.26) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.2
+
+## @forestadmin/plugin-flattener [1.4.25](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.24...@forestadmin/plugin-flattener@1.4.25) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.1
+
+## @forestadmin/plugin-flattener [1.4.24](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.23...@forestadmin/plugin-flattener@1.4.24) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.0
+
+## @forestadmin/plugin-flattener [1.4.23](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.22...@forestadmin/plugin-flattener@1.4.23) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.2
+
+## @forestadmin/plugin-flattener [1.4.22](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.21...@forestadmin/plugin-flattener@1.4.22) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.1
+
+## @forestadmin/plugin-flattener [1.4.21](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.20...@forestadmin/plugin-flattener@1.4.21) (2026-02-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.0
+
+## @forestadmin/plugin-flattener [1.4.20](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.19...@forestadmin/plugin-flattener@1.4.20) (2026-02-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.4
+
+## @forestadmin/plugin-flattener [1.4.19](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.18...@forestadmin/plugin-flattener@1.4.19) (2026-01-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.3
+
 ## @forestadmin/plugin-flattener [1.4.18](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.4.17...@forestadmin/plugin-flattener@1.4.18) (2026-01-06)
 
 

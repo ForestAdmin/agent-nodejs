@@ -14,11 +14,31 @@ export default class CountRoute extends CollectionRoute {
 
   public async handleCount(context: Context): Promise<void> {
     await this.services.authorization.assertCanBrowse(context, this.collection.name);
+    await this.services.authorization.assertCanExecuteLiveQuerySegment(
+      context,
+      this.collection.name,
+    );
 
     if (this.collection.schema.countable) {
+      await this.services.authorization.assertCanReadQueryFields(context, this.collection, [
+        'filter',
+        'search',
+      ]);
+
       const scope = await this.services.authorization.getScope(this.collection, context);
       const caller = QueryStringParser.parseCaller(context);
-      let filter = ContextFilterFactory.build(this.collection, context, scope);
+      const queryScopes = await this.services.authorization.getQueryRelationScopes(
+        context,
+        this.collection,
+        ['filter', 'search'],
+      );
+      let filter = ContextFilterFactory.build(
+        this.collection,
+        context,
+        scope,
+        undefined,
+        queryScopes,
+      );
       filter = await this.services.segmentQueryHandler.handleLiveQuerySegmentFilter(
         context,
         filter,

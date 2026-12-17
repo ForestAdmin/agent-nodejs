@@ -174,7 +174,7 @@ describe('RemoteAgentClient Integration', () => {
   describe('Collection operations', () => {
     it('should list records from a collection', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -193,7 +193,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should count records in a collection', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -206,7 +206,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should create a record', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -230,7 +230,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should update a record', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -246,7 +246,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should delete records', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -259,7 +259,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should search records', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -272,7 +272,7 @@ describe('RemoteAgentClient Integration', () => {
   describe('Relation operations', () => {
     it('should list related records', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -288,7 +288,7 @@ describe('RemoteAgentClient Integration', () => {
   describe('Segment operations', () => {
     it('should list records from a segment', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -301,7 +301,7 @@ describe('RemoteAgentClient Integration', () => {
   describe('Query parameters', () => {
     it('should send pagination parameters', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -316,7 +316,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should send sort parameters', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -329,7 +329,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should send filter parameters', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -350,7 +350,7 @@ describe('RemoteAgentClient Integration', () => {
   describe('Error handling', () => {
     it('should throw error for not found resources', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 
@@ -361,7 +361,7 @@ describe('RemoteAgentClient Integration', () => {
   describe('Authentication', () => {
     it('should send authorization header with token', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'my-secret-token',
       });
 
@@ -372,7 +372,7 @@ describe('RemoteAgentClient Integration', () => {
 
     it('should send correct content-type header', async () => {
       const client = createRemoteAgentClient({
-        url: `http://localhost:${serverPort}`,
+        agent: { url: `http://localhost:${serverPort}` },
         token: 'test-token',
       });
 

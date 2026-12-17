@@ -22,16 +22,46 @@ export default class CsvRelatedRoute extends RelationRoute {
 
   async handleRelatedCsv(context: Context): Promise<void> {
     await this.services.authorization.assertCanBrowse(context, this.foreignCollection.name);
+    await this.services.authorization.assertCanExecuteLiveQuerySegment(
+      context,
+      this.foreignCollection.name,
+    );
     await this.services.authorization.assertCanExport(context, this.foreignCollection.name);
+    await this.services.authorization.assertCanReadQueryFields(context, this.foreignCollection);
 
-    const { header } = context.request.query as Record<string, string>;
-    CsvRouteContext.buildResponse(context);
+    const { header: requestedHeader } = context.request.query as Record<string, string>;
 
-    const projection = QueryStringParser.parseProjection(this.foreignCollection, context);
+    const requested = QueryStringParser.parseProjectionFromHeaderOrQuery(
+      this.foreignCollection,
+      context,
+    );
+    const projection = await this.services.authorization.redactProjection(
+      context,
+      this.foreignCollection,
+      requested,
+    );
+    const header = CsvGenerator.filterHeader(requestedHeader, requested.projection, projection);
     const scope = await this.services.authorization.getScope(this.foreignCollection, context);
     const caller = QueryStringParser.parseCaller(context);
-    const filter = ContextFilterFactory.buildPaginated(this.foreignCollection, context, scope);
+    const queryScopes = await this.services.authorization.getQueryRelationScopes(
+      context,
+      this.foreignCollection,
+    );
+    const filter = ContextFilterFactory.buildPaginated(
+      this.foreignCollection,
+      context,
+      scope,
+      undefined,
+      queryScopes,
+    );
     const parentId = IdUtils.unpackId(this.collection.schema, context.params.parentId);
+    const relationScopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.foreignCollection,
+      projection,
+    );
+
+    CsvRouteContext.buildResponse(context);
 
     const gen = CsvGenerator.generate(
       caller,
@@ -41,7 +71,18 @@ export default class CsvRelatedRoute extends RelationRoute {
       this.options.limitExportSize,
       this.foreignCollection,
       async (cal: Caller, fil: PaginatedFilter, proj: Projection) =>
-        CollectionUtils.listRelation(this.collection, parentId, this.relationName, cal, fil, proj),
+        relationScopes.redact(
+          await CollectionUtils.listRelation(
+            this.collection,
+            parentId,
+            this.relationName,
+            cal,
+            fil,
+            relationScopes.withRelatedKeys(proj),
+          ),
+          proj,
+          cal,
+        ),
     );
     context.response.body = Readable.from(gen);
   }

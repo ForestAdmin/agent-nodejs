@@ -12,6 +12,7 @@ export default class CompositeDatasource<T extends Collection = Collection>
   implements DataSource<T>
 {
   private dataSources: DataSource[] = [];
+  private dataSourceByCollectionName = new Map<string, DataSource>();
 
   get nativeQueryConnections(): Record<string, unknown> {
     return this.dataSources.reduce(
@@ -21,7 +22,10 @@ export default class CompositeDatasource<T extends Collection = Collection>
   }
 
   get schema(): DataSourceSchema {
-    return { charts: this.dataSources.flatMap(dataSource => dataSource.schema.charts) };
+    return {
+      charts: this.dataSources.flatMap(dataSource => dataSource.schema.charts),
+      databases: this.dataSources.flatMap(dataSource => dataSource.schema.databases ?? []),
+    };
   }
 
   get collections(): T[] {
@@ -29,9 +33,22 @@ export default class CompositeDatasource<T extends Collection = Collection>
   }
 
   getCollection(name: string): T {
-    for (const collection of this.dataSources) {
+    const knownDataSource = this.dataSourceByCollectionName.get(name);
+
+    if (knownDataSource) {
       try {
-        return collection.getCollection(name) as T;
+        return knownDataSource.getCollection(name) as T;
+      } catch {
+        this.dataSourceByCollectionName.delete(name);
+      }
+    }
+
+    for (const dataSource of this.dataSources) {
+      try {
+        const collection = dataSource.getCollection(name) as T;
+        this.dataSourceByCollectionName.set(name, dataSource);
+
+        return collection;
       } catch (error) {
         // Ignore
       }
@@ -46,8 +63,10 @@ export default class CompositeDatasource<T extends Collection = Collection>
   }
 
   addDataSource(dataSource: DataSource): void {
+    const existingNames = new Set(this.collections.map(c => c.name));
+
     for (const collection of dataSource.collections) {
-      if (this.collections.some(c => c.name === collection.name)) {
+      if (existingNames.has(collection.name)) {
         throw new Error(`Collection '${collection.name}' already exists`);
       }
     }
@@ -65,12 +84,20 @@ export default class CompositeDatasource<T extends Collection = Collection>
     }
 
     this.dataSources.push(dataSource);
+
+    for (const collection of dataSource.collections) {
+      this.dataSourceByCollectionName.set(collection.name, dataSource);
+    }
   }
 
-  async renderChart(caller: Caller, name: string): Promise<Chart> {
+  async renderChart(
+    caller: Caller,
+    name: string,
+    parameters?: Record<string, string>,
+  ): Promise<Chart> {
     for (const dataSource of this.dataSources) {
       if (dataSource.schema.charts.includes(name)) {
-        return dataSource.renderChart(caller, name);
+        return dataSource.renderChart(caller, name, parameters);
       }
     }
 

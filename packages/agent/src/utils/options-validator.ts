@@ -1,12 +1,16 @@
-import type { AgentOptions, AgentOptionsWithDefaults } from '../types';
+import type { AgentOptions, AgentOptionsWithDefaults, AuditTrailRuntime } from '../types';
 
 import createForestAdminClient from '@forestadmin/forestadmin-client';
 import { existsSync } from 'fs';
 import path from 'path';
 
+import { createSqlAuditStore } from '../audit-trail';
+
 const DEFAULT_MINIMUM_CACHE_DURATION = 60;
 // One year cache duration when using events
 const DEFAULT_CACHE_DURATION_WITH_EVENTS = 31560000;
+// Cross-service contract: the Forest server rejects approval requests above this many record ids.
+export const DEFAULT_MAX_RECORDS_FOR_APPROVAL = 500;
 
 export default class OptionsValidator {
   private static loggerPrefix = {
@@ -38,6 +42,13 @@ export default class OptionsValidator {
     copyOptions.loggerLevel = copyOptions.loggerLevel || 'Info';
     copyOptions.skipSchemaUpdate = copyOptions.skipSchemaUpdate || false;
     copyOptions.instantCacheRefresh = copyOptions.instantCacheRefresh ?? true;
+    copyOptions.workflowExecutorUrl = copyOptions.workflowExecutorUrl ?? null;
+    copyOptions.auditTrail = copyOptions.auditTrail ?? null;
+    copyOptions.skipRelationReadPermissions = copyOptions.skipRelationReadPermissions ?? false;
+    // Number.isFinite so NaN (e.g. Number() on an unset env var) also gets the default.
+    copyOptions.maxRecordsForApproval = Number.isFinite(copyOptions.maxRecordsForApproval)
+      ? copyOptions.maxRecordsForApproval
+      : DEFAULT_MAX_RECORDS_FOR_APPROVAL;
     copyOptions.maxBodySize = copyOptions.maxBodySize || '50mb';
     copyOptions.bodyParserOptions = copyOptions.bodyParserOptions || {
       jsonLimit: '50mb',
@@ -48,6 +59,14 @@ export default class OptionsValidator {
         'Warn',
         'ignoring options.permissionsCacheDurationInSeconds: when using ' +
           'options.instantCacheRefresh=true permissions caches are instantly refreshed',
+      );
+    }
+
+    if (copyOptions.skipRelationReadPermissions) {
+      copyOptions.logger(
+        'Warn',
+        'options.skipRelationReadPermissions=true: columns of collections the caller has no ' +
+          'read permission on are served when a relation path reaches them',
       );
     }
 
@@ -83,9 +102,27 @@ export default class OptionsValidator {
         experimental: copyOptions.experimental,
       });
 
+    const auditTrail: AuditTrailRuntime | null = copyOptions.auditTrail
+      ? (() => {
+          const { store, close } = createSqlAuditStore({
+            connectionString: copyOptions.auditTrail.connectionString,
+            schema: copyOptions.auditTrail.schema,
+            tableName: copyOptions.auditTrail.tableName,
+          });
+
+          return {
+            ...copyOptions.auditTrail,
+            critical: copyOptions.auditTrail.critical ?? false,
+            store,
+            close,
+          };
+        })()
+      : null;
+
     return {
       loggerLevel: 'Info',
       ...copyOptions,
+      auditTrail,
     } as AgentOptionsWithDefaults;
   }
 

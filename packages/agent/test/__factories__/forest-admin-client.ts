@@ -8,6 +8,7 @@ const forestAdminClientFactory = ForestAdminClientFactory.define(() => ({
   verifySignedActionParameters: jest.fn(),
   canExecuteChart: jest.fn(),
   getScope: jest.fn(),
+  scopeAppliesToRelatedRecords: jest.fn(),
   markScopesAsUpdated: jest.fn(),
   getIpWhitelistConfiguration: jest.fn(),
   postSchema: jest.fn(),
@@ -51,7 +52,14 @@ const forestAdminClientFactory = ForestAdminClientFactory.define(() => ({
   },
   activityLogsService: {
     createActivityLog: jest.fn(),
+    createMcpActivityLog: jest.fn(),
     updateActivityLogStatus: jest.fn(),
+  },
+  workflowsService: {
+    listMcpEnabledWorkflows: jest.fn(),
+    getMcpWorkflowById: jest.fn(),
+    triggerMcpWorkflow: jest.fn(),
+    getMcpWorkflowRun: jest.fn(),
   },
   subscribeToServerEvents: jest.fn(),
   close: jest.fn(),

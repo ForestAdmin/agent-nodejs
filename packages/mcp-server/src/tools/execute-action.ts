@@ -1,26 +1,35 @@
-import type { ForestServerClient } from '../http-client';
-import type { Logger } from '../server';
+import type { ToolContext } from '../tool-context';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+import { isApprovalRequested } from '@forestadmin/agent-client';
+import { z } from 'zod';
+
+import resolveUploadedFileValues from '../file-uploads/resolve';
 import { createActionArgumentShape } from '../utils/action-helpers';
 import { buildClientWithActions } from '../utils/agent-caller';
+import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
-import withActivityLog from '../utils/with-activity-log';
 
 interface ExecuteActionArgument {
   collectionName: string;
   actionName: string;
   recordIds: (string | number)[] | null;
   values?: Record<string, unknown>;
+  reasoning?: string;
 }
 
-export default function declareExecuteActionTool(
-  mcpServer: McpServer,
-  forestServerClient: ForestServerClient,
-  logger: Logger,
-  collectionNames: string[] = [],
-): string {
-  const argumentShape = createActionArgumentShape(collectionNames);
+export default function declareExecuteActionTool(mcpServer: McpServer, ctx: ToolContext): string {
+  const { logger, collectionNames } = ctx;
+  const argumentShape = {
+    ...createActionArgumentShape(collectionNames),
+    reasoning: z
+      .string()
+      .optional()
+      .describe(
+        'A clear explanation of why you are executing this action. ' +
+          'Shown to the approver when the action requires an approval — always provide it.',
+      ),
+  };
 
   return registerToolWithLogging(
     mcpServer,
@@ -32,41 +41,56 @@ export default function declareExecuteActionTool(
 Required workflow:
 1. Call getActionForm to retrieve the form fields and check if the form is valid
 2. If getActionForm returns "canExecute": false, call it again with values until "canExecute": true
-3. Only then call executeAction with the same values used in the last getActionForm call
+3. If a call revealed fields the user's request covers, fill them with another getActionForm call, even when "canExecute" is already true
+4. Only then call executeAction with the same values used in the last getActionForm call
 
-If you call executeAction with missing required fields, it will return an error with the missing fields instead of executing the action.`,
+If you call executeAction with missing required fields, it will return an error with the missing fields instead of executing the action.${
+        ctx.fileUploads
+          ? `
+
+To fill a file field, never inline base64 file content. Call requestActionFileUpload to get an upload destination, upload the raw bytes there, and pass the returned fileHandle string as the field value.`
+          : ''
+      }`,
       inputSchema: argumentShape,
     },
     async (options: ExecuteActionArgument, extra) => {
-      const { rpcClient } = await buildClientWithActions(extra, forestServerClient);
+      const { rpcClient } = await buildClientWithActions(extra, ctx);
 
       // Cast to satisfy the type system - the API accepts both string[] and number[]
       const recordIds = (options.recordIds ?? []) as string[] | number[];
 
-      return withActivityLog({
-        forestServerClient,
-        request: extra,
-        action: 'action',
-        context: {
-          collectionName: options.collectionName,
-          recordIds,
-          label: `triggered the action "${options.actionName}"`,
-        },
-        logger,
-        operation: async () => {
-          const action = await rpcClient
-            .collection(options.collectionName)
-            .action(options.actionName, { recordIds });
+      try {
+        const action = await rpcClient
+          .collection(options.collectionName)
+          .action(options.actionName, { recordIds });
 
-          if (options.values) {
-            await action.setFields(options.values);
-          }
+        if (options.values) {
+          await action.setFields(
+            await resolveUploadedFileValues(options.values, extra.authInfo, ctx.fileUploads),
+          );
+        }
 
-          const result = await action.execute();
+        const result = await action.execute({ approvalRequestMessage: options.reasoning });
 
-          return { content: [{ type: 'text', text: JSON.stringify(result) }] };
-        },
-      });
+        if (isApprovalRequested(result)) {
+          const requestId = result.approvalRequest?.id;
+
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `Approval requested: this action requires approval by another user before it runs. A request has been created and is pending review.${
+                  requestId ? ` Approval request id: ${requestId}.` : ''
+                }`,
+              },
+            ],
+          };
+        }
+
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      } catch (error) {
+        throw await toToolError(error, { logger });
+      }
     },
     logger,
   );

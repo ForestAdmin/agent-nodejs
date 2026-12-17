@@ -1,27 +1,27 @@
 import type { ForestServerClient } from '../../src/http-client';
 import type { Logger } from '../../src/server';
+import type { RegisteredToolConfig } from '../helpers/registered-tool-config';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
+import { AgentUnreachableError } from '@forestadmin/agent-client';
+
 import declareAssociateTool from '../../src/tools/associate';
 import buildClient from '../../src/utils/agent-caller';
-import withActivityLog from '../../src/utils/with-activity-log';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('../../src/utils/with-activity-log');
 
 const mockLogger: Logger = jest.fn();
 
 const mockBuildClient = buildClient as jest.MockedFunction<typeof buildClient>;
-const mockWithActivityLog = withActivityLog as jest.MockedFunction<typeof withActivityLog>;
 
 describe('declareAssociateTool', () => {
   let mcpServer: McpServer;
   let mockForestServerClient: jest.Mocked<ForestServerClient>;
   let registeredToolHandler: (options: unknown, extra: unknown) => Promise<unknown>;
-  let registeredToolConfig: { title: string; description: string; inputSchema: unknown };
+  let registeredToolConfig: RegisteredToolConfig;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -34,14 +34,15 @@ describe('declareAssociateTool', () => {
         registeredToolHandler = handler;
       }),
     } as unknown as McpServer;
-
-    // By default, withActivityLog executes the operation and returns its result
-    mockWithActivityLog.mockImplementation(async options => options.operation());
   });
 
   describe('tool registration', () => {
     it('should register a tool named "associate"', () => {
-      declareAssociateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareAssociateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(mcpServer.registerTool).toHaveBeenCalledWith(
         'associate',
@@ -51,7 +52,11 @@ describe('declareAssociateTool', () => {
     });
 
     it('should register tool with correct title and description', () => {
-      declareAssociateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareAssociateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.title).toBe('Associate records in a relation');
       expect(registeredToolConfig.description).toBe(
@@ -59,8 +64,22 @@ describe('declareAssociateTool', () => {
       );
     });
 
+    it('should not be annotated as read-only', () => {
+      declareAssociateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.annotations?.readOnlyHint).toBeUndefined();
+    });
+
     it('should define correct input schema', () => {
-      declareAssociateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareAssociateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.inputSchema).toHaveProperty('collectionName');
       expect(registeredToolConfig.inputSchema).toHaveProperty('relationName');
@@ -69,7 +88,11 @@ describe('declareAssociateTool', () => {
     });
 
     it('should use enum type for collectionName when collection names provided', () => {
-      declareAssociateTool(mcpServer, mockForestServerClient, mockLogger, ['users', 'posts']);
+      declareAssociateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: ['users', 'posts'],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -91,7 +114,11 @@ describe('declareAssociateTool', () => {
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
     beforeEach(() => {
-      declareAssociateTool(mcpServer, mockForestServerClient, mockLogger);
+      declareAssociateTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
     });
 
     it('should call associate on the relation', async () => {
@@ -121,66 +148,6 @@ describe('declareAssociateTool', () => {
       expect(parsed.success).toBe(true);
     });
 
-    describe('activity logging', () => {
-      beforeEach(() => {
-        const mockAssociate = jest.fn().mockResolvedValue(undefined);
-        const mockRelation = jest.fn().mockReturnValue({ associate: mockAssociate });
-        const mockCollection = jest.fn().mockReturnValue({ relation: mockRelation });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-      });
-
-      it('should call withActivityLog with correct parameters', async () => {
-        await registeredToolHandler(
-          {
-            collectionName: 'posts',
-            relationName: 'tags',
-            parentRecordId: 1,
-            targetRecordId: 42,
-          },
-          mockExtra,
-        );
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'update',
-          context: expect.objectContaining({
-            collectionName: 'posts',
-            recordId: 1,
-          }),
-          logger: mockLogger,
-          operation: expect.any(Function),
-        });
-      });
-
-      it('should wrap the associate operation with activity logging', async () => {
-        const mockAssociate = jest.fn().mockResolvedValue(undefined);
-        const mockRelation = jest.fn().mockReturnValue({ associate: mockAssociate });
-        const mockCollection = jest.fn().mockReturnValue({ relation: mockRelation });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-
-        await registeredToolHandler(
-          {
-            collectionName: 'posts',
-            relationName: 'tags',
-            parentRecordId: 1,
-            targetRecordId: 42,
-          },
-          mockExtra,
-        );
-
-        // Verify the operation was executed through withActivityLog
-        expect(mockWithActivityLog).toHaveBeenCalled();
-        expect(mockAssociate).toHaveBeenCalledWith(42);
-      });
-    });
-
     it('should handle string record ids', async () => {
       const mockAssociate = jest.fn().mockResolvedValue(undefined);
       const mockRelation = jest.fn().mockReturnValue({ associate: mockAssociate });
@@ -202,6 +169,37 @@ describe('declareAssociateTool', () => {
 
       expect(mockRelation).toHaveBeenCalledWith('tags', 'abc-123');
       expect(mockAssociate).toHaveBeenCalledWith('xyz-456');
+    });
+
+    it('should say a associate cut after it was sent may have run', async () => {
+      const reset = new AgentUnreachableError(
+        Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+      );
+      mockBuildClient.mockReturnValue({
+        rpcClient: {
+          collection: jest.fn().mockReturnValue({
+            relation: jest.fn().mockReturnValue({ associate: jest.fn().mockRejectedValue(reset) }),
+          }),
+        },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClient>);
+
+      const result = await registeredToolHandler(
+        { collectionName: 'posts', relationName: 'tags', parentRecordId: 1, targetRecordId: 42 },
+        mockExtra,
+      );
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: 'text',
+            text:
+              'The agent gave no answer. The request was sent, so it may have run. Check ' +
+              'whether it did before running it again.',
+          },
+        ],
+        isError: true,
+      });
     });
   });
 });

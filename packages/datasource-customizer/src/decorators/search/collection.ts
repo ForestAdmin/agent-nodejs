@@ -1,5 +1,10 @@
 import type { SearchOptions } from './collection-search-context';
-import type { SearchDefinition } from './types';
+import type { QueryContext } from './generated-parser/QueryParser';
+import type {
+  SearchFieldsDefinition,
+  SearchHandlerDefinition,
+  SearchReplaceDefinition,
+} from './types';
 import type {
   Caller,
   Collection,
@@ -9,23 +14,32 @@ import type {
   DataSourceDecorator,
   PaginatedFilter,
   PlainConditionTree,
+  SearchedField,
 } from '@forestadmin/datasource-toolkit';
 
 import { CollectionDecorator, ConditionTreeFactory } from '@forestadmin/datasource-toolkit';
 
 import CollectionSearchContext from './collection-search-context';
-import normalizeName from './normalize-name';
+import { crossesCollection, getLeafCollectionName, lenientGetSchema } from './field-paths';
 import { extractSpecifiedFields, generateConditionTree, parseQuery } from './parse-query';
 
 export default class SearchCollectionDecorator extends CollectionDecorator {
   override dataSource: DataSourceDecorator<SearchCollectionDecorator>;
-  replacer: SearchDefinition = null;
+  replacer: SearchReplaceDefinition = null;
   searchable = true;
 
-  replaceSearch(replacer: SearchDefinition): void {
+  replaceSearch(replacer: SearchReplaceDefinition): void {
     this.searchable = true;
     this.replacer = replacer;
     this.markSchemaAsDirty();
+  }
+
+  private get handler(): SearchHandlerDefinition | null {
+    return typeof this.replacer === 'function' ? this.replacer : null;
+  }
+
+  private get fieldSelection(): SearchFieldsDefinition | null {
+    return this.replacer && typeof this.replacer !== 'function' ? this.replacer : null;
   }
 
   disable() {
@@ -45,18 +59,20 @@ export default class SearchCollectionDecorator extends CollectionDecorator {
 
     // Implement search ourselves
     if (this.replacer || !this.childCollection.schema.searchable) {
+      const excluded = filter.searchExcludedCollections ?? [];
       const ctx = new CollectionSearchContext(
         this,
         caller,
-        this.generatePlainSearchFilter.bind(this, caller),
+        this.generatePlainSearchFilter.bind(this, caller, excluded),
       );
       let tree: ConditionTree;
 
-      if (this.replacer) {
-        const plainTree = await this.replacer(filter.search, filter.searchExtended, ctx);
+      if (this.handler) {
+        const plainTree = await this.handler(filter.search, filter.searchExtended, ctx);
         tree = ConditionTreeFactory.fromPlainObject(plainTree);
       } else {
-        tree = this.generateSearchFilter(caller, filter.search, {
+        tree = this.generateSearchFilter(caller, excluded, filter.search, {
+          ...this.fieldSelection,
           extended: filter.searchExtended,
         });
       }
@@ -74,30 +90,50 @@ export default class SearchCollectionDecorator extends CollectionDecorator {
     return filter;
   }
 
-  private generateSearchFilter(
-    caller: Caller,
-    searchText: string,
+  /**
+   * Both the condition tree and the footprint `getSearchedFields` reports must come from here:
+   * a path the search reads without appearing in the footprint is a column read unchecked.
+   */
+  private getSearchableFields(
+    parsedQuery: QueryContext,
     options?: SearchOptions,
-  ): ConditionTree {
-    const parsedQuery = parseQuery(searchText);
-
+    excludedCollections: string[] = [],
+  ): Map<string, ColumnSchema> {
     const specifiedFields = options?.onlyFields ? [] : extractSpecifiedFields(parsedQuery);
 
     const defaultFields = options?.onlyFields
       ? []
       : this.getFields(this.childCollection, Boolean(options?.extended));
 
-    const searchableFields = new Map(
+    // Resolved the same way the included ones are, or `excludeFields: ['panLast4']` would silently
+    // fail to drop a `pan_last4` column that `includeFields` resolves. An unresolvable name is kept
+    // as written: it excludes nothing either way.
+    const excludedFields = new Set(
+      (options?.excludeFields ?? []).map(name => lenientGetSchema(this, name)?.field ?? name),
+    );
+
+    return new Map(
       [
         ...defaultFields,
         ...[...specifiedFields, ...(options?.onlyFields ?? []), ...(options?.includeFields ?? [])]
-          .map(name => this.lenientGetSchema(name))
+          .map(name => lenientGetSchema(this, name))
           .filter(Boolean)
           .map(schema => [schema.field, schema.schema] as [string, ColumnSchema]),
       ]
         .filter(Boolean)
-        .filter(([field]) => !options?.excludeFields?.includes(field)),
+        .filter(([field]) => !excludedFields.has(field))
+        .filter(([field]) => !crossesCollection(this, field, excludedCollections)),
     );
+  }
+
+  private generateSearchFilter(
+    caller: Caller,
+    excludedCollections: string[],
+    searchText: string,
+    options?: SearchOptions,
+  ): ConditionTree {
+    const parsedQuery = parseQuery(searchText);
+    const searchableFields = this.getSearchableFields(parsedQuery, options, excludedCollections);
 
     const conditionTree = generateConditionTree(caller, parsedQuery, [...searchableFields]);
 
@@ -110,12 +146,36 @@ export default class SearchCollectionDecorator extends CollectionDecorator {
 
   private generatePlainSearchFilter(
     caller: Caller,
+    excludedCollections: string[],
     searchText: string,
     options?: SearchOptions,
   ): PlainConditionTree {
-    const conditionTree = this.generateSearchFilter(caller, searchText, options);
+    const conditionTree = this.generateSearchFilter(
+      caller,
+      excludedCollections,
+      searchText,
+      options,
+    );
 
     return conditionTree?.toPlainObject();
+  }
+
+  /**
+   * Answers against `childCollection`, which is what the search actually reads — a field hidden by
+   * the publication or renaming layers above is still searched. Returns `null` only when a handler
+   * is installed: it chooses the fields, and the caller only supplies the text.
+   */
+  override getSearchedFields(search: string, extended: boolean): SearchedField[] | null {
+    if (this.handler) return null;
+
+    const paths = [
+      ...this.getSearchableFields(parseQuery(search), { ...this.fieldSelection, extended }).keys(),
+    ];
+
+    return paths.map(path => ({
+      path,
+      collection: getLeafCollectionName(this.childCollection, path),
+    }));
   }
 
   private getFields(collection: Collection, extended: boolean): [string, ColumnSchema][] {
@@ -134,32 +194,5 @@ export default class SearchCollectionDecorator extends CollectionDecorator {
     }
 
     return fields;
-  }
-
-  private lenientGetSchema(path: string): { field: string; schema: ColumnSchema } | null {
-    const [prefix, suffix] = path.split(/:(.*)/);
-    const fuzzyPrefix = normalizeName(prefix);
-
-    for (const [field, schema] of Object.entries(this.schema.fields)) {
-      const fuzzyFieldName = normalizeName(field);
-
-      if (fuzzyPrefix === fuzzyFieldName) {
-        if (!suffix && schema.type === 'Column') {
-          return { field, schema };
-        }
-
-        if (
-          suffix &&
-          (schema.type === 'OneToMany' || schema.type === 'ManyToOne' || schema.type === 'OneToOne')
-        ) {
-          const related = this.dataSource.getCollection(schema.foreignCollection);
-          const fuzzy = related.lenientGetSchema(suffix);
-
-          if (fuzzy) return { field: `${field}:${fuzzy.field}`, schema: fuzzy.schema };
-        }
-      }
-    }
-
-    return null;
   }
 }

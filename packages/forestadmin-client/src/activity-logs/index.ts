@@ -27,6 +27,7 @@ export default class ActivityLogsService {
       recordId,
       recordIds,
       label,
+      workflow,
     } = params;
 
     const body = {
@@ -40,6 +41,7 @@ export default class ActivityLogsService {
           status: 'pending',
           // Ensure all record IDs are converted to strings
           records: (recordIds || (recordId ? [recordId] : [])).map(String),
+          ...(workflow && { workflow }),
         },
         relationships: {
           rendering: {
@@ -66,13 +68,38 @@ export default class ActivityLogsService {
     );
   }
 
-  async updateActivityLogStatus(params: UpdateActivityLogStatusParams): Promise<void> {
-    const { forestServerToken, activityLog, status, errorMessage } = params;
+  async createMcpActivityLog(params: CreateActivityLogParams): Promise<ActivityLogResponse> {
+    const {
+      forestServerToken,
+      renderingId,
+      action,
+      type,
+      collectionName,
+      recordId,
+      recordIds,
+      label,
+    } = params;
 
     const body = {
-      status,
-      ...(errorMessage && { errorMessage }),
+      type,
+      action,
+      label,
+      status: 'pending',
+      records: (recordIds || (recordId ? [recordId] : [])).map(String),
+      renderingId,
+      collectionModelName: collectionName,
     };
+
+    return this.forestAdminServerInterface.createMcpActivityLog(
+      this.getHttpOptions(forestServerToken),
+      body,
+    );
+  }
+
+  async updateActivityLogStatus(params: UpdateActivityLogStatusParams): Promise<void> {
+    const { forestServerToken, activityLog, status, recordIds } = params;
+
+    const body = recordIds?.length ? { status, records: recordIds } : { status };
 
     await this.forestAdminServerInterface.updateActivityLogStatus(
       this.getHttpOptions(forestServerToken),

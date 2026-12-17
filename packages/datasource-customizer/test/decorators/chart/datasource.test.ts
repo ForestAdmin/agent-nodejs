@@ -19,11 +19,23 @@ describe('ChartDataSourceDecorator', () => {
         expect(decorator.schema).toStrictEqual({ charts: [] });
       });
 
+      test('schema should keep the databases of the child datasource', () => {
+        const withDatabases = factories.dataSource.build({
+          schema: { charts: [], databases: [{ type: 'postgres', name: 'mydb' }] },
+        });
+        const decorated = new ChartDataSourceDecorator(withDatabases);
+
+        expect(decorated.schema).toStrictEqual({
+          charts: [],
+          databases: [{ type: 'postgres', name: 'mydb' }],
+        });
+      });
+
       test('renderChart should proxy call', async () => {
         const caller = factories.caller.build();
 
         decorator.renderChart(caller, 'myChart');
-        expect(dataSource.renderChart).toHaveBeenCalledWith(caller, 'myChart');
+        expect(dataSource.renderChart).toHaveBeenCalledWith(caller, 'myChart', undefined);
       });
     });
 
@@ -50,6 +62,17 @@ describe('ChartDataSourceDecorator', () => {
 
         expect(result).toStrictEqual({ countCurrent: 34, countPrevious: 45 });
         expect(dataSource.renderChart).not.toHaveBeenCalled();
+      });
+
+      test('renderChart should pass parameters to the handler', async () => {
+        const handler = jest.fn((_ctx, resultBuilder) => resultBuilder.value(10));
+        decorator.addChart('chartWithVars', handler);
+
+        const caller = factories.caller.build();
+        const vars = { startDate: '2024-01-01' };
+        await decorator.renderChart(caller, 'chartWithVars', vars);
+
+        expect(handler.mock.calls[0][0].parameters).toStrictEqual(vars);
       });
     });
   });

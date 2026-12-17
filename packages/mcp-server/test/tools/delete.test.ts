@@ -1,27 +1,27 @@
 import type { ForestServerClient } from '../../src/http-client';
 import type { Logger } from '../../src/server';
+import type { RegisteredToolConfig } from '../helpers/registered-tool-config';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
+import { AgentUnreachableError } from '@forestadmin/agent-client';
+
 import declareDeleteTool from '../../src/tools/delete';
 import buildClient from '../../src/utils/agent-caller';
-import withActivityLog from '../../src/utils/with-activity-log';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/agent-caller');
-jest.mock('../../src/utils/with-activity-log');
 
 const mockLogger: Logger = jest.fn();
 
 const mockBuildClient = buildClient as jest.MockedFunction<typeof buildClient>;
-const mockWithActivityLog = withActivityLog as jest.MockedFunction<typeof withActivityLog>;
 
 describe('declareDeleteTool', () => {
   let mcpServer: McpServer;
   let mockForestServerClient: jest.Mocked<ForestServerClient>;
   let registeredToolHandler: (options: unknown, extra: unknown) => Promise<unknown>;
-  let registeredToolConfig: { title: string; description: string; inputSchema: unknown };
+  let registeredToolConfig: RegisteredToolConfig;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -34,14 +34,15 @@ describe('declareDeleteTool', () => {
         registeredToolHandler = handler;
       }),
     } as unknown as McpServer;
-
-    // By default, withActivityLog executes the operation and returns its result
-    mockWithActivityLog.mockImplementation(async options => options.operation());
   });
 
   describe('tool registration', () => {
     it('should register a tool named "delete"', () => {
-      declareDeleteTool(mcpServer, mockForestServerClient, mockLogger);
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(mcpServer.registerTool).toHaveBeenCalledWith(
         'delete',
@@ -51,7 +52,11 @@ describe('declareDeleteTool', () => {
     });
 
     it('should register tool with correct title and description', () => {
-      declareDeleteTool(mcpServer, mockForestServerClient, mockLogger);
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.title).toBe('Delete records');
       expect(registeredToolConfig.description).toBe(
@@ -59,15 +64,33 @@ describe('declareDeleteTool', () => {
       );
     });
 
+    it('should not be annotated as read-only', () => {
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
+
+      expect(registeredToolConfig.annotations?.readOnlyHint).toBeUndefined();
+    });
+
     it('should define correct input schema', () => {
-      declareDeleteTool(mcpServer, mockForestServerClient, mockLogger);
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       expect(registeredToolConfig.inputSchema).toHaveProperty('collectionName');
       expect(registeredToolConfig.inputSchema).toHaveProperty('recordIds');
     });
 
     it('should use string type for collectionName when no collection names provided', () => {
-      declareDeleteTool(mcpServer, mockForestServerClient, mockLogger);
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -78,7 +101,11 @@ describe('declareDeleteTool', () => {
     });
 
     it('should use enum type for collectionName when collection names provided', () => {
-      declareDeleteTool(mcpServer, mockForestServerClient, mockLogger, ['users', 'products']);
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: ['users', 'products'],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -90,7 +117,11 @@ describe('declareDeleteTool', () => {
     });
 
     it('should accept array of strings or numbers for recordIds', () => {
-      declareDeleteTool(mcpServer, mockForestServerClient, mockLogger);
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
 
       const schema = registeredToolConfig.inputSchema as Record<
         string,
@@ -114,7 +145,11 @@ describe('declareDeleteTool', () => {
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
     beforeEach(() => {
-      declareDeleteTool(mcpServer, mockForestServerClient, mockLogger);
+      declareDeleteTool(mcpServer, {
+        forestServerClient: mockForestServerClient,
+        logger: mockLogger,
+        collectionNames: [],
+      });
     });
 
     it('should call buildClient with the extra parameter', async () => {
@@ -127,7 +162,10 @@ describe('declareDeleteTool', () => {
 
       await registeredToolHandler({ collectionName: 'users', recordIds: [1, 2] }, mockExtra);
 
-      expect(mockBuildClient).toHaveBeenCalledWith(mockExtra);
+      expect(mockBuildClient).toHaveBeenCalledWith(
+        mockExtra,
+        expect.objectContaining({ forestServerClient: mockForestServerClient, logger: mockLogger }),
+      );
     });
 
     it('should call rpcClient.collection with the collection name', async () => {
@@ -193,47 +231,6 @@ describe('declareDeleteTool', () => {
       });
     });
 
-    describe('activity logging', () => {
-      beforeEach(() => {
-        const mockDelete = jest.fn().mockResolvedValue(undefined);
-        const mockCollection = jest.fn().mockReturnValue({ delete: mockDelete });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-      });
-
-      it('should call withActivityLog with correct parameters', async () => {
-        const recordIds = [1, 2, 3];
-        await registeredToolHandler({ collectionName: 'users', recordIds }, mockExtra);
-
-        expect(mockWithActivityLog).toHaveBeenCalledWith({
-          forestServerClient: mockForestServerClient,
-          request: mockExtra,
-          action: 'delete',
-          context: { collectionName: 'users', recordIds },
-          logger: mockLogger,
-          operation: expect.any(Function),
-        });
-      });
-
-      it('should wrap the delete operation with activity logging', async () => {
-        const mockDelete = jest.fn().mockResolvedValue(undefined);
-        const mockCollection = jest.fn().mockReturnValue({ delete: mockDelete });
-        mockBuildClient.mockReturnValue({
-          rpcClient: { collection: mockCollection },
-          authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
-        } as unknown as ReturnType<typeof buildClient>);
-
-        const recordIds = [1, 2, 3];
-        await registeredToolHandler({ collectionName: 'users', recordIds }, mockExtra);
-
-        // Verify the operation was executed through withActivityLog
-        expect(mockWithActivityLog).toHaveBeenCalled();
-        expect(mockDelete).toHaveBeenCalledWith(recordIds);
-      });
-    });
-
     describe('error handling', () => {
       it('should parse error with nested error.text structure in message', async () => {
         const errorPayload = {
@@ -252,12 +249,19 @@ describe('declareDeleteTool', () => {
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
         } as unknown as ReturnType<typeof buildClient>);
 
-        await expect(
-          registeredToolHandler({ collectionName: 'users', recordIds: [1] }, mockExtra),
-        ).rejects.toThrow('Cannot delete protected records');
+        const result = await registeredToolHandler(
+          { collectionName: 'users', recordIds: [1] },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [
+            { type: 'text', text: expect.stringContaining('Cannot delete protected records') },
+          ],
+          isError: true,
+        });
       });
 
-      it('should rethrow original error when no parsable error found', async () => {
+      it('should return error result when no parsable error found', async () => {
         const agentError = { unknownProperty: 'some value' };
         const mockDelete = jest.fn().mockRejectedValue(agentError);
         const mockCollection = jest.fn().mockReturnValue({ delete: mockDelete });
@@ -266,9 +270,43 @@ describe('declareDeleteTool', () => {
           authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
         } as unknown as ReturnType<typeof buildClient>);
 
-        await expect(
-          registeredToolHandler({ collectionName: 'users', recordIds: [1] }, mockExtra),
-        ).rejects.toEqual(agentError);
+        const result = await registeredToolHandler(
+          { collectionName: 'users', recordIds: [1] },
+          mockExtra,
+        );
+        expect(result).toEqual({
+          content: [{ type: 'text', text: '[object Object]' }],
+          isError: true,
+        });
+      });
+    });
+
+    it('should say a delete cut after it was sent may have run', async () => {
+      const reset = new AgentUnreachableError(
+        Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+      );
+      mockBuildClient.mockReturnValue({
+        rpcClient: {
+          collection: jest.fn().mockReturnValue({ delete: jest.fn().mockRejectedValue(reset) }),
+        },
+        authData: { userId: 1, renderingId: '123', environmentId: 1, projectId: 1 },
+      } as unknown as ReturnType<typeof buildClient>);
+
+      const result = await registeredToolHandler(
+        { collectionName: 'users', recordIds: [1] },
+        mockExtra,
+      );
+
+      expect(result).toEqual({
+        content: [
+          {
+            type: 'text',
+            text:
+              'The agent gave no answer. The request was sent, so it may have run. Check ' +
+              'whether it did before running it again.',
+          },
+        ],
+        isError: true,
       });
     });
   });

@@ -1,5 +1,8 @@
 import type { ActionEndpointsByCollection } from './action';
+import type { CallLogger } from '../activity-log';
+import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
+import type { AgentSchema } from '../schema/agent-schema';
 import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
 import Chart from './chart';
@@ -38,19 +41,31 @@ export default class RemoteAgentClient<
   TypingsSchema extends Record<string, unknown> = Record<string, unknown>,
 > extends Chart {
   protected actionEndpoints?: ActionEndpointsByCollection;
+  readonly schema?: AgentSchema;
+  protected createApprovalRequest?: CreateApprovalRequest;
+  protected activityLogger?: CallLogger;
+  protected actionTimeoutMs?: number;
 
   private overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
 
   constructor(params?: {
     actionEndpoints?: ActionEndpointsByCollection;
+    schema?: AgentSchema;
     httpRequester: HttpRequester;
     overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
+    createApprovalRequest?: CreateApprovalRequest;
+    activityLogger?: CallLogger;
+    actionTimeoutMs?: number;
   }) {
     super();
     if (!params) return;
     this.httpRequester = params.httpRequester;
-    this.actionEndpoints = params.actionEndpoints;
+    this.schema = params.schema;
+    this.actionEndpoints = params.actionEndpoints ?? params.schema?.actionEndpoints;
     this.overridePermissions = params.overridePermissions;
+    this.createApprovalRequest = params.createApprovalRequest;
+    this.activityLogger = params.activityLogger;
+    this.actionTimeoutMs = params.actionTimeoutMs;
   }
 
   async overrideCollectionPermission(
@@ -85,6 +100,14 @@ export default class RemoteAgentClient<
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {
-    return new Collection(name, this.httpRequester, this.actionEndpoints);
+    return new Collection({
+      name,
+      httpRequester: this.httpRequester,
+      actionEndpoints: this.actionEndpoints,
+      schema: this.schema,
+      createApprovalRequest: this.createApprovalRequest,
+      activityLogger: this.activityLogger,
+      actionTimeoutMs: this.actionTimeoutMs,
+    });
   }
 }

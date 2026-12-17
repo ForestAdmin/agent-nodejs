@@ -1,3 +1,232 @@
+## @forestadmin/datasource-mongo [1.6.22](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.21...@forestadmin/datasource-mongo@1.6.22) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.16.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+## @forestadmin/datasource-mongo [1.6.21](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.20...@forestadmin/datasource-mongo@1.6.21) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.16.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+
+## @forestadmin/datasource-mongo [1.6.20](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.19...@forestadmin/datasource-mongo@1.6.20) (2026-11-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.16.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+
+## @forestadmin/datasource-mongo [1.6.19](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.18...@forestadmin/datasource-mongo@1.6.19) (2026-11-17)
+
+
+### Bug Fixes
+
+* **security:** patch 30 Dependabot alerts ([#2078](https://github.com/ForestAdmin/agent-nodejs/issues/2078)) ([4dc3ddd](https://github.com/ForestAdmin/agent-nodejs/commit/4dc3ddd75629b88d0c5ccf88edad630e49cb6c12))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.15.1
+
+## @forestadmin/datasource-mongo [1.6.18](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.17...@forestadmin/datasource-mongo@1.6.18) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.8
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+
+## @forestadmin/datasource-mongo [1.6.17](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.16...@forestadmin/datasource-mongo@1.6.17) (2026-10-29)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.7
+
+## @forestadmin/datasource-mongo [1.6.16](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.15...@forestadmin/datasource-mongo@1.6.16) (2026-10-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.6
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+
+## @forestadmin/datasource-mongo [1.6.15](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.14...@forestadmin/datasource-mongo@1.6.15) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.5
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+
+## @forestadmin/datasource-mongo [1.6.14](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.13...@forestadmin/datasource-mongo@1.6.14) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.4
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+
+## @forestadmin/datasource-mongo [1.6.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.12...@forestadmin/datasource-mongo@1.6.13) (2026-09-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.3
+
+## @forestadmin/datasource-mongo [1.6.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.11...@forestadmin/datasource-mongo@1.6.12) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+
+## @forestadmin/datasource-mongo [1.6.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.10...@forestadmin/datasource-mongo@1.6.11) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.14.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+
+## @forestadmin/datasource-mongo [1.6.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.9...@forestadmin/datasource-mongo@1.6.10) (2026-07-24)
+
+
+### Bug Fixes
+
+* all failled packages release ([#1783](https://github.com/ForestAdmin/agent-nodejs/issues/1783)) ([a89c379](https://github.com/ForestAdmin/agent-nodejs/commit/a89c379bc29fd8a59f5cdaf100c3bb8d3e61a4ec))
+
+## @forestadmin/datasource-mongo [1.6.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.8...@forestadmin/datasource-mongo@1.6.9) (2026-04-14)
+
+
+### Bug Fixes
+
+* **datasource-mongo:** fix flaky create integration test ([#1550](https://github.com/ForestAdmin/agent-nodejs/issues/1550)) ([ef90e90](https://github.com/ForestAdmin/agent-nodejs/commit/ef90e90cecefbd85dfd4f2a3e923bff543116788))
+
+## @forestadmin/datasource-mongo [1.6.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.7...@forestadmin/datasource-mongo@1.6.8) (2026-03-31)
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.13.4
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+
+## @forestadmin/datasource-mongo [1.6.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.6...@forestadmin/datasource-mongo@1.6.7) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.13.3
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+
+## @forestadmin/datasource-mongo [1.6.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.5...@forestadmin/datasource-mongo@1.6.6) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.13.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+
+## @forestadmin/datasource-mongo [1.6.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.4...@forestadmin/datasource-mongo@1.6.5) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.13.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+
+## @forestadmin/datasource-mongo [1.6.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.3...@forestadmin/datasource-mongo@1.6.4) (2026-02-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.13.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+
+## @forestadmin/datasource-mongo [1.6.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.2...@forestadmin/datasource-mongo@1.6.3) (2026-02-12)
+
+
+### Bug Fixes
+
+* **datasource-mongo:** fix flaky integration test ([#1464](https://github.com/ForestAdmin/agent-nodejs/issues/1464)) ([c98ca8f](https://github.com/ForestAdmin/agent-nodejs/commit/c98ca8f84464658f38dfdcab8e377aeca3b0d251))
+
+## @forestadmin/datasource-mongo [1.6.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.1...@forestadmin/datasource-mongo@1.6.2) (2026-01-22)
+
+
+### Bug Fixes
+
+* **datasource mongoose:** bump mongoose to 8.21 to fix vulnerability ([#1422](https://github.com/ForestAdmin/agent-nodejs/issues/1422)) ([5d33068](https://github.com/ForestAdmin/agent-nodejs/commit/5d33068c44bb145791eb10eb2a4e390245c7124f)), closes [#1421](https://github.com/ForestAdmin/agent-nodejs/issues/1421)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-mongoose:** upgraded to 1.12.6
+
 ## @forestadmin/datasource-mongo [1.6.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-mongo@1.6.0...@forestadmin/datasource-mongo@1.6.1) (2026-01-06)
 
 

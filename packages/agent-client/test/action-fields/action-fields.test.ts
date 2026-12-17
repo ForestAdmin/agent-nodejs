@@ -1,3 +1,4 @@
+import type { PlainField } from '../../src/action-fields/types';
 import type HttpRequester from '../../src/http-requester';
 
 import ActionFieldCheckbox from '../../src/action-fields/action-field-checkbox';
@@ -13,6 +14,7 @@ import ActionFieldRadioGroup from '../../src/action-fields/action-field-radio-gr
 import ActionFieldString from '../../src/action-fields/action-field-string';
 import ActionFieldStringList from '../../src/action-fields/action-field-string-list';
 import FieldFormStates from '../../src/action-fields/field-form-states';
+import Action from '../../src/domains/action';
 
 jest.mock('../../src/http-requester');
 
@@ -22,17 +24,17 @@ describe('ActionField implementations', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    httpRequester = { query: jest.fn() } as any;
-    fieldFormStates = new FieldFormStates(
-      'testAction',
-      '/forest/actions/test',
-      'users',
+    httpRequester = { query: jest.fn() } as unknown as jest.Mocked<HttpRequester>;
+    fieldFormStates = new FieldFormStates({
+      actionName: 'testAction',
+      actionPath: '/forest/actions/test',
+      collectionName: 'users',
       httpRequester,
-      ['1'],
-    );
+      ids: ['1'],
+    });
   });
 
-  const setupFields = async (fields: any[]) => {
+  const setupFields = async (fields: PlainField[]) => {
     httpRequester.query.mockResolvedValue({ fields, layout: [] });
     await fieldFormStates.loadInitialState();
   };
@@ -76,6 +78,32 @@ describe('ActionField implementations', () => {
       await field.uncheck();
 
       expect(fieldFormStates.getField('accepted')?.getValue()).toBe(false);
+    });
+  });
+
+  describe('getPlainField', () => {
+    it('returns the underlying plain field', async () => {
+      await setupFields([
+        {
+          field: 'plan',
+          type: 'String',
+          isRequired: true,
+          isReadOnly: false,
+          description: 'Plan',
+          value: undefined,
+        },
+      ]);
+      const field = new ActionFieldString('plan', fieldFormStates);
+
+      expect(field.getPlainField()).toEqual(
+        expect.objectContaining({ field: 'plan', description: 'Plan' }),
+      );
+    });
+
+    it('returns undefined when the field is absent from the form', () => {
+      const field = new ActionFieldString('missing', fieldFormStates);
+
+      expect(field.getPlainField()).toBeUndefined();
     });
   });
 
@@ -836,6 +864,85 @@ describe('ActionField implementations', () => {
     it('should return whether field is required', () => {
       const field = new ActionFieldString('testField', fieldFormStates);
       expect(field.isRequired()).toBe(true);
+    });
+
+    it('should report a String carrying the file picker widget as File while keeping its declared type', async () => {
+      await setupFields([
+        {
+          field: 'file_0',
+          type: 'String',
+          isRequired: true,
+          isReadOnly: false,
+          widgetEdit: { name: 'file picker', parameters: {} },
+        },
+      ]);
+
+      const field = new ActionFieldString('file_0', fieldFormStates);
+
+      expect(field.getEffectiveTypeName()).toBe('File');
+      expect(field.getType()).toBe('String');
+    });
+
+    it('should report a String list carrying the file picker widget as FileList', async () => {
+      await setupFields([
+        {
+          field: 'files',
+          type: ['String'],
+          isRequired: false,
+          isReadOnly: false,
+          widgetEdit: { name: 'file picker', parameters: {} },
+        },
+      ]);
+
+      const field = new ActionFieldString('files', fieldFormStates);
+
+      expect(field.getEffectiveTypeName()).toBe('FileList');
+    });
+
+    it('should report a String without the file picker widget as String', () => {
+      const field = new ActionFieldString('testField', fieldFormStates);
+      expect(field.getEffectiveTypeName()).toBe('String');
+    });
+  });
+
+  describe('Action.getFields on a v1 file picker form', () => {
+    it('should return a String-typed field that reports itself as File', async () => {
+      httpRequester.query.mockResolvedValue({
+        fields: [
+          {
+            field: 'doc_type_0',
+            type: 'Enum',
+            isRequired: true,
+            isReadOnly: false,
+            enums: ['passport', 'id_card'],
+          },
+          {
+            field: 'file_0',
+            type: 'String',
+            isRequired: true,
+            isReadOnly: false,
+            widgetEdit: { name: 'file picker', parameters: {} },
+          },
+        ],
+        layout: [],
+      });
+
+      await fieldFormStates.loadInitialState();
+
+      const action = new Action({
+        collectionName: 'users',
+        actionName: 'Upload doc',
+        httpRequester,
+        actionPath: '/forest/actions/test',
+        fieldsFormStates: fieldFormStates,
+        ids: ['1'],
+      });
+      const [docType, file] = action.getFields();
+
+      expect(file).toBeInstanceOf(ActionFieldString);
+      expect(file.getType()).toBe('String');
+      expect(file.getEffectiveTypeName()).toBe('File');
+      expect(docType.getEffectiveTypeName()).toBe('Enum');
     });
   });
 });

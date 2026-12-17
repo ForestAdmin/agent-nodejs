@@ -1,5 +1,6 @@
 import type { Context } from 'koa';
 
+import { ConditionTreeLeaf, Projection, UnprocessableError } from '@forestadmin/datasource-toolkit';
 import {
   ChainedSQLQueryError,
   ChartType,
@@ -82,93 +83,137 @@ describe('AuthorizationService', () => {
     });
   });
 
-  describe('assertCanBrowseOnCollection', () => {
-    describe('when a live query segment is present', () => {
-      it('should not do anything for authorized users', async () => {
-        const forestAdminClient = factories.forestAdminClient.build();
-        const authorizationService = new AuthorizationService(forestAdminClient);
+  describe('assertCanExecuteLiveQuerySegment', () => {
+    const buildContext = (request: { query?: object; body?: object }) =>
+      ({
+        request: { query: {}, ...request },
+        state: { user: { id: 35, renderingId: 42 } },
+        throw: jest.fn(),
+      } as unknown as Context);
 
-        const context = {
-          request: {
-            query: {
-              segmentQuery: `SELECT id FROM books where type = 'comics'`,
-              connectionName: 'library',
-            },
-          },
-          state: {
-            user: {
-              id: 35,
-              renderingId: 42,
-            },
-          },
-          throw: jest.fn(),
-        } as unknown as Context;
+    const subsetQueryBody = (segmentQuery: string, connectionName: string) => ({
+      data: { attributes: { all_records_subset_query: { segmentQuery, connectionName } } },
+    });
 
-        (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
-        (forestAdminClient.permissionService.canExecuteSegmentQuery as jest.Mock).mockResolvedValue(
-          true,
-        );
+    let forestAdminClient: ReturnType<typeof factories.forestAdminClient.build>;
+    let authorizationService: AuthorizationService;
 
-        await authorizationService.assertCanBrowse(context, 'books');
+    beforeEach(() => {
+      forestAdminClient = factories.forestAdminClient.build();
+      authorizationService = new AuthorizationService(forestAdminClient);
+    });
 
-        expect(context.throw).not.toHaveBeenCalled();
-
-        expect(forestAdminClient.permissionService.canOnCollection).toHaveBeenCalledWith({
-          userId: 35,
-          event: CollectionActionEvent.Browse,
-          collectionName: 'books',
-        });
-
-        expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith({
-          userId: 35,
-          collectionName: 'books',
-          renderingId: 42,
-          segmentQuery: `SELECT id FROM books where type = 'comics'`,
-          connectionName: 'library',
-        });
+    it('refuses the request when the segment query of the query string is not allowed', async () => {
+      (forestAdminClient.permissionService.canExecuteSegmentQuery as jest.Mock).mockResolvedValue(
+        false,
+      );
+      const context = buildContext({
+        query: { segmentQuery: 'SELECT id FROM books', connectionName: 'library' },
       });
 
-      describe('when query is not authorized', () => {
-        it('should throw forbidden error', async () => {
-          const forestAdminClient = factories.forestAdminClient.build();
-          const authorizationService = new AuthorizationService(forestAdminClient);
+      await authorizationService.assertCanExecuteLiveQuerySegment(context, 'books');
 
-          const context = {
-            request: {
-              query: {
-                segmentQuery: `DROP TABLE books;`,
-                connectionName: 'library',
-              },
-            },
-            state: {
-              user: {
-                id: 35,
-                renderingId: 42,
-              },
-            },
-            throw: jest.fn(),
-          } as unknown as Context;
-
-          (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(
-            true,
-          );
-          (
-            forestAdminClient.permissionService.canExecuteSegmentQuery as jest.Mock
-          ).mockResolvedValue(false);
-
-          await authorizationService.assertCanBrowse(context, 'books');
-
-          expect(context.throw).toHaveBeenCalledWith(HttpCode.Forbidden, 'Forbidden');
-
-          expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith({
-            userId: 35,
-            collectionName: 'books',
-            renderingId: 42,
-            segmentQuery: `DROP TABLE books;`,
-            connectionName: 'library',
-          });
-        });
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith({
+        userId: 35,
+        collectionName: 'books',
+        renderingId: 42,
+        segmentQuery: 'SELECT id FROM books',
+        connectionName: 'library',
       });
+      expect(context.throw).toHaveBeenCalledWith(
+        HttpCode.Forbidden,
+        "You are not allowed to run this live query segment on the 'books' collection " +
+          "(connection 'library').",
+      );
+    });
+
+    it('refuses the request when the segment query of the request body is not allowed', async () => {
+      (forestAdminClient.permissionService.canExecuteSegmentQuery as jest.Mock).mockResolvedValue(
+        false,
+      );
+      const context = buildContext({ body: subsetQueryBody('SELECT id FROM books', 'library') });
+
+      await authorizationService.assertCanExecuteLiveQuerySegment(context, 'books');
+
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith({
+        userId: 35,
+        collectionName: 'books',
+        renderingId: 42,
+        segmentQuery: 'SELECT id FROM books',
+        connectionName: 'library',
+      });
+      expect(context.throw).toHaveBeenCalledWith(
+        HttpCode.Forbidden,
+        "You are not allowed to run this live query segment on the 'books' collection " +
+          "(connection 'library').",
+      );
+    });
+
+    it('checks the segment query the filter will use when both the body and the query string carry one', async () => {
+      (forestAdminClient.permissionService.canExecuteSegmentQuery as jest.Mock).mockResolvedValue(
+        true,
+      );
+      const context = buildContext({
+        query: { segmentQuery: 'SELECT id FROM books', connectionName: 'library' },
+        body: subsetQueryBody('SELECT id FROM authors', 'archive'),
+      });
+
+      await authorizationService.assertCanExecuteLiveQuerySegment(context, 'books');
+
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledTimes(1);
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith({
+        userId: 35,
+        collectionName: 'books',
+        renderingId: 42,
+        segmentQuery: 'SELECT id FROM authors',
+        connectionName: 'archive',
+      });
+    });
+
+    it('allows the request when the segment query is allowed', async () => {
+      (forestAdminClient.permissionService.canExecuteSegmentQuery as jest.Mock).mockResolvedValue(
+        true,
+      );
+      const context = buildContext({ body: subsetQueryBody('SELECT id FROM books', 'library') });
+
+      await authorizationService.assertCanExecuteLiveQuerySegment(context, 'books');
+
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).toHaveBeenCalledWith({
+        userId: 35,
+        collectionName: 'books',
+        renderingId: 42,
+        segmentQuery: 'SELECT id FROM books',
+        connectionName: 'library',
+      });
+      expect(context.throw).not.toHaveBeenCalled();
+    });
+
+    it('does not check any segment query when the request carries none', async () => {
+      const context = buildContext({ query: { timezone: 'Europe/Paris' } });
+
+      await authorizationService.assertCanExecuteLiveQuerySegment(context, 'books');
+
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).not.toHaveBeenCalled();
+      expect(context.throw).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'assertCanAdd',
+      'assertCanBrowse',
+      'assertCanDelete',
+      'assertCanEdit',
+      'assertCanExport',
+      'assertCanRead',
+    ])('%s leaves the segment query to the route whose filter uses it', async assertion => {
+      (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
+      const context = buildContext({
+        query: { segmentQuery: 'SELECT id FROM books', connectionName: 'library' },
+      });
+
+      await authorizationService[assertion](context, 'authors');
+
+      expect(forestAdminClient.permissionService.canExecuteSegmentQuery).not.toHaveBeenCalled();
+      expect(context.throw).not.toHaveBeenCalled();
     });
   });
 
@@ -203,6 +248,23 @@ describe('AuthorizationService', () => {
         collectionName: 'books',
       });
       expect(ConditionTreeParser.fromPlainObject).toHaveBeenCalledWith(collection, { foo: 'bar' });
+    });
+
+    it('should throw an UnprocessableError when the scope cannot be parsed', async () => {
+      const forestAdminClient = factories.forestAdminClient.build();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+      const context = { state: { user: { id: 666, renderingId: 42 } } } as Context;
+
+      (forestAdminClient.getScope as jest.Mock).mockResolvedValue({ foo: 'bar' });
+      (ConditionTreeParser.fromPlainObject as jest.Mock).mockImplementation(() => {
+        throw new Error('Failed to instantiate condition tree from json');
+      });
+
+      await expect(
+        authorizationService.getScope(factories.collection.build({ name: 'books' }), context),
+      ).rejects.toThrow(
+        new UnprocessableError('Invalid scope (Failed to instantiate condition tree from json)'),
+      );
     });
   });
 
@@ -431,6 +493,275 @@ describe('AuthorizationService', () => {
       authorizationService.invalidateScopeCache(42);
 
       expect(forestAdminClient.markScopesAsUpdated).toHaveBeenCalledWith(42);
+    });
+  });
+
+  describe('redactProjection', () => {
+    const buildDataSource = () =>
+      factories.dataSource.buildWithCollections([
+        factories.collection.build({
+          name: 'cards',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              holderId: factories.columnSchema.build({ columnType: 'Uuid' }),
+              holder: factories.manyToOneSchema.build({
+                foreignCollection: 'holders',
+                foreignKey: 'holderId',
+              }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'holders',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              fullName: factories.columnSchema.build(),
+              nationalId: factories.columnSchema.build(),
+            },
+          }),
+        }),
+      ]);
+
+    const context = {
+      state: { user: { id: 35, renderingId: 42 } },
+    } as unknown as Context;
+
+    it('should spend no permission check on the root collection', async () => {
+      const forestAdminClient = factories.forestAdminClient.build();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+
+      const projection = await authorizationService.redactProjection(
+        context,
+        buildDataSource().getCollection('cards'),
+        { projection: new Projection('id', 'holderId'), namedByCaller: true },
+      );
+
+      expect(projection).toEqual(['id', 'holderId']);
+      expect(forestAdminClient.permissionService.canOnCollection).not.toHaveBeenCalled();
+    });
+
+    it('should check a traversed collection once, whatever the number of paths', async () => {
+      const forestAdminClient = factories.forestAdminClient.build();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+
+      (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
+
+      await authorizationService.redactProjection(
+        context,
+        buildDataSource().getCollection('cards'),
+        {
+          projection: new Projection('id', 'holder:fullName', 'holder:nationalId'),
+          namedByCaller: true,
+        },
+      );
+
+      expect(forestAdminClient.permissionService.canOnCollection).toHaveBeenCalledTimes(1);
+      expect(forestAdminClient.permissionService.canOnCollection).toHaveBeenCalledWith({
+        userId: 35,
+        event: CollectionActionEvent.Read,
+        collectionName: 'holders',
+      });
+    });
+
+    it('should drop every path reaching a denied collection', async () => {
+      const forestAdminClient = factories.forestAdminClient.build();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+
+      (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(false);
+
+      const projection = await authorizationService.redactProjection(
+        context,
+        buildDataSource().getCollection('cards'),
+        {
+          projection: new Projection('id', 'holder:fullName', 'holder:nationalId'),
+          namedByCaller: false,
+        },
+      );
+
+      expect(projection).toEqual(['id']);
+    });
+
+    it('should refuse instead of redacting when the caller named the fields', async () => {
+      const forestAdminClient = factories.forestAdminClient.build();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+
+      (forestAdminClient.permissionService.canOnCollection as jest.Mock).mockResolvedValue(false);
+
+      await expect(
+        authorizationService.redactProjection(context, buildDataSource().getCollection('cards'), {
+          projection: new Projection('id', 'holder:fullName', 'holder:nationalId'),
+          namedByCaller: true,
+        }),
+      ).rejects.toThrow(
+        "You are not allowed to read 'holder:fullName' from the 'holders' collection, " +
+          "'holder:nationalId' from the 'holders' collection.",
+      );
+    });
+  });
+
+  describe('getRelationScopes', () => {
+    const buildDataSource = () =>
+      factories.dataSource.buildWithCollections([
+        factories.collection.build({
+          name: 'cards',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              account: factories.manyToOneSchema.build({ foreignCollection: 'accounts' }),
+              holder: factories.manyToOneSchema.build({ foreignCollection: 'holders' }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'accounts',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              iban: factories.columnSchema.build(),
+              organization: factories.manyToOneSchema.build({ foreignCollection: 'organizations' }),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'organizations',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              name: factories.columnSchema.build(),
+            },
+          }),
+        }),
+        factories.collection.build({
+          name: 'holders',
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.uuidPrimaryKey().build(),
+              region: factories.columnSchema.build(),
+              nationalId: factories.columnSchema.build(),
+            },
+          }),
+        }),
+      ]);
+    const context = { state: { user: { id: 35, renderingId: 42 } } } as unknown as Context;
+    const scopesByCollection = {
+      accounts: new ConditionTreeLeaf('organization:name', 'Equal', 'OwnOrg'),
+      holders: new ConditionTreeLeaf('region', 'Equal', 'EU'),
+    };
+
+    beforeEach(() => {
+      (ConditionTreeParser.fromPlainObject as jest.Mock).mockImplementation(
+        (collection, scope) => scope,
+      );
+    });
+
+    const buildClient = (flagged = true) => {
+      const forestAdminClient = factories.forestAdminClient.build();
+      (forestAdminClient.scopeAppliesToRelatedRecords as jest.Mock).mockResolvedValue(flagged);
+
+      return forestAdminClient;
+    };
+
+    it('should ask whether each reached scope applies to related records', async () => {
+      const forestAdminClient = buildClient();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+
+      await authorizationService.getRelationScopes(
+        context,
+        buildDataSource().getCollection('cards'),
+        new Projection('id', 'holder:nationalId'),
+      );
+
+      expect(forestAdminClient.scopeAppliesToRelatedRecords).toHaveBeenCalledWith({
+        renderingId: 42,
+        collectionName: 'holders',
+      });
+    });
+
+    it('should ignore the scopes that do not apply to related records', async () => {
+      const forestAdminClient = buildClient(false);
+      const authorizationService = new AuthorizationService(forestAdminClient);
+      (forestAdminClient.getScope as jest.Mock).mockImplementation(
+        async ({ collectionName }) => scopesByCollection[collectionName] ?? null,
+      );
+
+      const relationScopes = await authorizationService.getRelationScopes(
+        context,
+        buildDataSource().getCollection('cards'),
+        new Projection('id', 'account:iban', 'holder:nationalId'),
+      );
+
+      expect(
+        relationScopes.withRelatedKeys(new Projection('id', 'account:iban', 'holder:nationalId')),
+      ).toEqual(['id', 'account:iban', 'holder:nationalId']);
+    });
+
+    it('should treat a client without the flag lookup as not flagged', async () => {
+      const forestAdminClient = factories.forestAdminClient.build();
+      delete forestAdminClient.scopeAppliesToRelatedRecords;
+      const authorizationService = new AuthorizationService(forestAdminClient);
+      (forestAdminClient.getScope as jest.Mock).mockImplementation(
+        async ({ collectionName }) => scopesByCollection[collectionName] ?? null,
+      );
+
+      const relationScopes = await authorizationService.getRelationScopes(
+        context,
+        buildDataSource().getCollection('cards'),
+        new Projection('id', 'holder:nationalId'),
+      );
+
+      expect(relationScopes.withRelatedKeys(new Projection('id', 'holder:nationalId'))).toEqual([
+        'id',
+        'holder:nationalId',
+      ]);
+    });
+
+    it('should fetch the scope of every collection reached through a relation', async () => {
+      const forestAdminClient = buildClient();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+
+      await authorizationService.getRelationScopes(
+        context,
+        buildDataSource().getCollection('cards'),
+        new Projection('id', 'account:organization:name', 'holder:nationalId'),
+      );
+
+      const fetched = (forestAdminClient.getScope as jest.Mock).mock.calls.map(
+        ([{ collectionName }]) => collectionName,
+      );
+      expect(fetched.sort()).toEqual(['accounts', 'holders', 'organizations']);
+    });
+
+    it('should key each scope by the relation path that reaches its collection', async () => {
+      const forestAdminClient = buildClient();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+      (forestAdminClient.getScope as jest.Mock).mockImplementation(
+        async ({ collectionName }) => scopesByCollection[collectionName] ?? null,
+      );
+
+      const relationScopes = await authorizationService.getRelationScopes(
+        context,
+        buildDataSource().getCollection('cards'),
+        new Projection('id', 'account:iban', 'holder:nationalId'),
+      );
+
+      expect(
+        relationScopes.withRelatedKeys(new Projection('id', 'account:iban', 'holder:nationalId')),
+      ).toEqual(['id', 'account:iban', 'holder:nationalId', 'account:id', 'holder:id']);
+    });
+
+    it('should fetch no scope when the projection reaches no relation', async () => {
+      const forestAdminClient = buildClient();
+      const authorizationService = new AuthorizationService(forestAdminClient);
+
+      await authorizationService.getRelationScopes(
+        context,
+        buildDataSource().getCollection('cards'),
+        new Projection('id'),
+      );
+
+      expect(forestAdminClient.getScope).not.toHaveBeenCalled();
     });
   });
 });

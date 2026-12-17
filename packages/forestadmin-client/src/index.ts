@@ -23,13 +23,34 @@ export {
   ForestSchemaField,
   ForestSchemaAction,
   ForestSchemaCollection,
+  ForestSchemaMeta,
+  ForestSchemaWithMeta,
   ActivityLogResponse,
   ActivityLogAction,
   ActivityLogType,
+  ActivityLogWorkflow,
   CreateActivityLogParams,
   UpdateActivityLogStatusParams,
+  McpWorkflow,
+  McpWorkflowLookup,
+  ListMcpWorkflowsParams,
+  GetMcpWorkflowByIdParams,
+  TriggerMcpWorkflowParams,
+  GetMcpWorkflowRunParams,
+  WorkflowRunState,
+  WorkflowRunEngine,
+  WorkflowRunTriggerType,
+  WorkflowStepType,
+  WorkflowTaskType,
+  WorkflowStepOutgoing,
+  WorkflowStepDefinition,
+  WorkflowHistoryStepContext,
+  WorkflowHistoryStep,
+  HydratedWorkflowRun,
+  WorkflowRunTriggerResult,
   // Service interfaces for MCP
   ActivityLogsServiceInterface,
+  WorkflowsServiceInterface,
   SchemaServiceInterface,
 } from './types';
 export { IpWhitelistConfiguration } from './ip-whitelist/types';
@@ -37,11 +58,23 @@ export { IpWhitelistConfiguration } from './ip-whitelist/types';
 // These types are used for the agent-generator package
 export {
   CollectionActionEvent,
+  CustomActionEvent,
   EnvironmentPermissionsV4,
   RenderingPermissionV4,
   UserPermissionV4,
 } from './permissions/types';
 export { UserInfo } from './auth/types';
+
+export { default as generateActionsFromPermissions } from './permissions/generate-actions-from-permissions';
+export {
+  ActionPermission,
+  ActionPermissions,
+} from './permissions/generate-actions-from-permissions';
+export { default as isActionAllowedForRole } from './permissions/is-action-allowed-for-role';
+export {
+  generateCollectionActionIdentifier,
+  generateCustomActionIdentifier,
+} from './permissions/generate-action-identifier';
 
 export default function createForestAdminClient(
   options: ForestAdminClientOptions,
@@ -55,6 +88,7 @@ export default function createForestAdminClient(
     ipWhitelist,
     schema,
     activityLogs,
+    workflows,
     auth,
     modelCustomizationService,
     mcpServerConfigService,
@@ -76,6 +110,7 @@ export default function createForestAdminClient(
     mcpServerConfigService,
     eventsSubscription,
     eventsHandler,
+    workflows,
   );
 }
 
@@ -90,8 +125,47 @@ export { default as ForestAdminClientWithCache } from './forest-admin-client-wit
 export { default as buildApplicationServices } from './build-application-services';
 export { HttpOptions } from './utils/http-options';
 export { default as ForestHttpApi } from './permissions/forest-http-api';
+export { default as ServerUtils } from './utils/server';
 // export is necessary for the agent-generator package
 export { default as SchemaService, SchemaServiceOptions } from './schema';
 export { default as ActivityLogsService, ActivityLogsOptions } from './activity-logs';
+export {
+  default as createActivityLogger,
+  APPLICATION_SOURCE_HEADER,
+  drainActivityLogs,
+  resolveServerToken,
+} from './activity-logs/activity-logger';
+export {
+  default as ActivityLogBlockedError,
+  ActivityLogBlockedReason,
+} from './activity-logs/activity-log-blocked-error';
+export {
+  ActivityLogSource,
+  ActivityLogEntry,
+  ActivityLogLevel,
+  ActivityLogLogger,
+  ActivityLogRunOptions,
+  ActivityLogStatus,
+  ActivityLogger,
+  ActivityLoggerOptions,
+  ForestServerConnection,
+  ForestServerToken,
+} from './activity-logs/activity-logger-types';
+export { default as WorkflowsService, WorkflowsServiceOptions } from './workflows';
+export {
+  GatewayApiKeyClient,
+  GatewayApiKeyClientOptions,
+  GatewayApiKeyIdentityUser,
+  GatewayApiKeyResolveError,
+  GatewayApiKeyResolveErrorParams,
+  GatewayService,
+  ParsedGatewayApiKey,
+  ResolvedGatewayApiKeyIdentity,
+  parseGatewayApiKey,
+} from './gateway-api-key';
+export { default as parseDomainList } from './oauth-client-allowlist/parse-domain-list';
+export { default as normalizeDomainList } from './oauth-client-allowlist/normalize-domain-list';
+export { default as isClientAllowed } from './oauth-client-allowlist/is-client-allowed';
 
 export * from './auth/errors';
+export * from './utils/errors';

@@ -2,11 +2,68 @@ import type { ForestServerClient } from '../../src/http-client';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol';
 import type { ServerNotification, ServerRequest } from '@modelcontextprotocol/sdk/types';
 
+import { createRemoteAgentClient } from '@forestadmin/agent-client';
+import { ActivityLogSource, createActivityLogger } from '@forestadmin/forestadmin-client';
+
 import buildClient, { buildClientWithActions } from '../../src/utils/agent-caller';
-import { fetchForestSchema, getActionEndpoints } from '../../src/utils/schema-fetcher';
+import { fetchForestSchema } from '../../src/utils/schema-fetcher';
 import createMockForestServerClient from '../helpers/forest-server-client';
 
 jest.mock('../../src/utils/schema-fetcher');
+jest.mock('@forestadmin/forestadmin-client', () => {
+  const actual = jest.requireActual('@forestadmin/forestadmin-client');
+
+  return { ...actual, createActivityLogger: jest.fn(actual.createActivityLogger) };
+});
+jest.mock('@forestadmin/agent-client', () => {
+  const actual = jest.requireActual('@forestadmin/agent-client');
+
+  return { ...actual, createRemoteAgentClient: jest.fn(actual.createRemoteAgentClient) };
+});
+
+const mockCreateRemoteAgentClient = createRemoteAgentClient as jest.MockedFunction<
+  typeof createRemoteAgentClient
+>;
+
+const logger = jest.fn();
+const caller = { forestServerToken: 'forest-token', renderingId: 456 };
+
+function toolContext(forestServerClient: ForestServerClient = createMockForestServerClient()) {
+  return { forestServerClient, logger };
+}
+
+describe('activity logging', () => {
+  it('should write the activity log to the Forest server with the caller identity, as MCP', () => {
+    const forestServerClient = createMockForestServerClient({
+      forestServerUrl: 'https://api.forestadmin.com',
+    });
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: {
+          renderingId: 456,
+          forestServerToken: 'forest-token',
+          environmentApiEndpoint: 'http://localhost:3310',
+        },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    buildClient(request, toolContext(forestServerClient));
+
+    expect(createActivityLogger).toHaveBeenLastCalledWith({
+      serverUrl: 'https://api.forestadmin.com',
+      serverToken: 'forest-token',
+      renderingId: '456',
+      source: ActivityLogSource.MCP,
+      logger,
+    });
+    expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        activityLogger: jest.mocked(createActivityLogger).mock.results.at(-1)?.value,
+      }),
+    );
+  });
+});
 
 describe('buildClient', () => {
   it('should create a remote agent client with the token from authInfo', () => {
@@ -14,6 +71,7 @@ describe('buildClient', () => {
       authInfo: {
         token: 'test-auth-token',
         extra: {
+          ...caller,
           userId: 123,
           renderingId: 456,
           environmentId: 789,
@@ -23,7 +81,7 @@ describe('buildClient', () => {
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    const result = buildClient(request);
+    const result = buildClient(request, toolContext());
 
     expect(result.rpcClient).toBeDefined();
     expect(typeof result.rpcClient.collection).toBe('function');
@@ -34,6 +92,7 @@ describe('buildClient', () => {
       authInfo: {
         token: 'test-token',
         extra: {
+          ...caller,
           userId: 999,
           renderingId: 888,
           environmentId: 777,
@@ -43,9 +102,10 @@ describe('buildClient', () => {
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    const result = buildClient(request);
+    const result = buildClient(request, toolContext());
 
     expect(result.authData).toEqual({
+      ...caller,
       userId: 999,
       renderingId: 888,
       environmentId: 777,
@@ -59,12 +119,13 @@ describe('buildClient', () => {
       authInfo: {
         token: 'test-token',
         extra: {
+          ...caller,
           environmentApiEndpoint: 'http://custom-agent:4000',
         },
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    const result = buildClient(request);
+    const result = buildClient(request, toolContext());
 
     // The client should have the collection method
     expect(result.rpcClient.collection).toBeDefined();
@@ -79,18 +140,37 @@ describe('buildClient', () => {
     const request = {
       authInfo: {
         extra: {
+          ...caller,
           environmentApiEndpoint: 'http://localhost:3310',
         },
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    expect(() => buildClient(request)).toThrow('Authentication token is missing');
+    expect(() => buildClient(request, toolContext())).toThrow('Authentication token is missing');
+  });
+
+  it('refuses to build a client for a request carrying no rendering', () => {
+    mockCreateRemoteAgentClient.mockClear();
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: {
+          forestServerToken: 'forest-token',
+          environmentApiEndpoint: 'http://localhost:3310',
+        },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    expect(() => buildClient(request, toolContext())).toThrow(
+      'Invalid or missing renderingId in authentication context',
+    );
+    expect(mockCreateRemoteAgentClient).not.toHaveBeenCalled();
   });
 
   it('should throw error when authInfo is missing', () => {
     const request = {} as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    expect(() => buildClient(request)).toThrow('Authentication token is missing');
+    expect(() => buildClient(request, toolContext())).toThrow('Authentication token is missing');
   });
 
   it('should throw error when environmentApiEndpoint is missing', () => {
@@ -98,12 +178,15 @@ describe('buildClient', () => {
       authInfo: {
         token: 'test-token',
         extra: {
+          ...caller,
           userId: 123,
         },
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    expect(() => buildClient(request)).toThrow('Environment API endpoint is missing or invalid');
+    expect(() => buildClient(request, toolContext())).toThrow(
+      'Environment API endpoint is missing or invalid',
+    );
   });
 
   it('should throw error when environmentApiEndpoint is not a string', () => {
@@ -111,20 +194,110 @@ describe('buildClient', () => {
       authInfo: {
         token: 'test-token',
         extra: {
+          ...caller,
           environmentApiEndpoint: 12345, // number instead of string
         },
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    expect(() => buildClient(request)).toThrow('Environment API endpoint is missing or invalid');
+    expect(() => buildClient(request, toolContext())).toThrow(
+      'Environment API endpoint is missing or invalid',
+    );
+  });
+
+  describe('when an agentDispatcher is provided', () => {
+    const agentDispatcher = { request: jest.fn() };
+
+    beforeEach(() => mockCreateRemoteAgentClient.mockClear());
+
+    it('reaches the agent through the dispatcher instead of the url', () => {
+      const request = {
+        authInfo: {
+          token: 'test-token',
+          extra: {
+            ...caller,
+            environmentApiEndpoint: 'http://public:3310',
+          },
+        },
+      } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+      buildClient(request, { ...toolContext(), agentDispatcher });
+
+      expect(mockCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({ agent: { dispatcher: agentDispatcher } }),
+      );
+    });
+
+    it('reaches the same agent path in-process as over HTTP for a record id holding a space', async () => {
+      agentDispatcher.request.mockResolvedValue({ status: 200, body: {}, text: '{}' });
+      const request = {
+        authInfo: { token: 'test-token', extra: { ...caller } },
+      } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+      const { rpcClient } = buildClient(request, { ...toolContext(), agentDispatcher });
+      await rpcClient.collection('orders').getOne('A B');
+
+      expect(agentDispatcher.request).toHaveBeenCalledWith(
+        expect.objectContaining({ path: '/forest/orders/A%20B' }),
+      );
+    });
+
+    it('needs no url when environmentApiEndpoint is absent', () => {
+      const request = {
+        authInfo: {
+          token: 'test-token',
+          extra: {
+            ...caller,
+          },
+        },
+      } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+      buildClient(request, { ...toolContext(), agentDispatcher });
+
+      expect(mockCreateRemoteAgentClient).toHaveBeenCalledWith(
+        expect.objectContaining({ agent: { dispatcher: agentDispatcher } }),
+      );
+    });
+  });
+
+  it('should give the client the collections of the schema it is handed', () => {
+    const schema = { collections: [{ name: 'users', fields: [], actions: [] }] };
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: { ...caller, environmentApiEndpoint: 'http://localhost:3310' },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    buildClient(request, toolContext(), schema as never);
+
+    expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
+      expect.objectContaining({ schema: schema.collections }),
+    );
+  });
+
+  it('reaches the url when no agentDispatcher is provided', () => {
+    mockCreateRemoteAgentClient.mockClear();
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: {
+          ...caller,
+          environmentApiEndpoint: 'http://localhost:3310',
+        },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    buildClient(request, toolContext());
+
+    expect(mockCreateRemoteAgentClient).toHaveBeenCalledWith(
+      expect.objectContaining({ agent: { url: 'http://localhost:3310' } }),
+    );
   });
 });
 
 describe('buildClientWithActions', () => {
   const mockFetchForestSchema = fetchForestSchema as jest.MockedFunction<typeof fetchForestSchema>;
-  const mockGetActionEndpoints = getActionEndpoints as jest.MockedFunction<
-    typeof getActionEndpoints
-  >;
   let mockForestServerClient: jest.Mocked<ForestServerClient>;
 
   beforeEach(() => {
@@ -132,7 +305,7 @@ describe('buildClientWithActions', () => {
     mockForestServerClient = createMockForestServerClient();
   });
 
-  it('should fetch the forest schema and get action endpoints', async () => {
+  it('should give the client the collections of the forest schema', async () => {
     const mockSchema = {
       collections: [
         {
@@ -141,75 +314,34 @@ describe('buildClientWithActions', () => {
         },
       ],
     };
-    const mockActionEndpoints = {
-      users: {
-        'Send Email': { name: 'Send Email', endpoint: '/forest/_actions/users/0/send-email' },
-      },
-    };
-
     mockFetchForestSchema.mockResolvedValue(mockSchema as never);
-    mockGetActionEndpoints.mockReturnValue(mockActionEndpoints);
 
     const request = {
       authInfo: {
         token: 'test-token',
         extra: {
+          ...caller,
           environmentApiEndpoint: 'http://localhost:3310',
         },
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    await buildClientWithActions(request, mockForestServerClient);
+    await buildClientWithActions(request, { forestServerClient: mockForestServerClient, logger });
 
     expect(mockFetchForestSchema).toHaveBeenCalledWith(mockForestServerClient);
-    expect(mockGetActionEndpoints).toHaveBeenCalledWith(mockSchema);
-  });
-
-  it('should create a client with the action endpoints', async () => {
-    const mockSchema = {
-      collections: [
-        {
-          name: 'orders',
-          actions: [
-            { name: 'Refund', endpoint: '/forest/_actions/orders/0/refund' },
-            { name: 'Ship', endpoint: '/forest/_actions/orders/1/ship' },
-          ],
-        },
-      ],
-    };
-    const mockActionEndpoints = {
-      orders: {
-        Refund: { name: 'Refund', endpoint: '/forest/_actions/orders/0/refund' },
-        Ship: { name: 'Ship', endpoint: '/forest/_actions/orders/1/ship' },
-      },
-    };
-
-    mockFetchForestSchema.mockResolvedValue(mockSchema as never);
-    mockGetActionEndpoints.mockReturnValue(mockActionEndpoints);
-
-    const request = {
-      authInfo: {
-        token: 'test-token',
-        extra: {
-          environmentApiEndpoint: 'http://localhost:3310',
-        },
-      },
-    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
-
-    const result = await buildClientWithActions(request, mockForestServerClient);
-
-    expect(result.rpcClient).toBeDefined();
-    expect(typeof result.rpcClient.collection).toBe('function');
+    expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
+      expect.objectContaining({ schema: mockSchema.collections }),
+    );
   });
 
   it('should return authData from request', async () => {
     mockFetchForestSchema.mockResolvedValue({ collections: [] } as never);
-    mockGetActionEndpoints.mockReturnValue({});
 
     const request = {
       authInfo: {
         token: 'test-token',
         extra: {
+          ...caller,
           userId: 123,
           renderingId: 456,
           environmentId: 789,
@@ -219,9 +351,13 @@ describe('buildClientWithActions', () => {
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    const result = await buildClientWithActions(request, mockForestServerClient);
+    const result = await buildClientWithActions(request, {
+      forestServerClient: mockForestServerClient,
+      logger,
+    });
 
     expect(result.authData).toEqual({
+      ...caller,
       userId: 123,
       renderingId: 456,
       environmentId: 789,
@@ -232,18 +368,87 @@ describe('buildClientWithActions', () => {
 
   it('should throw error when token is missing', async () => {
     mockFetchForestSchema.mockResolvedValue({ collections: [] } as never);
-    mockGetActionEndpoints.mockReturnValue({});
 
     const request = {
       authInfo: {
         extra: {
+          ...caller,
           environmentApiEndpoint: 'http://localhost:3310',
         },
       },
     } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
 
-    await expect(buildClientWithActions(request, mockForestServerClient)).rejects.toThrow(
-      'Authentication token is missing',
+    await expect(
+      buildClientWithActions(request, { forestServerClient: mockForestServerClient, logger }),
+    ).rejects.toThrow('Authentication token is missing');
+  });
+
+  it('passes the forestServer connection when url, token and renderingId are all present', async () => {
+    mockFetchForestSchema.mockResolvedValue({ collections: [] } as never);
+    mockForestServerClient = createMockForestServerClient({
+      forestServerUrl: 'https://api.forestadmin.com',
+    });
+
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: {
+          renderingId: 456,
+          environmentApiEndpoint: 'http://localhost:3310',
+          forestServerToken: 'server-token',
+        },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    await buildClientWithActions(request, { forestServerClient: mockForestServerClient, logger });
+
+    expect(mockCreateRemoteAgentClient.mock.calls.at(-1)?.[0].activityLogger?.forestServer).toEqual(
+      {
+        serverUrl: 'https://api.forestadmin.com',
+        serverToken: 'server-token',
+        renderingId: '456',
+        source: ActivityLogSource.MCP,
+      },
+    );
+  });
+
+  it('refuses to build a client for a request carrying no Forest server token', async () => {
+    mockCreateRemoteAgentClient.mockClear();
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: { renderingId: 456, environmentApiEndpoint: 'http://localhost:3310' },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    await expect(
+      buildClientWithActions(request, { forestServerClient: mockForestServerClient, logger }),
+    ).rejects.toThrow('Invalid or missing forestServerToken in authentication context');
+    expect(mockCreateRemoteAgentClient).not.toHaveBeenCalled();
+  });
+
+  it('reaches the agent through the dispatcher when one is provided', async () => {
+    mockFetchForestSchema.mockResolvedValue({ collections: [] } as never);
+    const agentDispatcher = { request: jest.fn() };
+
+    const request = {
+      authInfo: {
+        token: 'test-token',
+        extra: {
+          ...caller,
+          environmentApiEndpoint: 'http://public:3310',
+        },
+      },
+    } as unknown as RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+    await buildClientWithActions(request, {
+      forestServerClient: mockForestServerClient,
+      logger,
+      agentDispatcher,
+    });
+
+    expect(mockCreateRemoteAgentClient).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agent: { dispatcher: agentDispatcher } }),
     );
   });
 });

@@ -1,5 +1,6 @@
 import type { Logger } from './server';
-import type { ForestAdminClient } from '@forestadmin/forestadmin-client';
+import type { TokenTtlOptions } from './utils/token-ttl';
+import type { ForestAdminClient, ParsedGatewayApiKey } from '@forestadmin/forestadmin-client';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type {
   AuthorizationParams,
@@ -13,16 +14,54 @@ import type {
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { Response } from 'express';
 
-import createForestAdminClient from '@forestadmin/forestadmin-client';
+import { toAgentTokenClaims } from '@forestadmin/agent-client';
+import createForestAdminClient, {
+  GatewayApiKeyClient,
+  isClientAllowed,
+  parseGatewayApiKey,
+} from '@forestadmin/forestadmin-client';
 import {
   CustomOAuthError,
   InvalidClientError,
   InvalidGrantError,
   InvalidRequestError,
   InvalidTokenError,
+  OAuthError,
   UnsupportedTokenTypeError,
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import jsonwebtoken from 'jsonwebtoken';
+import { z } from 'zod';
+
+import GatewayApiKeyAuthenticator, {
+  SERVICE_ACCOUNT_SCOPES,
+} from './gateway-api-key-authenticator';
+import { sessionRemainingSeconds } from './utils/token-ttl';
+
+const DecodedRefreshTokenSchema = z.object({
+  type: z.literal('refresh'),
+  clientId: z.string(),
+  userId: z.number(),
+  renderingId: z.number(),
+  serverRefreshToken: z.string(),
+  sessionStartedAt: z.number().optional(),
+  iat: z.number().optional(),
+});
+
+const DecodedAccessTokenSchema = z.object({
+  type: z.undefined().optional(),
+  id: z.number(),
+  email: z.string(),
+  renderingId: z.number(),
+  serverToken: z.string(),
+  scopes: z.array(z.string()),
+  exp: z.number(),
+});
+
+// `sessionStartedAt` is required on the write side so dropping or renaming it — in the schema or in
+// the signed payload — is a compile error, not a silent fallback to `iat`, which is re-stamped on
+// every rotation and would slide the window forever.
+type RefreshTokenClaims = Omit<z.infer<typeof DecodedRefreshTokenSchema>, 'iat'> &
+  Required<Pick<z.infer<typeof DecodedRefreshTokenSchema>, 'sessionStartedAt'>>;
 
 export interface ForestOAuthProviderOptions {
   forestServerUrl: string;
@@ -30,6 +69,10 @@ export interface ForestOAuthProviderOptions {
   envSecret: string;
   authSecret: string;
   logger: Logger;
+  // Pre-normalized by the caller (ForestMCPServer); not re-validated here.
+  agentUrl?: string;
+  tokenTtl?: TokenTtlOptions;
+  allowedOAuthClients?: string[];
 }
 
 /**
@@ -41,8 +84,13 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
   private envSecret: string;
   private authSecret: string;
   private forestClient: ForestAdminClient;
+  private gatewayApiKeyAuthenticator: GatewayApiKeyAuthenticator;
   private environmentId?: number;
   private environmentApiEndpoint?: string;
+  private agentUrl?: string;
+  private tokenTtl?: TokenTtlOptions;
+  private allowedOAuthClients?: string[];
+  private warnedAccessCapInert = false;
   private logger: Logger;
 
   constructor({
@@ -51,15 +99,29 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
     envSecret,
     authSecret,
     logger,
+    agentUrl,
+    tokenTtl,
+    allowedOAuthClients,
   }: ForestOAuthProviderOptions) {
     this.forestServerUrl = forestServerUrl;
     this.forestAppUrl = forestAppUrl;
     this.envSecret = envSecret;
     this.authSecret = authSecret;
     this.logger = logger;
+    this.agentUrl = agentUrl;
+    this.tokenTtl = tokenTtl;
+    this.allowedOAuthClients = allowedOAuthClients;
     this.forestClient = createForestAdminClient({
       forestServerUrl: this.forestServerUrl,
       envSecret: this.envSecret,
+    });
+    this.gatewayApiKeyAuthenticator = new GatewayApiKeyAuthenticator({
+      client: new GatewayApiKeyClient({
+        forestServerUrl: this.forestServerUrl,
+        envSecret: this.envSecret,
+        service: 'mcp',
+      }),
+      authSecret: this.authSecret,
     });
   }
 
@@ -134,10 +196,32 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
           return undefined;
         }
 
-        // Return registered client if exists
-        return response.json();
+        const client = (await response.json()) as OAuthClientInformationFull;
+        this.assertClientIsAllowed(client);
+
+        return client;
       },
     };
+  }
+
+  private assertClientIsAllowed(client: OAuthClientInformationFull): void {
+    const allowedDomains = this.allowedOAuthClients;
+
+    if (!allowedDomains || isClientAllowed(client.redirect_uris, allowedDomains)) return;
+
+    const redirectUris = client.redirect_uris ?? [];
+
+    this.logger(
+      'Info',
+      `[ForestOAuthProvider] Rejected OAuth client ${client.client_id}: ` +
+        `redirect URIs [${redirectUris.join(', ')}] are not all on an allowed domain`,
+    );
+
+    // The description names no allowed domain on purpose; it is served to arbitrary clients.
+    throw new InvalidClientError(
+      'This MCP server only accepts approved client applications. ' +
+        'Contact your Forest Admin administrator.',
+    );
   }
 
   async authorize(
@@ -162,7 +246,7 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
       agentAuthUrl.searchParams.set('response_type', 'code');
       agentAuthUrl.searchParams.set('client_id', client.client_id);
       agentAuthUrl.searchParams.set('state', params.state);
-      agentAuthUrl.searchParams.set('scope', params.scopes.join('+'));
+      agentAuthUrl.searchParams.set('scope', params.scopes.join(' '));
 
       if (params.resource?.href) {
         agentAuthUrl.searchParams.set('resource', params.resource.href);
@@ -199,15 +283,23 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
     codeVerifier?: string,
     redirectUri?: string,
   ): Promise<OAuthTokens> {
+    const sessionStartedAt = Math.floor(Date.now() / 1000);
+
     try {
-      return await this.generateAccessToken(client, {
-        grant_type: 'authorization_code',
-        code: authorizationCode,
-        redirect_uri: redirectUri,
-        client_id: client.client_id,
-        code_verifier: codeVerifier,
-      });
+      return await this.generateAccessToken(
+        client,
+        {
+          grant_type: 'authorization_code',
+          code: authorizationCode,
+          redirect_uri: redirectUri,
+          client_id: client.client_id,
+          code_verifier: codeVerifier,
+        },
+        sessionStartedAt,
+      );
     } catch (error) {
+      if (error instanceof OAuthError) throw error;
+
       const message = error instanceof Error ? error.message : String(error);
       throw new InvalidRequestError(`Failed to exchange authorization code: ${message}`);
     }
@@ -216,19 +308,12 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
   async exchangeRefreshToken(
     client: OAuthClientInformationFull,
     refreshToken: string,
-    scopes?: string[],
   ): Promise<OAuthTokens> {
     // Verify and decode the refresh token
-    let decoded: {
-      type: string;
-      clientId: string;
-      userId: number;
-      renderingId: number;
-      serverRefreshToken: string;
-    };
+    let verified: unknown;
 
     try {
-      decoded = jsonwebtoken.verify(refreshToken, this.authSecret) as typeof decoded;
+      verified = jsonwebtoken.verify(refreshToken, this.authSecret);
     } catch (error) {
       if (error instanceof jsonwebtoken.TokenExpiredError) {
         this.logger(
@@ -248,25 +333,57 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
       throw new InvalidGrantError('Invalid refresh token');
     }
 
-    // Validate token type
-    if (decoded.type !== 'refresh') {
+    const parsed = DecodedRefreshTokenSchema.safeParse(verified);
+
+    if (!parsed.success) {
+      this.logger(
+        'Error',
+        `[ForestOAuthProvider] Unexpected refresh token payload: ${parsed.error.message}`,
+      );
       throw new UnsupportedTokenTypeError('Invalid token type');
     }
+
+    const decoded = parsed.data;
 
     // Validate client_id matches
     if (decoded.clientId !== client.client_id) {
       throw new InvalidClientError('Token was not issued to this client');
     }
 
+    const nowInSeconds = Math.floor(Date.now() / 1000);
+    const sessionStartedAt = decoded.sessionStartedAt ?? decoded.iat ?? nowInSeconds;
+    const { refreshTokenSeconds } = this.tokenTtl ?? {};
+
+    // Checked again after the Forest round trips; this one only spares them when already expired.
+    if (sessionRemainingSeconds({ refreshTokenSeconds, sessionStartedAt, nowInSeconds }) <= 0) {
+      // Info, not Error: a session reaching its limit is this option working.
+      this.logger(
+        'Info',
+        `[ForestOAuthProvider] Session reached tokenTtl.refreshTokenSeconds=${refreshTokenSeconds}, ` +
+          `re-authentication required: sessionStartedAt=${sessionStartedAt}, ` +
+          `clientId=${client.client_id}, userId=${decoded.userId}`,
+      );
+      throw new InvalidGrantError('Refresh token has expired');
+    }
+
     // Exchange the Forest refresh token for new tokens
     try {
-      return await this.generateAccessToken(client, {
-        grant_type: 'refresh_token',
-        refresh_token: decoded.serverRefreshToken,
-        client_id: client.client_id,
-        scopes,
-      });
+      return await this.generateAccessToken(
+        client,
+        {
+          grant_type: 'refresh_token',
+          refresh_token: decoded.serverRefreshToken,
+          client_id: client.client_id,
+          // No scope: clients ask for more than the login granted (mcp-remote asks mcp:write on an
+          // mcp:read grant), which Forest refuses with an invalid_scope they never recover from.
+        },
+        sessionStartedAt,
+      );
     } catch (error) {
+      // Preserve the OAuth code: the client only re-authenticates on invalid_grant (and
+      // invalid_client), and invalid_request is the one code it treats as unrecoverable.
+      if (error instanceof OAuthError) throw error;
+
       const message = error instanceof Error ? error.message : String(error);
       const errorName = error instanceof Error ? error.name : 'Unknown';
       this.logger(
@@ -278,10 +395,25 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
     }
   }
 
+  private warnIfAccessCapIsInert(capSeconds: number | undefined, upstreamTtlSeconds: number): void {
+    if (capSeconds === undefined || upstreamTtlSeconds <= 0) return;
+    if (capSeconds <= upstreamTtlSeconds || this.warnedAccessCapInert) return;
+
+    this.warnedAccessCapInert = true;
+    this.logger(
+      'Warn',
+      `[ForestOAuthProvider] tokenTtl.accessTokenSeconds=${capSeconds} exceeds the ` +
+        `${upstreamTtlSeconds}s lifetime granted by Forest and has no effect: this option can ` +
+        `only shorten a token lifetime, never extend it.`,
+    );
+  }
+
   private async generateAccessToken(
     client: OAuthClientInformationFull,
     tokenPayload: Record<string, unknown>,
+    sessionStartedAt: number,
   ): Promise<OAuthTokens> {
+    const requestStartedAt = Math.floor(Date.now() / 1000);
     const response = await fetch(`${this.forestServerUrl}/oauth/token`, {
       method: 'POST',
       headers: {
@@ -309,15 +441,16 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
       };
 
     // Get updated user info
+    // Cast, not parsed: malformed shapes already fail loudly (missing `meta` throws here, missing
+    // `exp` makes sign() reject the NaN), and a stricter schema risks refusing a valid token.
     const decodedAccessToken = jsonwebtoken.decode(forestServerAccessToken) as {
       meta: { renderingId: number };
       exp: number;
-      iat: number;
       scope: string;
     } | null;
 
     if (!decodedAccessToken) {
-      throw new Error('Failed to decode access token from Forest Admin server');
+      throw new Error('Failed to decode access token from Forest');
     }
 
     const {
@@ -328,11 +461,10 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
 
     const decodedRefreshToken = jsonwebtoken.decode(forestServerRefreshToken) as {
       exp: number;
-      iat: number;
     } | null;
 
     if (!decodedRefreshToken) {
-      throw new Error('Failed to decode refresh token from Forest Admin server');
+      throw new Error('Failed to decode refresh token from Forest');
     }
 
     const { exp: refreshTokenExpirationDate } = decodedRefreshToken;
@@ -341,31 +473,64 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
       forestServerAccessToken,
     );
 
-    // Create new access token
-    const expiresIn = expirationDate - Math.floor(Date.now() / 1000);
-    const tokenScopes = scope ? scope.split(' ') : ['mcp:read', 'mcp:write', 'mcp:action'];
+    const nowInSeconds = Math.floor(Date.now() / 1000);
+    // Only the access cap can be inert. `refreshTokenSeconds` bounds the whole session, which Forest
+    // otherwise re-extends on every refresh, so any value binds however large it is.
+    this.warnIfAccessCapIsInert(this.tokenTtl?.accessTokenSeconds, expirationDate - nowInSeconds);
+
+    // Re-read after the Forest round trips, which can outlast the session. Bounds the access token
+    // too, which would otherwise extend the session by its own lifetime.
+    const sessionRemaining = sessionRemainingSeconds({
+      refreshTokenSeconds: this.tokenTtl?.refreshTokenSeconds,
+      sessionStartedAt,
+      nowInSeconds,
+    });
+
+    if (sessionRemaining <= 0) {
+      // The pre-flight check passed, so the round trips consumed the last of the window.
+      this.logger(
+        'Warn',
+        `[ForestOAuthProvider] Session lapsed while calling Forest: ` +
+          `sessionStartedAt=${sessionStartedAt}, ` +
+          `roundTripSeconds=${nowInSeconds - requestStartedAt}`,
+      );
+      throw new InvalidGrantError('Refresh token has expired');
+    }
+
+    // Computed before signing so the `expires_in` returned below reports the same value.
+    const expiresIn = Math.min(
+      expirationDate - nowInSeconds,
+      sessionRemaining,
+      this.tokenTtl?.accessTokenSeconds ?? Infinity,
+    );
+    const tokenScopes = scope ? scope.split(' ') : ['mcp:read'];
     const accessToken = jsonwebtoken.sign(
-      { ...user, serverToken: forestServerAccessToken, scopes: tokenScopes },
+      {
+        ...toAgentTokenClaims(user),
+        serverToken: forestServerAccessToken,
+        scopes: tokenScopes,
+      },
       this.authSecret,
       { expiresIn },
     );
 
     // Create new refresh token (token rotation for security)
-    const refreshToken = jsonwebtoken.sign(
-      {
-        type: 'refresh',
-        clientId: client.client_id,
-        userId: user.id,
-        renderingId,
-        serverRefreshToken: forestServerRefreshToken,
-      },
-      this.authSecret,
-      { expiresIn: refreshTokenExpirationDate - Math.floor(Date.now() / 1000) },
-    );
+    const refreshClaims: RefreshTokenClaims = {
+      type: 'refresh',
+      clientId: client.client_id,
+      userId: user.id,
+      renderingId,
+      serverRefreshToken: forestServerRefreshToken,
+      sessionStartedAt,
+    };
+    const refreshToken = jsonwebtoken.sign(refreshClaims, this.authSecret, {
+      expiresIn: Math.min(refreshTokenExpirationDate - nowInSeconds, sessionRemaining),
+    });
 
     return {
       access_token: accessToken,
       token_type: 'Bearer',
+      // Only reachable when the Forest token is already expired; a cap cannot reach zero.
       expires_in: expiresIn > 0 ? expiresIn : 3600,
       refresh_token: refreshToken,
       scope: scope || client.scope,
@@ -373,35 +538,42 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
-    try {
-      const decoded = jsonwebtoken.verify(token, this.authSecret) as {
-        id: number;
-        email: string;
-        renderingId: number;
-        serverToken: string;
-        scopes?: string[];
-        exp: number;
-        iat: number;
-      };
+    const parsedApiKey = parseGatewayApiKey(token);
 
-      // Ensure this is an access token (not a refresh token)
-      if ('type' in decoded && (decoded as { type?: string }).type === 'refresh') {
+    if (parsedApiKey) return this.verifyGatewayApiKey(parsedApiKey);
+
+    try {
+      const verified = jsonwebtoken.verify(token, this.authSecret, { algorithms: ['HS256'] });
+
+      if ((verified as { type?: unknown }).type === 'refresh') {
         throw new UnsupportedTokenTypeError('Cannot use refresh token as access token');
       }
 
-      // Use scopes from token if available, otherwise fall back to defaults
-      const scopes = decoded.scopes || ['mcp:read', 'mcp:write', 'mcp:action'];
+      const parsed = DecodedAccessTokenSchema.safeParse(verified);
+
+      if (!parsed.success) {
+        this.logger(
+          'Error',
+          `[ForestOAuthProvider] Not an MCP access token: ${parsed.error.message}`,
+        );
+        throw new InvalidTokenError('Invalid access token');
+      }
+
+      const decoded = parsed.data;
 
       return {
         token,
         clientId: decoded.id.toString(),
         expiresAt: decoded.exp,
-        scopes,
+        scopes: decoded.scopes,
         extra: {
           userId: decoded.id,
           email: decoded.email,
           renderingId: decoded.renderingId,
-          environmentApiEndpoint: this.environmentApiEndpoint,
+          environmentId: this.environmentId,
+          // Tools call back into the agent at this URL. Prefer the configured internal agentUrl
+          // (self-hosted) and fall back to the environment's public api_endpoint.
+          environmentApiEndpoint: this.agentUrl ?? this.environmentApiEndpoint,
           forestServerToken: decoded.serverToken,
         },
       };
@@ -415,6 +587,39 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
       if (error instanceof jsonwebtoken.JsonWebTokenError) {
         throw new InvalidTokenError('Invalid access token');
       }
+
+      throw error;
+    }
+  }
+
+  private async verifyGatewayApiKey(parsedApiKey: ParsedGatewayApiKey): Promise<AuthInfo> {
+    try {
+      const { identity, agentToken, expiresAt } =
+        await this.gatewayApiKeyAuthenticator.authenticate(parsedApiKey);
+
+      return {
+        token: agentToken,
+        clientId: `service-account-key:${parsedApiKey.keyId}`,
+        expiresAt,
+        scopes: [...SERVICE_ACCOUNT_SCOPES],
+        extra: {
+          userId: identity.user.id,
+          email: identity.user.email,
+          renderingId: identity.renderingId,
+          environmentId: this.environmentId,
+          environmentApiEndpoint: this.agentUrl ?? this.environmentApiEndpoint,
+          forestServerToken: identity.saasAccessToken,
+        },
+      };
+    } catch (error) {
+      const { cause } = error as { cause?: unknown };
+
+      this.logger(
+        'Error',
+        `[ForestOAuthProvider] Service account credential ${parsedApiKey.keyId} refused: ${error}${
+          cause ? ` (${cause})` : ''
+        }`,
+      );
 
       throw error;
     }

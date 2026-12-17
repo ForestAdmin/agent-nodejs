@@ -1,5 +1,4 @@
-import type { ForestServerClient } from '../http-client';
-import type { Logger } from '../server';
+import type { ToolContext } from '../tool-context';
 import type { SelectOptions } from '@forestadmin/agent-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
@@ -8,8 +7,8 @@ import { z } from 'zod';
 import filterSchema from '../schemas/filter';
 import buildClient from '../utils/agent-caller';
 import { fetchForestSchema, getFieldsOfCollection } from '../utils/schema-fetcher';
+import toToolError from '../utils/tool-error';
 import registerToolWithLogging from '../utils/tool-with-logging';
-import withActivityLog from '../utils/with-activity-log';
 
 // Preprocess to handle LLM sending filters as JSON string instead of object
 const filtersWithPreprocess = z.preprocess(val => {
@@ -28,12 +27,16 @@ const listArgumentSchema = z.object({
   search: z.string().optional(),
   filters: filtersWithPreprocess
     .describe(
-      'Filters to apply on collection. To filter on a nested field, use "@@@" to separate relations, e.g. "relationName@@@fieldName". One level deep max.',
+      'Filters to apply on collection. To filter on a relation field, use ":" as separator in the field name, e.g. { "field": "relationName:fieldName", "operator": "Equal", "value": "..." }. One level deep max. For polymorphic relations, filtering via relation:field is not supported and will fail. Instead use two steps: 1) list the target collection to get IDs, 2) filter on the _type and _id fields directly, e.g. { "field": "commentable_type", "operator": "Equal", "value": "Post" }.',
     )
     .optional(),
   sort: z
     .object({
-      field: z.string(),
+      field: z
+        .string()
+        .describe(
+          'Field to sort by. For relation fields, use ":" as separator, e.g. "relationName:fieldName".',
+        ),
       ascending: z.boolean().optional().default(true),
     })
     .optional(),
@@ -71,81 +74,56 @@ export function createListArgumentShape(collectionNames: string[]) {
   };
 }
 
-export default function declareListTool(
-  mcpServer: McpServer,
-  forestServerClient: ForestServerClient,
-  logger: Logger,
-  collectionNames: string[] = [],
-): string {
+export default function declareListTool(mcpServer: McpServer, ctx: ToolContext): string {
+  const { forestServerClient, logger, collectionNames } = ctx;
   const listArgumentShape = createListArgumentShape(collectionNames);
 
   return registerToolWithLogging(
     mcpServer,
     'list',
     {
+      annotations: { readOnlyHint: true },
       title: 'List records from a collection',
-      description: 'Retrieve a list of records from the specified collection.',
+      description:
+        'Retrieve a list of records from the specified collection. Send schema field names; read each value under its `recordKey` when describeCollection publishes one. Never read a field whose `recordKey` is null; project a field listing `sharesRecordKeyWith` without the fields it lists.',
       inputSchema: listArgumentShape,
     },
     async (options: ListArgument, extra) => {
-      const { rpcClient } = buildClient(extra);
+      const { rpcClient } = buildClient(extra, ctx);
 
-      let actionType: 'index' | 'search' | 'filter' = 'index';
+      const errorEnhancer = async (errorMessage: string) => {
+        if (errorMessage?.includes('Invalid sort')) {
+          try {
+            const fields = getFieldsOfCollection(
+              await fetchForestSchema(forestServerClient),
+              options.collectionName,
+            );
 
-      if (options.search) {
-        actionType = 'search';
-      } else if (options.filters) {
-        actionType = 'filter';
+            return `The sort field provided is invalid for this collection. Available fields for the collection ${
+              options.collectionName
+            } are: ${fields
+              .filter(field => field.isSortable)
+              .map(field => field.field)
+              .join(', ')}.`;
+          } catch (schemaError) {
+            logger('Debug', `Failed to fetch schema for error enhancement: ${schemaError}`);
+          }
+        }
+
+        return errorMessage;
+      };
+
+      try {
+        const collection = rpcClient.collection(options.collectionName);
+
+        const response = options.enableCount
+          ? await collection.listAndCount(options as SelectOptions)
+          : { records: await collection.list(options as SelectOptions) };
+
+        return { content: [{ type: 'text', text: JSON.stringify(response) }] };
+      } catch (error) {
+        throw await toToolError(error, { logger, errorEnhancer });
       }
-
-      return withActivityLog({
-        forestServerClient,
-        request: extra,
-        action: actionType,
-        context: { collectionName: options.collectionName },
-        logger,
-        operation: async () => {
-          const collection = rpcClient.collection(options.collectionName);
-
-          let response: { records: unknown[]; totalCount?: number };
-
-          if (options.enableCount) {
-            const [records, totalCount] = await Promise.all([
-              collection.list(options as SelectOptions),
-              collection.count(options as SelectOptions),
-            ]);
-
-            response = { records, totalCount };
-          } else {
-            const records = await collection.list(options as SelectOptions);
-            response = { records };
-          }
-
-          return { content: [{ type: 'text', text: JSON.stringify(response) }] };
-        },
-        errorEnhancer: async errorMessage => {
-          // Enhance "Invalid sort" errors with available sortable fields
-          if (errorMessage?.includes('Invalid sort')) {
-            try {
-              const fields = getFieldsOfCollection(
-                await fetchForestSchema(forestServerClient),
-                options.collectionName,
-              );
-
-              return `The sort field provided is invalid for this collection. Available fields for the collection ${
-                options.collectionName
-              } are: ${fields
-                .filter(field => field.isSortable)
-                .map(field => field.field)
-                .join(', ')}.`;
-            } catch (schemaError) {
-              logger('Debug', `Failed to fetch schema for error enhancement: ${schemaError}`);
-            }
-          }
-
-          return errorMessage;
-        },
-      });
     },
     logger,
   );

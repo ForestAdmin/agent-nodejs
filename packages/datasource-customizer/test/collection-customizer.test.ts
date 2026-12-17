@@ -1,15 +1,21 @@
 /* eslint-disable @typescript-eslint/ban-ts-comment */
 
 import type {
+  CollectionChartDefinition,
   CollectionCustomizationContext,
   ComputedDefinition,
-  DataSourceChartDefinition,
 } from '../src';
 import type { ActionDefinition } from '../src/decorators/actions/types/actions';
 import type { WriteDefinition } from '../src/decorators/write/write-replace/types';
 import type { ColumnSchema } from '@forestadmin/datasource-toolkit';
 
-import { ConditionTreeLeaf, MissingFieldError, Sort } from '@forestadmin/datasource-toolkit';
+import {
+  ConditionTreeLeaf,
+  Filter,
+  MissingFieldError,
+  Projection,
+  Sort,
+} from '@forestadmin/datasource-toolkit';
 import * as factories from '@forestadmin/datasource-toolkit/dist/test/__factories__';
 
 import { CollectionCustomizer, DataSourceCustomizer } from '../src';
@@ -25,6 +31,7 @@ describe('Builder > Collection', () => {
           fields: {
             name: factories.columnSchema.build({
               columnType: 'String',
+              filterOperators: new Set(['Equal']),
             }),
             nameInReadOnly: factories.columnSchema.build({
               columnType: 'String',
@@ -102,7 +109,7 @@ describe('Builder > Collection', () => {
     const customizer = new CollectionCustomizer(dsc, stack, 'authors');
     const bookCustomizer = new CollectionCustomizer(dsc, stack, 'books');
 
-    return { dsc, customizer, stack, bookCustomizer };
+    return { dsc, customizer, stack, bookCustomizer, dataSource };
   };
 
   describe('use', () => {
@@ -129,6 +136,99 @@ describe('Builder > Collection', () => {
 
       expect(self.schema.countable).toBeFalsy();
       expect(self).toEqual(customizer);
+    });
+  });
+
+  describe('disableFieldFiltering', () => {
+    it('should remove the operators of the field from the schema', async () => {
+      const { dsc, customizer } = await setup();
+
+      const self = customizer.disableFieldFiltering('firstName');
+      await dsc.getDataSource(logger);
+
+      expect(self.schema.fields.firstName).toEqual(
+        expect.objectContaining({ filterOperators: new Set() }),
+      );
+      expect(self).toEqual(customizer);
+    });
+
+    it('should still allow the field to be the key of a custom one to one', async () => {
+      const { dsc, customizer, bookCustomizer } = await setup();
+
+      customizer.emulateFieldOperator('firstName', 'In').disableFieldFiltering('firstName');
+      bookCustomizer
+        .emulateFieldOperator('title', 'In')
+        .addOneToOneRelation('myAuthor', 'authors', {
+          originKey: 'firstName',
+          originKeyTarget: 'title',
+        });
+      await dsc.getDataSource(logger);
+
+      expect(bookCustomizer.schema.fields.myAuthor).toEqual({
+        type: 'OneToOne',
+        foreignCollection: 'authors',
+        originKey: 'firstName',
+        originKeyTarget: 'title',
+      });
+      expect(customizer.schema.fields.firstName).toEqual(
+        expect.objectContaining({ filterOperators: new Set() }),
+      );
+    });
+
+    it('should throw on a primary key', async () => {
+      const { dsc, customizer } = await setup();
+
+      customizer.disableFieldFiltering('authorId');
+
+      await expect(dsc.getDataSource(logger)).rejects.toThrow(
+        "Cannot disable filtering on primary key 'authors.authorId'",
+      );
+    });
+
+    it('should mark a custom one to one as not filterable', async () => {
+      const { dsc, customizer, bookCustomizer } = await setup();
+
+      customizer.emulateFieldOperator('firstName', 'In');
+      bookCustomizer
+        .emulateFieldOperator('title', 'In')
+        .addOneToOneRelation('myAuthor', 'authors', {
+          originKey: 'firstName',
+          originKeyTarget: 'title',
+        })
+        .disableFieldFiltering('myAuthor');
+      await dsc.getDataSource(logger);
+
+      expect(bookCustomizer.schema.fields.myAuthor).toEqual({
+        type: 'OneToOne',
+        foreignCollection: 'authors',
+        originKey: 'firstName',
+        originKeyTarget: 'title',
+        isFilterable: false,
+      });
+    });
+
+    it('should still let a code segment filter through a disabled relation', async () => {
+      const { dsc, customizer, dataSource } = await setup();
+      const segmentTree = new ConditionTreeLeaf('translator:name', 'Equal', 'Jane');
+
+      jest.mocked(dataSource.getCollection('authors').list).mockResolvedValue([]);
+      customizer.disableFieldFiltering('translator').addSegment('translatedByJane', segmentTree);
+      const authors = (await dsc.getDataSource(logger)).getCollection('authors');
+
+      await authors.list(
+        factories.caller.build(),
+        factories.filter.build({ segment: 'translatedByJane' }),
+        new Projection('authorId'),
+      );
+
+      expect(authors.schema.fields.translator).toEqual(
+        expect.objectContaining({ isFilterable: false }),
+      );
+      expect(dataSource.getCollection('authors').list).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ conditionTree: segmentTree, segment: null }),
+        expect.anything(),
+      );
     });
   });
 
@@ -204,7 +304,7 @@ describe('Builder > Collection', () => {
     it('should add a chart', async () => {
       const { dsc, customizer } = await setup();
 
-      const chartDefinition: DataSourceChartDefinition = (ctx, rb) => rb.value(1);
+      const chartDefinition: CollectionChartDefinition = (ctx, rb) => rb.value(1);
       const self = customizer.addChart('chart name', chartDefinition);
       await dsc.getDataSource(logger);
 
@@ -632,6 +732,81 @@ describe('Builder > Collection', () => {
       });
       expect(self.schema.fields.myBookAuthor).toBeDefined();
       expect(self).toEqual(customizer);
+    });
+
+    describe('when a list is filtered on a missing one to one field', () => {
+      const listMissingNote = async (passportRecords: Record<string, unknown>[]) => {
+        const personRecords = [{ personId: 1 }, { personId: 2 }];
+        const passports = factories.collection.build({
+          name: 'passports',
+          schema: factories.collectionSchema.build({
+            fields: {
+              passportId: factories.columnSchema.numericPrimaryKey().build(),
+              ownerId: factories.columnSchema.build({
+                columnType: 'Number',
+                filterOperators: new Set(['Equal', 'In']),
+              }),
+              note: factories.columnSchema.build({
+                columnType: 'String',
+                filterOperators: new Set(['Equal', 'Present', 'Missing']),
+              }),
+            },
+          }),
+        });
+        passports.list = jest.fn().mockImplementation(async (_, filter, projection) => {
+          const matching = filter?.conditionTree
+            ? filter.conditionTree.apply(passportRecords, passports, 'Europe/Paris')
+            : passportRecords;
+
+          return projection.apply(matching);
+        });
+        const persons = factories.collection.build({
+          name: 'persons',
+          schema: factories.collectionSchema.build({
+            fields: {
+              personId: factories.columnSchema.numericPrimaryKey().build({
+                filterOperators: new Set(['Equal', 'NotEqual', 'In']),
+              }),
+            },
+          }),
+        });
+        persons.list = jest.fn().mockImplementation(async (_, filter, projection) => {
+          const matching = filter?.conditionTree
+            ? filter.conditionTree.apply(personRecords, persons, 'Europe/Paris')
+            : personRecords;
+
+          return projection.apply(matching);
+        });
+
+        const dsc = new DataSourceCustomizer();
+        dsc.addDataSource(async () =>
+          factories.dataSource.buildWithCollections([passports, persons]),
+        );
+        dsc.customizeCollection('persons', collection =>
+          collection.addOneToOneRelation('passport', 'passports', { originKey: 'ownerId' }),
+        );
+        const dataSource = await dsc.getDataSource(logger);
+
+        return dataSource
+          .getCollection('persons')
+          .list(
+            factories.caller.build(),
+            new Filter({ conditionTree: new ConditionTreeLeaf('passport:note', 'Missing') }),
+            new Projection('personId'),
+          );
+      };
+
+      it('should keep the persons whose passport holds no note', async () => {
+        const records = await listMissingNote([{ passportId: 10, ownerId: 1, note: 'kept' }]);
+
+        expect(records).toStrictEqual([{ personId: 2 }]);
+      });
+
+      it('should keep every person when no passport holds a note', async () => {
+        const records = await listMissingNote([]);
+
+        expect(records).toStrictEqual([{ personId: 1 }, { personId: 2 }]);
+      });
     });
   });
 

@@ -3,7 +3,16 @@
 import type { Aggregator, ConditionTreeLeaf, Operator } from '@forestadmin/datasource-toolkit';
 import type { Connection } from 'mongoose';
 
-import { Page, PaginatedFilter, Projection, Sort } from '@forestadmin/datasource-toolkit';
+import {
+  ConditionTreeBranch as Branch,
+  ConditionTreeEquivalent,
+  ConditionTreeFactory,
+  ConditionTreeLeaf as Leaf,
+  Page,
+  PaginatedFilter,
+  Projection,
+  Sort,
+} from '@forestadmin/datasource-toolkit';
 import * as factories from '@forestadmin/datasource-toolkit/dist/test/__factories__';
 import { Types } from 'mongoose';
 
@@ -149,6 +158,45 @@ describe('MongooseCollection', () => {
     });
   });
 
+  describe('search values', () => {
+    const titles = ['a_b', 'axb', '50%', '500', 'a(b', 'a.b', 'acb'];
+
+    const listTitles = async (leaf: Leaf) => {
+      connection = await setupReview('collection_review_list');
+      const review = new MongooseDatasource(connection).getCollection('review');
+      await review.create(
+        factories.caller.build(),
+        titles.map(title => ({ title })),
+      );
+      const conditionTree = ConditionTreeEquivalent.getEquivalentTree(
+        leaf,
+        review.schema.fields.title.type === 'Column'
+          ? review.schema.fields.title.filterOperators
+          : null,
+        'String',
+        'Europe/Paris',
+      );
+      const records = await review.list(
+        factories.caller.build(),
+        new PaginatedFilter({ conditionTree }),
+        new Projection('title'),
+      );
+
+      return records.map(r => r.title);
+    };
+
+    it.each([
+      ['IContains', 'a_b', ['a_b']],
+      ['IContains', '50%', ['50%']],
+      ['IContains', 'a(b', ['a(b']],
+      ['IContains', 'a.b', ['a.b']],
+      ['NotContains', 'a.b', ['a_b', 'axb', '50%', '500', 'a(b', 'acb']],
+      ['NotIContains', 'A(B', ['a_b', 'axb', '50%', '500', 'a.b', 'acb']],
+    ] as const)('should match %s %j literally', async (operator, value, expected) => {
+      expect(await listTitles(new Leaf('title', operator, value))).toEqual(expected);
+    });
+  });
+
   describe('condition tree', () => {
     it.each([
       [
@@ -209,6 +257,11 @@ describe('MongooseCollection', () => {
         { value: [10, 5], operator: 'In', field: 'rating' },
         new Projection('rating'),
         [{ rating: 10 }, { rating: 5 }],
+      ],
+      [
+        { value: [10], operator: 'NotIn', field: 'rating' },
+        new Projection('rating'),
+        [{ rating: 5 }],
       ],
       [
         { value: ['A', 'B'], operator: 'IncludesAll', field: 'tags' },
@@ -337,6 +390,85 @@ describe('MongooseCollection', () => {
       ).rejects.toThrow('unknown top level operator: $bad.');
     });
 
+    describe('with branches', () => {
+      const setupRecords = async () => {
+        connection = await setupReview('collection_review_list');
+        const review = new MongooseDatasource(connection).getCollection('review');
+        await review.create(factories.caller.build(), [
+          { message: 'A', rating: 1 },
+          { message: 'B', rating: 2 },
+          { message: 'C', rating: 3 },
+        ]);
+
+        return review;
+      };
+
+      it('returns nothing for MatchNone', async () => {
+        const review = await setupRecords();
+
+        const records = await review.list(
+          factories.caller.build(),
+          factories.filter.build({ conditionTree: ConditionTreeFactory.MatchNone }),
+          new Projection('message'),
+        );
+
+        expect(records).toEqual([]);
+      });
+
+      it('returns nothing for MatchNone intersected with another condition', async () => {
+        const review = await setupRecords();
+
+        const records = await review.list(
+          factories.caller.build(),
+          factories.filter.build({
+            conditionTree: new Branch('And', [
+              new Leaf('rating', 'GreaterThan', 0),
+              ConditionTreeFactory.MatchNone,
+            ]),
+          }),
+          new Projection('message'),
+        );
+
+        expect(records).toEqual([]);
+      });
+
+      it('returns every record for an empty And', async () => {
+        const review = await setupRecords();
+
+        const records = await review.list(
+          factories.caller.build(),
+          factories.filter.build({
+            conditionTree: new Branch('And', []),
+            sort: new Sort({ field: 'message', ascending: true }),
+          }),
+          new Projection('message'),
+        );
+
+        expect(records).toEqual([{ message: 'A' }, { message: 'B' }, { message: 'C' }]);
+      });
+
+      it('applies an And group nested in an Or', async () => {
+        const review = await setupRecords();
+
+        const records = await review.list(
+          factories.caller.build(),
+          factories.filter.build({
+            conditionTree: new Branch('Or', [
+              new Branch('And', [
+                new Leaf('rating', 'GreaterThan', 1),
+                new Leaf('message', 'Equal', 'B'),
+              ]),
+              new Leaf('message', 'Equal', 'A'),
+            ]),
+            sort: new Sort({ field: 'message', ascending: true }),
+          }),
+          new Projection('message'),
+        );
+
+        expect(records).toEqual([{ message: 'A' }, { message: 'B' }]);
+      });
+    });
+
     it('supports default operators when the primary key objectId is given', async () => {
       connection = await setupReview('collection_review_list');
       const dataSource = new MongooseDatasource(connection);
@@ -431,6 +563,32 @@ describe('MongooseCollection', () => {
       );
 
       expect(records).toEqual([{ authorId: targetedId }]);
+    });
+
+    it('supports NotIn when an [objectId] as string is given', async () => {
+      connection = await setupReview('collection_review_list');
+      const dataSource = new MongooseDatasource(connection);
+      const review = dataSource.getCollection('review');
+      const excludedId = new Types.ObjectId().toString();
+      const keptId = new Types.ObjectId().toString();
+      await review.create(factories.caller.build(), [
+        { authorId: excludedId },
+        { authorId: keptId },
+      ]);
+
+      const records = await review.list(
+        factories.caller.build(),
+        factories.filter.build({
+          conditionTree: factories.conditionTreeLeaf.build({
+            value: [excludedId],
+            operator: 'NotIn',
+            field: 'authorId',
+          }),
+        }),
+        new Projection('authorId'),
+      );
+
+      expect(records).toEqual([{ authorId: keptId }]);
     });
 
     describe('when only a leaf condition is given', () => {

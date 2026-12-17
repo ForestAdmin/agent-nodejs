@@ -1,3 +1,247 @@
+## @forestadmin/datasource-sql [1.18.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.18.2...@forestadmin/datasource-sql@1.18.3) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.1
+
+## @forestadmin/datasource-sql [1.18.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.18.1...@forestadmin/datasource-sql@1.18.2) (2026-12-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.16.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+
+## @forestadmin/datasource-sql [1.18.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.18.0...@forestadmin/datasource-sql@1.18.1) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.15.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+
+# @forestadmin/datasource-sql [1.18.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.20...@forestadmin/datasource-sql@1.18.0) (2026-11-18)
+
+
+### Features
+
+* **datasource-toolkit:** carry a database list through the datasource schema ([#2083](https://github.com/ForestAdmin/agent-nodejs/issues/2083)) ([5c70615](https://github.com/ForestAdmin/agent-nodejs/commit/5c706158928dc643aaec4f518a2cafe8fd3f963e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.15.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+
+## @forestadmin/datasource-sql [1.17.20](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.19...@forestadmin/datasource-sql@1.17.20) (2026-11-06)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.14.0
+
+## @forestadmin/datasource-sql [1.17.19](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.18...@forestadmin/datasource-sql@1.17.19) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.16
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+
+## @forestadmin/datasource-sql [1.17.18](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.17...@forestadmin/datasource-sql@1.17.18) (2026-10-29)
+
+
+### Bug Fixes
+
+* **forest-cloud:** point unexpected errors to the support form instead of the community forum ([#2045](https://github.com/ForestAdmin/agent-nodejs/issues/2045)) ([e1ba495](https://github.com/ForestAdmin/agent-nodejs/commit/e1ba49534694008d2ec0f767e740631eb6eaa930))
+
+## @forestadmin/datasource-sql [1.17.17](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.16...@forestadmin/datasource-sql@1.17.17) (2026-10-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.15
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+
+## @forestadmin/datasource-sql [1.17.16](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.15...@forestadmin/datasource-sql@1.17.16) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.14
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+
+## @forestadmin/datasource-sql [1.17.15](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.14...@forestadmin/datasource-sql@1.17.15) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.13
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+
+## @forestadmin/datasource-sql [1.17.14](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.13...@forestadmin/datasource-sql@1.17.14) (2026-08-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.12
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+
+## @forestadmin/datasource-sql [1.17.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.12...@forestadmin/datasource-sql@1.17.13) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.11
+
+## @forestadmin/datasource-sql [1.17.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.11...@forestadmin/datasource-sql@1.17.12) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.10
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+
+## @forestadmin/datasource-sql [1.17.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.10...@forestadmin/datasource-sql@1.17.11) (2026-07-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.9
+* **@forestadmin/datasource-toolkit:** upgraded to 1.54.0
+
+## @forestadmin/datasource-sql [1.17.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.9...@forestadmin/datasource-sql@1.17.10) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.8
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+
+## @forestadmin/datasource-sql [1.17.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.8...@forestadmin/datasource-sql@1.17.9) (2026-03-31)
+
+
+### Bug Fixes
+
+* address security vulnerabilities in dependencies ([#1516](https://github.com/ForestAdmin/agent-nodejs/issues/1516)) ([c52b1e1](https://github.com/ForestAdmin/agent-nodejs/commit/c52b1e1022b245ac63628a8c738567c727bbb74a))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.7
+
+## @forestadmin/datasource-sql [1.17.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.7...@forestadmin/datasource-sql@1.17.8) (2026-03-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.6
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+
+## @forestadmin/datasource-sql [1.17.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.6...@forestadmin/datasource-sql@1.17.7) (2026-02-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.5
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+
+## @forestadmin/datasource-sql [1.17.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.5...@forestadmin/datasource-sql@1.17.6) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.4
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+
+## @forestadmin/datasource-sql [1.17.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.4...@forestadmin/datasource-sql@1.17.5) (2026-02-24)
+
+
+### Bug Fixes
+
+* **datasource-sql:** filter sequelize constraints on schema to patch sequelize bug ([#1478](https://github.com/ForestAdmin/agent-nodejs/issues/1478)) ([5ab0344](https://github.com/ForestAdmin/agent-nodejs/commit/5ab0344f8b06e7148c6804071d5c03c372a1e3df))
+
+## @forestadmin/datasource-sql [1.17.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.3...@forestadmin/datasource-sql@1.17.4) (2026-02-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.3
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+
+## @forestadmin/datasource-sql [1.17.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.2...@forestadmin/datasource-sql@1.17.3) (2026-02-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sequelize:** upgraded to 1.13.2
+
 ## @forestadmin/datasource-sql [1.17.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-sql@1.17.1...@forestadmin/datasource-sql@1.17.2) (2026-01-06)
 
 

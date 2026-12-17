@@ -1,3 +1,4 @@
+import type { Caller, PaginatedFilter, Projection } from '@forestadmin/datasource-toolkit';
 import type Router from '@koa/router';
 import type { Context } from 'koa';
 
@@ -16,17 +17,49 @@ export default class CsvRoute extends CollectionRoute {
 
   async handleCsv(context: Context): Promise<void> {
     await this.services.authorization.assertCanBrowse(context, this.collection.name);
+    await this.services.authorization.assertCanExecuteLiveQuerySegment(
+      context,
+      this.collection.name,
+    );
     await this.services.authorization.assertCanExport(context, this.collection.name);
+    await this.services.authorization.assertCanReadQueryFields(context, this.collection);
 
-    const { header } = context.request.query as Record<string, string>;
-    CsvRouteContext.buildResponse(context);
+    const { header: requestedHeader } = context.request.query as Record<string, string>;
 
-    const projection = QueryStringParser.parseProjection(this.collection, context);
+    const requested = QueryStringParser.parseProjectionFromHeaderOrQuery(this.collection, context);
+    const projection = await this.services.authorization.redactProjection(
+      context,
+      this.collection,
+      requested,
+    );
+    const header = CsvGenerator.filterHeader(requestedHeader, requested.projection, projection);
     const scope = await this.services.authorization.getScope(this.collection, context);
     const caller = QueryStringParser.parseCaller(context);
-    const filter = ContextFilterFactory.buildPaginated(this.collection, context, scope);
+    const queryScopes = await this.services.authorization.getQueryRelationScopes(
+      context,
+      this.collection,
+    );
+    const filter = ContextFilterFactory.buildPaginated(
+      this.collection,
+      context,
+      scope,
+      undefined,
+      queryScopes,
+    );
+    const relationScopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.collection,
+      projection,
+    );
 
-    const list = this.collection.list.bind(this.collection);
+    CsvRouteContext.buildResponse(context);
+
+    const list = async (cal: Caller, fil: PaginatedFilter, proj: Projection) =>
+      relationScopes.redact(
+        await this.collection.list(cal, fil, relationScopes.withRelatedKeys(proj)),
+        proj,
+        cal,
+      );
 
     const gen = CsvGenerator.generate(
       caller,

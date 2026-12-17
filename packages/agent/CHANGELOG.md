@@ -1,3 +1,2577 @@
+## @forestadmin/agent [1.120.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.120.2...@forestadmin/agent@1.120.3) (2026-12-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.32.2
+* **@forestadmin/agent-bff:** upgraded to 1.49.2
+* **@forestadmin/workflow-executor:** upgraded to 1.48.2
+
+## @forestadmin/agent [1.120.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.120.1...@forestadmin/agent@1.120.2) (2026-12-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.1
+* **@forestadmin/mcp-server:** upgraded to 1.32.1
+* **@forestadmin/agent-bff:** upgraded to 1.49.1
+* **@forestadmin/workflow-executor:** upgraded to 1.48.1
+
+## @forestadmin/agent [1.120.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.120.0...@forestadmin/agent@1.120.1) (2026-12-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.48.0
+
+# @forestadmin/agent [1.120.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.1...@forestadmin/agent@1.120.0) (2026-12-08)
+
+
+### Features
+
+* **agent-client:** move the rules every agent-calling surface repeats into agent-client ([#2118](https://github.com/ForestAdmin/agent-nodejs/issues/2118)) ([c1e18ff](https://github.com/ForestAdmin/agent-nodejs/commit/c1e18ff2e7bc1159c6f9be117cc49400d298a021))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.0
+* **@forestadmin/mcp-server:** upgraded to 1.32.0
+* **@forestadmin/agent-bff:** upgraded to 1.49.0
+* **@forestadmin/workflow-executor:** upgraded to 1.47.0
+
+## @forestadmin/agent [1.119.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.119.0...@forestadmin/agent@1.119.1) (2026-12-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.18.3
+
+# @forestadmin/agent [1.119.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.118.1...@forestadmin/agent@1.119.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** apply related-record scopes to filters, sorts, searches and charts ([#2120](https://github.com/ForestAdmin/agent-nodejs/issues/2120)) ([9922b76](https://github.com/ForestAdmin/agent-nodejs/commit/9922b767e8ad01df4676d96185a2c5058afc8c25))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.76.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.59.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.49.1
+* **@forestadmin/mcp-server:** upgraded to 1.31.1
+* **@forestadmin/agent-bff:** upgraded to 1.48.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.2
+* **@forestadmin/workflow-executor:** upgraded to 1.46.1
+
+## @forestadmin/agent [1.118.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.118.0...@forestadmin/agent@1.118.1) (2026-12-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.46.0
+
+# @forestadmin/agent [1.118.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.1...@forestadmin/agent@1.118.0) (2026-11-30)
+
+
+### Features
+
+* **agent-bff:** answer Zendesk AI queries with the customer's own provider ([#2085](https://github.com/ForestAdmin/agent-nodejs/issues/2085)) ([f44df21](https://github.com/ForestAdmin/agent-nodejs/commit/f44df2159564e1703e208eda12459cebe3d98788))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.48.0
+* **@forestadmin/workflow-executor:** upgraded to 1.45.0
+
+## @forestadmin/agent [1.117.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.117.0...@forestadmin/agent@1.117.1) (2026-11-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.31.0
+
+# @forestadmin/agent [1.117.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.116.2...@forestadmin/agent@1.117.0) (2026-11-26)
+
+
+### Features
+
+* **agent:** apply a related collection's scope only when the server flags it ([#2107](https://github.com/ForestAdmin/agent-nodejs/issues/2107)) ([3474dcb](https://github.com/ForestAdmin/agent-nodejs/commit/3474dcbdb0478565f78f78bbc82a624ec0f654a7))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.49.0
+* **@forestadmin/mcp-server:** upgraded to 1.30.1
+* **@forestadmin/agent-bff:** upgraded to 1.47.1
+* **@forestadmin/workflow-executor:** upgraded to 1.44.3
+
+## @forestadmin/agent [1.116.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.116.1...@forestadmin/agent@1.116.2) (2026-11-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.44.2
+
+## @forestadmin/agent [1.116.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.116.0...@forestadmin/agent@1.116.1) (2026-11-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.44.1
+
+# @forestadmin/agent [1.116.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.115.3...@forestadmin/agent@1.116.0) (2026-11-24)
+
+
+### Features
+
+* **agent-client:** move activity logging and approvals into agent-client for every surface ([#2106](https://github.com/ForestAdmin/agent-nodejs/issues/2106)) ([a474f54](https://github.com/ForestAdmin/agent-nodejs/commit/a474f5412cb1453d7b918043dd1d0b90cf54c4e3))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.48.0
+* **@forestadmin/mcp-server:** upgraded to 1.30.0
+* **@forestadmin/agent-bff:** upgraded to 1.47.0
+* **@forestadmin/workflow-executor:** upgraded to 1.44.0
+
+## @forestadmin/agent [1.115.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.115.2...@forestadmin/agent@1.115.3) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.29.10
+* **@forestadmin/agent-bff:** upgraded to 1.46.3
+* **@forestadmin/workflow-executor:** upgraded to 1.43.0
+
+## @forestadmin/agent [1.115.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.115.1...@forestadmin/agent@1.115.2) (2026-11-24)
+
+
+### Bug Fixes
+
+* **agent-bff,agent:** sign access tokens with a dedicated key, flag a timed-out execute as unknown ([#2112](https://github.com/ForestAdmin/agent-nodejs/issues/2112)) ([149a668](https://github.com/ForestAdmin/agent-nodejs/commit/149a6684657334f604048787dfb52ab6a8f4ac72))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.46.2
+
+## @forestadmin/agent [1.115.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.115.0...@forestadmin/agent@1.115.1) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.42.2
+
+# @forestadmin/agent [1.115.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.114.3...@forestadmin/agent@1.115.0) (2026-11-24)
+
+
+### Features
+
+* add SA field form isPending option ([#2086](https://github.com/ForestAdmin/agent-nodejs/issues/2086)) ([f6ba9d5](https://github.com/ForestAdmin/agent-nodejs/commit/f6ba9d52a1c740187c0fa65051cc4cdc63310687))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.75.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.58.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.47.0
+* **@forestadmin/mcp-server:** upgraded to 1.29.9
+* **@forestadmin/agent-bff:** upgraded to 1.46.1
+* **@forestadmin/datasource-sql:** upgraded to 1.18.1
+* **@forestadmin/workflow-executor:** upgraded to 1.42.1
+
+## @forestadmin/agent [1.114.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.114.2...@forestadmin/agent@1.114.3) (2026-11-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.42.0
+
+## @forestadmin/agent [1.114.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.114.1...@forestadmin/agent@1.114.2) (2026-11-20)
+
+
+### Bug Fixes
+
+* **agent:** tolerate an empty count when breaking a one-to-one relation ([#2100](https://github.com/ForestAdmin/agent-nodejs/issues/2100)) ([6818188](https://github.com/ForestAdmin/agent-nodejs/commit/68181887a6eb343c23d69117bb037afe920a0782))
+
+## @forestadmin/agent [1.114.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.114.0...@forestadmin/agent@1.114.1) (2026-11-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.46.0
+* **@forestadmin/workflow-executor:** upgraded to 1.41.0
+
+# @forestadmin/agent [1.114.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.11...@forestadmin/agent@1.114.0) (2026-11-19)
+
+
+### Features
+
+* **agent:** report databases in the schema push, not in the schema file ([#2093](https://github.com/ForestAdmin/agent-nodejs/issues/2093)) ([5d85882](https://github.com/ForestAdmin/agent-nodejs/commit/5d858828ce5d9daeb4fd92c11ee472e6a9f63449))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.46.0
+* **@forestadmin/mcp-server:** upgraded to 1.29.8
+* **@forestadmin/agent-bff:** upgraded to 1.45.4
+* **@forestadmin/workflow-executor:** upgraded to 1.40.2
+
+## @forestadmin/agent [1.113.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.10...@forestadmin/agent@1.113.11) (2026-11-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.40.1
+
+## @forestadmin/agent [1.113.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.9...@forestadmin/agent@1.113.10) (2026-11-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.40.0
+
+## @forestadmin/agent [1.113.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.8...@forestadmin/agent@1.113.9) (2026-11-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.45.0
+* **@forestadmin/mcp-server:** upgraded to 1.29.7
+* **@forestadmin/agent-bff:** upgraded to 1.45.3
+* **@forestadmin/workflow-executor:** upgraded to 1.39.0
+
+## @forestadmin/agent [1.113.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.7...@forestadmin/agent@1.113.8) (2026-11-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.38.0
+
+## @forestadmin/agent [1.113.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.6...@forestadmin/agent@1.113.7) (2026-11-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.74.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.57.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.44.3
+* **@forestadmin/mcp-server:** upgraded to 1.29.6
+* **@forestadmin/agent-bff:** upgraded to 1.45.2
+* **@forestadmin/datasource-sql:** upgraded to 1.18.0
+* **@forestadmin/workflow-executor:** upgraded to 1.37.4
+
+## @forestadmin/agent [1.113.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.5...@forestadmin/agent@1.113.6) (2026-11-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.37.3
+
+## @forestadmin/agent [1.113.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.4...@forestadmin/agent@1.113.5) (2026-11-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.45.1
+* **@forestadmin/workflow-executor:** upgraded to 1.37.2
+
+## @forestadmin/agent [1.113.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.3...@forestadmin/agent@1.113.4) (2026-11-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.37.1
+
+## @forestadmin/agent [1.113.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.2...@forestadmin/agent@1.113.3) (2026-11-13)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.37.0
+
+## @forestadmin/agent [1.113.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.1...@forestadmin/agent@1.113.2) (2026-11-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.36.0
+
+## @forestadmin/agent [1.113.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.113.0...@forestadmin/agent@1.113.1) (2026-11-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.35.8
+
+# @forestadmin/agent [1.113.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.112.0...@forestadmin/agent@1.113.0) (2026-11-06)
+
+
+### Features
+
+* allow nested condition tree ([#2029](https://github.com/ForestAdmin/agent-nodejs/issues/2029)) ([1417b5b](https://github.com/ForestAdmin/agent-nodejs/commit/1417b5b4a04c9e876933d8370ab4ef83b79f740f))
+
+# @forestadmin/agent [1.112.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.12...@forestadmin/agent@1.112.0) (2026-11-05)
+
+
+### Features
+
+* **agent-bff:** serve per-field filter operators on an always-on route ([#2058](https://github.com/ForestAdmin/agent-nodejs/issues/2058)) ([b62278e](https://github.com/ForestAdmin/agent-nodejs/commit/b62278e266400ddfe8df8487295911e2c05e6498))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.45.0
+
+## @forestadmin/agent [1.111.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.11...@forestadmin/agent@1.111.12) (2026-11-04)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.44.2
+* **@forestadmin/workflow-executor:** upgraded to 1.35.7
+
+## @forestadmin/agent [1.111.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.10...@forestadmin/agent@1.111.11) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.44.1
+
+## @forestadmin/agent [1.111.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.9...@forestadmin/agent@1.111.10) (2026-11-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.44.0
+
+## @forestadmin/agent [1.111.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.8...@forestadmin/agent@1.111.9) (2026-11-03)
+
+
+### Bug Fixes
+
+* **agent:** check the segment query permission wherever a live query segment is used ([#2046](https://github.com/ForestAdmin/agent-nodejs/issues/2046)) ([f1fb803](https://github.com/ForestAdmin/agent-nodejs/commit/f1fb803c64b6d1da0017f449be50b325fe382130))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.3
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.3
+* **@forestadmin/forestadmin-client:** upgraded to 1.44.2
+* **@forestadmin/mcp-server:** upgraded to 1.29.5
+* **@forestadmin/agent-bff:** upgraded to 1.43.3
+* **@forestadmin/datasource-sql:** upgraded to 1.17.19
+* **@forestadmin/workflow-executor:** upgraded to 1.35.6
+
+## @forestadmin/agent [1.111.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.7...@forestadmin/agent@1.111.8) (2026-11-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.35.5
+
+## @forestadmin/agent [1.111.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.6...@forestadmin/agent@1.111.7) (2026-10-30)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.35.4
+
+## @forestadmin/agent [1.111.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.5...@forestadmin/agent@1.111.6) (2026-10-30)
+
+
+### Bug Fixes
+
+* **agent:** add primary key tiebreaker to paginated sorts ([#2049](https://github.com/ForestAdmin/agent-nodejs/issues/2049)) ([346002d](https://github.com/ForestAdmin/agent-nodejs/commit/346002d655c747aff6497a7d4af044426d8956c9))
+
+## @forestadmin/agent [1.111.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.4...@forestadmin/agent@1.111.5) (2026-10-29)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.17.18
+
+## @forestadmin/agent [1.111.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.3...@forestadmin/agent@1.111.4) (2026-10-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.29.4
+
+## @forestadmin/agent [1.111.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.2...@forestadmin/agent@1.111.3) (2026-10-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.29.3
+* **@forestadmin/agent-bff:** upgraded to 1.43.2
+
+## @forestadmin/agent [1.111.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.1...@forestadmin/agent@1.111.2) (2026-10-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.35.3
+
+## @forestadmin/agent [1.111.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.111.0...@forestadmin/agent@1.111.1) (2026-10-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.43.1
+
+# @forestadmin/agent [1.111.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.110.6...@forestadmin/agent@1.111.0) (2026-10-23)
+
+
+### Features
+
+* **agent-bff:** allow the zendesk app origin by default and refuse malformed origins ([#2032](https://github.com/ForestAdmin/agent-nodejs/issues/2032)) ([688f6c8](https://github.com/ForestAdmin/agent-nodejs/commit/688f6c8f1551d0ea395c892d704de802983f0b96))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.43.0
+* **@forestadmin/workflow-executor:** upgraded to 1.35.2
+
+## @forestadmin/agent [1.110.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.110.5...@forestadmin/agent@1.110.6) (2026-10-23)
+
+
+### Bug Fixes
+
+* **agent:** explain and log gateway alias mixing ([#2030](https://github.com/ForestAdmin/agent-nodejs/issues/2030)) ([4c991d7](https://github.com/ForestAdmin/agent-nodejs/commit/4c991d7a228ebbce4f84e862e12cd1bf28969886))
+
+## @forestadmin/agent [1.110.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.110.4...@forestadmin/agent@1.110.5) (2026-10-23)
+
+
+### Bug Fixes
+
+* **agent:** refuse a single-record action given several records ([#2028](https://github.com/ForestAdmin/agent-nodejs/issues/2028)) ([2c2d8b0](https://github.com/ForestAdmin/agent-nodejs/commit/2c2d8b04380b6e29fb112776b4f6dd64abbfb512))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.35.1
+
+## @forestadmin/agent [1.110.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.110.3...@forestadmin/agent@1.110.4) (2026-10-21)
+
+
+### Bug Fixes
+
+* **audit-trail:** close the remaining scope oracles and parity gaps with Ruby [PRD-1269] ([#1983](https://github.com/ForestAdmin/agent-nodejs/issues/1983)) ([669ef58](https://github.com/ForestAdmin/agent-nodejs/commit/669ef586310caf9ec244e436a362064502bc655e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.35.0
+
+## @forestadmin/agent [1.110.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.110.2...@forestadmin/agent@1.110.3) (2026-10-19)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.29.2
+* **@forestadmin/agent-bff:** upgraded to 1.42.2
+* **@forestadmin/workflow-executor:** upgraded to 1.34.0
+
+## @forestadmin/agent [1.110.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.110.1...@forestadmin/agent@1.110.2) (2026-10-16)
+
+
+### Performance Improvements
+
+* port the list, search and permission optimizations to agent-nodejs (PRD-1578) ([#2019](https://github.com/ForestAdmin/agent-nodejs/issues/2019)) ([57d8e15](https://github.com/ForestAdmin/agent-nodejs/commit/57d8e15f1ee5a56bd54b2f2c6c01a9da081a6db8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.2
+* **@forestadmin/forestadmin-client:** upgraded to 1.44.1
+* **@forestadmin/mcp-server:** upgraded to 1.29.1
+* **@forestadmin/agent-bff:** upgraded to 1.42.1
+* **@forestadmin/datasource-sql:** upgraded to 1.17.17
+* **@forestadmin/workflow-executor:** upgraded to 1.33.2
+
+## @forestadmin/agent [1.110.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.110.0...@forestadmin/agent@1.110.1) (2026-10-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.42.0
+
+# @forestadmin/agent [1.110.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.109.0...@forestadmin/agent@1.110.0) (2026-10-14)
+
+
+### Features
+
+* **audit-trail:** announce the timeline's authors and sort it oldest first ([#1946](https://github.com/ForestAdmin/agent-nodejs/issues/1946)) ([8755cc8](https://github.com/ForestAdmin/agent-nodejs/commit/8755cc862806060907d037e3a21bd79a4477a6fc))
+
+# @forestadmin/agent [1.109.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.108.2...@forestadmin/agent@1.109.0) (2026-10-13)
+
+
+### Bug Fixes
+
+* **deps:** align agent and agent-testing on the released workspace versions ([#1995](https://github.com/ForestAdmin/agent-nodejs/issues/1995)) ([c80f53f](https://github.com/ForestAdmin/agent-nodejs/commit/c80f53fa2df28b5d044e35ebc69b69434ca93d20))
+
+
+### Features
+
+* **gateway:** release the forest gateway r1 ([#1993](https://github.com/ForestAdmin/agent-nodejs/issues/1993)) ([aad92fd](https://github.com/ForestAdmin/agent-nodejs/commit/aad92fd57b377df87db0c2c6812083c8c9e78522))
+
+## @forestadmin/agent [1.108.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.108.1...@forestadmin/agent@1.108.2) (2026-10-12)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.33.0
+
+## @forestadmin/agent [1.108.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.108.0...@forestadmin/agent@1.108.1) (2026-10-10)
+
+
+### Bug Fixes
+
+* **license:** relicense from GPL-3.0 to Apache-2.0 ([#1992](https://github.com/ForestAdmin/agent-nodejs/issues/1992)) ([9db2921](https://github.com/ForestAdmin/agent-nodejs/commit/9db2921d6b66ef74e3ea75d92e4a29325732b492))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.2.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.43.6
+* **@forestadmin/mcp-server:** upgraded to 1.28.1
+* **@forestadmin/agent-bff:** upgraded to 1.40.1
+* **@forestadmin/datasource-sql:** upgraded to 1.17.16
+* **@forestadmin/workflow-executor:** upgraded to 1.32.1
+
+# @forestadmin/agent [1.108.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.107.3...@forestadmin/agent@1.108.0) (2026-10-09)
+
+
+### Features
+
+* **audit-trail:** cross-collection timeline route [PRD-1257] ([#1911](https://github.com/ForestAdmin/agent-nodejs/issues/1911)) ([811559f](https://github.com/ForestAdmin/agent-nodejs/commit/811559fc10343b70ef6172843c7327b5f34baa66))
+
+## @forestadmin/agent [1.107.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.107.2...@forestadmin/agent@1.107.3) (2026-10-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.32.0
+
+## @forestadmin/agent [1.107.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.107.1...@forestadmin/agent@1.107.2) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.31.9
+
+## @forestadmin/agent [1.107.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.107.0...@forestadmin/agent@1.107.1) (2026-10-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.28.0
+* **@forestadmin/agent-bff:** upgraded to 1.40.0
+* **@forestadmin/workflow-executor:** upgraded to 1.31.8
+
+# @forestadmin/agent [1.107.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.106.2...@forestadmin/agent@1.107.0) (2026-10-07)
+
+
+### Features
+
+* allow disable filtering on relation ([#1975](https://github.com/ForestAdmin/agent-nodejs/issues/1975)) ([e942507](https://github.com/ForestAdmin/agent-nodejs/commit/e942507e609d02920d3b8dc31651bb467103434b))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.73.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.56.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.43.5
+* **@forestadmin/mcp-server:** upgraded to 1.27.2
+* **@forestadmin/agent-bff:** upgraded to 1.39.1
+* **@forestadmin/datasource-sql:** upgraded to 1.17.15
+* **@forestadmin/workflow-executor:** upgraded to 1.31.7
+
+## @forestadmin/agent [1.106.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.106.1...@forestadmin/agent@1.106.2) (2026-10-06)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.27.1
+
+## @forestadmin/agent [1.106.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.106.0...@forestadmin/agent@1.106.1) (2026-10-06)
+
+
+### Bug Fixes
+
+* **audit-trail:** match search and fields against served values, not withheld ones [PRD-1295] ([#1936](https://github.com/ForestAdmin/agent-nodejs/issues/1936)) ([ee7d7e5](https://github.com/ForestAdmin/agent-nodejs/commit/ee7d7e5bef713fa3200102bc24fb514829ceb0c8))
+
+# @forestadmin/agent [1.106.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.105.6...@forestadmin/agent@1.106.0) (2026-10-06)
+
+
+### Features
+
+* **mcp-server:** claim only the mcp discovery documents under .well-known ([#1969](https://github.com/ForestAdmin/agent-nodejs/issues/1969)) ([fb8f000](https://github.com/ForestAdmin/agent-nodejs/commit/fb8f0008cbef212ee1c3584c38c203ac501624be))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.27.0
+
+## @forestadmin/agent [1.105.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.105.5...@forestadmin/agent@1.105.6) (2026-10-06)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.39.0
+
+## @forestadmin/agent [1.105.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.105.4...@forestadmin/agent@1.105.5) (2026-10-06)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.31.6
+
+## @forestadmin/agent [1.105.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.105.3...@forestadmin/agent@1.105.4) (2026-10-06)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.38.1
+* **@forestadmin/workflow-executor:** upgraded to 1.31.5
+
+## @forestadmin/agent [1.105.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.105.2...@forestadmin/agent@1.105.3) (2026-10-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.26.0
+* **@forestadmin/agent-bff:** upgraded to 1.38.0
+* **@forestadmin/workflow-executor:** upgraded to 1.31.4
+
+## @forestadmin/agent [1.105.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.105.1...@forestadmin/agent@1.105.2) (2026-10-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.25.1
+* **@forestadmin/workflow-executor:** upgraded to 1.31.3
+
+## @forestadmin/agent [1.105.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.105.0...@forestadmin/agent@1.105.1) (2026-10-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.25.0
+* **@forestadmin/agent-bff:** upgraded to 1.37.0
+* **@forestadmin/workflow-executor:** upgraded to 1.31.2
+
+# @forestadmin/agent [1.105.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.7...@forestadmin/agent@1.105.0) (2026-10-05)
+
+
+### Features
+
+* **agent:** warn when embedded mcp escapes ip whitelist ([#1957](https://github.com/ForestAdmin/agent-nodejs/issues/1957)) ([b12a77d](https://github.com/ForestAdmin/agent-nodejs/commit/b12a77d4ea78dc8b29681431486b1ec081c45b4d))
+
+## @forestadmin/agent [1.104.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.6...@forestadmin/agent@1.104.7) (2026-10-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.10
+
+## @forestadmin/agent [1.104.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.5...@forestadmin/agent@1.104.6) (2026-10-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.36.1
+* **@forestadmin/workflow-executor:** upgraded to 1.31.1
+
+## @forestadmin/agent [1.104.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.4...@forestadmin/agent@1.104.5) (2026-10-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.9
+* **@forestadmin/agent-bff:** upgraded to 1.36.0
+
+## @forestadmin/agent [1.104.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.3...@forestadmin/agent@1.104.4) (2026-10-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.72.0
+
+## @forestadmin/agent [1.104.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.2...@forestadmin/agent@1.104.3) (2026-10-02)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.31.0
+
+## @forestadmin/agent [1.104.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.1...@forestadmin/agent@1.104.2) (2026-10-01)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.35.2
+
+## @forestadmin/agent [1.104.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.104.0...@forestadmin/agent@1.104.1) (2026-10-01)
+
+
+### Bug Fixes
+
+* sign agent tokens in the shape Ruby agents read, and read both in the Node agent ([#1947](https://github.com/ForestAdmin/agent-nodejs/issues/1947)) ([4bae0d6](https://github.com/ForestAdmin/agent-nodejs/commit/4bae0d674f2357b15ed70d54d7c3908b1afb8cde))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.8
+* **@forestadmin/agent-bff:** upgraded to 1.35.1
+* **@forestadmin/workflow-executor:** upgraded to 1.30.2
+
+# @forestadmin/agent [1.104.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.9...@forestadmin/agent@1.104.0) (2026-09-30)
+
+
+### Features
+
+* **audit-trail:** filter the per-record history by operation [PRD-1256] ([#1910](https://github.com/ForestAdmin/agent-nodejs/issues/1910)) ([92cd2f6](https://github.com/ForestAdmin/agent-nodejs/commit/92cd2f621bab9e74b940c3c62c5e92fcc3955c2d))
+
+## @forestadmin/agent [1.103.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.8...@forestadmin/agent@1.103.9) (2026-09-30)
+
+
+### Bug Fixes
+
+* **agent:** relay the parsed JSON body when the host app parsed it first ([#1939](https://github.com/ForestAdmin/agent-nodejs/issues/1939)) ([fd3fc96](https://github.com/ForestAdmin/agent-nodejs/commit/fd3fc96196b390d2c061aab9ee17ed4b5072fe26))
+
+## @forestadmin/agent [1.103.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.7...@forestadmin/agent@1.103.8) (2026-09-30)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.30.1
+
+## @forestadmin/agent [1.103.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.6...@forestadmin/agent@1.103.7) (2026-09-29)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.30.0
+
+## @forestadmin/agent [1.103.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.6...@forestadmin/agent@1.103.7) (2026-09-29)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.35.0
+
+## @forestadmin/agent [1.103.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.5...@forestadmin/agent@1.103.6) (2026-09-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.7
+* **@forestadmin/agent-bff:** upgraded to 1.34.2
+* **@forestadmin/workflow-executor:** upgraded to 1.29.2
+
+## @forestadmin/agent [1.103.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.4...@forestadmin/agent@1.103.5) (2026-09-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.6
+
+## @forestadmin/agent [1.103.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.3...@forestadmin/agent@1.103.4) (2026-09-24)
+
+
+### Bug Fixes
+
+* **audit-trail:** withhold the values a caller's permission scope does not cover [PRD-1265] ([#1909](https://github.com/ForestAdmin/agent-nodejs/issues/1909)) ([2633e58](https://github.com/ForestAdmin/agent-nodejs/commit/2633e581464bc5dbcaed98b9f09d5e59a88e8859)), closes [agent-ruby#393](https://github.com/agent-ruby/issues/393) [agent-ruby#393](https://github.com/agent-ruby/issues/393)
+
+## @forestadmin/agent [1.103.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.2...@forestadmin/agent@1.103.3) (2026-09-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.34.1
+* **@forestadmin/workflow-executor:** upgraded to 1.29.1
+
+## @forestadmin/agent [1.103.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.1...@forestadmin/agent@1.103.2) (2026-09-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.34.0
+
+## @forestadmin/agent [1.103.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.103.0...@forestadmin/agent@1.103.1) (2026-09-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.33.0
+
+# @forestadmin/agent [1.103.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.102.0...@forestadmin/agent@1.103.0) (2026-09-22)
+
+
+### Features
+
+* **agent-bff:** audit reads and action executions ([#1885](https://github.com/ForestAdmin/agent-nodejs/issues/1885)) ([121d943](https://github.com/ForestAdmin/agent-nodejs/commit/121d943127b215e433ce703e9f8ef86a805bfc12))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.32.0
+
+# @forestadmin/agent [1.102.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.101.0...@forestadmin/agent@1.102.0) (2026-09-15)
+
+
+### Features
+
+* **workflow-executor:** support Amazon Bedrock as a self-hosted AI provider ([#1897](https://github.com/ForestAdmin/agent-nodejs/issues/1897)) ([53dfe75](https://github.com/ForestAdmin/agent-nodejs/commit/53dfe75a17efabcdf0b775709f690316d8b79412))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.29.0
+
+# @forestadmin/agent [1.101.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.7...@forestadmin/agent@1.101.0) (2026-09-15)
+
+
+### Features
+
+* **agent-bff:** match a single-label subdomain wildcard in the CORS allow-list ([#1903](https://github.com/ForestAdmin/agent-nodejs/issues/1903)) ([c32aee9](https://github.com/ForestAdmin/agent-nodejs/commit/c32aee9d4feb0d226ac910cc1a66180d74b3134a))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.31.0
+
+## @forestadmin/agent [1.100.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.6...@forestadmin/agent@1.100.7) (2026-09-15)
+
+
+### Bug Fixes
+
+* **agent:** stop the audit store's queries from adopting a host's CLS transaction ([#1842](https://github.com/ForestAdmin/agent-nodejs/issues/1842)) ([5a39bf0](https://github.com/ForestAdmin/agent-nodejs/commit/5a39bf0af3a80f8d659c46d89903fed2d21f0253))
+
+## @forestadmin/agent [1.100.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.5...@forestadmin/agent@1.100.6) (2026-09-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.28.5
+
+## @forestadmin/agent [1.100.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.4...@forestadmin/agent@1.100.5) (2026-09-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.28.4
+
+## @forestadmin/agent [1.100.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.3...@forestadmin/agent@1.100.4) (2026-09-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.5
+* **@forestadmin/agent-bff:** upgraded to 1.30.2
+* **@forestadmin/workflow-executor:** upgraded to 1.28.3
+
+## @forestadmin/agent [1.100.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.2...@forestadmin/agent@1.100.3) (2026-09-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.43.4
+* **@forestadmin/mcp-server:** upgraded to 1.24.4
+* **@forestadmin/agent-bff:** upgraded to 1.30.1
+* **@forestadmin/workflow-executor:** upgraded to 1.28.2
+
+## @forestadmin/agent [1.100.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.1...@forestadmin/agent@1.100.2) (2026-09-11)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.30.0
+
+## @forestadmin/agent [1.100.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.100.0...@forestadmin/agent@1.100.1) (2026-09-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.28.1
+
+# @forestadmin/agent [1.100.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.99.2...@forestadmin/agent@1.100.0) (2026-09-10)
+
+
+### Features
+
+* **agent:** serve a BFF in-process with addBff() ([#1876](https://github.com/ForestAdmin/agent-nodejs/issues/1876)) ([7f9c1a6](https://github.com/ForestAdmin/agent-nodejs/commit/7f9c1a685862eade59009f5f71779d861f5700c7))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.29.0
+
+## @forestadmin/agent [1.99.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.99.1...@forestadmin/agent@1.99.2) (2026-09-09)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.28.0
+
+## @forestadmin/agent [1.99.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.99.0...@forestadmin/agent@1.99.1) (2026-09-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.27.2
+
+# @forestadmin/agent [1.99.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.9...@forestadmin/agent@1.99.0) (2026-09-07)
+
+
+### Features
+
+* add option to skip rbac ([#1879](https://github.com/ForestAdmin/agent-nodejs/issues/1879)) ([9b51ebc](https://github.com/ForestAdmin/agent-nodejs/commit/9b51ebc60662312294854dafa5804d2e300aaf84))
+
+## @forestadmin/agent [1.98.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.8...@forestadmin/agent@1.98.9) (2026-09-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.27.1
+
+## @forestadmin/agent [1.98.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.7...@forestadmin/agent@1.98.8) (2026-09-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.27.0
+
+## @forestadmin/agent [1.98.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.6...@forestadmin/agent@1.98.7) (2026-09-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.26.2
+
+## @forestadmin/agent [1.98.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.5...@forestadmin/agent@1.98.6) (2026-09-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.3
+* **@forestadmin/workflow-executor:** upgraded to 1.26.1
+
+## @forestadmin/agent [1.98.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.4...@forestadmin/agent@1.98.5) (2026-09-01)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.26.0
+
+## @forestadmin/agent [1.98.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.3...@forestadmin/agent@1.98.4) (2026-09-01)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.43.3
+* **@forestadmin/mcp-server:** upgraded to 1.24.2
+* **@forestadmin/workflow-executor:** upgraded to 1.25.5
+
+## @forestadmin/agent [1.98.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.2...@forestadmin/agent@1.98.3) (2026-08-27)
+
+
+### Bug Fixes
+
+* **datasource-customizer:** let a narrowed search be permission-checked instead of refused ([#1852](https://github.com/ForestAdmin/agent-nodejs/issues/1852)) ([bb81798](https://github.com/ForestAdmin/agent-nodejs/commit/bb8179837b655f46e34d60fc0e6dda97cd68ca24)), closes [#1840](https://github.com/ForestAdmin/agent-nodejs/issues/1840)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.3
+
+## @forestadmin/agent [1.98.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.1...@forestadmin/agent@1.98.2) (2026-08-27)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.25.4
+
+## @forestadmin/agent [1.98.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.98.0...@forestadmin/agent@1.98.1) (2026-08-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.1
+* **@forestadmin/workflow-executor:** upgraded to 1.25.3
+
+# @forestadmin/agent [1.98.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.97.3...@forestadmin/agent@1.98.0) (2026-08-26)
+
+
+### Features
+
+* **agent:** resolve select-all selections for approval-required actions ([#1847](https://github.com/ForestAdmin/agent-nodejs/issues/1847)) ([4bf3344](https://github.com/ForestAdmin/agent-nodejs/commit/4bf3344dc0887cd87f135b11a253ad301d04efd6))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.24.0
+
+## @forestadmin/agent [1.97.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.97.2...@forestadmin/agent@1.97.3) (2026-08-25)
+
+
+### Bug Fixes
+
+* **agent:** serve only the columns of collections the caller may read ([#1840](https://github.com/ForestAdmin/agent-nodejs/issues/1840)) ([4d65c17](https://github.com/ForestAdmin/agent-nodejs/commit/4d65c176c7271a1b0850a6787ad2bca655315c08)), closes [throu#collection](https://github.com/throu/issues/collection) [throu#collection](https://github.com/throu/issues/collection)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.43.2
+* **@forestadmin/mcp-server:** upgraded to 1.23.2
+* **@forestadmin/datasource-sql:** upgraded to 1.17.14
+* **@forestadmin/workflow-executor:** upgraded to 1.25.2
+
+## @forestadmin/agent [1.97.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.97.1...@forestadmin/agent@1.97.2) (2026-08-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.1
+
+## @forestadmin/agent [1.97.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.97.0...@forestadmin/agent@1.97.1) (2026-08-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.43.1
+* **@forestadmin/mcp-server:** upgraded to 1.23.1
+* **@forestadmin/workflow-executor:** upgraded to 1.25.1
+
+# @forestadmin/agent [1.97.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.96.0...@forestadmin/agent@1.97.0) (2026-08-24)
+
+
+### Features
+
+* **mcp-server:** expose workflow tools in Forest MCP server (PRD-49) ([#1792](https://github.com/ForestAdmin/agent-nodejs/issues/1792)) ([7e34af2](https://github.com/ForestAdmin/agent-nodejs/commit/7e34af25cd5a4105b86490087c1331ea12f22893)), closes [#1771](https://github.com/ForestAdmin/agent-nodejs/issues/1771) [#1777](https://github.com/ForestAdmin/agent-nodejs/issues/1777) [#1785](https://github.com/ForestAdmin/agent-nodejs/issues/1785) [#1805](https://github.com/ForestAdmin/agent-nodejs/issues/1805) [#1786](https://github.com/ForestAdmin/agent-nodejs/issues/1786)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.43.0
+* **@forestadmin/mcp-server:** upgraded to 1.23.0
+* **@forestadmin/workflow-executor:** upgraded to 1.25.0
+
+# @forestadmin/agent [1.96.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.95.2...@forestadmin/agent@1.96.0) (2026-08-19)
+
+
+### Features
+
+* **agent:** built-in audit trail — history, state-at-timestamp, and smart-action capture ([#1686](https://github.com/ForestAdmin/agent-nodejs/issues/1686)) ([0528f5d](https://github.com/ForestAdmin/agent-nodejs/commit/0528f5d4a292ff66e5d2bf06a2b44d11e0f068da))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.71.0
+
+## @forestadmin/agent [1.95.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.95.1...@forestadmin/agent@1.95.2) (2026-08-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.22.1
+
+## @forestadmin/agent [1.95.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.95.0...@forestadmin/agent@1.95.1) (2026-08-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.17.13
+
+# @forestadmin/agent [1.95.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.94.1...@forestadmin/agent@1.95.0) (2026-08-17)
+
+
+### Features
+
+* upload files through the MCP server for action File fields ([#1815](https://github.com/ForestAdmin/agent-nodejs/issues/1815)) ([f09e88c](https://github.com/ForestAdmin/agent-nodejs/commit/f09e88cd3c8c542adf2f2bb89572fbc78c11e51a))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.70.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.55.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.42.1
+* **@forestadmin/mcp-server:** upgraded to 1.22.0
+* **@forestadmin/datasource-sql:** upgraded to 1.17.12
+* **@forestadmin/workflow-executor:** upgraded to 1.24.0
+
+## @forestadmin/agent [1.94.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.94.0...@forestadmin/agent@1.94.1) (2026-08-13)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.23.9
+
+# @forestadmin/agent [1.94.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.93.4...@forestadmin/agent@1.94.0) (2026-08-12)
+
+
+### Features
+
+* **agent:** accept the Forest-Projection header on list, relationship and csv routes ([#1822](https://github.com/ForestAdmin/agent-nodejs/issues/1822)) ([68602c6](https://github.com/ForestAdmin/agent-nodejs/commit/68602c6702cfcc69d5b314b935f20e0e7c3b1114)), closes [#1813](https://github.com/ForestAdmin/agent-nodejs/issues/1813)
+
+## @forestadmin/agent [1.93.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.93.3...@forestadmin/agent@1.93.4) (2026-08-11)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.42.0
+* **@forestadmin/mcp-server:** upgraded to 1.21.1
+* **@forestadmin/workflow-executor:** upgraded to 1.23.8
+
+## @forestadmin/agent [1.93.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.93.2...@forestadmin/agent@1.93.3) (2026-08-11)
+
+
+### Bug Fixes
+
+* **agent:** authorize associate-related on the foreign collection and scope the many-to-many link ([#1820](https://github.com/ForestAdmin/agent-nodejs/issues/1820)) ([3000206](https://github.com/ForestAdmin/agent-nodejs/commit/300020624a7c68aed6556a99d68bb1bc960b1ac4)), closes [throu#collection](https://github.com/throu/issues/collection) [throu#create](https://github.com/throu/issues/create)
+
+## @forestadmin/agent [1.93.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.93.1...@forestadmin/agent@1.93.2) (2026-08-11)
+
+
+### Bug Fixes
+
+* **agent:** authorize create with linked one-to-one on the foreign collection ([#1819](https://github.com/ForestAdmin/agent-nodejs/issues/1819)) ([32b828c](https://github.com/ForestAdmin/agent-nodejs/commit/32b828ccdf1b5c67eb0f4da34001a4cfcc3459ab))
+
+## @forestadmin/agent [1.93.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.93.0...@forestadmin/agent@1.93.1) (2026-08-11)
+
+
+### Bug Fixes
+
+* **agent:** authorize count-related on the target collection instead of the parent ([#1818](https://github.com/ForestAdmin/agent-nodejs/issues/1818)) ([8d60e94](https://github.com/ForestAdmin/agent-nodejs/commit/8d60e946d37665f4e6fa441d606c3cb245abf624))
+
+# @forestadmin/agent [1.93.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.92.1...@forestadmin/agent@1.93.0) (2026-08-10)
+
+
+### Features
+
+* **agent:** support get-one projection via the Forest-Projection header ([#1813](https://github.com/ForestAdmin/agent-nodejs/issues/1813)) ([83d3ab8](https://github.com/ForestAdmin/agent-nodejs/commit/83d3ab832d5d98bdecc355c2d202d48a3509cf3b))
+
+## @forestadmin/agent [1.92.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.92.0...@forestadmin/agent@1.92.1) (2026-08-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.23.7
+
+# @forestadmin/agent [1.92.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.91.6...@forestadmin/agent@1.92.0) (2026-08-06)
+
+
+### Features
+
+* **mcp-server:** restrict oauth clients to an allowlist of domains ([#1797](https://github.com/ForestAdmin/agent-nodejs/issues/1797)) ([ebaeb17](https://github.com/ForestAdmin/agent-nodejs/commit/ebaeb17fec615ad80b1e635955325490748d6fb2))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.21.0
+
+## @forestadmin/agent [1.91.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.91.5...@forestadmin/agent@1.91.6) (2026-08-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.23.6
+
+## @forestadmin/agent [1.91.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.91.4...@forestadmin/agent@1.91.5) (2026-08-04)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.20.3
+* **@forestadmin/workflow-executor:** upgraded to 1.23.5
+
+## @forestadmin/agent [1.91.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.91.3...@forestadmin/agent@1.91.4) (2026-08-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.41.3
+* **@forestadmin/mcp-server:** upgraded to 1.20.2
+* **@forestadmin/workflow-executor:** upgraded to 1.23.4
+
+## @forestadmin/agent [1.91.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.91.2...@forestadmin/agent@1.91.3) (2026-07-30)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.20.1
+
+## @forestadmin/agent [1.91.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.91.1...@forestadmin/agent@1.91.2) (2026-07-30)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.23.3
+
+## @forestadmin/agent [1.91.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.91.0...@forestadmin/agent@1.91.1) (2026-07-29)
+
+
+### Bug Fixes
+
+* ip-address vulnerabilities ([#1789](https://github.com/ForestAdmin/agent-nodejs/issues/1789)) ([77bbdda](https://github.com/ForestAdmin/agent-nodejs/commit/77bbdda1325f3da35fcf1c04a520aaffaa968960))
+
+# @forestadmin/agent [1.91.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.90.4...@forestadmin/agent@1.91.0) (2026-07-29)
+
+
+### Features
+
+* **mcp-server:** let clients shorten the OAuth token lifetimes ([#1788](https://github.com/ForestAdmin/agent-nodejs/issues/1788)) ([6174cc2](https://github.com/ForestAdmin/agent-nodejs/commit/6174cc29747f1ca4599c982d261c046523e8e35c))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.20.0
+
+## @forestadmin/agent [1.90.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.90.3...@forestadmin/agent@1.90.4) (2026-07-28)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.23.2
+
+## @forestadmin/agent [1.90.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.90.2...@forestadmin/agent@1.90.3) (2026-07-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.41.2
+* **@forestadmin/mcp-server:** upgraded to 1.19.1
+* **@forestadmin/workflow-executor:** upgraded to 1.23.1
+
+## @forestadmin/agent [1.90.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.90.1...@forestadmin/agent@1.90.2) (2026-07-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.23.0
+
+## @forestadmin/agent [1.90.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.90.0...@forestadmin/agent@1.90.1) (2026-07-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.19.0
+* **@forestadmin/workflow-executor:** upgraded to 1.22.0
+
+# @forestadmin/agent [1.90.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.89.1...@forestadmin/agent@1.90.0) (2026-07-24)
+
+
+### Features
+
+* handle multiple projection on relation fields ([#1776](https://github.com/ForestAdmin/agent-nodejs/issues/1776)) ([5800c21](https://github.com/ForestAdmin/agent-nodejs/commit/5800c2174957e480e5e4cd8bb17a05ceb461672b))
+
+## @forestadmin/agent [1.89.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.89.0...@forestadmin/agent@1.89.1) (2026-07-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.41.1
+* **@forestadmin/mcp-server:** upgraded to 1.18.1
+* **@forestadmin/workflow-executor:** upgraded to 1.21.1
+
+# @forestadmin/agent [1.89.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.88.0...@forestadmin/agent@1.89.0) (2026-07-23)
+
+
+### Features
+
+* **agent:** full embedded workflow-executor option parity with standalone ([#1770](https://github.com/ForestAdmin/agent-nodejs/issues/1770)) ([d7480b2](https://github.com/ForestAdmin/agent-nodejs/commit/d7480b2f06c3a5704767e7dacef201c37292fbfe))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.21.0
+
+# @forestadmin/agent [1.88.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.87.1...@forestadmin/agent@1.88.0) (2026-07-23)
+
+
+### Features
+
+* **datasource mongoose:** handle nested enums ([#1765](https://github.com/ForestAdmin/agent-nodejs/issues/1765)) ([7114afd](https://github.com/ForestAdmin/agent-nodejs/commit/7114afda4d448ed5fac0e27fe300f1407f4b8c2e))
+
+## @forestadmin/agent [1.87.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.87.0...@forestadmin/agent@1.87.1) (2026-07-22)
+
+
+### Bug Fixes
+
+* **workflow-executor:** inject encryption key instead of reading process.env ([#1769](https://github.com/ForestAdmin/agent-nodejs/issues/1769)) ([5f84c40](https://github.com/ForestAdmin/agent-nodejs/commit/5f84c40c8d1aa4540f970a641e3dd12ba9f521bd))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.20.3
+
+# @forestadmin/agent [1.87.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.7...@forestadmin/agent@1.87.0) (2026-07-22)
+
+
+### Features
+
+* **mcp-server:** dispatch mounted tool calls to the agent in-process ([#1743](https://github.com/ForestAdmin/agent-nodejs/issues/1743)) ([7c5efaa](https://github.com/ForestAdmin/agent-nodejs/commit/7c5efaaabc5e14c0182d84eed83e9e4994c77633))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.18.0
+* **@forestadmin/workflow-executor:** upgraded to 1.20.2
+
+## @forestadmin/agent [1.86.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.6...@forestadmin/agent@1.86.7) (2026-07-21)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.20.1
+
+## @forestadmin/agent [1.86.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.5...@forestadmin/agent@1.86.6) (2026-07-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.40.5
+* **@forestadmin/mcp-server:** upgraded to 1.17.3
+* **@forestadmin/workflow-executor:** upgraded to 1.17.2
+
+## @forestadmin/agent [1.86.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.4...@forestadmin/agent@1.86.5) (2026-07-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.17.1
+
+## @forestadmin/agent [1.86.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.3...@forestadmin/agent@1.86.4) (2026-07-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.17.0
+
+## @forestadmin/agent [1.86.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.2...@forestadmin/agent@1.86.3) (2026-07-15)
+
+
+### Bug Fixes
+
+* **agent:** exempt direct loopback callers from the IP whitelist ([#1744](https://github.com/ForestAdmin/agent-nodejs/issues/1744)) ([f1e45d2](https://github.com/ForestAdmin/agent-nodejs/commit/f1e45d2b86519523cbd3d56a36bc8b02edb6743c))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.16.0
+
+## @forestadmin/agent [1.86.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.1...@forestadmin/agent@1.86.2) (2026-07-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.17.2
+
+## @forestadmin/agent [1.86.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.86.0...@forestadmin/agent@1.86.1) (2026-07-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.15.0
+
+# @forestadmin/agent [1.86.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.85.1...@forestadmin/agent@1.86.0) (2026-07-07)
+
+
+### Features
+
+* allow embedded in-mem executor ([#1735](https://github.com/ForestAdmin/agent-nodejs/issues/1735)) ([5e17256](https://github.com/ForestAdmin/agent-nodejs/commit/5e172561bc38ce701bf5a12f5d309d898a1132eb))
+
+## @forestadmin/agent [1.85.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.85.0...@forestadmin/agent@1.85.1) (2026-07-07)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.40.4
+* **@forestadmin/mcp-server:** upgraded to 1.17.1
+* **@forestadmin/workflow-executor:** upgraded to 1.14.0
+
+# @forestadmin/agent [1.85.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.84.1...@forestadmin/agent@1.85.0) (2026-07-06)
+
+
+### Features
+
+* **mcp-server:** configurable basePath to avoid host OAuth route collisions ([#1737](https://github.com/ForestAdmin/agent-nodejs/issues/1737)) ([a815fc4](https://github.com/ForestAdmin/agent-nodejs/commit/a815fc4b0414521a56923e2e85066a894fc9b22b))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.17.0
+
+## @forestadmin/agent [1.84.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.84.0...@forestadmin/agent@1.84.1) (2026-07-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.16.0
+* **@forestadmin/workflow-executor:** upgraded to 1.13.0
+
+# @forestadmin/agent [1.84.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.83.1...@forestadmin/agent@1.84.0) (2026-07-02)
+
+
+### Features
+
+* **agent:** embed workflow executor in-process via addWorkflowExecutor() ([#1717](https://github.com/ForestAdmin/agent-nodejs/issues/1717)) ([3931aeb](https://github.com/ForestAdmin/agent-nodejs/commit/3931aebcf39a284f2e43b682dcc8b6514933d2b2))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/workflow-executor:** upgraded to 1.12.0
+
+## @forestadmin/agent [1.83.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.83.0...@forestadmin/agent@1.83.1) (2026-07-01)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.15.1
+
+# @forestadmin/agent [1.83.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.82.0...@forestadmin/agent@1.83.0) (2026-07-01)
+
+
+### Features
+
+* **agent:** generate the schema without starting the agent ([#1729](https://github.com/ForestAdmin/agent-nodejs/issues/1729)) ([58647b0](https://github.com/ForestAdmin/agent-nodejs/commit/58647b0a13d0b7f4c89f4087ce57bc15a6812339))
+
+# @forestadmin/agent [1.82.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.81.3...@forestadmin/agent@1.82.0) (2026-06-29)
+
+
+### Features
+
+* **mcp-server:** create approval request on action trigger when required by role ([#1708](https://github.com/ForestAdmin/agent-nodejs/issues/1708)) ([6e02ace](https://github.com/ForestAdmin/agent-nodejs/commit/6e02acec76383b83d17dab146052896bde4fbc31))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.15.0
+
+## @forestadmin/agent [1.81.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.81.2...@forestadmin/agent@1.81.3) (2026-06-26)
+
+
+### Bug Fixes
+
+* **agent:** forward workflow executor responses as raw bytes ([#1716](https://github.com/ForestAdmin/agent-nodejs/issues/1716)) ([311010d](https://github.com/ForestAdmin/agent-nodejs/commit/311010dbde9f22958f413e5e8ed00b6d08d1e973))
+
+## @forestadmin/agent [1.81.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.81.1...@forestadmin/agent@1.81.2) (2026-06-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.14.1
+
+## @forestadmin/agent [1.81.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.81.0...@forestadmin/agent@1.81.1) (2026-06-25)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.14.0
+
+# @forestadmin/agent [1.81.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.80.0...@forestadmin/agent@1.81.0) (2026-06-24)
+
+
+### Features
+
+* **agent:** forward any executor route generically [PRD-567] ([#1707](https://github.com/ForestAdmin/agent-nodejs/issues/1707)) ([a5fd1e2](https://github.com/ForestAdmin/agent-nodejs/commit/a5fd1e29d696b88b58aa0b2bbfcc9063a27be7cd))
+
+# @forestadmin/agent [1.80.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.79.5...@forestadmin/agent@1.80.0) (2026-06-24)
+
+
+### Features
+
+* **agent:** detect action slug collisions when unsafe endpoint is on ([#1704](https://github.com/ForestAdmin/agent-nodejs/issues/1704)) ([11e277a](https://github.com/ForestAdmin/agent-nodejs/commit/11e277a304755e70adb61b4d75ab28ad805e358f))
+
+## @forestadmin/agent [1.79.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.79.4...@forestadmin/agent@1.79.5) (2026-06-16)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.13.0
+
+## @forestadmin/agent [1.79.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.79.3...@forestadmin/agent@1.79.4) (2026-06-11)
+
+
+### Bug Fixes
+
+* compute livequery segment on SA routes ([#1651](https://github.com/ForestAdmin/agent-nodejs/issues/1651)) ([db0a476](https://github.com/ForestAdmin/agent-nodejs/commit/db0a476b59f7e0dc9cc6fe8a1e6e55899bfda06c))
+
+## @forestadmin/agent [1.79.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.79.2...@forestadmin/agent@1.79.3) (2026-06-11)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.40.3
+* **@forestadmin/mcp-server:** upgraded to 1.12.3
+
+## @forestadmin/agent [1.79.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.79.1...@forestadmin/agent@1.79.2) (2026-06-10)
+
+
+### Bug Fixes
+
+* align internal dependency versions to published releases ([#1653](https://github.com/ForestAdmin/agent-nodejs/issues/1653)) ([317fea9](https://github.com/ForestAdmin/agent-nodejs/commit/317fea90390df38a384d1d17d04ec9a05566ed49))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.12.2
+
+## @forestadmin/agent [1.79.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.79.0...@forestadmin/agent@1.79.1) (2026-06-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.40.1
+* **@forestadmin/mcp-server:** upgraded to 1.12.1
+
+# @forestadmin/agent [1.79.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.13...@forestadmin/agent@1.79.0) (2026-06-09)
+
+
+### Features
+
+* **executor:** introduce workflow executor ([#1564](https://github.com/ForestAdmin/agent-nodejs/issues/1564)) ([1545069](https://github.com/ForestAdmin/agent-nodejs/commit/15450694043f0394f3d3ec00330df9ccc71cc8d9))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.40.0
+* **@forestadmin/mcp-server:** upgraded to 1.12.0
+
+## @forestadmin/agent [1.78.13](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.12...@forestadmin/agent@1.78.13) (2026-05-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.9
+* **@forestadmin/mcp-server:** upgraded to 1.11.11
+
+## @forestadmin/agent [1.78.12](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.11...@forestadmin/agent@1.78.12) (2026-05-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.8
+* **@forestadmin/mcp-server:** upgraded to 1.11.10
+
+## @forestadmin/agent [1.78.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.10...@forestadmin/agent@1.78.11) (2026-05-11)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.7
+* **@forestadmin/mcp-server:** upgraded to 1.11.9
+
+## @forestadmin/agent [1.78.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.9...@forestadmin/agent@1.78.10) (2026-05-05)
+
+
+### Bug Fixes
+
+* **agent:** avoid concurent restart lead to an empty schema sending ([#1577](https://github.com/ForestAdmin/agent-nodejs/issues/1577)) ([8a74465](https://github.com/ForestAdmin/agent-nodejs/commit/8a74465adf3f1774fa169e1509e2fb2676466611))
+
+## @forestadmin/agent [1.78.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.8...@forestadmin/agent@1.78.9) (2026-05-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.6
+* **@forestadmin/mcp-server:** upgraded to 1.11.8
+
+## @forestadmin/agent [1.78.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.7...@forestadmin/agent@1.78.8) (2026-04-30)
+
+
+### Bug Fixes
+
+* **logger:** add logger in case of start failure ([#1572](https://github.com/ForestAdmin/agent-nodejs/issues/1572)) ([f6a90c6](https://github.com/ForestAdmin/agent-nodejs/commit/f6a90c679884c78623b975bba75af5651de09b96))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.5
+* **@forestadmin/mcp-server:** upgraded to 1.11.7
+
+## @forestadmin/agent [1.78.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.6...@forestadmin/agent@1.78.7) (2026-04-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.4
+* **@forestadmin/mcp-server:** upgraded to 1.11.6
+
+## @forestadmin/agent [1.78.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.5...@forestadmin/agent@1.78.6) (2026-04-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.11.5
+
+## @forestadmin/agent [1.78.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.4...@forestadmin/agent@1.78.5) (2026-04-22)
+
+
+### Bug Fixes
+
+* **mcp server:** create activity logs from modelname ([#1561](https://github.com/ForestAdmin/agent-nodejs/issues/1561)) ([0942c42](https://github.com/ForestAdmin/agent-nodejs/commit/0942c42767aeb5739c92a88b4309f107e24b51c8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.3
+* **@forestadmin/mcp-server:** upgraded to 1.11.4
+
+## @forestadmin/agent [1.78.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.3...@forestadmin/agent@1.78.4) (2026-04-21)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.2
+* **@forestadmin/mcp-server:** upgraded to 1.11.3
+
+## @forestadmin/agent [1.78.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.2...@forestadmin/agent@1.78.3) (2026-04-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.1
+* **@forestadmin/mcp-server:** upgraded to 1.11.2
+
+## @forestadmin/agent [1.78.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.1...@forestadmin/agent@1.78.2) (2026-04-20)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.11.1
+
+## @forestadmin/agent [1.78.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.78.0...@forestadmin/agent@1.78.1) (2026-04-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.39.0
+* **@forestadmin/mcp-server:** upgraded to 1.11.0
+
+# @forestadmin/agent [1.78.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.77.1...@forestadmin/agent@1.78.0) (2026-04-17)
+
+
+### Bug Fixes
+
+* trigger a release ([#1562](https://github.com/ForestAdmin/agent-nodejs/issues/1562)) ([993c815](https://github.com/ForestAdmin/agent-nodejs/commit/993c8156e74d1c6b60a54268c507c25768c00b87))
+
+
+### Features
+
+* **mcp-server:** add enabledTools allowlist option ([#1547](https://github.com/ForestAdmin/agent-nodejs/issues/1547)) ([22df2ec](https://github.com/ForestAdmin/agent-nodejs/commit/22df2ecd2c0e370f0ff9740289aa252d877b20a2))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.10.0
+
+## @forestadmin/agent [1.77.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.77.0...@forestadmin/agent@1.77.1) (2026-04-14)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.9.1
+
+# @forestadmin/agent [1.77.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.76.6...@forestadmin/agent@1.77.0) (2026-04-13)
+
+
+### Features
+
+* **mcp-server:** add disabledTools option to ForestMCPServerOptions ([#1543](https://github.com/ForestAdmin/agent-nodejs/issues/1543)) ([d36ad10](https://github.com/ForestAdmin/agent-nodejs/commit/d36ad10bfb18a5972174a9acb3d7821691868494))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.9.0
+
+## @forestadmin/agent [1.76.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.76.5...@forestadmin/agent@1.76.6) (2026-04-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.8.17
+
+## @forestadmin/agent [1.76.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.76.4...@forestadmin/agent@1.76.5) (2026-04-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.38.4
+* **@forestadmin/mcp-server:** upgraded to 1.8.16
+
+## @forestadmin/agent [1.76.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.76.3...@forestadmin/agent@1.76.4) (2026-04-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.8.15
+
+## @forestadmin/agent [1.76.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.76.2...@forestadmin/agent@1.76.3) (2026-04-08)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.38.3
+* **@forestadmin/mcp-server:** upgraded to 1.8.14
+
+## @forestadmin/agent [1.76.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.76.1...@forestadmin/agent@1.76.2) (2026-04-01)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.38.2
+* **@forestadmin/mcp-server:** upgraded to 1.8.13
+
+## @forestadmin/agent [1.76.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.76.0...@forestadmin/agent@1.76.1) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.38.1
+* **@forestadmin/mcp-server:** upgraded to 1.8.12
+
+# @forestadmin/agent [1.76.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.75.2...@forestadmin/agent@1.76.0) (2026-03-31)
+
+
+### Features
+
+* **ai-proxy:** add forest connectors ([#1505](https://github.com/ForestAdmin/agent-nodejs/issues/1505)) ([6181114](https://github.com/ForestAdmin/agent-nodejs/commit/61811144993293381c6d27e12f3d8bedda92e021))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.2.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.38.0
+* **@forestadmin/mcp-server:** upgraded to 1.8.11
+* **@forestadmin/datasource-sql:** upgraded to 1.17.10
+
+## @forestadmin/agent [1.75.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.75.1...@forestadmin/agent@1.75.2) (2026-03-31)
+
+
+### Bug Fixes
+
+* address security vulnerabilities in dependencies ([#1516](https://github.com/ForestAdmin/agent-nodejs/issues/1516)) ([c52b1e1](https://github.com/ForestAdmin/agent-nodejs/commit/c52b1e1022b245ac63628a8c738567c727bbb74a))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.19
+* **@forestadmin/mcp-server:** upgraded to 1.8.10
+* **@forestadmin/datasource-sql:** upgraded to 1.17.9
+
+## @forestadmin/agent [1.75.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.75.0...@forestadmin/agent@1.75.1) (2026-03-31)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.1
+
+# @forestadmin/agent [1.75.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.74.1...@forestadmin/agent@1.75.0) (2026-03-18)
+
+
+### Features
+
+* **api chart:** allow customizing api chart with query or body parameters ([#1491](https://github.com/ForestAdmin/agent-nodejs/issues/1491)) ([a7237f2](https://github.com/ForestAdmin/agent-nodejs/commit/a7237f2d6907c3b983f7cad6b268899b6e9ae3ca))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.69.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.53.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.18
+* **@forestadmin/mcp-server:** upgraded to 1.8.9
+* **@forestadmin/datasource-sql:** upgraded to 1.17.8
+
+## @forestadmin/agent [1.74.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.74.0...@forestadmin/agent@1.74.1) (2026-03-04)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.17
+* **@forestadmin/mcp-server:** upgraded to 1.8.8
+
+# @forestadmin/agent [1.74.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.73.2...@forestadmin/agent@1.74.0) (2026-02-25)
+
+
+### Features
+
+* **ai-proxy:** add UnauthorizedError/TooManyRequestsError and typed AI provider errors ([#1474](https://github.com/ForestAdmin/agent-nodejs/issues/1474)) ([4800784](https://github.com/ForestAdmin/agent-nodejs/commit/480078466952e3a70dc957479af306d94730f9a8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.1.0
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.2
+* **@forestadmin/datasource-toolkit:** upgraded to 1.52.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.16
+* **@forestadmin/mcp-server:** upgraded to 1.8.7
+* **@forestadmin/datasource-sql:** upgraded to 1.17.7
+
+## @forestadmin/agent [1.73.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.73.1...@forestadmin/agent@1.73.2) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-toolkit:** upgraded to 1.0.1
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.1
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.15
+* **@forestadmin/mcp-server:** upgraded to 1.8.6
+* **@forestadmin/datasource-sql:** upgraded to 1.17.6
+
+## @forestadmin/agent [1.73.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.73.0...@forestadmin/agent@1.73.1) (2026-02-24)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.17.5
+
+# @forestadmin/agent [1.73.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.11...@forestadmin/agent@1.73.0) (2026-02-20)
+
+
+### Features
+
+* add capabilities on aggregate ([#1465](https://github.com/ForestAdmin/agent-nodejs/issues/1465)) ([4734d6a](https://github.com/ForestAdmin/agent-nodejs/commit/4734d6ab3f6ff68bb8626a6efe0e42d6fb55a054))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.68.0
+* **@forestadmin/datasource-toolkit:** upgraded to 1.51.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.14
+* **@forestadmin/mcp-server:** upgraded to 1.8.5
+* **@forestadmin/datasource-sql:** upgraded to 1.17.4
+
+## @forestadmin/agent [1.72.11](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.10...@forestadmin/agent@1.72.11) (2026-02-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.4
+
+## @forestadmin/agent [1.72.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.9...@forestadmin/agent@1.72.10) (2026-02-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.13
+* **@forestadmin/mcp-server:** upgraded to 1.8.4
+
+## @forestadmin/agent [1.72.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.8...@forestadmin/agent@1.72.9) (2026-02-13)
+
+
+### Bug Fixes
+
+* **security:** fix high severity dev dependencies ([#1469](https://github.com/ForestAdmin/agent-nodejs/issues/1469)) ([dac484e](https://github.com/ForestAdmin/agent-nodejs/commit/dac484ef46afe68ef81448c700a7c951d1e82c88))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.4.3
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.12
+* **@forestadmin/mcp-server:** upgraded to 1.8.3
+
+## @forestadmin/agent [1.72.8](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.7...@forestadmin/agent@1.72.8) (2026-02-12)
+
+
+### Bug Fixes
+
+* **security:** bump vulnerable packages ([#1466](https://github.com/ForestAdmin/agent-nodejs/issues/1466)) ([15a9279](https://github.com/ForestAdmin/agent-nodejs/commit/15a927924f9e76a18e87768b0ca018ed047fd475))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.4.2
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.11
+* **@forestadmin/mcp-server:** upgraded to 1.8.2
+
+## @forestadmin/agent [1.72.7](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.6...@forestadmin/agent@1.72.7) (2026-02-12)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.8.1
+
+## @forestadmin/agent [1.72.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.5...@forestadmin/agent@1.72.6) (2026-02-11)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.8.0
+
+## @forestadmin/agent [1.72.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.4...@forestadmin/agent@1.72.5) (2026-02-10)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.7.7
+
+## @forestadmin/agent [1.72.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.3...@forestadmin/agent@1.72.4) (2026-02-06)
+
+
+### Bug Fixes
+
+* **ai-proxy:** validate model tool support at Router init (fail fast) ([#1452](https://github.com/ForestAdmin/agent-nodejs/issues/1452)) ([adf2efd](https://github.com/ForestAdmin/agent-nodejs/commit/adf2efddac8ca2a5c278d2e6bd01b1bf0c1f271f))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.4.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.10
+* **@forestadmin/mcp-server:** upgraded to 1.7.6
+
+## @forestadmin/agent [1.72.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.2...@forestadmin/agent@1.72.3) (2026-02-05)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.4.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.9
+* **@forestadmin/mcp-server:** upgraded to 1.7.5
+
+## @forestadmin/agent [1.72.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.1...@forestadmin/agent@1.72.2) (2026-02-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.3.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.8
+* **@forestadmin/mcp-server:** upgraded to 1.7.4
+
+## @forestadmin/agent [1.72.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.72.0...@forestadmin/agent@1.72.1) (2026-02-03)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-sql:** upgraded to 1.17.3
+
+# @forestadmin/agent [1.72.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.71.2...@forestadmin/agent@1.72.0) (2026-02-03)
+
+
+### Features
+
+* **mcp server:** add support for oauth authentication ([#1439](https://github.com/ForestAdmin/agent-nodejs/issues/1439)) ([dc5ccaf](https://github.com/ForestAdmin/agent-nodejs/commit/dc5ccaf00e6d2f54b51ea5461ebed88ed089e565))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.3.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.7
+* **@forestadmin/mcp-server:** upgraded to 1.7.3
+
+## @forestadmin/agent [1.71.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.71.1...@forestadmin/agent@1.71.2) (2026-01-27)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/ai-proxy:** upgraded to 1.2.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.6
+* **@forestadmin/mcp-server:** upgraded to 1.7.2
+
+## @forestadmin/agent [1.71.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.71.0...@forestadmin/agent@1.71.1) (2026-01-26)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.67.3
+
+# @forestadmin/agent [1.71.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.70.10...@forestadmin/agent@1.71.0) (2026-01-22)
+
+
+### Features
+
+* **agent:** addAi customization with OpenAI support ([#1420](https://github.com/ForestAdmin/agent-nodejs/issues/1420)) ([a3e2b51](https://github.com/ForestAdmin/agent-nodejs/commit/a3e2b5179dc0b5031721f96b7a49b519817e452e))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.37.5
+* **@forestadmin/mcp-server:** upgraded to 1.7.1
+
 ## @forestadmin/agent [1.70.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.70.9...@forestadmin/agent@1.70.10) (2026-01-20)
 
 

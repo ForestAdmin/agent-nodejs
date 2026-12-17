@@ -4,8 +4,9 @@ import {
   type ForestSchema,
   clearSchemaCache,
   fetchForestSchema,
-  getActionEndpoints,
+  getActionsOfCollection,
   getCollectionNames,
+  getFieldsOfCollection,
   setSchemaCache,
 } from '../../src/utils/schema-fetcher';
 import createMockForestServerClient from '../helpers/forest-server-client';
@@ -169,94 +170,19 @@ describe('schema-fetcher', () => {
     });
   });
 
-  describe('getActionEndpoints', () => {
-    const createAction = (name: string, endpoint: string) => ({
-      id: `action-${name.toLowerCase().replace(/\s/g, '-')}`,
-      name,
-      type: 'single' as const,
-      endpoint,
-      download: false,
-      fields: [],
-      hooks: { load: false, change: [] },
+  describe('a collection missing from the schema', () => {
+    const schema = { collections: [] } as ForestSchema;
+
+    it('is refused with the same error when reading its fields', () => {
+      expect(() => getFieldsOfCollection(schema, 'ghost')).toThrow(
+        'Collection "ghost" not found in schema',
+      );
     });
 
-    it('should extract action endpoints from schema', () => {
-      const schema: ForestSchema = {
-        collections: [
-          {
-            name: 'users',
-            fields: [],
-            actions: [
-              createAction('Send Email', '/forest/_actions/users/0/send-email'),
-              createAction('Reset Password', '/forest/_actions/users/1/reset-password'),
-            ],
-          },
-          {
-            name: 'orders',
-            fields: [],
-            actions: [createAction('Refund', '/forest/_actions/orders/0/refund')],
-          },
-        ],
-      };
-
-      const result = getActionEndpoints(schema);
-
-      expect(result).toEqual({
-        users: {
-          'Send Email': { name: 'Send Email', endpoint: '/forest/_actions/users/0/send-email' },
-          'Reset Password': {
-            name: 'Reset Password',
-            endpoint: '/forest/_actions/users/1/reset-password',
-          },
-        },
-        orders: {
-          Refund: { name: 'Refund', endpoint: '/forest/_actions/orders/0/refund' },
-        },
-      });
-    });
-
-    it('should return empty object for collections without actions', () => {
-      const schema: ForestSchema = {
-        collections: [
-          { name: 'users', fields: [] },
-          { name: 'products', fields: [] },
-        ],
-      };
-
-      const result = getActionEndpoints(schema);
-
-      expect(result).toEqual({});
-    });
-
-    it('should skip collections with empty actions array', () => {
-      const schema: ForestSchema = {
-        collections: [
-          { name: 'users', fields: [], actions: [] },
-          {
-            name: 'orders',
-            fields: [],
-            actions: [createAction('Ship', '/forest/_actions/orders/0/ship')],
-          },
-        ],
-      };
-
-      const result = getActionEndpoints(schema);
-
-      expect(result).toEqual({
-        orders: {
-          Ship: { name: 'Ship', endpoint: '/forest/_actions/orders/0/ship' },
-        },
-      });
-    });
-
-    it('should return empty object for empty collections', () => {
-      const schema: ForestSchema = {
-        collections: [],
-      };
-
-      const result = getActionEndpoints(schema);
-
-      expect(result).toEqual({});
+    it('is refused with the same error when reading its actions', () => {
+      expect(() => getActionsOfCollection(schema, 'ghost')).toThrow(
+        'Collection "ghost" not found in schema',
+      );
     });
   });
 });

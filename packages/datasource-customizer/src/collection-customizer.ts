@@ -12,7 +12,7 @@ import type {
   UpdateOverrideHandler,
 } from './decorators/override/types';
 import type { RelationDefinition } from './decorators/relation/types';
-import type { SearchDefinition } from './decorators/search/types';
+import type { SearchReplaceDefinition } from './decorators/search/types';
 import type { SegmentDefinition } from './decorators/segment/types';
 import type { WriteDefinition } from './decorators/write/write-replace/types';
 import type {
@@ -271,6 +271,22 @@ export default class CollectionCustomizer<
   }
 
   /**
+   * Like {@link addHook} but also fires for writes initiated from inside a smart action
+   * (`context.collection.update`/`create`/`delete`). Used by the audit-trail plugin.
+   */
+  addInternalHook<P extends HookPosition, T extends HookType>(
+    position: P,
+    type: T,
+    handler: HookHandler<HooksContext<S, N>[P][T]>,
+  ): this {
+    return this.pushCustomization(async () => {
+      this.stack.internalHook
+        .getCollection(this.name)
+        .addHook(position, type, handler as unknown as HookHandler<HooksContext[P][T]>);
+    });
+  }
+
+  /**
    * Add a many to one relation to the collection
    * @param name name of the new relation
    * @param foreignCollection name of the targeted collection
@@ -418,6 +434,22 @@ export default class CollectionCustomizer<
   disableFieldSorting(name: TColumnName<S, N>): this {
     return this.pushCustomization(async () => {
       this.stack.sortEmulate.getCollection(this.name).disableFieldSorting(name);
+    });
+  }
+
+  /**
+   * Disable filtering on a specific column or relation for the end-user.
+   * Operators stay available to the customizations, so a column can still be used
+   * as the key of a custom relation, and a relation can still be used by code segments and search.
+   * Filters coming from the UI or the API (including UI segments and saved views) are rejected.
+   * @param name the name of the column, or of the many to one / one to one relation
+   * @example
+   * .disableFieldFiltering('referenceCode')
+   * .disableFieldFiltering('author');
+   */
+  disableFieldFiltering(name: TColumnNameAndRelationName<S, N>): this {
+    return this.pushCustomization(async () => {
+      this.stack.schema.getCollection(this.name).disableFieldFiltering(name);
     });
   }
 
@@ -579,20 +611,35 @@ export default class CollectionCustomizer<
   }
 
   /**
-   * Replace the behavior of the search bar
-   * @param definition handler to describe the new behavior
+   * Replace the behavior of the search bar, either with a handler or with a field selection.
+   *
+   * A field selection narrows the same default search, so the agent knows which columns are read
+   * and checks them against the caller's read permissions: an extended search keeps working, and a
+   * path the role may not read is refused by name. Prefer it whenever it expresses what you need.
+   * On a collection whose datasource searches natively (`enableSearch()`), it does not narrow that
+   * native search — it replaces it with the agent's own per-column one, restricted to the selection.
+   *
+   * A handler is unrestricted, and pays for it. The fields it reads are exempt from read
+   * permissions on a plain search: the caller supplies the text and the handler picks the fields,
+   * so the agent cannot tell an intended one from one the role may not read. Point a handler at a
+   * column of a collection a role cannot read and that role can test values against it, reading
+   * each answer from whether rows come back. An extended search is refused outright rather than
+   * exempted, because the caller owns that flag and can compare the same term with it off and on.
+   * @param definition a handler describing the new behavior, or the fields the default search reads
    * @see {@link https://docs.forestadmin.com/developer-guide-agents-nodejs/agent-customization/search Documentation Link}
+   * @example
+   * .replaceSearch({ includeFields: ['project:name'], excludeFields: ['description'] });
    * @example
    * .replaceSearch(async (searchString) => {
    *   return { field: 'name', operator: 'Contains', value: searchString };
    * });
    */
-  replaceSearch(definition: SearchDefinition<S, N>): this {
+  replaceSearch(definition: SearchReplaceDefinition<S, N>): this {
     return this.pushCustomization(async () => {
       this.stack.search
         .getCollection(this.name)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .replaceSearch(definition as SearchDefinition<any, any>);
+        .replaceSearch(definition as SearchReplaceDefinition<any, any>);
     });
   }
 

@@ -1,6 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { ForestAdminHttpDriverServices } from './services';
-import type { AgentOptions, AgentOptionsWithDefaults, HttpCallback } from './types';
+import type {
+  AgentOptions,
+  AgentOptionsWithDefaults,
+  BffEmbedOptions,
+  GatewayOptions,
+  McpEmbedOptions,
+  RootHandler,
+  WorkflowExecutorEmbedOptions,
+} from './types';
 import type {
   CollectionCustomizer,
   DataSourceChartDefinition,
@@ -19,10 +27,14 @@ import Router from '@koa/router';
 import { readFile, writeFile } from 'fs/promises';
 import stringify from 'json-stringify-pretty-compact';
 
+import { installAuditTrailHooks } from './audit-trail';
+import EmbeddedServices from './embedded-services';
+import EmbeddedWorkflowExecutor from './embedded-workflow-executor';
 import FrameworkMounter from './framework-mounter';
 import makeRoutes from './routes';
 import makeServices from './services';
 import CustomizationService from './services/model-customizations/customization';
+import { CORRELATION_ID_HEADER, correlationIdMiddleware } from './utils/correlation-id';
 import SchemaGenerator from './utils/forest-schema/generator';
 import OptionsValidator from './utils/options-validator';
 
@@ -43,8 +55,20 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
   protected customizationService: CustomizationService;
   protected schemaGenerator: SchemaGenerator;
 
-  /** Whether MCP server should be mounted */
-  private mcpEnabled = false;
+  /** In-process workflow executor, created only when addWorkflowExecutor() is called. */
+  private embeddedExecutor: EmbeddedWorkflowExecutor | null = null;
+
+  private readonly embeddedServices: EmbeddedServices;
+
+  private isRestarting = false;
+  private isStopped = false;
+
+  /**
+   * Set as soon as start() begins, not once it finishes: mount() drains the `onFirstStart` hooks
+   * partway through, so a builder call landing mid-startup is already too late. Cleared again when
+   * startup fails, which leaves nothing mounted and makes the agent configurable once more.
+   */
+  private startupBegun = false;
 
   /**
    * Create a new Agent Builder.
@@ -72,40 +96,152 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     });
     this.customizationService = new CustomizationService(allOptions);
     this.schemaGenerator = new SchemaGenerator(allOptions);
+    this.embeddedServices = new EmbeddedServices(allOptions, {
+      setMcpCallback: handler => this.setMcpCallback(handler),
+      setGatewayCallback: handler => this.setGatewayCallback(handler),
+      setBffCallback: callback => this.setBffCallback(callback),
+      getInProcessDispatcher: () => this.getInProcessDispatcher(),
+      completeMountPrefix: () => this.completeMountPrefix,
+      isStopped: () => this.isStopped,
+      startupBegun: () => this.startupBegun,
+    });
   }
 
   /**
    * Start the agent.
    */
   async start(): Promise<void> {
-    const { router, mcpHttpCallback } = await this.buildRouterAndSendSchema();
+    let mounted = false;
+    this.startupBegun = true;
+    this.isStopped = false;
 
-    await this.options.forestAdminClient.subscribeToServerEvents();
-    this.options.forestAdminClient.onRefreshCustomizations(this.restart.bind(this));
+    try {
+      // First, before anything is mounted or subscribed: everything it validates is what the caller
+      // handed to addBff(), so a mistyped key must fail on that line rather than leave the host
+      // serving /forest with a permanently bricked /bff.
+      await this.embeddedServices.prepareGateway();
+      await this.embeddedServices.bff?.prepare(this.embeddedExecutor?.ai);
+      if (this.isStopped) await this.embeddedServices.bff?.stop();
+      if (this.embeddedServices.hasGateway) this.embeddedServices.setRootHandlers();
+      if (this.isStopped) return;
 
-    this.setMcpCallback(mcpHttpCallback ?? null);
-    await this.mount(router);
+      this.embeddedServices.warnIfMcpAliasUsed();
+
+      const { router, mcp } = await this.buildRouterAndSendSchema();
+
+      if (this.isStopped) return;
+
+      await this.options.forestAdminClient.subscribeToServerEvents();
+      this.options.forestAdminClient.onRefreshCustomizations(this.restart.bind(this));
+
+      this.embeddedServices.setRootHandlers(mcp);
+      await this.mount(router);
+      mounted = true;
+
+      // Boot after mount(): the embedded executor reaches the agent over HTTP, and the
+      // standalone server's host/port (used to derive that URL) are only known once mounted.
+      await this.embeddedExecutor?.start(this.standaloneServerHost, this.standaloneServerPort);
+      if (this.isStopped) return;
+      // Same reason, without the socket: the dispatcher injects into the stack mount() just built.
+      await this.embeddedServices.bff?.start(this.getInProcessDispatcher());
+
+      this.embeddedServices.logGatewayRoutes();
+
+      // Here rather than in initializeMcpServer(): that one reruns on every restart() and each run
+      // would cost a SaaS round-trip for a warning already given.
+      if (this.embeddedServices.isMcpEnabled) {
+        await this.embeddedServices.warnIfMcpExemptFromIpWhitelist();
+      }
+    } catch (error) {
+      // Only when nothing was mounted. Past mount() the host framework is already serving this
+      // agent, so it is not configurable again: clearing the flag would let a later addBff() past
+      // its guard and register a BFF whose start() nothing calls — /bff would answer 503 for the
+      // rest of the process, and restart() only invalidates, it never starts it.
+      if (!mounted) this.startupBegun = false;
+      const { message } = error as Error;
+      this.options.logger('Error', `Forest Admin agent startup failure: ${message}`);
+
+      // buildRouterAndSendSchema() may already have opened the audit-trail connection even
+      // though a later startup step failed; close it so a failed start doesn't leak the pool
+      // (e.g. across restart retries) — but only when that failure happened before mount(): once
+      // the router is mounted, the host framework is already serving requests against this same
+      // connection, and closing it here would break those instead of freeing an unused pool.
+      if (!mounted) {
+        try {
+          await this.options.auditTrail?.close();
+        } catch (closeError) {
+          const { message: closeMessage } = closeError as Error;
+          this.options.logger(
+            'Error',
+            `Failed to close the audit-trail database connection: ${closeMessage}`,
+          );
+        }
+      }
+
+      throw error;
+    }
   }
 
   /**
    * Stop the agent.
    */
   override async stop(): Promise<void> {
+    this.isStopped = true;
+
+    if (this.embeddedServices.hasGatewayBuild) this.embeddedServices.setRootHandlers();
+
+    // Stop answering before the stack it dispatches into goes away: the host application keeps
+    // whatever middleware it registered, so a stopped agent would otherwise still serve BFF data.
+    await this.embeddedServices.bff?.stop();
+    // Drain the embedded executor next, while the agent it depends on is still serving.
+    await this.embeddedExecutor?.stop();
     // Close anything related to ForestAdmin client
     this.options.forestAdminClient.close();
-    // Stop at framework level
+    // Stop at framework level: this drains in-flight requests (e.g. the standalone server waits
+    // for open connections to finish before resolving). The audit trail is closed only after,
+    // so a create/update/delete still being handled at shutdown can still reach its after-hook
+    // and append its entry, instead of that write failing against an already-closed store.
     await super.stop();
+
+    // A failure closing the audit-trail connection must not prevent the rest of shutdown.
+    try {
+      await this.options.auditTrail?.close();
+    } catch (error) {
+      const { message } = error as Error;
+      this.options.logger(
+        'Error',
+        `Failed to close the audit-trail database connection: ${message}`,
+      );
+    }
   }
 
   /**
    * Restart the agent at runtime (remount routes).
    */
   async restart(): Promise<void> {
-    // We force sending schema when restarting
-    const { router, mcpHttpCallback } = await this.buildRouterAndSendSchema();
+    if (this.isRestarting) {
+      this.options.logger('Debug', 'Agent is already restarting. Do nothing.');
 
-    this.setMcpCallback(mcpHttpCallback ?? null);
-    await this.remount(router);
+      return;
+    }
+
+    this.options.logger('Info', `Agent is restarting...`);
+
+    this.isRestarting = true;
+
+    try {
+      // We force sending schema when restarting
+      const { router, mcp } = await this.buildRouterAndSendSchema();
+
+      if (this.isStopped) return;
+
+      this.embeddedServices.setRootHandlers(mcp);
+      await this.remount(router);
+      // A restart means the customizations changed, so the schema the BFF read is stale.
+      this.embeddedServices.bff?.invalidate();
+    } finally {
+      this.isRestarting = false;
+    }
   }
 
   /**
@@ -197,15 +333,120 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     return this;
   }
 
+  addGateway(options: GatewayOptions): this {
+    this.embeddedServices.addGateway(options);
+
+    return this;
+  }
+
   /**
+   * @deprecated Use `addGateway({ mcp })`. Keeps its current paths and semantics.
+   *
    * Enable MCP (Model Context Protocol) server support.
    * This allows AI assistants to interact with your Forest Admin data.
    *
+   * Tool calls reach your data in-process (no socket), so they skip any host-app middleware you
+   * mounted in front of the agent (rate limiting, request logging, WAF). The agent's own JWT auth
+   * and permission checks still run on them, and the inbound MCP request itself is unaffected.
+   *
+   * @see {@link https://docs.forestadmin.com/developer-guide-agents-nodejs/agent-customization/ai/mcp-server}
    * @example
    * agent.mountAiMcpServer();
+   * // Example: read-only mode (only browse data, no create/update/delete/actions)
+   * agent.mountAiMcpServer({ enabledTools: ['describeCollection', 'list', 'listRelated'] });
+   * // Example: scope MCP routes under a prefix to avoid colliding with your app's own OAuth routes.
+   * // OAuth discovery metadata stays at the origin root (prefix-suffixed), so root `.well-known`
+   * // traffic must still reach the agent.
+   * agent.mountAiMcpServer({ basePath: '/ai' });
+   * // Example: shorten the OAuth token lifetimes. `accessTokenSeconds` cannot exceed the 1h Forest
+   * // grants; `refreshTokenSeconds` bounds the time between two interactive logins, which is
+   * // otherwise unbounded since Forest re-grants its refresh lifetime on every refresh.
+   * agent.mountAiMcpServer({ tokenTtl: { accessTokenSeconds: 900, refreshTokenSeconds: 86400 } });
+   * // Example: only accept approved OAuth client applications, matched by the domain of their
+   * // registered redirect URIs (subdomains included). Other clients get invalid_client.
+   * agent.mountAiMcpServer({ allowedOAuthClients: ['dust.tt'] });
+   * // Example: action File fields work over MCP out of the box, with the files held in memory.
+   * // Experimental. Point them at a real backend when one instance is not enough, or pass
+   * // false to turn the feature off.
+   * agent.mountAiMcpServer({ fileUploads: { storage } });
+   * agent.mountAiMcpServer({ fileUploads: false });
    */
-  mountAiMcpServer(): this {
-    this.mcpEnabled = true;
+  mountAiMcpServer(options?: McpEmbedOptions): this {
+    this.embeddedServices.mountAiMcpServer(options);
+
+    return this;
+  }
+
+  /**
+   * Run a workflow executor in-process, alongside the agent. The agent boots it on start(),
+   * stops it on stop(), and proxies `/_internal/executor/*` to it — no separate deployment.
+   *
+   * Requires the `@forestadmin/workflow-executor` package to be installed:
+   * ```bash
+   * npm install @forestadmin/workflow-executor
+   * ```
+   *
+   * The executor persists run state in a database: provide `database`, or set the `DATABASE_URL`
+   * environment variable. Mutually exclusive with the `workflowExecutorUrl` option, which targets
+   * a separately-deployed executor instead.
+   *
+   * @param options embedded executor options
+   * @returns the agent instance for chaining
+   * @throws Error if called more than once, or if `workflowExecutorUrl` is also set
+   *
+   * @example
+   * createAgent(options)
+   *   .addDataSource(...)
+   *   .addWorkflowExecutor({ database: { uri: process.env.DATABASE_URL } })
+   *   .start();
+   */
+  addWorkflowExecutor(options: WorkflowExecutorEmbedOptions = {}): this {
+    if (this.embeddedExecutor) {
+      throw new Error('addWorkflowExecutor can only be called once.');
+    }
+
+    const executor = new EmbeddedWorkflowExecutor(this.options);
+    // Wire the existing proxy route to the loopback executor. Set here (before start() builds the
+    // routes) so the proxy is registered with the right target. Assign the field only after
+    // configure() succeeds, so a conflict error leaves no half-initialized executor.
+    (this.options as AgentOptions).workflowExecutorUrl = executor.configure(options);
+    this.embeddedExecutor = executor;
+
+    return this;
+  }
+
+  /**
+   * @deprecated Use `addGateway({ api })`. Keeps serving on `/bff`.
+   *
+   * Serve a BFF in-process, alongside the agent, at `/bff` — no second deployment, no second port.
+   * The agent builds it on start(), stops it on stop(), and hands it a dispatcher that reaches its
+   * own stack without a socket, so this works the same on every mount target.
+   *
+   * Requires the `@forestadmin/agent-bff` package to be installed:
+   * ```bash
+   * npm install @forestadmin/agent-bff
+   * ```
+   *
+   * The secrets, the Forest urls and the logger are inherited from the agent. Everything left is
+   * a feature the BFF switches on when configured: `tokenEncryptionKey` enables OAuth (and with it
+   * the AI relay), `allowedOrigins` enables browser access, `openapiEnabled` serves the docs.
+   *
+   * @param options embedded BFF options
+   * @returns the agent instance for chaining
+   * @throws Error if called more than once, or if the MCP server already claims `/bff`
+   *
+   * A `mountOn*` call is what opens a socket — start() only builds the router — so the BFF is only
+   * reachable on an agent that is mounted somewhere.
+   *
+   * @example
+   * await createAgent(options)
+   *   .addDataSource(...)
+   *   .addBff({ allowedOrigins: ['https://my-app.com'] })
+   *   .mountOnStandaloneServer(3351)
+   *   .start();
+   */
+  addBff(options: BffEmbedOptions = {}): this {
+    this.embeddedServices.addBff(options);
 
     return this;
   }
@@ -218,9 +459,10 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
    * Create an http handler which can respond to all queries which are expected from an agent.
    * Returns the main router and optional MCP HTTP callback.
    */
-  private async getRouter(
-    dataSource: DataSource,
-  ): Promise<{ router: Router; mcpHttpCallback?: HttpCallback }> {
+  private async getRouter(dataSource: DataSource): Promise<{
+    router: Router;
+    mcp?: RootHandler;
+  }> {
     // Bootstrap app
     const services = makeServices(this.options);
     const routes = this.getRoutes(dataSource, services);
@@ -228,15 +470,23 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     await Promise.all(routes.map(route => route.bootstrap()));
 
     // Initialize MCP server if enabled via mountAiMcpServer()
-    let mcpHttpCallback: HttpCallback | undefined;
+    let mcp: RootHandler | undefined;
 
-    if (this.mcpEnabled) {
-      mcpHttpCallback = await this.initializeMcpServer();
+    if (this.embeddedServices.isMcpEnabled) {
+      mcp = await this.embeddedServices.initializeMcpServer();
     }
 
     // Build main router
     const router = new Router();
-    router.all('(.*)', cors({ credentials: true, maxAge: 24 * 3600, privateNetworkAccess: true }));
+    router.all(
+      '(.*)',
+      cors({
+        credentials: true,
+        maxAge: 24 * 3600,
+        privateNetworkAccess: true,
+        exposeHeaders: [CORRELATION_ID_HEADER],
+      }),
+    );
     router.use(
       bodyParser({
         encoding: 'utf-8',
@@ -245,55 +495,16 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
         ...this.options.bodyParserOptions,
       }),
     );
+    router.use(correlationIdMiddleware);
     routes.forEach(route => route.setupRoutes(router));
 
-    return { router, mcpHttpCallback };
+    return { router, mcp };
   }
 
-  /**
-   * Initialize the MCP server.
-   * Uses dynamic import to defer loading until mountAiMcpServer() is actually used.
-   * This avoids loading the mcp-server dependency at startup for users who don't use MCP.
-   */
-  private async initializeMcpServer(): Promise<HttpCallback> {
-    const mcpLogger = (level, message) => this.options.logger(level, `[MCP] ${message}`);
-
-    try {
-      // Dynamic import to defer loading until actually needed
-      const { ForestMCPServer, ForestServerClientImpl } = await import('@forestadmin/mcp-server');
-
-      const forestServerClient = new ForestServerClientImpl(
-        this.options.forestAdminClient.schemaService,
-        this.options.forestAdminClient.activityLogsService,
-      );
-
-      const mcpServer = new ForestMCPServer({
-        forestServerUrl: this.options.forestServerUrl,
-        forestAppUrl: this.options.forestAppUrl,
-        envSecret: this.options.envSecret,
-        authSecret: this.options.authSecret,
-        logger: mcpLogger,
-        forestServerClient,
-      });
-
-      const httpCallback = await mcpServer.getHttpCallback();
-
-      mcpLogger('Info', 'Server initialized successfully');
-
-      return httpCallback;
-    } catch (error) {
-      const { message } = error as Error;
-      mcpLogger('Error', `Failed to initialize MCP server: ${message}`);
-      throw error;
-    }
-  }
-
-  private async buildRouterAndSendSchema(): Promise<{
-    router: Router;
-    mcpHttpCallback?: HttpCallback;
-  }> {
-    const { isProduction, logger, typingsPath, typingsMaxDepth } = this.options;
-
+  // `installAuditTrail: false` skips wiring the audit hooks (and, with them, the store's DB
+  // connection/migration) — used by `generateSchemaOnly()`, which only needs the collection
+  // structure and must not depend on the audit database being reachable.
+  private async buildNoCodeDataSource({ installAuditTrail = true } = {}): Promise<DataSource> {
     // It allows to rebuild the full customization stack with no code customizations
     this.nocodeCustomizer = new DataSourceCustomizer<S>({
       ignoreMissingSchemaElementErrors: this.options.ignoreMissingSchemaElementErrors || false,
@@ -302,7 +513,30 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     this.nocodeCustomizer.addDataSource(this.customizer.getFactory());
     this.nocodeCustomizer.use(this.customizationService.addCustomizations);
 
-    const dataSource = await this.nocodeCustomizer.getDataSource(logger);
+    if (installAuditTrail && this.options.auditTrail) {
+      const { store, redact, critical } = this.options.auditTrail;
+      this.nocodeCustomizer.use(installAuditTrailHooks, {
+        store,
+        redact,
+        critical,
+        logger: this.options.logger,
+      });
+    }
+
+    return this.nocodeCustomizer.getDataSource(this.options.logger);
+  }
+
+  private buildSchemaMeta(): ForestSchema['meta'] {
+    return SchemaGenerator.buildMetadata(this.customizationService.buildFeatures()).meta;
+  }
+
+  private async buildRouterAndSendSchema(): Promise<{
+    router: Router;
+    mcp?: RootHandler;
+  }> {
+    const { isProduction, logger, typingsPath, typingsMaxDepth } = this.options;
+
+    const dataSource = await this.buildNoCodeDataSource();
     const [routers] = await Promise.all([
       this.getRouter(dataSource),
       this.sendSchema(dataSource),
@@ -332,8 +566,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
 
     // Either load the schema from the file system or build it
     let schema: Pick<ForestSchema, 'collections'>;
-
-    const { meta } = SchemaGenerator.buildMetadata(this.customizationService.buildFeatures());
+    const meta = this.buildSchemaMeta();
 
     // When using experimental no-code features even in production we need to build a new schema
     if (!experimental?.webhookCustomActions && isProduction) {
@@ -350,6 +583,57 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     }
 
     // Send schema to forest servers
-    await this.options.forestAdminClient.postSchema({ ...schema, meta });
+    await this.options.forestAdminClient.postSchema({
+      ...schema,
+      meta: { ...meta, stack: { ...meta.stack, databases: dataSource.schema.databases } },
+    });
+  }
+
+  /**
+   * Generate the schema (and typings, when `typingsPath` is set) and write them
+   * to disk without starting the agent or sending the schema to Forest Admin servers.
+   *
+   * Useful in a CI/CD pipeline to produce `.forestadmin-schema.json` at build time,
+   * so it can be shipped with the deployed code instead of committed.
+   *
+   * Note: when experimental no-code customizations are enabled, this still fetches
+   * their configuration from the Forest API so the generated schema includes them,
+   * which requires connectivity to Forest.
+   *
+   * Note: when `auditTrail` is configured, its hooks are not installed here, so the audit
+   * database is never connected to or migrated — only the collection structure is needed to
+   * generate the schema.
+   *
+   * Unlike `start()`, this always rebuilds the schema — even when `isProduction` is
+   * true — and writes the typings whenever `typingsPath` is set, regardless of
+   * `isProduction`.
+   *
+   * Like the rest of the agent, this does not own the data source connection
+   * lifecycle: a data source that opens a connection pool stays open after this
+   * resolves. In a one-shot script, close your data source (or call
+   * `process.exit()`) once it returns so the process can exit.
+   */
+  async generateSchemaOnly(): Promise<void> {
+    const { logger, schemaPath, typingsPath, typingsMaxDepth } = this.options;
+
+    try {
+      const dataSource = await this.buildNoCodeDataSource({ installAuditTrail: false });
+      const schema = await this.schemaGenerator.buildSchema(dataSource);
+      const meta = this.buildSchemaMeta();
+
+      await writeFile(schemaPath, stringify({ ...schema, meta }, { maxLength: 100 }), {
+        encoding: 'utf-8',
+      });
+
+      if (typingsPath) {
+        await this.customizer.updateTypesOnFileSystem(typingsPath, typingsMaxDepth, logger);
+      }
+
+      logger('Info', `Schema written to ${schemaPath}`);
+    } catch (error) {
+      const { message } = error as Error;
+      logger('Error', `Forest Admin schema generation failed: ${message}`);
+      throw error;
+    }
   }
 }

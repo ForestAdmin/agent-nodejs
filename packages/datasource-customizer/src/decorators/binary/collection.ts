@@ -16,8 +16,22 @@ import type {
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
-import { CollectionDecorator, SchemaUtils } from '@forestadmin/datasource-toolkit';
-import FileType from 'file-type';
+import {
+  CollectionDecorator,
+  SchemaUtils,
+  TypeGetter,
+  ValidationError,
+  parseDataUri,
+} from '@forestadmin/datasource-toolkit';
+import { filetypemime } from 'magic-bytes.js';
+
+const HEX_BYTES = /^([0-9a-f]{2})+$/i;
+
+type BinaryColumn = { columnType: ColumnType; useHex: boolean };
+type ConversionPlan = {
+  columns: Map<string, BinaryColumn>;
+  relations: Map<string, { collection: BinaryCollectionDecorator; plan: ConversionPlan }>;
+};
 
 /**
  * As the transport layer between the forest admin agent and the frontend is JSON-API, binary data
@@ -38,6 +52,7 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
 
   override dataSource: DataSourceDecorator<BinaryCollectionDecorator>;
   private useHexConversion: Map<string, boolean> = new Map();
+  private cachedBinaryColumns: Map<string, BinaryColumn> | null = null;
 
   setBinaryMode(name: string, type: BinaryMode): void {
     const field = SchemaUtils.getField(
@@ -58,15 +73,58 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
     }
   }
 
-  private shouldUseHex(name: string): boolean {
-    if (this.useHexConversion.has(name)) {
-      return this.useHexConversion.get(name);
+  protected override markSchemaAsDirty(): void {
+    this.cachedBinaryColumns = null;
+    super.markSchemaAsDirty();
+  }
+
+  private get binaryColumns(): Map<string, BinaryColumn> {
+    this.cachedBinaryColumns ??= this.computeBinaryColumns(this.childCollection.schema);
+
+    return this.cachedBinaryColumns;
+  }
+
+  private computeBinaryColumns(schema: CollectionSchema): Map<string, BinaryColumn> {
+    const foreignKeys = new Set<string>();
+    const binaryColumns = new Map<string, BinaryColumn>();
+
+    for (const field of Object.values(schema.fields)) {
+      if (field.type === 'ManyToOne') foreignKeys.add(field.foreignKey);
     }
 
-    return (
-      SchemaUtils.isPrimaryKey(this.childCollection.schema, name) ||
-      SchemaUtils.isForeignKey(this.childCollection.schema, name)
+    for (const [name, field] of Object.entries(schema.fields)) {
+      if (field.type === 'Column' && this.containsBinary(field.columnType)) {
+        const useHex =
+          this.useHexConversion.get(name) ?? (Boolean(field.isPrimaryKey) || foreignKeys.has(name));
+
+        binaryColumns.set(name, { columnType: field.columnType, useHex });
+      }
+    }
+
+    return binaryColumns;
+  }
+
+  private containsBinary(columnType: ColumnType): boolean {
+    if (typeof columnType === 'string') return columnType === 'Binary';
+    if (Array.isArray(columnType)) return this.containsBinary(columnType[0]);
+
+    return Object.values(columnType).some(
+      type => !TypeGetter.isEnumField(type) && this.containsBinary(type),
     );
+  }
+
+  private shouldUseHex(name: string): boolean {
+    return this.binaryColumns.get(name)?.useHex ?? false;
+  }
+
+  private getForeignCollection(name: string): BinaryCollectionDecorator | null {
+    const { fields } = this.childCollection.schema;
+    if (!Object.prototype.hasOwnProperty.call(fields, name)) return null;
+
+    const field = fields[name];
+    if (field.type === 'Column') return null;
+
+    return this.dataSource.getCollection(field.foreignCollection);
   }
 
   override async list(
@@ -75,9 +133,11 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
     projection: Projection,
   ): Promise<RecordData[]> {
     const records = await super.list(caller, filter, projection);
-    const promises = records.map(r => this.convertRecord(false, r));
+    const plan = this.buildConversionPlan(projection);
 
-    return Promise.all(promises);
+    if (!plan) return records;
+
+    return records.map(record => this.applyConversionPlan(plan, record));
   }
 
   override async aggregate(
@@ -87,37 +147,46 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
     limit?: number,
   ): Promise<AggregateResult[]> {
     const rows = await super.aggregate(caller, filter, aggregation, limit);
-    const promises = rows.map(async row => {
-      const entries = Object.entries(row.group).map(async ([path, value]) => [
-        path,
-        await this.convertValue(false, path, value),
-      ]);
+    const binaryGroups = new Map<string, BinaryColumn>();
 
-      return { value: row.value, group: Object.fromEntries(await Promise.all(entries)) };
+    for (const { field } of aggregation.groups ?? []) {
+      const column = this.resolveBinaryColumn(field);
+      if (column) binaryGroups.set(field, column);
+    }
+
+    if (!binaryGroups.size) return rows;
+
+    return rows.map(row => {
+      const group = { ...row.group };
+
+      for (const [field, { columnType, useHex }] of binaryGroups) {
+        if (Object.prototype.hasOwnProperty.call(group, field)) {
+          group[field] = this.convertValueHelper(false, columnType, useHex, group[field]);
+        }
+      }
+
+      return { value: row.value, group };
     });
-
-    return Promise.all(promises);
   }
 
   override async create(caller: Caller, data: RecordData[]): Promise<RecordData[]> {
     const dataWithBinary = data.map(record => this.convertRecord(true, record));
-    const records = await super.create(caller, await Promise.all(dataWithBinary));
-    const recordsWithoutBinary = records.map(record => this.convertRecord(false, record));
+    const records = await super.create(caller, dataWithBinary);
 
-    return Promise.all(recordsWithoutBinary);
+    return records.map(record => this.convertRecord(false, record));
   }
 
   override async update(caller: Caller, filter: Filter, patch: RecordData): Promise<void> {
-    const newPatch = await this.convertRecord(true, patch);
-
-    return super.update(caller, filter, newPatch);
+    return super.update(caller, filter, this.convertRecord(true, patch));
   }
 
   override async refineFilter(caller: Caller, filter?: PaginatedFilter): Promise<PaginatedFilter> {
-    return filter?.override({
-      conditionTree: await filter?.conditionTree?.replaceLeafsAsync(leaf =>
-        this.convertConditionTreeLeaf(leaf),
-      ),
+    const conditionTree = filter?.conditionTree;
+
+    if (!conditionTree?.someLeaf(leaf => this.needsValueConversion(leaf))) return filter;
+
+    return filter.override({
+      conditionTree: conditionTree.replaceLeafs(leaf => this.convertConditionTreeLeaf(leaf)),
     });
   }
 
@@ -138,118 +207,185 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
     return { ...subSchema, fields };
   }
 
-  private async convertRecord(toBackend: boolean, record: RecordData): Promise<RecordData> {
-    if (record) {
-      const entries = Object.entries(record).map(async ([path, value]) => [
-        path,
-        await this.convertValue(toBackend, path, value),
-      ]);
+  private buildConversionPlan(projection: Projection): ConversionPlan | null {
+    // Every binary column is planned, projected or not: a child may return more than asked for.
+    const plan: ConversionPlan = { columns: this.binaryColumns, relations: new Map() };
 
-      return Object.fromEntries(await Promise.all(entries));
+    for (const [prefix, subProjection] of Object.entries(projection.relations)) {
+      if (!this.binaryColumns.has(prefix)) {
+        const collection = this.getForeignCollection(prefix);
+        const subPlan = collection?.buildConversionPlan(subProjection);
+
+        if (subPlan) plan.relations.set(prefix, { collection, plan: subPlan });
+      }
     }
 
-    return record;
+    return plan.columns.size || plan.relations.size ? plan : null;
   }
 
-  private async convertConditionTreeLeaf(leaf: ConditionTreeLeaf): Promise<ConditionTree> {
-    const [prefix, suffix] = leaf.field.split(/:(.*)/);
-    const schema = SchemaUtils.getField(
-      this.childCollection.schema,
-      prefix,
-      this.childCollection.name,
-    );
+  private applyConversionPlan(plan: ConversionPlan, record: RecordData): RecordData {
+    if (!record) return record;
 
-    if (schema.type !== 'Column') {
-      const conditionTree = await this.dataSource
-        .getCollection(schema.foreignCollection)
-        .convertConditionTreeLeaf(leaf.override({ field: suffix }));
+    const converted = { ...record };
 
-      return conditionTree.nest(prefix);
+    for (const [name, { columnType, useHex }] of plan.columns) {
+      if (Object.prototype.hasOwnProperty.call(converted, name)) {
+        converted[name] = this.convertValueHelper(false, columnType, useHex, converted[name]);
+      }
     }
 
-    if (BinaryCollectionDecorator.operatorsWithValueReplacement.includes(leaf.operator)) {
-      const useHex = this.shouldUseHex(prefix);
-      const columnType: ColumnType =
-        leaf.operator === 'In' || leaf.operator === 'NotIn'
-          ? [schema.columnType]
-          : schema.columnType;
-
-      return leaf.override({
-        value: await this.convertValueHelper(true, columnType, useHex, leaf.value),
-      });
+    for (const [name, { collection, plan: subPlan }] of plan.relations) {
+      if (Object.prototype.hasOwnProperty.call(converted, name)) {
+        converted[name] = collection.applyConversionPlan(subPlan, converted[name]);
+      }
     }
 
-    return leaf;
+    return converted;
   }
 
-  private async convertValue(toBackend: boolean, path: string, value: unknown): Promise<unknown> {
+  private resolveBinaryColumn(path: string): BinaryColumn | undefined {
+    const binaryColumn = this.binaryColumns.get(path);
+    if (binaryColumn) return binaryColumn;
+
     const [prefix, suffix] = path.split(/:(.*)/);
-    const schema = SchemaUtils.getField(
-      this.childCollection.schema,
-      prefix,
-      this.childCollection.name,
-    );
+    if (!suffix) return undefined;
 
-    if (schema.type !== 'Column') {
-      const foreignCollection = this.dataSource.getCollection(schema.foreignCollection);
+    const parentColumn = this.binaryColumns.get(prefix);
+    if (parentColumn) return this.resolveNestedBinaryColumn(parentColumn, suffix);
 
-      return suffix
-        ? foreignCollection.convertValue(toBackend, suffix, value)
-        : foreignCollection.convertRecord(toBackend, value as RecordData);
-    }
-
-    const binaryMode = this.shouldUseHex(path);
-
-    return this.convertValueHelper(toBackend, schema.columnType, binaryMode, value);
+    return this.getForeignCollection(prefix)?.resolveBinaryColumn(suffix);
   }
 
-  private async convertValueHelper(
+  private resolveNestedBinaryColumn(
+    { columnType, useHex }: BinaryColumn,
+    path: string,
+  ): BinaryColumn | undefined {
+    let nestedType: ColumnType = columnType;
+
+    for (const key of path.split(':')) {
+      if (typeof nestedType !== 'object' || Array.isArray(nestedType)) return undefined;
+
+      const type = nestedType[key];
+      if (!type || TypeGetter.isEnumField(type)) return undefined;
+
+      nestedType = type as ColumnType;
+    }
+
+    if (!this.containsBinary(nestedType)) return undefined;
+
+    return { columnType: nestedType, useHex };
+  }
+
+  private convertRecord(toBackend: boolean, record: RecordData): RecordData {
+    if (!record) return record;
+
+    return Object.fromEntries(
+      Object.entries(record).map(([name, value]) => [
+        name,
+        this.convertField(toBackend, name, value),
+      ]),
+    );
+  }
+
+  private convertField(toBackend: boolean, name: string, value: unknown): unknown {
+    const binaryColumn = this.binaryColumns.get(name);
+
+    if (binaryColumn) {
+      return this.convertValueHelper(
+        toBackend,
+        binaryColumn.columnType,
+        binaryColumn.useHex,
+        value,
+      );
+    }
+
+    const collection = this.getForeignCollection(name);
+
+    return collection ? collection.convertRecord(toBackend, value as RecordData) : value;
+  }
+
+  private needsValueConversion(leaf: ConditionTreeLeaf): boolean {
+    return (
+      BinaryCollectionDecorator.operatorsWithValueReplacement.includes(leaf.operator) &&
+      Boolean(this.resolveBinaryColumn(leaf.field))
+    );
+  }
+
+  private convertConditionTreeLeaf(leaf: ConditionTreeLeaf): ConditionTree {
+    if (!this.needsValueConversion(leaf)) return leaf;
+
+    const { columnType, useHex } = this.resolveBinaryColumn(leaf.field);
+    const valueType: ColumnType =
+      leaf.operator === 'In' || leaf.operator === 'NotIn' ? [columnType] : columnType;
+
+    return leaf.override({
+      value: this.convertValueHelper(true, valueType, useHex, leaf.value),
+    });
+  }
+
+  private convertValueHelper(
     toBackend: boolean,
     columnType: ColumnType,
     useHex: boolean,
     value: unknown,
-  ): Promise<unknown> {
+  ): unknown {
     if (value) {
       if (columnType === 'Binary') {
         return this.convertScalar(toBackend, useHex, value);
       }
 
       if (Array.isArray(columnType)) {
-        const newValues = (value as unknown[]).map(v =>
+        return (value as unknown[]).map(v =>
           this.convertValueHelper(toBackend, columnType[0], useHex, v),
         );
-
-        return Promise.all(newValues);
       }
 
       if (typeof columnType !== 'string') {
-        const entries = Object.entries(columnType).map(async ([key, type]) => [
+        const entries = Object.entries(columnType).map(([key, type]) => [
           key,
-          await this.convertValueHelper(toBackend, type, useHex, value[key]),
+          TypeGetter.isEnumField(type)
+            ? value[key]
+            : this.convertValueHelper(toBackend, type, useHex, value[key]),
         ]);
 
-        return Object.fromEntries(await Promise.all(entries));
+        return Object.fromEntries(entries);
       }
     }
 
     return value;
   }
 
-  private async convertScalar(
-    toBackend: boolean,
-    useHex: boolean,
-    value: unknown,
-  ): Promise<unknown> {
-    if (toBackend) {
-      const string = value as string;
+  private parseHex(value: string): Buffer {
+    if (!HEX_BYTES.test(value)) {
+      throw new ValidationError(
+        `Expected a hex string of full bytes for a binary field, got "${value.slice(0, 32)}"`,
+      );
+    }
 
-      return useHex ? Buffer.from(string, 'hex') : Buffer.from(string.split(',')[1], 'base64');
+    return Buffer.from(value, 'hex');
+  }
+
+  private convertScalar(toBackend: boolean, useHex: boolean, value: unknown): unknown {
+    if (toBackend) {
+      if (Buffer.isBuffer(value)) return value;
+
+      if (typeof value !== 'string') {
+        throw new ValidationError(
+          `Expected a string for a binary field, got ${typeof value}: ${JSON.stringify(
+            value,
+          )?.slice(0, 32)}`,
+        );
+      }
+
+      if (useHex) return this.parseHex(value);
+
+      return parseDataUri(value).buffer;
     }
 
     const buffer = value as Buffer;
     if (useHex) return buffer.toString('hex');
 
-    const mime = (await FileType.fromBuffer(buffer))?.mime ?? 'application/octet-stream';
+    const mime = filetypemime([...buffer])?.[0] ?? 'application/octet-stream';
     const data = buffer.toString('base64');
 
     return `data:${mime};base64,${data}`;
@@ -261,15 +397,19 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
     }
 
     if (Array.isArray(columnType)) {
-      return [this.replaceColumnType(columnType[0])];
+      const itemType = this.replaceColumnType(columnType[0]);
+
+      return itemType === columnType[0] ? columnType : [itemType];
     }
 
     const entries = Object.entries(columnType).map(([key, type]) => [
       key,
-      this.replaceColumnType(type),
+      TypeGetter.isEnumField(type) ? type : this.replaceColumnType(type),
     ]);
 
-    return Object.fromEntries(entries);
+    return entries.some(([key, type]) => type !== columnType[key as string])
+      ? Object.fromEntries(entries)
+      : columnType;
   }
 
   private replaceValidation(name: string, schema: ColumnSchema): ColumnSchema['validation'] {
@@ -280,7 +420,7 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
       const maxLength = schema.validation?.find(v => v.operator === 'ShorterThan')?.value as number;
 
       if (this.shouldUseHex(name)) {
-        validation.push({ operator: 'Match', value: /^[0-9a-f]+$/ });
+        validation.push({ operator: 'Match', value: HEX_BYTES });
         if (minLength) validation.push({ operator: 'LongerThan', value: minLength * 2 + 1 });
         if (maxLength) validation.push({ operator: 'ShorterThan', value: maxLength * 2 - 1 });
       } else {

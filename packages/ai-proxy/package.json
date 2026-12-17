@@ -1,8 +1,8 @@
 {
   "name": "@forestadmin/ai-proxy",
-  "version": "1.0.1",
+  "version": "1.18.1",
   "main": "dist/index.js",
-  "license": "GPL-3.0",
+  "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
   },
@@ -12,17 +12,21 @@
     "directory": "packages/ai-proxy"
   },
   "dependencies": {
-    "openai": "4.95.0",
-    "@forestadmin/datasource-toolkit": "1.50.1",
-    "@langchain/community": "0.3.57",
-    "@langchain/core": "1.1.4",
-    "@langchain/langgraph": "1.0.4",
-    "@langchain/mcp-adapters": "1.0.3"
+    "@forestadmin/agent-toolkit": "1.2.1",
+    "@forestadmin/datasource-toolkit": "1.59.0",
+    "@langchain/anthropic": "1.5.12",
+    "@langchain/aws": "1.4.7",
+    "@langchain/core": "1.2.18",
+    "@langchain/langgraph": "1.5.0",
+    "@langchain/mcp-adapters": "1.1.3",
+    "@langchain/openai": "1.6.2",
+    "zod": "^4.3.5"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.20.0",
-    "express": "5.1.0",
+    "@aws-sdk/client-bedrock": "^3.972.0",
+    "@modelcontextprotocol/sdk": "^1.31.0",
     "@types/express": "5.0.1",
+    "express": "5.1.0",
     "node-zendesk": "6.0.1"
   },
   "files": [
@@ -34,6 +38,9 @@
     "build:watch": "tsc --watch",
     "clean": "rm -rf coverage dist",
     "lint": "eslint src",
-    "test": "jest"
+    "test": "jest",
+    "test:openai": "jest --testPathPattern='llm.integration' -t 'OpenAI'",
+    "test:anthropic": "jest --testPathPattern='llm.integration' -t 'Anthropic'",
+    "test:bedrock": "jest --testPathPattern='bedrock.integration'"
   }
 }

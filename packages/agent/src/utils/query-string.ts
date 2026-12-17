@@ -14,12 +14,14 @@ import {
   UnprocessableError,
   ValidationError,
 } from '@forestadmin/datasource-toolkit';
-import { v4 as uuidv4 } from 'uuid';
 
 import ConditionTreeParser from './condition-tree-parser';
+import { getRequestId } from './correlation-id';
 
 const DEFAULT_ITEMS_PER_PAGE = 15;
 const DEFAULT_PAGE_TO_SKIP = 1;
+
+export type RequestedProjection = { projection: Projection; namedByCaller: boolean };
 
 export default class QueryStringParser {
   private static VALID_TIMEZONES = new Set<string>();
@@ -53,12 +55,14 @@ export default class QueryStringParser {
 
       const { schema } = collection;
       const rootFields = fields.toString().split(',');
-      const explicitRequest = rootFields.map(field => {
+      const explicitRequest = rootFields.flatMap(field => {
         const columnOrRelation = SchemaUtils.getField(schema, field, collection.name);
 
-        return columnOrRelation.type === 'Column'
-          ? field
-          : `${field}:${context.request.query[`fields[${field}]`]}`;
+        if (columnOrRelation.type === 'Column') return field;
+
+        const relationFields = String(context.request.query[`fields[${field}]`]);
+
+        return relationFields.split(',').map(subField => `${field}:${subField}`);
       });
 
       ProjectionValidator.validate(collection, explicitRequest);
@@ -69,12 +73,35 @@ export default class QueryStringParser {
     }
   }
 
-  static parseProjectionWithPks(collection: Collection, context: Context): Projection {
-    const projection = QueryStringParser.parseProjection(collection, context);
+  static parseProjectionFromHeader(collection: Collection, context: Context): Projection | null {
+    const header = context.request.headers['forest-projection']?.toString().trim();
+    if (!header) return null;
 
-    // Primary keys are not explicitly listed in the projections that the frontend
-    // is sending, but are still required for the frontend to work.
-    return projection.withPks(collection);
+    try {
+      const fields = header.split(',').map(field => field.trim());
+
+      ProjectionValidator.validate(collection, fields);
+
+      return new Projection(...fields);
+    } catch (e) {
+      throw new ValidationError(`Invalid Forest-Projection header: ${e.message}`);
+    }
+  }
+
+  static parseProjectionFromHeaderOrQuery(
+    collection: Collection,
+    context: Context,
+  ): RequestedProjection {
+    const fromHeader = QueryStringParser.parseProjectionFromHeader(collection, context);
+
+    if (fromHeader) return { projection: fromHeader, namedByCaller: true };
+
+    const fields = context.request.query[`fields[${collection.name}]`];
+
+    return {
+      projection: QueryStringParser.parseProjection(collection, context),
+      namedByCaller: fields !== '' && fields !== undefined,
+    };
   }
 
   static parseSearch(collection: Collection, context: Context): string {
@@ -117,9 +144,11 @@ export default class QueryStringParser {
   }
 
   static parseLiveQuerySegment(context: Context) {
-    const { query } = context.request as any;
-    const segmentQuery = query.segmentQuery?.toString();
-    const connectionName = query.connectionName?.toString();
+    const { query, body } = context.request as any;
+    const subsetQuery = body?.data?.attributes?.all_records_subset_query;
+    const segmentQuery = subsetQuery?.segmentQuery?.toString() ?? query.segmentQuery?.toString();
+    const connectionName =
+      subsetQuery?.connectionName?.toString() ?? query.connectionName?.toString();
 
     if (!segmentQuery) {
       return null;
@@ -132,8 +161,8 @@ export default class QueryStringParser {
     return { query: segmentQuery, connectionName };
   }
 
-  static parseCaller(context: Context): Caller {
-    const timezone = context.request.query.timezone?.toString();
+  static parseCaller(context: Context, options?: { defaultTimezone?: string }): Caller {
+    const timezone = context.request.query.timezone?.toString() || options?.defaultTimezone;
     const { ip } = context.request;
 
     if (!timezone) {
@@ -167,14 +196,35 @@ export default class QueryStringParser {
       // Just like in v1, Forest-Context-Url is not always available.
     }
 
+    const tags = context.state.user?.tags;
+
     return {
       ...context.state.user,
+      // mcp-server and the workflow executor sign tags as the {key, value} array Ruby agents read.
+      ...(Array.isArray(tags) && {
+        tags: Object.fromEntries(tags.map(({ key, value }) => [key, value])),
+      }),
       timezone,
-      requestId: uuidv4(),
+      requestId: getRequestId(context),
       project,
       environment,
       request: { ip },
     };
+  }
+
+  static parseChartParameters(context: Context): Record<string, string> {
+    const query = context.request.query as Record<string, unknown>;
+    const body = (context.request.body ?? {}) as Record<string, unknown>;
+
+    const result: Record<string, string> = {};
+
+    for (const [key, value] of Object.entries({ ...query, ...body })) {
+      if (value !== undefined && value !== null && typeof value !== 'object') {
+        result[key] = String(value);
+      }
+    }
+
+    return result;
   }
 
   static parsePagination(context: Context): Page {
