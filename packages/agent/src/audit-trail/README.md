@@ -75,6 +75,11 @@ auditTrail: {
 },
 ```
 
+Use the collection and field names the agent exposes (those of `.forestadmin-schema.json`), not the
+database ones: if `ssn` is renamed to `socialNumber`, redact `socialNumber`. Only top-level fields
+can be redacted, and an unknown name is ignored without a warning. Smart action forms use the list of
+the action's collection, matched on the form field names.
+
 ## What gets stored
 
 The `forest.audit_logs` table has one row per audited change:
