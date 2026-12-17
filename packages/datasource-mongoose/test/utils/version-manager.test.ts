@@ -3,6 +3,10 @@ import mongoose, { Schema } from 'mongoose';
 import VersionManager from '../../src/utils/version-manager';
 
 describe('VersionManager', () => {
+  it('should run on the mongoose major the test run asks for', () => {
+    expect(mongoose.version.split('.')[0]).toEqual(process.env.MONGOOSE_MAJOR ?? '8');
+  });
+
   it('should return the ObjectId type name of the installed mongoose version', () => {
     const expected = mongoose.version.startsWith('6.') ? 'ObjectID' : 'ObjectId';
 
