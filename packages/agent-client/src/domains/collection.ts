@@ -1,11 +1,11 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
 import type { RelationOptions } from './relation';
-import type { CallOptions } from '../activity-log';
-import type { CreateApprovalRequest } from '../approval-request-creator';
+import type { CallLogger, CallOptions } from '../activity-log';
+import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
-import type { ActivityLogger, ForestSchemaAction } from '@forestadmin/forestadmin-client';
+import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
@@ -47,7 +47,7 @@ export default class Collection extends CollectionChart {
   protected readonly name: string;
   protected readonly actionEndpoints?: ActionEndpointsByCollection;
   protected readonly createApprovalRequest?: CreateApprovalRequest;
-  protected readonly activityLogger?: ActivityLogger;
+  protected readonly activityLogger?: CallLogger;
   protected readonly actionTimeoutMs: number;
   protected readonly schema?: AgentSchema;
 
@@ -65,7 +65,7 @@ export default class Collection extends CollectionChart {
     actionEndpoints?: ActionEndpointsByCollection;
     schema?: AgentSchema;
     createApprovalRequest?: CreateApprovalRequest;
-    activityLogger?: ActivityLogger;
+    activityLogger?: CallLogger;
     actionTimeoutMs?: number;
   }) {
     super(name, httpRequester);

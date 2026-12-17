@@ -1,3 +1,5 @@
+import type { AgentToken } from './http-requester';
+import type { SchemaCollection } from './schema/agent-schema';
 import type { PlainFilter, PlainSortClause } from '@forestadmin/datasource-toolkit';
 
 export type RecordId = string | number | Array<string | number>;
@@ -32,4 +34,21 @@ export type SelectOptions = BaseOptions & {
   segmentQuery?: string; // SQL query for live query segments
   connectionName?: string; // Connection name for live query segments
   timezone?: string; // Time zone of this call, overriding the client default
+};
+
+/** A file for a File action field. A Node `Buffer` is a `Uint8Array`, so both runtimes fit. */
+export type File = {
+  mimeType: string;
+  buffer: Uint8Array;
+  name: string;
+  charset?: string;
+};
+
+export type ClientOptions = {
+  schema?: readonly SchemaCollection[];
+  token?: AgentToken;
+  timeoutMs?: number;
+  actionTimeoutMs?: number;
+  /** Default timezone sent on every agent request. Defaults to `Europe/Paris`. */
+  timezone?: string;
 };
