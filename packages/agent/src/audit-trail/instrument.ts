@@ -8,6 +8,7 @@ import type {
 import type {
   CollectionCustomizer,
   DataSourceCustomizer,
+  ExposedCollection,
   HookAfterCreateContext,
   HookBeforeCreateContext,
   HookBeforeDeleteContext,
@@ -343,23 +344,29 @@ export const buildPendingRecord = (
   newValues: redactValues(entry.newValues, redactedFields),
 });
 
+// The hooks run below the renames, the removals and the binary conversion: the filters and the
+// records they handle keep their internal names, and only what is stored is exposed.
 function instrumentCollection(
   collection: CollectionCustomizer,
+  { schema: exposedSchema, internalNames, exposeRecord }: ExposedCollection,
   recorder: Recorder,
   redactedFields: string[],
   logger: Logger | undefined,
   critical: boolean,
 ): void {
   const { schema } = collection;
-  const writableColumns = Object.keys(schema.fields).filter(name => {
-    const field = schema.fields[name];
+  const writableColumns = Object.keys(exposedSchema.fields).filter(name => {
+    const field = exposedSchema.fields[name];
 
     return field.type === 'Column' && !field.isReadOnly;
   });
-  const primaryKeys = SchemaUtils.getPrimaryKeys(schema);
+  const primaryKeys = SchemaUtils.getPrimaryKeys(exposedSchema);
+  const internalPrimaryKeys = SchemaUtils.getPrimaryKeys(schema);
   // PKs may be read-only, but they are required to build the packed recordId; the diff itself
   // stays restricted to writableColumns.
-  const readProjection = [...new Set([...primaryKeys, ...writableColumns])];
+  const readProjection = [...new Set([...primaryKeys, ...writableColumns])].map(
+    column => internalNames[column],
+  );
   const { name } = collection;
 
   const buildRecord = (
@@ -415,7 +422,7 @@ function instrumentCollection(
     pendingIdsByData.delete(context.data);
 
     await Promise.all(
-      context.records.map((record, index) =>
+      context.records.map(exposeRecord).map((record, index) =>
         recorder.confirm(pendingIds[index] ?? null, {
           operation: 'create',
           recordId: toPackedRecordId(record, primaryKeys),
@@ -439,7 +446,7 @@ function instrumentCollection(
     enforceSnapshotCap('update', truncated);
     const before = truncated ? fetched.slice(0, MAX_SNAPSHOT_RECORDS) : fetched;
 
-    const pendingRecords = before.map(record =>
+    const pendingRecords = before.map(exposeRecord).map(record =>
       buildRecord(context.caller, {
         operation: 'update',
         recordId: toPackedRecordId(record, primaryKeys),
@@ -464,21 +471,31 @@ function instrumentCollection(
     // writable primary key — re-querying with that same filter would find nothing, silently
     // dropping the entry instead of filing it under the record's new id.
     const expectedRecords = before.map(record => ({ ...record, ...context.patch }));
-    const expectedIds = expectedRecords.map(record => primaryKeys.map(pk => record[pk]));
+    const expectedIds = expectedRecords.map(record => internalPrimaryKeys.map(pk => record[pk]));
     const after = (await context.collection.list(
       { conditionTree: ConditionTreeFactory.matchIds(schema, expectedIds) } as never,
       readProjection as never[],
     )) as RecordData[];
-    const afterById = new Map(after.map(record => [toPackedRecordId(record, primaryKeys), record]));
+    const afterById = new Map(
+      after
+        .map(exposeRecord)
+        .map(record => [toPackedRecordId(record, primaryKeys), record] as const),
+    );
 
     await Promise.all(
       before.map((record, index) => {
-        const updated = afterById.get(toPackedRecordId(expectedRecords[index], primaryKeys));
+        const updated = afterById.get(
+          toPackedRecordId(exposeRecord(expectedRecords[index]), primaryKeys),
+        );
         const pendingId = pendingIds[index] ?? null;
 
         if (!updated) return undefined;
 
-        const { previousValues, newValues } = changedValues(record, updated, writableColumns);
+        const { previousValues, newValues } = changedValues(
+          exposeRecord(record),
+          updated,
+          writableColumns,
+        );
 
         // Confirmed even when empty: the write still ran and resolved, so leaving the pending row
         // unconfirmed would misrepresent a completed no-op write as one that never landed.
@@ -507,7 +524,7 @@ function instrumentCollection(
     enforceSnapshotCap('delete', truncated);
     const before = truncated ? fetched.slice(0, MAX_SNAPSHOT_RECORDS) : fetched;
 
-    const pendingRecords = before.map(record =>
+    const pendingRecords = before.map(exposeRecord).map(record =>
       buildRecord(context.caller, {
         operation: 'delete',
         recordId: toPackedRecordId(record, primaryKeys),
@@ -527,7 +544,7 @@ function instrumentCollection(
     const { before, pendingIds } = snapshot;
 
     await Promise.all(
-      before.map((record, index) =>
+      before.map(exposeRecord).map((record, index) =>
         recorder.confirm(pendingIds[index] ?? null, {
           operation: 'delete',
           recordId: toPackedRecordId(record, primaryKeys),
@@ -539,28 +556,67 @@ function instrumentCollection(
   });
 }
 
+// A name which matches nothing would otherwise leave the values in clear silently.
+function warnUnknownRedactedFields(
+  collections: CollectionCustomizer[],
+  redact: Record<string, string[]>,
+  logger: Logger | undefined,
+): void {
+  const warn = (message: string) =>
+    logger?.('Warn', `[ForestAdmin] Audit trail: "redact" ${message}`);
+
+  for (const [collectionName, fieldNames] of Object.entries(redact)) {
+    const collection = collections.find(({ name }) => name === collectionName);
+    const exposed = collection?.getExposedCollection();
+
+    if (!collection) {
+      warn(`names the collection "${collectionName}", which does not exist.`);
+    } else if (exposed) {
+      for (const fieldName of fieldNames.filter(name => !exposed.internalNames[name])) {
+        const newName = Object.keys(exposed.internalNames).find(
+          name => exposed.internalNames[name] === fieldName,
+        );
+
+        if (newName) {
+          warn(`names "${fieldName}" of "${collectionName}", renamed: use "${newName}" instead.`);
+        } else if (collection.schema.fields[fieldName]?.type !== 'Column') {
+          // Not an unknown name when it is a removed field, which is never stored.
+          warn(
+            `names "${fieldName}" of "${collectionName}", which is not one of its columns. ` +
+              'Ignore this if it is a field of a smart action form.',
+          );
+        }
+      }
+    }
+  }
+}
+
 export default function installAuditTrailHooks(
   dataSourceCustomizer: DataSourceCustomizer,
   _collectionCustomizer: CollectionCustomizer | null,
   options?: AuditTrailInstrumentOptions,
-): Promise<void> | void {
+): void {
   const { sink, store, redact, critical = false, logger } = options ?? {};
   const recorder = buildRecorder(store, sink, critical, logger);
 
-  for (const collection of dataSourceCustomizer.collections) {
+  const { collections } = dataSourceCustomizer;
+
+  warnUnknownRedactedFields(collections, redact ?? {}, logger);
+
+  for (const collection of collections) {
+    const exposed = collection.getExposedCollection();
+
     // toPackedRecordId throws for a collection with no primary key — there is nothing to key an
     // audit entry on, so skip instrumenting it entirely rather than installing hooks that would
     // throw on the collection's first write.
-    if (SchemaUtils.getPrimaryKeys(collection.schema).length === 0) {
+    if (exposed && SchemaUtils.getPrimaryKeys(collection.schema).length === 0) {
       logger?.(
         'Warn',
         `[ForestAdmin] Audit trail: skipping "${collection.name}" — it has no primary key.`,
       );
-    } else {
-      instrumentCollection(collection, recorder, redact?.[collection.name] ?? [], logger, critical);
+    } else if (exposed) {
+      const redactedFields = redact?.[collection.name] ?? [];
+      instrumentCollection(collection, exposed, recorder, redactedFields, logger, critical);
     }
   }
-
-  // Returned so a broken bootstrap fails agent.start() instead of the first write.
-  return store?.init?.();
 }

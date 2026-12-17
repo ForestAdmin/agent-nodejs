@@ -180,6 +180,16 @@ export default class DataSourceCustomizer<S extends TSchema = TSchema> {
     return this;
   }
 
+  /**
+   * Load a plugin which needs every other customization to be applied, even those queued later on.
+   * There is only one: a second call replaces it, so that it can be repeated on each restart.
+   */
+  setFinalPlugin<TOptions>(plugin: Plugin<TOptions>, options?: TOptions): void {
+    this.stack.finalCustomization = async () => {
+      await plugin(this, null, options);
+    };
+  }
+
   /** Plug what `context.auditTrail.record()` writes to in smart actions. */
   setAuditRecorder(recorder: AuditRecorder): void {
     this.stack.auditRecorder = recorder;

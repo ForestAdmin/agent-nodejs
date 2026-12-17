@@ -2,7 +2,12 @@ import type CollectionCustomizer from './collection-customizer';
 import type CollectionCustomizationContext from './context/collection-context';
 import type DataSourceCustomizer from './datasource-customizer';
 import type { TCollectionName, TFieldName, TRow, TSchema } from './templates';
-import type { Logger, PrimitiveTypes } from '@forestadmin/datasource-toolkit';
+import type {
+  CollectionSchema,
+  Logger,
+  PrimitiveTypes,
+  RecordData,
+} from '@forestadmin/datasource-toolkit';
 
 export type OneToManyEmbeddedDefinition<
   S extends TSchema = TSchema,
@@ -14,6 +19,13 @@ export type OneToManyEmbeddedDefinition<
     record: TRow<S, N>,
     context: CollectionCustomizationContext<S, N>,
   ): Promise<unknown[]> | unknown[];
+};
+
+export type ExposedCollection = {
+  schema: CollectionSchema;
+  /** Name each exposed column has for the internal hooks, keyed by the name it is exposed under. */
+  internalNames: Record<string, string>;
+  exposeRecord(record: RecordData): RecordData;
 };
 
 export type DataSourceOptions = {

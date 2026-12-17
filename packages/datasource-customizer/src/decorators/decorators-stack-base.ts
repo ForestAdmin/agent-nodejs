@@ -58,6 +58,9 @@ export default abstract class DecoratorsStackBase {
   write: WriteDataSourceDecorator;
   override: DataSourceDecorator<OverrideCollectionDecorator>;
 
+  /** Runs after the whole queue, including what is queued between two restarts. */
+  finalCustomization?: (logger: Logger) => Promise<void>;
+
   constructor(options: Options) {
     this.options = {
       ignoreMissingSchemaElementErrors: false,
@@ -175,6 +178,11 @@ export default abstract class DecoratorsStackBase {
 
     try {
       await this._applyQueuedCustomizations(logger);
+
+      if (this.finalCustomization) {
+        await this.finalCustomization(logger);
+        await this._applyQueuedCustomizations(logger);
+      }
     } catch (error) {
       if (!isFirstStack) {
         throw error;

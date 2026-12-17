@@ -526,12 +526,16 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
   // Overridden by the RPC agent, whose writes are already audited by the agent calling it.
   protected installAuditTrail(): void {
     const { store, redact, critical } = this.options.auditTrail;
-    this.nocodeCustomizer.use(installAuditTrailHooks, {
+    // Not on the no-code customizer, which the writes made by smart actions never go through.
+    this.customizer.setFinalPlugin(installAuditTrailHooks, {
       store,
       redact,
       critical,
       logger: this.options.logger,
     });
+    // Not in the plugin: when a rebuild fails, the customer stack falls back to its previous state
+    // with only a log, and a retried start() would go on without the hooks.
+    this.nocodeCustomizer.use(async () => store.init?.());
   }
 
   private buildSchemaMeta(): ForestSchema['meta'] {

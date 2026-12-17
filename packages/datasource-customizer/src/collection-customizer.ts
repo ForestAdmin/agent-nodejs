@@ -23,7 +23,7 @@ import type {
   TSchema,
   TSortClause,
 } from './templates';
-import type { OneToManyEmbeddedDefinition, Plugin } from './types';
+import type { ExposedCollection, OneToManyEmbeddedDefinition, Plugin } from './types';
 import type { CollectionSchema, Logger, Operator } from '@forestadmin/datasource-toolkit';
 
 import {
@@ -273,6 +273,9 @@ export default class CollectionCustomizer<
   /**
    * Like {@link addHook} but also fires for writes initiated from inside a smart action
    * (`context.collection.update`/`create`/`delete`). Used by the audit-trail plugin.
+   *
+   * The handler runs below the renames, the removals and the binary conversion: see
+   * {@link getExposedCollection}.
    */
   addInternalHook<P extends HookPosition, T extends HookType>(
     position: P,
@@ -284,6 +287,39 @@ export default class CollectionCustomizer<
         .getCollection(this.name)
         .addHook(position, type, handler as unknown as HookHandler<HooksContext[P][T]>);
     });
+  }
+
+  /**
+   * Translates what an internal hook reads into what the agent exposes, or `null` when the
+   * collection was removed. To be called once every customization is applied.
+   */
+  getExposedCollection(): ExposedCollection | null {
+    const { binary, publication, renameField } = this.stack;
+    if (!publication.isPublished(this.name)) return null;
+
+    const binaryCollection = binary.getCollection(this.name);
+    const renamedCollection = renameField.getCollection(this.name);
+    const internalNames: Record<string, string> = {};
+
+    for (const [name, field] of Object.entries(
+      publication.getCollection(this.name).schema.fields,
+    )) {
+      if (field.type === 'Column') internalNames[renamedCollection.getExposedName(name)] = name;
+    }
+
+    return {
+      schema: renamedCollection.schema,
+      internalNames,
+      exposeRecord: record => {
+        const converted = binaryCollection.convertRecord(false, record);
+
+        return Object.fromEntries(
+          Object.entries(internalNames)
+            .filter(([, internalName]) => internalName in converted)
+            .map(([exposedName, internalName]) => [exposedName, converted[internalName]]),
+        );
+      },
+    };
   }
 
   /**
