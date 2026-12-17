@@ -984,7 +984,7 @@ describe('GuidanceStepExecutor', () => {
         });
         expect(logger).toHaveBeenCalledWith(
           'Warn',
-          'guidance: AI unavailable, degrading to manual',
+          'guidance: AI choice outside the options, degrading to manual',
           expect.objectContaining({
             error: expect.stringContaining('malformed tool call for "submit_guidance_choice"'),
           }),
@@ -993,6 +993,7 @@ describe('GuidanceStepExecutor', () => {
 
       it('degrades to manual when the AI is unavailable', async () => {
         const runStore = makeMockRunStore();
+        const logger = jest.fn();
         const invoke = jest.fn().mockRejectedValue(new Error('AI provider down'));
         const model = {
           bindTools: jest.fn().mockReturnValue({ invoke }),
@@ -1001,6 +1002,7 @@ describe('GuidanceStepExecutor', () => {
         const executor = new GuidanceStepExecutor(
           makeContext({
             runStore,
+            logger,
             model,
             stepDefinition: makeChoiceStep('single-choice', {
               executionType: StepExecutionMode.FullyAutomated,
@@ -1015,6 +1017,32 @@ describe('GuidanceStepExecutor', () => {
           stepIndex: 0,
           pendingData: {},
         });
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'guidance: AI unavailable, degrading to manual',
+          expect.objectContaining({ error: 'AI provider down' }),
+        );
+      });
+
+      it('uses the step title as instructions when the prompt is empty', async () => {
+        const { model, invoke } = makeChoiceModel({ reasoning: 'r', optionIds: ['opt-rib'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+              prompt: '',
+              title: 'Missing documents',
+            }),
+          }),
+        );
+        await executor.execute();
+
+        const messages = invoke.mock.calls[0][0] as { content: string }[];
+        expect(messages[messages.length - 1].content).toMatch(
+          /^\*\*Step instructions\*\*: Missing documents\n/,
+        );
       });
 
       it('does not re-run the AI on re-dispatch after a choice was stored', async () => {

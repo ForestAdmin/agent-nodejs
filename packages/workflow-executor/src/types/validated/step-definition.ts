@@ -434,8 +434,18 @@ export const McpStepDefinitionSchema = z.object({
 });
 export type McpStepDefinition = z.infer<typeof McpStepDefinitionSchema>;
 
-export const GUIDANCE_INPUT_TYPES = ['free-text', 'single-choice', 'multiple-choice'] as const;
+export const SINGLE_CHOICE_INPUT_TYPE = 'single-choice';
+export const MULTIPLE_CHOICE_INPUT_TYPE = 'multiple-choice';
+export const CHOICE_GUIDANCE_INPUT_TYPES = [
+  SINGLE_CHOICE_INPUT_TYPE,
+  MULTIPLE_CHOICE_INPUT_TYPE,
+] as const;
+export const GUIDANCE_INPUT_TYPES = ['free-text', ...CHOICE_GUIDANCE_INPUT_TYPES] as const;
 export type GuidanceInputType = (typeof GUIDANCE_INPUT_TYPES)[number];
+export type ChoiceGuidanceInputType = (typeof CHOICE_GUIDANCE_INPUT_TYPES)[number];
+
+export const isChoiceGuidanceInputType = (value: unknown): value is ChoiceGuidanceInputType =>
+  (CHOICE_GUIDANCE_INPUT_TYPES as readonly unknown[]).includes(value);
 
 const GuidanceOptionSchema = z.object({
   id: z.string().min(1),
@@ -461,7 +471,7 @@ export const GuidanceStepDefinitionSchema = z
       .transform(value => value ?? undefined),
   })
   .superRefine((step, ctx) => {
-    if (step.inputType !== 'single-choice' && step.inputType !== 'multiple-choice') return;
+    if (!isChoiceGuidanceInputType(step.inputType)) return;
 
     if (!step.options?.length) {
       ctx.addIssue({
@@ -480,15 +490,14 @@ export const GuidanceStepDefinitionSchema = z
 export type GuidanceStepDefinition = z.infer<typeof GuidanceStepDefinitionSchema>;
 
 export type ChoiceGuidanceStepDefinition = GuidanceStepDefinition & {
-  inputType: 'single-choice' | 'multiple-choice';
+  inputType: ChoiceGuidanceInputType;
   options: GuidanceOption[];
 };
 
 export const isChoiceGuidanceStep = (
   step: GuidanceStepDefinition,
 ): step is ChoiceGuidanceStepDefinition =>
-  (step.inputType === 'single-choice' || step.inputType === 'multiple-choice') &&
-  step.options !== undefined;
+  isChoiceGuidanceInputType(step.inputType) && step.options !== undefined;
 
 export const RecordStepDefinitionSchema = z.discriminatedUnion('type', [
   ReadRecordStepDefinitionSchema,

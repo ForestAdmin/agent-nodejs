@@ -296,14 +296,12 @@ export interface GuidanceStepExecutionData extends BaseStepExecutionData {
   type: 'guidance';
   // aiGenerated → front shows the "AI" badge until first edit. Empty {} marks an AI degrade: field
   // opens empty, no badge, AI not retried on re-dispatch.
-  // A choice step: suggestedOptions is the AI-assisted suggestion, never pre-selected.
   pendingData?: {
     userInput?: string;
     aiGenerated?: boolean;
     suggestedOptions?: GuidanceSelectedOption[];
     reasoning?: string;
   };
-  // A choice step: selectedOptions carries the label as it was when chosen, keyed by its stable id.
   executionResult?: {
     userInput?: string;
     generatedByAi?: boolean;

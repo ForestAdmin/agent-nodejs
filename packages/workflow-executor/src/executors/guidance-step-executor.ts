@@ -22,7 +22,12 @@ import {
 import BaseStepExecutor from './base-step-executor';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
 import patchBodySchemas from '../http/pending-data-validators';
-import { StepExecutionMode, isChoiceGuidanceStep } from '../types/validated/step-definition';
+import {
+  MULTIPLE_CHOICE_INPUT_TYPE,
+  SINGLE_CHOICE_INPUT_TYPE,
+  StepExecutionMode,
+  isChoiceGuidanceStep,
+} from '../types/validated/step-definition';
 
 const GUIDANCE_RESPONSE_SYSTEM_PROMPT = `You are completing a free-text response step in a business workflow on behalf of the operator.
 Write the response the operator would type, using the step instructions and the workflow context (trigger record, previous steps).
@@ -77,14 +82,13 @@ function findSelectionProblem(
   const unknown = ids.filter(id => typeof id !== 'string' || !known.has(id));
   if (unknown.length) return `${JSON.stringify(unknown)} not among the step's options`;
 
-  if (step.inputType === 'single-choice' && new Set(ids).size > 1) {
-    return 'a single-choice step takes one option';
+  if (step.inputType === SINGLE_CHOICE_INPUT_TYPE && new Set(ids).size > 1) {
+    return `a ${SINGLE_CHOICE_INPUT_TYPE} step takes one option`;
   }
 
   return undefined;
 }
 
-// Kept in the step's option order, so a loop over the selection follows the order the builder set.
 function toSelectedOptions(
   step: ChoiceGuidanceStepDefinition,
   ids: string[],
@@ -169,7 +173,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       choice = await this.askAiForChoice(step);
     } catch (error) {
       if (!(error instanceof AiAssistUnavailableError)) throw error;
-      this.logAiDegrade(error.reason);
+      this.logChoiceDegrade(error.reason);
 
       return this.degradeToManual();
     }
@@ -193,6 +197,19 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     });
 
     return this.buildOutcomeResult({ status: 'awaiting-input' });
+  }
+
+  private logChoiceDegrade(reason: unknown): void {
+    if (!(reason instanceof MalformedToolCallError)) {
+      this.logAiDegrade(reason);
+
+      return;
+    }
+
+    this.context.logger('Warn', 'guidance: AI choice outside the options, degrading to manual', {
+      ...this.logCtx,
+      error: extractErrorMessage(reason),
+    });
   }
 
   private async saveSubmission(incomingPendingData: unknown): Promise<StepExecutionResult> {
@@ -367,7 +384,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
   private async askAiForChoice(
     step: ChoiceGuidanceStepDefinition,
   ): Promise<{ options: GuidanceSelectedOption[]; reasoning: string }> {
-    const multiple = step.inputType === 'multiple-choice';
+    const multiple = step.inputType === MULTIPLE_CHOICE_INPUT_TYPE;
     const optionIds = z.array(z.enum(step.options.map(option => option.id))).min(1);
 
     const tool = new DynamicStructuredTool({
@@ -384,7 +401,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       func: undefined,
     });
 
-    const instructions = step.prompt ?? step.title ?? 'Choose the options that apply.';
+    const instructions = step.prompt || step.title || 'Choose the options that apply.';
     const howMany = multiple ? 'Choose every option that applies' : 'Choose exactly one option';
     const optionLines = step.options
       .map(option => `- id: ${JSON.stringify(option.id)}, label: ${JSON.stringify(option.label)}`)
@@ -402,8 +419,6 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       ),
     ];
 
-    // Wrap only the AI call and the check of its answer: an answer outside the options degrades to
-    // manual like an unavailable AI, while a run store failure above must surface.
     const choice = await this.withAiAssist(async () => {
       const args = await this.invokeWithTool<{ reasoning?: unknown; optionIds?: unknown }>(
         messages,

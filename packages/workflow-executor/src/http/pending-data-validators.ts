@@ -104,7 +104,6 @@ const loadRelatedRecordPatchSchema = z
         'or omit userConfirmed to preview candidates for a different relation',
     },
   );
-// Option membership and the single-choice cap depend on the step definition: checked by the executor.
 const guidancePatchSchema = z
   .object({
     userInput: z.string().optional(),
