@@ -1,10 +1,33 @@
+import mongoose, { Schema } from 'mongoose';
+
+import VersionManager from '../../src/utils/version-manager';
+
 describe('VersionManager', () => {
-  beforeEach(() => jest.resetModules());
+  it('should return the ObjectId type name of the installed mongoose version', () => {
+    const expected = mongoose.version.startsWith('6.') ? 'ObjectID' : 'ObjectId';
 
-  it('should dynamically return type name for current mongoose version', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires,global-require
-    const VersionManager = require('../../src/utils/version-manager').default;
+    expect(VersionManager.ObjectIdTypeName).toEqual(expected);
+  });
 
-    expect(VersionManager.ObjectIdTypeName).toEqual('ObjectId');
+  describe('getEmbeddedSchemaType', () => {
+    it('should return a subdocument for an array of subdocuments', () => {
+      const field = new Schema({ items: [{ name: String }] }).path('items');
+
+      const embedded = VersionManager.getEmbeddedSchemaType(field);
+
+      expect(VersionManager.isSubDocument(embedded)).toBe(true);
+      expect(Object.keys((embedded as unknown as { schema: Schema }).schema.paths)).toContain(
+        'name',
+      );
+    });
+
+    it('should return the item schema type for an array of primitives', () => {
+      const field = new Schema({ tags: [String] }).path('tags');
+
+      const embedded = VersionManager.getEmbeddedSchemaType(field);
+
+      expect(VersionManager.isSubDocument(embedded)).toBe(false);
+      expect(embedded.instance).toEqual('String');
+    });
   });
 });

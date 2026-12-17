@@ -59,7 +59,7 @@ describe('create collection', () => {
         { parentId: car._id, date: '2020-01-01', comment: 'my comment 2' },
       ]);
 
-      const doc = await connection.model('cars').findOne({ _id: car._id }).lean();
+      const doc = await connection.model('cars').findOne({ _id: car._id });
 
       expect(car).toEqual(
         expect.objectContaining({
@@ -75,7 +75,7 @@ describe('create collection', () => {
         expect.objectContaining({ _id: `${car._id}.engine.comments.1` }),
       ]);
 
-      expect(doc as any).toEqual(
+      expect(doc).toEqual(
         expect.objectContaining({
           name: 'my fiesta',
           wheelSize: 12,
@@ -125,9 +125,9 @@ describe('create collection', () => {
           { capacity: 12, category: 'EXPLOSION' },
         );
 
-      const doc = await connection.model('cars').findOne({ _id: car._id }).lean();
+      const doc = await connection.model('cars').findOne({ _id: car._id });
 
-      expect(doc as any).toEqual(
+      expect(doc).toEqual(
         expect.objectContaining({
           name: 'my fiesta',
           wheelSize: 12,
@@ -164,10 +164,10 @@ describe('create collection', () => {
         .getCollection('cars_engine_comments')
         .create(caller, [{ parentId: car._id, ...flatRecord }]);
 
-      const carSeenFromDb = await connection.model('cars').findOne({ _id: car._id }).lean();
+      const carSeenFromDb = await connection.model('cars').findOne({ _id: car._id });
 
       expect(carCommentFromApp).toMatchObject(flatRecord);
-      expect((carSeenFromDb as any).engine.comments[0]).toEqual(
+      expect(carSeenFromDb.engine.comments[0]).toEqual(
         expect.objectContaining({
           date: expect.any(Date),
           comment: 'hi!',
@@ -191,7 +191,7 @@ describe('create collection', () => {
         .getCollection('cars_engine')
         .create(caller, [{ parentId: car._id, horsePower: '12' }]);
 
-      const doc = await connection.model('cars').findOne({ _id: car._id }).lean();
+      const doc = await connection.model('cars').findOne({ _id: car._id });
 
       expect(result).toEqual(
         expect.arrayContaining([
@@ -201,7 +201,7 @@ describe('create collection', () => {
         ]),
       );
 
-      expect(doc as any).toEqual(
+      expect(doc).toEqual(
         expect.objectContaining({
           name: 'my fiesta',
           wheelSize: 12,

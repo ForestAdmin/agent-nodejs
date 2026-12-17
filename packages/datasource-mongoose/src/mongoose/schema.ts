@@ -186,26 +186,23 @@ export default class MongooseSchema {
           for (const [subName, subField] of Object.entries(subPaths)) {
             recursiveSet(paths, `${name}.${subName}`, subField);
           }
-        } else if (
-          field.constructor.name === 'DocumentArrayPath' ||
-          field.constructor.name === 'SchemaDocumentArray'
-        ) {
+        } else if (field.constructor.name === 'DocumentArrayPath') {
           const subPaths = this.buildFields(field.schema as Schema, level + 1);
 
           for (const [subName, subField] of Object.entries(subPaths)) {
             recursiveSet(paths, `${name}.[].${subName}`, subField);
           }
         } else if (VersionManager.isSubDocumentArray(field)) {
-          const embeddedType = VersionManager.getEmbeddedSchemaType(field);
+          const embedded = VersionManager.getEmbeddedSchemaType(field);
 
-          if (embeddedType && VersionManager.isSubDocument(embeddedType)) {
-            const subPaths = this.buildFields((embeddedType as any).schema, level + 1);
+          if (VersionManager.isSubDocument(embedded)) {
+            const subPaths = this.buildFields(embedded.schema as Schema, level + 1);
 
             for (const [subName, subField] of Object.entries(subPaths)) {
               recursiveSet(paths, `${name}.[].${subName}`, subField);
             }
-          } else if (embeddedType) {
-            recursiveSet(paths, `${name}.[]`, embeddedType);
+          } else {
+            recursiveSet(paths, `${name}.[]`, embedded);
           }
         } else {
           recursiveSet(paths, name, field);

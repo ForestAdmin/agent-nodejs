@@ -29,6 +29,6 @@ yarn workspace @forestadmin/datasource-mongoose test -- -t "auto flatten"
 ## Gotchas
 
 - **Integration tests need a live MongoDB.** `test/integration/**` connect to `mongodb://root:password@localhost:27019`. Start it with `docker-compose up -d` from this package dir (the compose file maps Mongo to host port **27019**, not the default 27017).
-- **Mongoose is a peer dependency** (`6.x || 7.x || 8.x`). Version differences in how subdocuments/arrays are represented are isolated in `src/utils/version-manager.ts` — handle cross-version schema detection there, not inline.
+- **Mongoose is a peer dependency** (`6.x || 7.x || 8.x || 9.x`). Tests run on the 8.x devDependency; `MONGOOSE_MAJOR=6|7|9 yarn test` swaps in the aliased `mongoose6`/`mongoose7`/`mongoose9` through jest's `moduleNameMapper` (CI runs each). Version differences in how subdocuments/arrays are represented are isolated in `src/utils/version-manager.ts` — handle cross-version schema detection there, not inline.
 - A missing `flattenMode` falls back to legacy behavior and logs a warning; new code/tests should pass an explicit mode.
 - In paths, `:` is accepted as a separator and normalized to `.` (option parsing), and flattened field names are stored internally with `.` replaced by `@@@` (see `applyStack`); don't assume field keys are plain dotted paths.

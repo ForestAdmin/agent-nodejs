@@ -251,7 +251,7 @@ export default class MongooseCollection extends BaseCollection {
     const ids = records.map(record => record._id);
 
     if (this.stack.length < 2) {
-      await this.model.deleteMany({ _id: ids });
+      await this.model.deleteMany({ _id: ids }, { rawResult: true });
 
       return;
     }
