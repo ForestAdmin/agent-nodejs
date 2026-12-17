@@ -1,16 +1,28 @@
+import type { GuidanceSubmission } from '../http/pending-data-validators';
 import type { StepExecutionResult } from '../types/execution-context';
-import type { GuidanceStepExecutionData } from '../types/step-execution-data';
-import type { GuidanceStepDefinition } from '../types/validated/step-definition';
+import type {
+  GuidanceSelectedOption,
+  GuidanceStepExecutionData,
+} from '../types/step-execution-data';
+import type {
+  ChoiceGuidanceStepDefinition,
+  GuidanceStepDefinition,
+} from '../types/validated/step-definition';
 import type { ErrorKind, RecordStepStatus } from '../types/validated/step-outcome';
 
 import { DynamicStructuredTool, HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
 import { z } from 'zod';
 
-import { AiAssistUnavailableError, StepStateError, extractErrorMessage } from '../errors';
+import {
+  AiAssistUnavailableError,
+  MalformedToolCallError,
+  StepStateError,
+  extractErrorMessage,
+} from '../errors';
 import BaseStepExecutor from './base-step-executor';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
 import patchBodySchemas from '../http/pending-data-validators';
-import { StepExecutionMode } from '../types/validated/step-definition';
+import { StepExecutionMode, isChoiceGuidanceStep } from '../types/validated/step-definition';
 
 const GUIDANCE_RESPONSE_SYSTEM_PROMPT = `You are completing a free-text response step in a business workflow on behalf of the operator.
 Write the response the operator would type, using the step instructions and the workflow context (trigger record, previous steps).
@@ -21,6 +33,14 @@ Write the response the operator would type, using the step instructions and the 
 - ${GUIDANCE_HTML_RULE}
 - When the instructions ask for plain text or no formatting, write plain text with no HTML tag at all.
 - Never use markdown or code blocks.`;
+
+const GUIDANCE_CHOICE_SYSTEM_PROMPT = `You are answering a choice step in a business workflow on behalf of the operator.
+Choose using the step instructions and the workflow context (trigger record, previous steps).
+- Choose only among the listed options, and answer with their ids.
+- Use only facts available in the context — never invent names, dates, amounts or identifiers.
+- Give a short reasoning in plain text (one to three sentences) that the operator will read.`;
+
+const GUIDANCE_CHOICE_TOOL_NAME = 'submit_guidance_choice';
 
 // The trigger record grounds the AI; cap field count and value length to keep the prompt bounded.
 const MAX_TRIGGER_RECORD_FIELDS = 40;
@@ -47,6 +67,35 @@ function clampFieldValue(value: unknown): string {
     : serialized;
 }
 
+function findSelectionProblem(
+  step: ChoiceGuidanceStepDefinition,
+  ids: unknown[],
+): string | undefined {
+  if (!ids.length) return 'no option selected';
+
+  const known = new Set(step.options.map(option => option.id));
+  const unknown = ids.filter(id => typeof id !== 'string' || !known.has(id));
+  if (unknown.length) return `${JSON.stringify(unknown)} not among the step's options`;
+
+  if (step.inputType === 'single-choice' && new Set(ids).size > 1) {
+    return 'a single-choice step takes one option';
+  }
+
+  return undefined;
+}
+
+// Kept in the step's option order, so a loop over the selection follows the order the builder set.
+function toSelectedOptions(
+  step: ChoiceGuidanceStepDefinition,
+  ids: string[],
+): GuidanceSelectedOption[] {
+  const picked = new Set(ids);
+
+  return step.options
+    .filter(option => picked.has(option.id))
+    .map(({ id, label }) => ({ id, label }));
+}
+
 export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepDefinition> {
   protected async doExecute(): Promise<StepExecutionResult> {
     const { incomingPendingData, stepDefinition } = this.context;
@@ -63,6 +112,13 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     if (existing?.executionResult) return this.buildOutcomeResult({ status: 'success' });
     if (existing?.pendingData) return this.buildOutcomeResult({ status: 'awaiting-input' });
 
+    if (isChoiceGuidanceStep(stepDefinition)) return this.answerChoiceWithAi(stepDefinition);
+
+    return this.answerFreeTextWithAi();
+  }
+
+  private async answerFreeTextWithAi(): Promise<StepExecutionResult> {
+    const { stepDefinition } = this.context;
     let draft: string;
 
     try {
@@ -104,6 +160,41 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     return this.buildOutcomeResult({ status: 'awaiting-input' });
   }
 
+  private async answerChoiceWithAi(
+    step: ChoiceGuidanceStepDefinition,
+  ): Promise<StepExecutionResult> {
+    let choice: { options: GuidanceSelectedOption[]; reasoning: string };
+
+    try {
+      choice = await this.askAiForChoice(step);
+    } catch (error) {
+      if (!(error instanceof AiAssistUnavailableError)) throw error;
+      this.logAiDegrade(error.reason);
+
+      return this.degradeToManual();
+    }
+
+    const reasoning = choice.reasoning ? { reasoning: choice.reasoning } : {};
+
+    if (step.executionType === StepExecutionMode.FullyAutomated) {
+      await this.context.runStore.saveStepExecution(this.context.runId, {
+        type: 'guidance',
+        stepIndex: this.context.stepIndex,
+        executionResult: { selectedOptions: choice.options, generatedByAi: true, ...reasoning },
+      });
+
+      return this.buildOutcomeResult({ status: 'success' });
+    }
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'guidance',
+      stepIndex: this.context.stepIndex,
+      pendingData: { suggestedOptions: choice.options, aiGenerated: true, ...reasoning },
+    });
+
+    return this.buildOutcomeResult({ status: 'awaiting-input' });
+  }
+
   private async saveSubmission(incomingPendingData: unknown): Promise<StepExecutionResult> {
     const parsed = patchBodySchemas.guidance.safeParse(incomingPendingData);
 
@@ -113,12 +204,43 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       );
     }
 
-    const { userInput } = parsed.data as { userInput?: string };
+    const { userInput, selectedOptions } = parsed.data as GuidanceSubmission;
+    const { stepDefinition } = this.context;
+
+    if (isChoiceGuidanceStep(stepDefinition)) {
+      return this.saveChoiceSubmission(stepDefinition, selectedOptions);
+    }
+
+    if (selectedOptions !== undefined) {
+      throw new StepStateError('Invalid guidance input: this step takes no selectedOptions');
+    }
 
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'guidance',
       stepIndex: this.context.stepIndex,
       executionResult: { userInput: userInput ?? '' },
+    });
+
+    return this.buildOutcomeResult({ status: 'success' });
+  }
+
+  private async saveChoiceSubmission(
+    step: ChoiceGuidanceStepDefinition,
+    selectedOptions: string[] | undefined,
+  ): Promise<StepExecutionResult> {
+    if (!selectedOptions) {
+      throw new StepStateError(
+        `Invalid guidance input: a ${step.inputType} step takes selectedOptions`,
+      );
+    }
+
+    const problem = findSelectionProblem(step, selectedOptions);
+    if (problem) throw new StepStateError(`Invalid guidance input: ${problem}`);
+
+    await this.context.runStore.saveStepExecution(this.context.runId, {
+      type: 'guidance',
+      stepIndex: this.context.stepIndex,
+      executionResult: { selectedOptions: toSelectedOptions(step, selectedOptions) },
     });
 
     return this.buildOutcomeResult({ status: 'success' });
@@ -240,6 +362,69 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     });
 
     return text;
+  }
+
+  private async askAiForChoice(
+    step: ChoiceGuidanceStepDefinition,
+  ): Promise<{ options: GuidanceSelectedOption[]; reasoning: string }> {
+    const multiple = step.inputType === 'multiple-choice';
+    const optionIds = z.array(z.enum(step.options.map(option => option.id))).min(1);
+
+    const tool = new DynamicStructuredTool({
+      name: GUIDANCE_CHOICE_TOOL_NAME,
+      description: multiple
+        ? 'Submit every option that answers this workflow step, with your reasoning.'
+        : 'Submit the one option that answers this workflow step, with your reasoning.',
+      schema: z.object({
+        reasoning: z.string().describe('Why these options answer the step, in plain text.'),
+        optionIds: (multiple ? optionIds : optionIds.max(1)).describe(
+          multiple ? 'The ids of every option that applies.' : 'The id of the one chosen option.',
+        ),
+      }),
+      func: undefined,
+    });
+
+    const instructions = step.prompt ?? step.title ?? 'Choose the options that apply.';
+    const howMany = multiple ? 'Choose every option that applies' : 'Choose exactly one option';
+    const optionLines = step.options
+      .map(option => `- id: ${JSON.stringify(option.id)}, label: ${JSON.stringify(option.label)}`)
+      .join('\n');
+    const contextMessage = this.buildContextMessage();
+    const triggerRecordMessages = await this.buildTriggerRecordMessages();
+    const previousStepsMessages = await this.buildPreviousStepsMessages();
+    const messages = [
+      contextMessage,
+      ...triggerRecordMessages,
+      ...previousStepsMessages,
+      new SystemMessage(GUIDANCE_CHOICE_SYSTEM_PROMPT),
+      new HumanMessage(
+        `**Step instructions**: ${instructions}\n**${howMany}** among:\n${optionLines}`,
+      ),
+    ];
+
+    // Wrap only the AI call and the check of its answer: an answer outside the options degrades to
+    // manual like an unavailable AI, while a run store failure above must surface.
+    const choice = await this.withAiAssist(async () => {
+      const args = await this.invokeWithTool<{ reasoning?: unknown; optionIds?: unknown }>(
+        messages,
+        tool,
+      );
+      const ids = Array.isArray(args.optionIds) ? args.optionIds : [];
+      const problem = findSelectionProblem(step, ids);
+      if (problem) throw new MalformedToolCallError(GUIDANCE_CHOICE_TOOL_NAME, problem);
+
+      return {
+        options: toSelectedOptions(step, ids as string[]),
+        reasoning: typeof args.reasoning === 'string' ? args.reasoning.trim() : '',
+      };
+    });
+
+    this.context.logger('Debug', 'AI guidance-choice: options chosen by the AI', {
+      ...this.logCtx,
+      optionIds: choice.options.map(option => option.id),
+    });
+
+    return choice;
   }
 
   protected buildOutcomeResult(outcome: {

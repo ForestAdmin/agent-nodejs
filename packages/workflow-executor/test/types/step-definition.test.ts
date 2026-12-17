@@ -7,6 +7,7 @@ import {
   StepType,
   TriggerActionStepDefinitionSchema,
   UpdateRecordStepDefinitionSchema,
+  isChoiceGuidanceStep,
 } from '../../src/types/validated/step-definition';
 
 describe('ConditionStepDefinitionSchema executionType', () => {
@@ -565,6 +566,86 @@ describe('GuidanceStepDefinitionSchema executionType', () => {
     expect(
       GuidanceStepDefinitionSchema.safeParse({ ...base, executionType: 'not-a-mode' }).success,
     ).toBe(false);
+  });
+});
+
+describe('GuidanceStepDefinitionSchema input type', () => {
+  const base = { type: StepType.Guidance as const };
+  const options = [
+    { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+    { id: 'opt-rib', label: 'RIB', color: null },
+  ];
+
+  it('keeps a definition without inputType or options as today', () => {
+    const step = GuidanceStepDefinitionSchema.parse({ ...base, inputType: null, options: null });
+
+    expect(step.inputType).toBeUndefined();
+    expect(step.options).toBeUndefined();
+    expect(isChoiceGuidanceStep(step)).toBe(false);
+  });
+
+  it('keeps a free-text definition, which is not a choice step', () => {
+    const step = GuidanceStepDefinitionSchema.parse({ ...base, inputType: 'free-text' });
+
+    expect(step.inputType).toBe('free-text');
+    expect(isChoiceGuidanceStep(step)).toBe(false);
+  });
+
+  it.each(['single-choice', 'multiple-choice'])('parses a %s definition with its options', type => {
+    const step = GuidanceStepDefinitionSchema.parse({ ...base, inputType: type, options });
+
+    expect(step).toMatchObject({
+      inputType: type,
+      options: [
+        { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+        { id: 'opt-rib', label: 'RIB', color: undefined },
+      ],
+    });
+    expect(isChoiceGuidanceStep(step)).toBe(true);
+  });
+
+  it.each([[undefined], [null], [[]]])('rejects a choice definition with options=%p', value => {
+    const result = GuidanceStepDefinitionSchema.safeParse({
+      ...base,
+      inputType: 'single-choice',
+      options: value,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['options'],
+      message: 'a single-choice step needs at least one option',
+    });
+  });
+
+  it('rejects a choice definition whose option ids repeat', () => {
+    const result = GuidanceStepDefinitionSchema.safeParse({
+      ...base,
+      inputType: 'multiple-choice',
+      options: [
+        { id: 'opt-1', label: 'A' },
+        { id: 'opt-1', label: 'B' },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toBe('option ids must be unique');
+  });
+
+  it('rejects an option with a blank label', () => {
+    const result = GuidanceStepDefinitionSchema.safeParse({
+      ...base,
+      inputType: 'single-choice',
+      options: [{ id: 'opt-1', label: '   ' }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an unknown inputType instead of running it as free text', () => {
+    expect(GuidanceStepDefinitionSchema.safeParse({ ...base, inputType: 'date' }).success).toBe(
+      false,
+    );
   });
 });
 

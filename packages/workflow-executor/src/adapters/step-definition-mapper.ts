@@ -55,6 +55,8 @@ function mapTask(task: ServerWorkflowTask): StepDefinition {
       return parseStepDefinition(GuidanceStepDefinitionSchema, {
         ...base,
         type: StepType.Guidance,
+        inputType: task.inputType,
+        options: task.options,
       });
     case ServerTaskTypeEnum.GetData:
       return parseStepDefinition(ReadRecordStepDefinitionSchema, {

@@ -593,4 +593,460 @@ describe('GuidanceStepExecutor', () => {
       });
     });
   });
+
+  describe('choice input', () => {
+    const options = [
+      { id: 'opt-passport', label: 'Passport' },
+      { id: 'opt-rib', label: 'RIB' },
+      { id: 'opt-none', label: 'None' },
+    ];
+
+    function makeChoiceStep(
+      inputType: 'single-choice' | 'multiple-choice',
+      overrides: Partial<GuidanceStepDefinition> = {},
+    ): GuidanceStepDefinition {
+      return makeStep({ inputType, options, prompt: 'Which documents are missing?', ...overrides });
+    }
+
+    function makeChoiceModel(args: Record<string, unknown>) {
+      return makeMockModel(args, 'submit_guidance_choice');
+    }
+
+    describe('submit path (front POST)', () => {
+      it('saves the selected options with their labels and returns success', async () => {
+        const runStore = makeMockRunStore();
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            stepDefinition: makeChoiceStep('single-choice'),
+            incomingPendingData: { selectedOptions: ['opt-rib'] },
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('success');
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: { selectedOptions: [{ id: 'opt-rib', label: 'RIB' }] },
+        });
+      });
+
+      it('saves several options of a multiple choice in the order the builder set', async () => {
+        const runStore = makeMockRunStore();
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            stepDefinition: makeChoiceStep('multiple-choice'),
+            incomingPendingData: { selectedOptions: ['opt-rib', 'opt-passport'] },
+          }),
+        );
+        await executor.execute();
+
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [
+              { id: 'opt-passport', label: 'Passport' },
+              { id: 'opt-rib', label: 'RIB' },
+            ],
+          },
+        });
+      });
+
+      it('saves the operator choice without the AI marks when a Full AI choice is revised', async () => {
+        const runStore = makeMockRunStore();
+        const { model, bindTools } = makeChoiceModel({
+          reasoning: 'unused',
+          optionIds: ['opt-rib'],
+        });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+            incomingPendingData: { selectedOptions: ['opt-none'] },
+          }),
+        );
+        await executor.execute();
+
+        expect(bindTools).not.toHaveBeenCalled();
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: { selectedOptions: [{ id: 'opt-none', label: 'None' }] },
+        });
+      });
+
+      it.each([
+        [
+          'an id that is not among the options',
+          'single-choice',
+          { selectedOptions: ['opt-unknown'] },
+          'Invalid guidance input: ["opt-unknown"] not among the step\'s options',
+        ],
+        [
+          'more than one option on a single choice',
+          'single-choice',
+          { selectedOptions: ['opt-rib', 'opt-passport'] },
+          'Invalid guidance input: a single-choice step takes one option',
+        ],
+        [
+          'a text input on a choice step',
+          'multiple-choice',
+          { userInput: 'Passport' },
+          'Invalid guidance input: a multiple-choice step takes selectedOptions',
+        ],
+        [
+          'an empty selection',
+          'multiple-choice',
+          { selectedOptions: [] },
+          'Invalid guidance input: Too small: expected array to have >=1 items',
+        ],
+      ] as const)('refuses %s', async (_, inputType, incomingPendingData, message) => {
+        const runStore = makeMockRunStore();
+        const logger = jest.fn();
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            logger,
+            stepDefinition: makeChoiceStep(inputType),
+            incomingPendingData,
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('error');
+        expect(logger).toHaveBeenCalledWith('Error', message, expect.anything());
+        expect(runStore.saveStepExecution).not.toHaveBeenCalled();
+      });
+
+      it('refuses selectedOptions on a free-text step', async () => {
+        const runStore = makeMockRunStore();
+        const logger = jest.fn();
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            logger,
+            stepDefinition: makeStep({ inputType: 'free-text' }),
+            incomingPendingData: { selectedOptions: ['opt-rib'] },
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('error');
+        expect(logger).toHaveBeenCalledWith(
+          'Error',
+          'Invalid guidance input: this step takes no selectedOptions',
+          expect.anything(),
+        );
+        expect(runStore.saveStepExecution).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('executionType=Manual', () => {
+      it('waits for the submission without calling the AI', async () => {
+        const runStore = makeMockRunStore();
+        const { model, bindTools } = makeChoiceModel({ reasoning: 'r', optionIds: ['opt-rib'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({ runStore, model, stepDefinition: makeChoiceStep('single-choice') }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('awaiting-input');
+        expect(bindTools).not.toHaveBeenCalled();
+        expect(runStore.saveStepExecution).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('executionType=AutomatedWithConfirmation (AI-assisted)', () => {
+      it('stores the AI suggestion and its reasoning as pendingData and waits for the operator', async () => {
+        const runStore = makeMockRunStore();
+        const { model } = makeChoiceModel({
+          reasoning: ' Only the passport was uploaded. ',
+          optionIds: ['opt-rib'],
+        });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.AutomatedWithConfirmation,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('awaiting-input');
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          pendingData: {
+            suggestedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            aiGenerated: true,
+            reasoning: 'Only the passport was uploaded.',
+          },
+        });
+      });
+
+      it('constrains the AI to the option ids and gives it their labels', async () => {
+        const { model, bindTools, invoke } = makeChoiceModel({
+          reasoning: 'r',
+          optionIds: ['opt-rib'],
+        });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            model,
+            stepDefinition: makeChoiceStep('multiple-choice', {
+              executionType: StepExecutionMode.AutomatedWithConfirmation,
+            }),
+          }),
+        );
+        await executor.execute();
+
+        const tools = bindTools.mock.calls[0][0] as { name: string; schema: unknown }[];
+        expect(tools).toHaveLength(1);
+        expect(tools[0].name).toBe('submit_guidance_choice');
+        const schema = tools[0].schema as {
+          safeParse: (value: unknown) => { success: boolean };
+        };
+        expect(
+          schema.safeParse({ reasoning: 'r', optionIds: ['opt-rib', 'opt-none'] }).success,
+        ).toBe(true);
+        expect(schema.safeParse({ reasoning: 'r', optionIds: ['Passport'] }).success).toBe(false);
+
+        const allContent = (invoke.mock.calls[0][0] as { content: string }[])
+          .map(m => m.content)
+          .join('\n');
+        expect(allContent).toContain('Which documents are missing?');
+        expect(allContent).toContain('Choose every option that applies');
+        expect(allContent).toContain('- id: "opt-passport", label: "Passport"');
+        expect(allContent).toContain('- id: "opt-none", label: "None"');
+      });
+
+      it('allows the AI a single option on a single choice', async () => {
+        const { model, bindTools, invoke } = makeChoiceModel({
+          reasoning: 'r',
+          optionIds: ['opt-rib'],
+        });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.AutomatedWithConfirmation,
+            }),
+          }),
+        );
+        await executor.execute();
+
+        const schema = (bindTools.mock.calls[0][0] as { schema: unknown }[])[0].schema as {
+          safeParse: (value: unknown) => { success: boolean };
+        };
+        expect(
+          schema.safeParse({ reasoning: 'r', optionIds: ['opt-rib', 'opt-none'] }).success,
+        ).toBe(false);
+        const allContent = (invoke.mock.calls[0][0] as { content: string }[])
+          .map(m => m.content)
+          .join('\n');
+        expect(allContent).toContain('Choose exactly one option');
+      });
+
+      it('does not re-run the AI on re-dispatch when a suggestion is stored', async () => {
+        const runStore = makeMockRunStore({
+          getStepExecutions: jest.fn().mockResolvedValue([
+            {
+              type: 'guidance',
+              stepIndex: 0,
+              pendingData: {
+                suggestedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+                aiGenerated: true,
+              },
+            },
+          ]),
+        });
+        const { model, bindTools } = makeChoiceModel({ reasoning: 'r', optionIds: ['opt-none'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.AutomatedWithConfirmation,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('awaiting-input');
+        expect(bindTools).not.toHaveBeenCalled();
+        expect(runStore.saveStepExecution).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('executionType=FullyAutomated (Full AI)', () => {
+      it('stores the AI choice as executionResult with generatedByAi and its reasoning', async () => {
+        const runStore = makeMockRunStore();
+        const { model } = makeChoiceModel({
+          reasoning: 'Neither document was uploaded.',
+          optionIds: ['opt-rib', 'opt-passport'],
+        });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('multiple-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('success');
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [
+              { id: 'opt-passport', label: 'Passport' },
+              { id: 'opt-rib', label: 'RIB' },
+            ],
+            generatedByAi: true,
+            reasoning: 'Neither document was uploaded.',
+          },
+        });
+      });
+
+      it('stores no reasoning when the AI gave none', async () => {
+        const runStore = makeMockRunStore();
+        const { model } = makeChoiceModel({ optionIds: ['opt-none'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        await executor.execute();
+
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [{ id: 'opt-none', label: 'None' }],
+            generatedByAi: true,
+          },
+        });
+      });
+
+      it.each([
+        ['an option outside the step options', 'single-choice', { optionIds: ['Passport'] }],
+        ['no option', 'multiple-choice', { optionIds: [] }],
+        ['no optionIds at all', 'multiple-choice', { reasoning: 'unsure' }],
+        ['two options on a single choice', 'single-choice', { optionIds: ['opt-rib', 'opt-none'] }],
+      ] as const)('degrades to manual when the AI returns %s', async (_, inputType, args) => {
+        const runStore = makeMockRunStore();
+        const logger = jest.fn();
+        const { model } = makeChoiceModel(args);
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            logger,
+            model,
+            stepDefinition: makeChoiceStep(inputType, {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('awaiting-input');
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          pendingData: {},
+        });
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'guidance: AI unavailable, degrading to manual',
+          expect.objectContaining({
+            error: expect.stringContaining('malformed tool call for "submit_guidance_choice"'),
+          }),
+        );
+      });
+
+      it('degrades to manual when the AI is unavailable', async () => {
+        const runStore = makeMockRunStore();
+        const invoke = jest.fn().mockRejectedValue(new Error('AI provider down'));
+        const model = {
+          bindTools: jest.fn().mockReturnValue({ invoke }),
+        } as unknown as ExecutionContext['model'];
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('awaiting-input');
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          pendingData: {},
+        });
+      });
+
+      it('does not re-run the AI on re-dispatch after a choice was stored', async () => {
+        const runStore = makeMockRunStore({
+          getStepExecutions: jest.fn().mockResolvedValue([
+            {
+              type: 'guidance',
+              stepIndex: 0,
+              executionResult: {
+                selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+                generatedByAi: true,
+              },
+            },
+          ]),
+        });
+        const { model, bindTools } = makeChoiceModel({ reasoning: 'r', optionIds: ['opt-none'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('success');
+        expect(bindTools).not.toHaveBeenCalled();
+        expect(runStore.saveStepExecution).not.toHaveBeenCalled();
+      });
+    });
+  });
 });

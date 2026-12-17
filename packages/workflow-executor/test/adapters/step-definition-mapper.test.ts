@@ -283,6 +283,44 @@ describe('toStepDefinition', () => {
       expect(toStepDefinition(task)).toMatchObject({ type: StepType.Guidance, executionType });
     });
 
+    it('maps a choice guideline task with its input type and options', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        prompt: 'Which documents are missing?',
+        executionType: ServerStepExecutionTypeEnum.FullyAutomated,
+        completionType: 'user-input',
+        inputType: 'multiple-choice',
+        options: [
+          { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+          { id: 'opt-rib', label: 'RIB', color: null },
+        ],
+      } as Partial<ServerWorkflowTask>);
+
+      expect(toStepDefinition(task)).toEqual({
+        type: StepType.Guidance,
+        prompt: 'Which documents are missing?',
+        title: 'Test task',
+        executionType: StepExecutionMode.FullyAutomated,
+        inputType: 'multiple-choice',
+        options: [
+          { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+          { id: 'opt-rib', label: 'RIB', color: undefined },
+        ],
+      });
+    });
+
+    it('rejects a choice guideline task without options at the zod boundary', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        inputType: 'single-choice',
+        options: null,
+      } as Partial<ServerWorkflowTask>);
+
+      expect(() => toStepDefinition(task)).toThrow(
+        new InvalidStepDefinitionError('options: a single-choice step needs at least one option'),
+      );
+    });
+
     it('defaults a guideline task without executionType to manual', () => {
       const task = makeTask({ taskType: ServerTaskTypeEnum.Guideline, prompt: 'guide' });
       delete (task as { executionType?: unknown }).executionType;
