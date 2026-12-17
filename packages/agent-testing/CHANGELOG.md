@@ -1,3 +1,14 @@
+## @forestadmin/agent-testing [1.3.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-testing@1.3.2...@forestadmin/agent-testing@1.3.3) (2026-12-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.23.0
+* **@forestadmin/agent:** upgraded to 1.120.3
+
 ## @forestadmin/agent-testing [1.3.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-testing@1.3.1...@forestadmin/agent-testing@1.3.2) (2026-12-15)
 
 
