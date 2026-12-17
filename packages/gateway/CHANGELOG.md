@@ -1,3 +1,14 @@
+## @forestadmin/gateway [1.3.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.3.3...@forestadmin/gateway@1.3.4) (2026-12-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.49.2
+* **@forestadmin/mcp-server:** upgraded to 1.32.2
+
 ## @forestadmin/gateway [1.3.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.3.2...@forestadmin/gateway@1.3.3) (2026-12-15)
 
 
