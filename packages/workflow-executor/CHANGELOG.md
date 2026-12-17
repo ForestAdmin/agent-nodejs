@@ -1,3 +1,13 @@
+## @forestadmin/workflow-executor [1.48.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.1...@forestadmin/workflow-executor@1.48.2) (2026-12-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.23.0
+
 ## @forestadmin/workflow-executor [1.48.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.0...@forestadmin/workflow-executor@1.48.1) (2026-12-15)
 
 
