@@ -183,6 +183,7 @@ action.
 - Fields which are not columns of the collection are ignored with a warning. A collection the agent
   does not expose is recorded as given, with a warning: this is expected on an RPC agent recording
   for a collection only its gateway knows.
+- A change on a collection hidden with `removeCollection` is not stored, and logs a warning.
 - **Give the whole record when it is created or deleted**: `/state` rebuilds the record from that
   entry, so a field left out is missing from its past states.
 - It works in the actions defined on the agent, not in those of a `DataSourceCustomizer` passed as a
