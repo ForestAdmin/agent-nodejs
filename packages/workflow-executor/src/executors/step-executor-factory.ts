@@ -108,6 +108,8 @@ const LOADED_NOTHING = 'loaded-nothing';
 
 // A Trigger Action reading its records straight from a Multiple step, whose pinned action is Bulk,
 // runs that action once on all the records, as the list view does, instead of once per record.
+// Only when the orchestrator sent `runsOnAllRecords`: it does so once the orchestrator and the run
+// view both handle a step on several records, which a version floor on this package cannot ensure.
 async function findAllRecordsSource(
   step: AvailableStepExecution,
   source: PerRecordSource,
@@ -118,7 +120,8 @@ async function findAllRecordsSource(
   }
 
   const args = step.stepDefinition.preRecordedArgs;
-  if (args?.actionName === undefined || args.relationPath !== undefined) return null;
+  if (args?.runsOnAllRecords !== true) return null;
+  if (args.actionName === undefined || args.relationPath !== undefined) return null;
 
   const executions = await context.runStore.getStepExecutions(step.runId);
   const loaded = findStepExecution(source.root, executions);

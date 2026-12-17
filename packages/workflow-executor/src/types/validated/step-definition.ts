@@ -373,6 +373,11 @@ export const TriggerActionStepDefinitionSchema = z.object({
       relationPath: RelationPathSchema,
       /** Technical name of the action to trigger */
       actionName: z.string().optional(),
+      /**
+       * Sent by the orchestrator once the whole platform runs a Bulk action once on all the records
+       * of a Multiple step. Absent, the step runs once per record whatever the action's scope.
+       */
+      runsOnAllRecords: z.boolean().optional(),
     })
     .superRefine(requireRelationPathRoot)
     .optional(),

@@ -557,7 +557,11 @@ describe('StepExecutorFactory.create', () => {
     const triggerRefund = (overrides: Record<string, unknown> = {}) => ({
       type: StepType.TriggerAction,
       executionType: StepExecutionMode.FullyAutomated,
-      preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'refund' },
+      preRecordedArgs: {
+        selectedRecordStepId: 'load-stores',
+        actionName: 'refund',
+        runsOnAllRecords: true,
+      },
       ...overrides,
     });
 
@@ -571,6 +575,44 @@ describe('StepExecutorFactory.create', () => {
           id: undefined,
           ids: [[1], [2]],
         });
+      });
+
+      it('runs it once per record, reading no scope, when the orchestrator did not send runsOnAllRecords', async () => {
+        const config = withRefundScope('bulk');
+        const executor = await create(
+          triggerRefund({
+            preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'refund' },
+          }),
+          config,
+        );
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+        expect(
+          (config.workflowPort as unknown as { getCollectionSchema: jest.Mock })
+            .getCollectionSchema,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('refuses approval branches, filing nothing, when the orchestrator did not send runsOnAllRecords', async () => {
+        const config = withRefundScope('bulk');
+        const executor = await create(
+          triggerRefund({
+            approvalOutcomes: true,
+            preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'refund' },
+          }),
+          config,
+        );
+
+        await expect(executor.execute()).resolves.toEqual({
+          stepOutcome: expect.objectContaining({
+            status: 'error',
+            errorKind: 'configuration',
+            error: expect.stringContaining('approval branches are not supported'),
+          }),
+        });
+        expect(
+          (config.agentPort as unknown as { getActionForm: jest.Mock }).getActionForm,
+        ).not.toHaveBeenCalled();
       });
 
       it('runs it once on the records kept when the Multiple step listed only the first records', async () => {
@@ -619,7 +661,11 @@ describe('StepExecutorFactory.create', () => {
           makeStep({
             stepIndex: 2,
             stepDefinition: triggerRefund({
-              preRecordedArgs: { selectedRecordStepId: 'load-owner', actionName: 'refund' },
+              preRecordedArgs: {
+                selectedRecordStepId: 'load-owner',
+                actionName: 'refund',
+                runsOnAllRecords: true,
+              },
             }),
             previousSteps: [loadStores, loadOwner('load-stores')],
           } as unknown as Partial<AvailableStepExecution>),
@@ -680,6 +726,7 @@ describe('StepExecutorFactory.create', () => {
               selectedRecordStepId: 'load-stores',
               relationPath: ['owner'],
               actionName: 'refund',
+              runsOnAllRecords: true,
             },
           }),
           withRefundScope('bulk'),
@@ -703,7 +750,11 @@ describe('StepExecutorFactory.create', () => {
         const executor = await create(
           triggerRefund({
             approvalOutcomes: true,
-            preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'archive' },
+            preRecordedArgs: {
+              selectedRecordStepId: 'load-stores',
+              actionName: 'archive',
+              runsOnAllRecords: true,
+            },
           }),
           config,
         );
@@ -735,7 +786,9 @@ describe('StepExecutorFactory.create', () => {
 
       it('runs it once per record when the action is chosen by the AI', async () => {
         const executor = await create(
-          triggerRefund({ preRecordedArgs: { selectedRecordStepId: 'load-stores' } }),
+          triggerRefund({
+            preRecordedArgs: { selectedRecordStepId: 'load-stores', runsOnAllRecords: true },
+          }),
           withRefundScope('bulk'),
         );
 
