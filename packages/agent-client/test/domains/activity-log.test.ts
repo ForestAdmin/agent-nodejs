@@ -10,6 +10,7 @@ import {
 } from '@forestadmin/forestadmin-client';
 
 import Collection from '../../src/domains/collection';
+import RemoteAgentClient from '../../src/domains/remote-agent-client';
 import AgentHttpError, {
   ActionOutcomeUnknownError,
   ActionRequiresApprovalError,
@@ -106,6 +107,33 @@ describe('activity logging inside agent-client calls', () => {
     await collection.update(1, { name: 'a' });
 
     expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+  });
+
+  it('should write no entry for a chart, like a count', async () => {
+    const activityLogger = { run: jest.fn(), record: jest.fn() };
+    const query = jest.fn(async ({ path }: { path: string }) =>
+      path === '/forest/_internal/capabilities'
+        ? { collections: [] }
+        : { data: { attributes: { value: 1 } } },
+    );
+    const client = new RemoteAgentClient({
+      httpRequester: { query } as unknown as HttpRequester,
+      activityLogger,
+    });
+    const value = {
+      type: 'Value' as const,
+      aggregator: 'Count' as const,
+      aggregateFieldName: null,
+    };
+
+    await client.collection('users').computeChart(value);
+    await client.queryChart({ type: 'Value', query: 'SELECT 1', connectionName: 'main' });
+    await client.apiChart({ type: 'Value', apiRoute: '/forest/_charts/mrr' });
+
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ path: '/forest/stats/users' }));
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ path: '/forest/_charts/mrr' }));
+    expect(activityLogger.run).not.toHaveBeenCalled();
+    expect(activityLogger.record).not.toHaveBeenCalled();
   });
 
   describe('list', () => {
