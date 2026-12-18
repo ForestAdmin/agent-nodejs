@@ -1035,9 +1035,9 @@ describe('GuidanceStepExecutor', () => {
         });
         expect(logger).toHaveBeenCalledWith(
           'Warn',
-          'guidance: AI choice outside the options, degrading to manual',
+          'guidance: AI choice not usable, degrading to manual',
           expect.objectContaining({
-            error: expect.stringContaining('malformed tool call for "submit_guidance_choice"'),
+            error: expect.stringContaining('AI choice not usable:'),
           }),
         );
       });
@@ -1059,7 +1059,7 @@ describe('GuidanceStepExecutor', () => {
 
         expect(logger).toHaveBeenCalledWith(
           'Warn',
-          'guidance: AI choice outside the options, degrading to manual',
+          'guidance: AI choice not usable, degrading to manual',
           expect.objectContaining({
             error: expect.stringContaining("1 selected id(s) not among the step's options"),
           }),

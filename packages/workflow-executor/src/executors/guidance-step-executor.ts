@@ -233,7 +233,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       return;
     }
 
-    this.context.logger('Warn', 'guidance: AI choice outside the options, degrading to manual', {
+    this.context.logger('Warn', 'guidance: AI choice not usable, degrading to manual', {
       ...this.logCtx,
       error: extractErrorMessage(reason),
     });
@@ -455,7 +455,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       );
       const ids = readAiOptionIds(args.optionIds);
       const problem = findSelectionProblem(step, ids);
-      if (problem) throw new AiChoiceOutsideOptionsError(GUIDANCE_CHOICE_TOOL_NAME, problem);
+      if (problem) throw new AiChoiceOutsideOptionsError(problem);
 
       return {
         options: toSelectedOptions(step, ids as string[]),
