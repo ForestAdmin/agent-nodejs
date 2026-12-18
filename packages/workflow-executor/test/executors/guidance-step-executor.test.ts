@@ -1182,3 +1182,173 @@ describe('GuidanceStepExecutor', () => {
     });
   });
 });
+
+describe('GuidanceStepExecutor report to the orchestrator', () => {
+  const options = [
+    { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+    { id: 'opt-rib', label: 'RIB' },
+  ];
+
+  function makeChoiceStep(overrides: Partial<GuidanceStepDefinition> = {}): GuidanceStepDefinition {
+    return makeStep({
+      inputType: 'multiple-choice',
+      options,
+      prompt: 'Which documents are missing?',
+      ...overrides,
+    });
+  }
+
+  const expectedOutcome = (overrides: Partial<GuidanceStepOutcome>): GuidanceStepOutcome => ({
+    type: 'guidance',
+    stepId: 'guidance-1',
+    stepIndex: 0,
+    status: 'success',
+    ...overrides,
+  });
+
+  it('reports the options the operator submitted', async () => {
+    const executor = new GuidanceStepExecutor(
+      makeContext({
+        stepDefinition: makeChoiceStep(),
+        incomingPendingData: { selectedOptions: ['opt-rib', 'opt-passport'] },
+      }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expectedOutcome({
+        selectedOptions: [
+          { id: 'opt-passport', label: 'Passport' },
+          { id: 'opt-rib', label: 'RIB' },
+        ],
+      }),
+    );
+  });
+
+  it('reports the options the operator confirmed after an AI suggestion', async () => {
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest.fn().mockResolvedValue([
+        {
+          type: 'guidance',
+          stepIndex: 0,
+          pendingData: { suggestedOptions: [{ id: 'opt-rib', label: 'RIB' }], aiGenerated: true },
+        },
+      ]),
+    });
+
+    const executor = new GuidanceStepExecutor(
+      makeContext({
+        runStore,
+        stepDefinition: makeChoiceStep({
+          executionType: StepExecutionMode.AutomatedWithConfirmation,
+        }),
+        incomingPendingData: { selectedOptions: ['opt-passport'] },
+      }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expectedOutcome({ selectedOptions: [{ id: 'opt-passport', label: 'Passport' }] }),
+    );
+  });
+
+  it('reports the options a Full AI step chose', async () => {
+    const { model } = makeMockModel(
+      { reasoning: 'Only the passport is missing.', optionIds: ['opt-passport'] },
+      'submit_guidance_choice',
+    );
+
+    const executor = new GuidanceStepExecutor(
+      makeContext({
+        model,
+        stepDefinition: makeChoiceStep({ executionType: StepExecutionMode.FullyAutomated }),
+      }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expectedOutcome({ selectedOptions: [{ id: 'opt-passport', label: 'Passport' }] }),
+    );
+  });
+
+  it('reports the stored options again when a succeeded step is dispatched again', async () => {
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest.fn().mockResolvedValue([
+        {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            generatedByAi: true,
+            reasoning: 'Only the RIB is missing.',
+          },
+        },
+      ]),
+    });
+
+    const executor = new GuidanceStepExecutor(
+      makeContext({
+        runStore,
+        stepDefinition: makeChoiceStep({ executionType: StepExecutionMode.FullyAutomated }),
+      }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expectedOutcome({ selectedOptions: [{ id: 'opt-rib', label: 'RIB' }] }),
+    );
+  });
+
+  it('reports no option while an AI suggestion waits for the operator', async () => {
+    const { model } = makeMockModel(
+      { reasoning: 'r', optionIds: ['opt-rib'] },
+      'submit_guidance_choice',
+    );
+
+    const executor = new GuidanceStepExecutor(
+      makeContext({
+        model,
+        stepDefinition: makeChoiceStep({
+          executionType: StepExecutionMode.AutomatedWithConfirmation,
+        }),
+      }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(expectedOutcome({ status: 'awaiting-input' }));
+  });
+
+  it.each([
+    ['a free-text submission', { userInput: 'Please proceed' }],
+    ['a simple completion', {}],
+  ])('reports nothing of %s', async (_, incomingPendingData) => {
+    const executor = new GuidanceStepExecutor(makeContext({ incomingPendingData }));
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(expectedOutcome({}));
+  });
+
+  it('reports nothing of a free-text answer written by a Full AI step', async () => {
+    const { model } = makeMockModel({ response: 'Auto-written summary' });
+
+    const executor = new GuidanceStepExecutor(
+      makeContext({
+        model,
+        stepDefinition: makeStep({
+          executionType: StepExecutionMode.FullyAutomated,
+          prompt: 'Write a summary',
+        }),
+      }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(expectedOutcome({}));
+  });
+});

@@ -8,7 +8,11 @@ import type {
   ChoiceGuidanceStepDefinition,
   GuidanceStepDefinition,
 } from '../types/validated/step-definition';
-import type { ErrorKind, RecordStepStatus } from '../types/validated/step-outcome';
+import type {
+  ErrorKind,
+  GuidanceStepOutcome,
+  RecordStepStatus,
+} from '../types/validated/step-outcome';
 
 import { DynamicStructuredTool, HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
 import { z } from 'zod';
@@ -97,6 +101,14 @@ function readAiOptionIds(value: unknown): unknown[] {
   return ids.map(id => (typeof id === 'number' ? String(id) : id));
 }
 
+function reportSelection(
+  selectedOptions: GuidanceSelectedOption[] | undefined,
+): Pick<GuidanceStepOutcome, 'selectedOptions'> {
+  if (!selectedOptions?.length) return {};
+
+  return { selectedOptions: selectedOptions.map(({ id, label }) => ({ id, label })) };
+}
+
 function toSelectedOptions(
   step: ChoiceGuidanceStepDefinition,
   ids: string[],
@@ -121,7 +133,14 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
 
     // Never re-run the AI on re-dispatch of the same (runId, stepIndex): replay the stored result.
     const existing = await this.findGuidanceExecution();
-    if (existing?.executionResult) return this.buildOutcomeResult({ status: 'success' });
+
+    if (existing?.executionResult) {
+      return this.buildOutcomeResult({
+        status: 'success',
+        ...reportSelection(existing.executionResult.selectedOptions),
+      });
+    }
+
     if (existing?.pendingData) return this.buildOutcomeResult({ status: 'awaiting-input' });
 
     if (isChoiceGuidanceStep(stepDefinition)) return this.answerChoiceWithAi(stepDefinition);
@@ -195,7 +214,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
         executionResult: { selectedOptions: choice.options, generatedByAi: true, ...reasoning },
       });
 
-      return this.buildOutcomeResult({ status: 'success' });
+      return this.buildOutcomeResult({ status: 'success', ...reportSelection(choice.options) });
     }
 
     await this.context.runStore.saveStepExecution(this.context.runId, {
@@ -262,13 +281,15 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     const problem = findSelectionProblem(step, selectedOptions);
     if (problem) throw new StepStateError(`Invalid guidance input: ${problem}`);
 
+    const chosen = toSelectedOptions(step, selectedOptions);
+
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'guidance',
       stepIndex: this.context.stepIndex,
-      executionResult: { selectedOptions: toSelectedOptions(step, selectedOptions) },
+      executionResult: { selectedOptions: chosen },
     });
 
-    return this.buildOutcomeResult({ status: 'success' });
+    return this.buildOutcomeResult({ status: 'success', ...reportSelection(chosen) });
   }
 
   private async findGuidanceExecution(): Promise<GuidanceStepExecutionData | undefined> {
@@ -455,6 +476,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     error?: string;
     errorKind?: ErrorKind;
     errorSourceStepIndex?: number;
+    selectedOptions?: GuidanceStepOutcome['selectedOptions'];
   }): StepExecutionResult {
     return {
       stepOutcome: {
