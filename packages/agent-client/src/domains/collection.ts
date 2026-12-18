@@ -1,5 +1,6 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
+import type { RecordAuditTrailOptions, RecordAuditTrailPage } from './audit-trail';
 import type { RelationOptions } from './relation';
 import type { CallLogger, CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
@@ -9,6 +10,7 @@ import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
+import { auditTrailQuery, readAuditTrail } from './audit-trail';
 import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
@@ -42,6 +44,9 @@ function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
 
   return 'index';
 }
+
+// The agent sends the authors only on a request that names no page.
+const FIRST_PAGE = 1;
 
 export default class Collection extends CollectionChart {
   protected readonly name: string;
@@ -115,12 +120,12 @@ export default class Collection extends CollectionChart {
   }
 
   segment(name: string): Segment {
-    return new Segment(name, this.name, this.httpRequester);
+    return new Segment(name, this.name, this.httpRequester, undefined, this.activityLogger);
   }
 
   liveQuerySegment(options: LiveQueryOptions): Segment {
     // there is no name for live query
-    return new Segment(undefined, this.name, this.httpRequester, options);
+    return new Segment(undefined, this.name, this.httpRequester, options, this.activityLogger);
   }
 
   /** @deprecated Pass `{ listedCollection }` instead of the bare collection name. */
@@ -193,6 +198,12 @@ export default class Collection extends CollectionChart {
   }
 
   async exportCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
+    return runLogged(this.activityLogger, { action: 'export', collectionName: this.name }, () =>
+      this.streamCsv(stream, options),
+    );
+  }
+
+  private async streamCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
     await this.httpRequester.stream({
       path: `/forest/${this.name}.csv`,
       contentType: 'text/csv',
@@ -204,6 +215,55 @@ export default class Collection extends CollectionChart {
       },
       stream,
     });
+  }
+
+  /**
+   * One page of a record's audit trail. A 404 means the agent serves no audit trail. Its first page
+   * logs the history as opened, as the admin UI does when it shows it.
+   */
+  async auditTrail(
+    recordId: RecordId,
+    options: RecordAuditTrailOptions = {},
+  ): Promise<RecordAuditTrailPage> {
+    const read = () => this.readAuditTrailPage(recordId, options);
+
+    if (options.pagination?.number > FIRST_PAGE) return read();
+
+    return runLogged(
+      this.activityLogger,
+      {
+        action: 'openRecordHistory',
+        collectionName: this.name,
+        recordIds: [serializeRecordId(recordId)],
+      },
+      read,
+    );
+  }
+
+  private async readAuditTrailPage(
+    recordId: RecordId,
+    { pagination, ...options }: RecordAuditTrailOptions,
+  ): Promise<RecordAuditTrailPage> {
+    const { data, meta } = readAuditTrail(
+      await this.httpRequester.query<unknown>({
+        method: 'get',
+        path: `/forest/_audit-trail/${this.name}/${encodeURIComponent(
+          serializeRecordId(recordId),
+        )}`,
+        query: {
+          ...auditTrailQuery(options),
+          ...(pagination?.size && { 'page[size]': pagination.size }),
+          ...(pagination?.number > FIRST_PAGE && { 'page[number]': pagination.number }),
+        },
+        skipDeserialization: true,
+      }),
+    );
+
+    return {
+      entries: data,
+      ...(meta?.count !== undefined && { count: meta.count }),
+      ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
+    };
   }
 
   async count(options?: SelectOptions): Promise<number | null> {

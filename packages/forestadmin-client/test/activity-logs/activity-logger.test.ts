@@ -388,6 +388,43 @@ describe('runWithActivityLog', () => {
       });
     });
 
+    it('should write an entry naming no collection on the rendering route, which the by-name route refuses', async () => {
+      const service = fakeService();
+
+      await runWithActivityLog(
+        contextOf(service),
+        { action: 'openProjectHistory' },
+        async () => 'done',
+      );
+
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'openProjectHistory',
+          type: 'read',
+          collectionName: undefined,
+        }),
+      );
+    });
+
+    it.each(['openRecordHistory', 'export'] as const)(
+      'should log %s as a read, run anyway when its entry cannot be created',
+      async action => {
+        const service = rejectingService(new Error('down'));
+
+        await expect(
+          runWithActivityLog(
+            contextOf(service),
+            { action, collectionName: 'books' },
+            async () => 'done',
+          ),
+        ).resolves.toBe('done');
+        expect(service.createMcpActivityLog).toHaveBeenCalledWith(
+          expect.objectContaining({ action, type: 'read' }),
+        );
+      },
+    );
+
     it('should write the collection id the entry carries without looking it up', async () => {
       const service = fakeService();
       const collectionIdOf = jest.fn(async (name: string) => `id-of-${name}`);

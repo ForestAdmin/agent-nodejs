@@ -1,12 +1,15 @@
 import type { ActionEndpointsByCollection } from './action';
+import type { ProjectAuditTrailOptions, ProjectAuditTrailPage } from './audit-trail';
 import type { CallLogger } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
 import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
+import { auditTrailQuery, readAuditTrail } from './audit-trail';
 import Chart from './chart';
 import Collection from './collection';
+import runLogged from '../activity-log';
 
 export type SmartActionPermissionsOverride = Partial<{
   triggerEnabled: boolean;
@@ -97,6 +100,45 @@ export default class RemoteAgentClient<
 
   async clearPermissionOverride() {
     await this.overridePermissions?.({});
+  }
+
+  /**
+   * One page of the audit trail of every collection the caller may read whole. Its first page logs
+   * the project history as opened, as the admin UI does when it shows it.
+   */
+  async auditTrail(options: ProjectAuditTrailOptions = {}): Promise<ProjectAuditTrailPage> {
+    const read = () => this.readAuditTrailPage(options);
+
+    if (options.cursor?.after || options.cursor?.before) return read();
+
+    return runLogged(this.activityLogger, { action: 'openProjectHistory' }, read);
+  }
+
+  private async readAuditTrailPage({
+    pageSize,
+    cursor,
+    ...options
+  }: ProjectAuditTrailOptions): Promise<ProjectAuditTrailPage> {
+    const { data, meta } = readAuditTrail(
+      await this.httpRequester.query<unknown>({
+        method: 'get',
+        path: '/forest/_audit-trail',
+        query: {
+          ...auditTrailQuery(options),
+          ...(pageSize && { 'page[size]': pageSize }),
+          ...(cursor?.after && { after: cursor.after }),
+          ...(cursor?.before && { before: cursor.before }),
+          ...(cursor?.excludeIds?.length && { excludeIds: cursor.excludeIds.join(',') }),
+        },
+        skipDeserialization: true,
+      }),
+    );
+
+    return {
+      entries: data,
+      cursor: meta?.cursor ?? null,
+      ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
+    };
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {

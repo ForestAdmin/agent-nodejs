@@ -278,7 +278,10 @@ export type ActivityLogAction =
   | 'listRelatedData'
   | 'describeCollection'
   | 'triggerWorkflow'
-  | 'createApproval';
+  | 'createApproval'
+  | 'openRecordHistory'
+  | 'openProjectHistory'
+  | 'export';
 
 export type ActivityLogType = 'read' | 'write';
 

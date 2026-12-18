@@ -1,7 +1,9 @@
+import type { CallLogger } from '../activity-log';
 import type HttpRequester from '../http-requester';
 import type { ExportOptions, LiveQueryOptions, SelectOptions } from '../types';
 import type { WriteStream } from 'node:fs';
 
+import runLogged from '../activity-log';
 import QuerySerializer from '../query-serializer';
 
 export default class Segment {
@@ -9,17 +11,20 @@ export default class Segment {
   private readonly collectionName: string;
   private readonly httpRequester: HttpRequester;
   private readonly liveQuerySegment?: LiveQueryOptions;
+  private readonly activityLogger?: CallLogger;
 
   constructor(
     name: string | undefined,
     collectionName: string,
     httpRequester: HttpRequester,
     liveQuerySegment?: LiveQueryOptions,
+    activityLogger?: CallLogger,
   ) {
     this.name = name;
     this.collectionName = collectionName;
     this.httpRequester = httpRequester;
     this.liveQuerySegment = liveQuerySegment;
+    this.activityLogger = activityLogger;
   }
 
   async list<Data = unknown>(options?: SelectOptions): Promise<Data[]> {
@@ -31,6 +36,14 @@ export default class Segment {
   }
 
   async exportCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
+    return runLogged(
+      this.activityLogger,
+      { action: 'export', collectionName: this.collectionName },
+      () => this.streamCsv(stream, options),
+    );
+  }
+
+  private async streamCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
     await this.httpRequester.stream({
       path: `/forest/${this.collectionName}.csv`,
       contentType: 'text/csv',

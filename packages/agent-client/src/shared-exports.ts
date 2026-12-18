@@ -26,6 +26,17 @@ export type { PublishedRecordKey } from './record-key';
 export type { FieldType, PrimitiveShape } from './schema/field-type';
 export type { ApprovalRequestedResult } from './approval-requested';
 export type { ActionExecuteResult } from './domains/action';
+export type {
+  AuditOperation,
+  AuditTrailCursor,
+  AuditTrailEntry,
+  AuditTrailOptions,
+  AuditTrailUser,
+  ProjectAuditTrailOptions,
+  ProjectAuditTrailPage,
+  RecordAuditTrailOptions,
+  RecordAuditTrailPage,
+} from './domains/audit-trail';
 export type { default as Action } from './domains/action';
 export type { ActionFormDescription } from './action-fields/form-description';
 export type { SelectOptions } from './types';
