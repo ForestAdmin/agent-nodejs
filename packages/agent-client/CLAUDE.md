@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The front's micro-frontends and other teams call this package. A pull request that makes its public API harder to use is not merged.
 
-The library absorbs as much of the complexity as it can. When using a method would make a caller write a loop, a check, a version test, a retry or a mapping, that work moves into the client.
+The library absorbs as much of the complexity as it can. When using a method would make a caller write a version test, a retry, a mapping or bookkeeping such as carrying filters from one page to the next, that work moves into the client.
 
 - One way to call each thing. A method's name says what it does; one object never holds two methods whose names could be taken for one another.
 - The caller never has to handle the agent's version or capabilities, even when it knows them: the SDK does that work and picks the route and the body format itself.
