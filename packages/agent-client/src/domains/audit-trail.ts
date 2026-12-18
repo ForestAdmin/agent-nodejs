@@ -1,3 +1,4 @@
+import type { AgentCapabilities } from '../agent-capabilities';
 import type HttpRequester from '../http-requester';
 
 import agentCapabilitiesOf from '../agent-capabilities';
@@ -110,14 +111,23 @@ export function auditTrailQuery(options: AuditTrailOptions = {}): Record<string,
   };
 }
 
+async function capabilitiesExplaining(
+  httpRequester: HttpRequester,
+  error: unknown,
+): Promise<AgentCapabilities> {
+  if (!(error instanceof AgentHttpError) || error.status !== NOT_FOUND) throw error;
+
+  return agentCapabilitiesOf(httpRequester).catch(() => {
+    throw error;
+  });
+}
+
 export async function throwRecordAuditTrailFailure(
   httpRequester: HttpRequester,
   error: unknown,
   recordNotFound: () => Error,
 ): Promise<never> {
-  if (!(error instanceof AgentHttpError) || error.status !== NOT_FOUND) throw error;
-
-  const { auditTrail } = await agentCapabilitiesOf(httpRequester);
+  const { auditTrail } = await capabilitiesExplaining(httpRequester, error);
 
   throw auditTrail ? recordNotFound() : new AuditTrailUnavailableError();
 }
@@ -126,9 +136,22 @@ export async function throwProjectAuditTrailFailure(
   httpRequester: HttpRequester,
   error: unknown,
 ): Promise<never> {
-  if (!(error instanceof AgentHttpError) || error.status !== NOT_FOUND) throw error;
-
-  const { auditTrailTimeline } = await agentCapabilitiesOf(httpRequester);
+  const { auditTrailTimeline } = await capabilitiesExplaining(httpRequester, error);
 
   throw auditTrailTimeline ? error : new AuditTrailUnavailableError();
+}
+
+export async function assertTimelineSortable(
+  httpRequester: HttpRequester,
+  sort: AuditTrailOptions['sort'],
+): Promise<void> {
+  if (sort !== 'asc') return;
+
+  const { auditTrailTimelineSort } = await agentCapabilitiesOf(httpRequester);
+
+  if (!auditTrailTimelineSort) {
+    throw new AuditTrailUnavailableError(
+      'The agent cannot sort its audit trail timeline oldest first: it serves it newest first only',
+    );
+  }
 }

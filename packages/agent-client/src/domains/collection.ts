@@ -251,7 +251,10 @@ export default class Collection extends CollectionChart {
       ...options
     }: RecordAuditTrailOptions,
   ): Promise<RecordAuditTrailPage> {
-    const pageSize = Math.min(askedPageSize, AUDIT_TRAIL_MAX_PAGE_SIZE);
+    const pageSize =
+      Number.isInteger(askedPageSize) && askedPageSize >= 1
+        ? Math.min(askedPageSize, AUDIT_TRAIL_MAX_PAGE_SIZE)
+        : AUDIT_TRAIL_PAGE_SIZE;
     const pageNumber = cursor?.pageNumber ?? FIRST_PAGE;
     const serializedId = serializeRecordId(recordId);
     const answer = await this.httpRequester

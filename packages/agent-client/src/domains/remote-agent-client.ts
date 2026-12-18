@@ -6,7 +6,12 @@ import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
 import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
-import { auditTrailQuery, readAuditTrail, throwProjectAuditTrailFailure } from './audit-trail';
+import {
+  assertTimelineSortable,
+  auditTrailQuery,
+  readAuditTrail,
+  throwProjectAuditTrailFailure,
+} from './audit-trail';
 import Chart from './chart';
 import Collection from './collection';
 import runLogged from '../activity-log';
@@ -107,6 +112,8 @@ export default class RemoteAgentClient<
    * the project history as opened, as the admin UI does when it shows it, and again on each refetch.
    */
   async auditTrail(options: ProjectAuditTrailOptions = {}): Promise<ProjectAuditTrailPage> {
+    await assertTimelineSortable(this.httpRequester, options.sort);
+
     const read = () => this.readAuditTrailPage(options);
 
     if (options.cursor?.after || options.cursor?.before) return read();

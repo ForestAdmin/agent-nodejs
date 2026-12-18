@@ -28,11 +28,11 @@ function newClient() {
   return createRemoteAgentClient({ agent: { url: AGENT_URL }, token: 'token' });
 }
 
-function agentAnnounces(status: number, capabilities: unknown) {
+function agentAnnounces(status: number, capabilities: Record<string, unknown>) {
   return nock(AGENT_URL)
     .post('/forest/_internal/capabilities', { collectionNames: [] })
     .query(true)
-    .reply(status, capabilities);
+    .reply(status, { collections: [], ...capabilities });
 }
 
 describe('audit trail', () => {
@@ -152,6 +152,20 @@ describe('audit trail', () => {
       expect(page.cursor).toEqual({ pageNumber: 2 });
     });
 
+    it.each([0, -1, 2.5])(
+      "reads a page size of %s as the agent's default, so the walk ends",
+      async pageSize => {
+        nock(AGENT_URL)
+          .get('/forest/_audit-trail/customers/42')
+          .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '20' })
+          .reply(200, { data: [entry], meta: { count: 1 } });
+
+        const page = await client.collection('customers').auditTrail(42, { pageSize });
+
+        expect(page.cursor).toBeNull();
+      },
+    );
+
     it('hands back a next page after a full page when the agent sends no count', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
@@ -231,6 +245,25 @@ describe('audit trail', () => {
       },
     );
 
+    it('rejects with the trail 404 when the capabilities read that should explain it fails', async () => {
+      nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(404, {});
+      agentAnnounces(500, {});
+
+      await expect(newClient().collection('customers').auditTrail(42)).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 404,
+      });
+    });
+
+    it('rejects with the agent error any failure other than a 404, asking no capabilities', async () => {
+      nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(500, {});
+
+      await expect(newClient().collection('customers').auditTrail(42)).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 500,
+      });
+    });
+
     it('rejects with RecordNotFoundError a record the agent does not find in its audit trail', async () => {
       nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(404, {});
       agentAnnounces(200, { agentCapabilities: { canUseAuditTrail: true } });
@@ -257,6 +290,9 @@ describe('audit trail', () => {
     });
 
     it('resumes from a cursor and says when the walk is over', async () => {
+      agentAnnounces(200, {
+        agentCapabilities: { canUseAuditTrailTimeline: true, canSortAuditTrailTimeline: true },
+      });
       nock(AGENT_URL)
         .get('/forest/_audit-trail')
         .query({
@@ -269,7 +305,7 @@ describe('audit trail', () => {
         })
         .reply(200, { data: [], meta: { cursor: null } });
 
-      const page = await client.auditTrail({
+      const page = await newClient().auditTrail({
         pageSize: 50,
         sort: 'asc',
         operations: ['delete'],
@@ -306,6 +342,29 @@ describe('audit trail', () => {
         new UnexpectedAgentAnswerError(
           'The agent answered the audit trail with no list of entries: check its URL and any proxy in front of it.',
         ),
+      );
+    });
+
+    it('reads the timeline oldest first from an agent that announces it can sort it', async () => {
+      agentAnnounces(200, {
+        agentCapabilities: { canUseAuditTrailTimeline: true, canSortAuditTrailTimeline: true },
+      });
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail')
+        .query({ timezone: 'Europe/Paris', sort: 'timestamp' })
+        .reply(200, { data: [entry], meta: { cursor: null } });
+
+      await expect(newClient().auditTrail({ sort: 'asc' })).resolves.toEqual({
+        entries: [entry],
+        cursor: null,
+      });
+    });
+
+    it('rejects asking the timeline oldest first from an agent that cannot sort it', async () => {
+      agentAnnounces(200, { agentCapabilities: { canUseAuditTrailTimeline: true } });
+
+      await expect(newClient().auditTrail({ sort: 'asc' })).rejects.toBeInstanceOf(
+        AuditTrailUnavailableError,
       );
     });
 

@@ -1,16 +1,22 @@
 import type HttpRequester from './http-requester';
 
-import AgentHttpError from './errors';
+import AgentHttpError, { UnexpectedAgentAnswerError } from './errors';
 
 export type AgentCapabilities = {
   nativeQuery: boolean;
   auditTrail: boolean;
   auditTrailTimeline: boolean;
+  auditTrailTimelineSort: boolean;
 };
 
 type CapabilitiesAnswer = {
+  collections?: unknown[];
   nativeQueryConnections?: unknown[];
-  agentCapabilities?: { canUseAuditTrail?: boolean; canUseAuditTrailTimeline?: boolean };
+  agentCapabilities?: {
+    canUseAuditTrail?: boolean;
+    canUseAuditTrailTimeline?: boolean;
+    canSortAuditTrailTimeline?: boolean;
+  };
 };
 
 const ROUTE_ABSENT_STATUSES = new Set([404, 405, 501]);
@@ -18,6 +24,7 @@ const NONE_ANNOUNCED: AgentCapabilities = {
   nativeQuery: false,
   auditTrail: false,
   auditTrailTimeline: false,
+  auditTrailTimelineSort: false,
 };
 
 const announcedByRequester = new WeakMap<HttpRequester, Promise<AgentCapabilities>>();
@@ -31,10 +38,17 @@ async function readCapabilities(httpRequester: HttpRequester): Promise<AgentCapa
       skipDeserialization: true,
     });
 
+    if (!Array.isArray(answer?.collections)) {
+      throw new UnexpectedAgentAnswerError(
+        'The agent answered its capabilities with no list of collections: check its URL and any proxy in front of it.',
+      );
+    }
+
     return {
       nativeQuery: Boolean(answer?.nativeQueryConnections?.length),
       auditTrail: Boolean(answer?.agentCapabilities?.canUseAuditTrail),
       auditTrailTimeline: Boolean(answer?.agentCapabilities?.canUseAuditTrailTimeline),
+      auditTrailTimelineSort: Boolean(answer?.agentCapabilities?.canSortAuditTrailTimeline),
     };
   } catch (error) {
     if (error instanceof AgentHttpError && ROUTE_ABSENT_STATUSES.has(error.status)) {

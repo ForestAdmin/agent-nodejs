@@ -59,6 +59,27 @@ function logUnauthorizedFailure(error: unknown): void {
   console.error('onUnauthorized failed, the agent error is thrown anyway:', error);
 }
 
+type AnswerStream = {
+  status: number;
+  on?: (event: string, listener: (chunk?: unknown) => void) => void;
+};
+
+function toTransportError(error: unknown): unknown {
+  if (isSuperagentTimeout(error)) return new AgentTimeoutError(error.message, error.timeout);
+
+  const unreachable = unreachableCause(error);
+
+  return unreachable ? new AgentUnreachableError(unreachable) : error;
+}
+
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 export default class HttpRequester {
   protected readonly deserializer: Deserializer;
 
@@ -151,10 +172,7 @@ export default class HttpRequester {
     } catch (error) {
       const res = (error as { response?: { status?: number; body?: unknown; text?: string } })
         .response;
-      if (isSuperagentTimeout(error)) throw new AgentTimeoutError(error.message, error.timeout);
-      const unreachable = unreachableCause(error);
-      if (unreachable) throw new AgentUnreachableError(unreachable);
-      if (!res) throw error;
+      if (!res) throw toTransportError(error);
 
       if (res.status === 401) this.notifyUnauthorized(tokenAtRequest);
 
@@ -186,9 +204,10 @@ export default class HttpRequester {
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
+        .on('error', error => reject(toTransportError(error)))
         // A piped request writes an error answer into the stream like a CSV, so its status decides.
-        .on('response', (response: { status: number }) => {
-          if (response.status >= 400) reject(this.buildError(response.status, undefined));
+        .on('response', (response: AnswerStream) => {
+          if (response.status >= 400) this.rejectRefusedStream(response, reject);
         })
         .pipe(stream)
         .on('finish', () => {
@@ -198,6 +217,21 @@ export default class HttpRequester {
           console.error('Error occurred while streaming response:', err);
           reject(err);
         });
+    });
+  }
+
+  private rejectRefusedStream(response: AnswerStream, reject: (error: Error) => void): void {
+    if (typeof response.on !== 'function') {
+      reject(this.buildError(response.status, undefined));
+
+      return;
+    }
+
+    const chunks: string[] = [];
+    response.on('data', chunk => chunks.push(String(chunk)));
+    response.on('end', () => {
+      const text = chunks.join('');
+      reject(this.buildError(response.status, parsedJson(text), text));
     });
   }
 

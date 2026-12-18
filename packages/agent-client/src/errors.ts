@@ -256,8 +256,8 @@ export class ApprovalRequestCreationError extends Error {
 }
 
 export class AuditTrailUnavailableError extends Error {
-  constructor() {
-    super('The agent serves no audit trail: it is not configured on it');
+  constructor(message = 'The agent serves no audit trail: it is not configured on it') {
+    super(message);
     this.name = 'AuditTrailUnavailableError';
   }
 }

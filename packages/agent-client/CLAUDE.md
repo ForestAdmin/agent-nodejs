@@ -38,18 +38,19 @@ Every server-side package reaches an agent through this package only (see the ro
 
 ```ts
 const customers = client.collection('customers');
-let page = await customers.auditTrail(42, { pageSize: 20, operations: ['update'], search: 'Ada' });
-while (page.cursor) page = await customers.auditTrail(42, { pageSize: 20, cursor: page.cursor });
+const filters = { pageSize: 20, operations: ['update'], search: 'Ada' } as const;
+let page = await customers.auditTrail(42, filters);
+while (page.cursor) page = await customers.auditTrail(42, { ...filters, cursor: page.cursor });
 
 const timeline = await client.auditTrail({ pageSize: 50, sort: 'desc' });
-const older = await client.auditTrail({ pageSize: 50, cursor: timeline.cursor });
+const older = await client.auditTrail({ pageSize: 50, sort: 'desc', cursor: timeline.cursor });
 
 await customers.exportCsv(fs.createWriteStream('customers.csv'), { filters });
 ```
 
-- `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail(options)` the project timeline. Both take the same filters, a `pageSize` and the `cursor` the previous page handed back, `null` on the last page: the caller never counts pages. A record's page also carries the `count` of its entries. The client sends a record's page size, 20 by default and 100 at most like the agent, so it can tell the last page from the count.
+- `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail(options)` the project timeline. Both take the same filters, a `pageSize` and the `cursor` the previous page handed back, `null` on the last page: the caller never counts pages, and passes the same filters with each cursor, which holds only the position. A record's page also carries the `count` of its entries. The client sends a record's page size, 20 by default and 100 at most like the agent, a size under 1 or not whole reading as 20, so it can tell the last page from the count. The timeline asked oldest first (`sort: 'asc'`) of an agent that does not announce `canSortAuditTrailTimeline` throws `AuditTrailUnavailableError` before any read.
 - Their entries are read raw: the values of a change keep the keys they were stored with. An answer holding no list of entries, such as a proxy's HTML page, throws `UnexpectedAgentAnswerError` rather than read as an empty trail.
-- A 404 is read against the agent's capabilities (`/forest/_internal/capabilities`, asked once per client): `AuditTrailUnavailableError` when the agent serves no audit trail (`canUseAuditTrail`) or, for the project, no timeline (`canUseAuditTrailTimeline`), else, on a record, `RecordNotFoundError`, a record outside the caller's scope included.
+- A 404 is read against the agent's capabilities (`/forest/_internal/capabilities`, asked once per client): `AuditTrailUnavailableError` when the agent serves no audit trail (`canUseAuditTrail`) or, for the project, no timeline (`canUseAuditTrailTimeline`), else, on a record, `RecordNotFoundError`, a record outside the caller's scope included. A capabilities read that fails leaves the 404 as it came, an `AgentHttpError`.
 - The first page of either audit trail logs the history as opened, as the admin UI does when it shows it: `openRecordHistory` with the record, `openProjectHistory` with no collection. A page read with a cursor logs nothing. A first page fetched again, with new filters for instance, logs it again, where the admin UI logs it once per opening: a caller that refetches it logs every fetch.
 
 ## Browser entry
@@ -60,7 +61,7 @@ await customers.exportCsv(fs.createWriteStream('customers.csv'), { filters });
 - `forestServer` is a union on `source`, with one branch today: `{ source: 'front', url, token, renderingId, collectionIds }`. The entry builds its logger from it (`src/browser-activity-logger.ts`) and files approval requests with it: a page client cannot exist without both. A `'front'` client logs as the admin UI does, by collection id on `/api/activity-logs-requests` and without the `Forest-Application-Source` header, so its logs never land under the MCP source; it has no by-name route. A logged method on a collection missing from, or empty in, `collectionIds` throws before the agent or the Forest server is called (`count` and the other unlogged calls still reach the agent); an entry with no collection is sent with a null one. A new source is a new branch of the union.
 - That logger is the twin of forestadmin-client's on the by-id route: same bodies, fail policy and status retries, over superagent. A change to one changes the other: `test/browser-activity-logger.test.ts` replays each scenario through both, the server one given `collectionIdOf`, and compares what the Forest server receives apart from the source header. Approval requests share `src/approval-request.ts` with the server entry, only the transport differs.
 - `yarn build` emits the CommonJS `dist/` with tsc, and `dist/browser.mjs` and `dist/browser.cjs` with esbuild, superagent left external and the CommonJS dependencies bundled with `global` defined. The `exports` map gives a browser bundler the `.mjs` or the `.cjs`, and Node the `.mjs` or tsc's CommonJS. A dependency imported from the browser entry is imported by default or by a full file path (`jsonapi-serializer/lib/deserializer.js`): Node ESM cannot read a named export from most CommonJS packages.
-- `exportCsv` streams to a Node `WriteStream` and does not work in a browser.
+- `exportCsv` streams to a Node `WriteStream` and does not work in a browser. An export the agent refuses rejects with an `AgentHttpError` carrying its reason, and one that never reaches the agent with `AgentUnreachableError` or `AgentTimeoutError`, like any other call.
 
 ## Activity log
 
