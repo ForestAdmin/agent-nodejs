@@ -104,7 +104,7 @@ export default class RemoteAgentClient<
 
   /**
    * One page of the audit trail of every collection the caller may read whole. Its first page logs
-   * the project history as opened, as the admin UI does when it shows it.
+   * the project history as opened, as the admin UI does when it shows it, and again on each refetch.
    */
   async auditTrail(options: ProjectAuditTrailOptions = {}): Promise<ProjectAuditTrailPage> {
     const read = () => this.readAuditTrailPage(options);

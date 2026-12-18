@@ -219,7 +219,7 @@ export default class Collection extends CollectionChart {
 
   /**
    * One page of a record's audit trail. A 404 means the agent serves no audit trail. Its first page
-   * logs the history as opened, as the admin UI does when it shows it.
+   * logs the history as opened, as the admin UI does when it shows it, and again on each refetch.
    */
   async auditTrail(
     recordId: RecordId,

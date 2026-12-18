@@ -157,6 +157,17 @@ describe('activity logging inside agent-client calls', () => {
       );
     });
 
+    it('should log nothing on a later page of the newest-first timeline, which resumes before a cursor', async () => {
+      const { service } = setup();
+      const { client, query } = clientOf(service);
+
+      await client.auditTrail({ cursor: { before: 'c1', excludeIds: [3] } });
+
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(service.createActivityLog).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+
     it('should log opening the project history when its cursor holds no position', async () => {
       const { service } = setup();
       const { client } = clientOf(service);

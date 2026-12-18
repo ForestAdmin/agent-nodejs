@@ -37,7 +37,7 @@ Every server-side package reaches an agent through this package only (see the ro
 ## Audit trail
 
 - `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail({ pageSize, cursor, ...options })` the project timeline, which hands back the `cursor` of its next page (`null` at the end). Their entries are read raw: the values of a change keep the keys they were stored with. An answer holding no list of entries, such as a proxy's HTML page, throws rather than read as an empty trail. A 404 is thrown as an `AgentHttpError`: on the record route it means the agent serves no audit trail, or, under a record scope, a record outside it.
-- The first page of either audit trail logs the history as opened, as the admin UI does when it shows it: `openRecordHistory` with the record, `openProjectHistory` with no collection. Later pages log nothing.
+- The first page of either audit trail logs the history as opened, as the admin UI does when it shows it: `openRecordHistory` with the record, `openProjectHistory` with no collection. Later pages log nothing. A first page fetched again, with new filters for instance, logs it again, where the admin UI logs it once per opening: a caller that refetches it logs every fetch.
 
 ## Browser entry
 

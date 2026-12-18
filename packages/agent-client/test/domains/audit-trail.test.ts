@@ -39,6 +39,17 @@ describe('audit trail', () => {
       expect(page).toEqual({ entries: [entry], count: 1, availableUsers });
     });
 
+    it('hands back a count of zero for a record with no history', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query(true)
+        .reply(200, { data: [], meta: { count: 0, availableUsers: [] } });
+
+      const page = await client.collection('customers').auditTrail(42);
+
+      expect(page).toEqual({ entries: [], count: 0, availableUsers: [] });
+    });
+
     it('sends the filters, the page and the time zone the caller asked for', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')

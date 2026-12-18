@@ -362,6 +362,24 @@ describe('runWithActivityLog', () => {
 
       releaseTransition();
     });
+
+    it.each(['openRecordHistory', 'export'] as const)(
+      'should log %s as a read, run anyway when its entry cannot be created',
+      async action => {
+        const service = rejectingService(new Error('down'));
+
+        await expect(
+          runWithActivityLog(
+            contextOf(service),
+            { action, collectionName: 'books' },
+            async () => 'done',
+          ),
+        ).resolves.toBe('done');
+        expect(service.createMcpActivityLog).toHaveBeenCalledWith(
+          expect.objectContaining({ action, type: 'read' }),
+        );
+      },
+    );
   });
 
   describe('when the context writes through the collection id route', () => {
@@ -406,24 +424,6 @@ describe('runWithActivityLog', () => {
         }),
       );
     });
-
-    it.each(['openRecordHistory', 'export'] as const)(
-      'should log %s as a read, run anyway when its entry cannot be created',
-      async action => {
-        const service = rejectingService(new Error('down'));
-
-        await expect(
-          runWithActivityLog(
-            contextOf(service),
-            { action, collectionName: 'books' },
-            async () => 'done',
-          ),
-        ).resolves.toBe('done');
-        expect(service.createMcpActivityLog).toHaveBeenCalledWith(
-          expect.objectContaining({ action, type: 'read' }),
-        );
-      },
-    );
 
     it('should write the collection id the entry carries without looking it up', async () => {
       const service = fakeService();
