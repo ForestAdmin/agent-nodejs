@@ -186,7 +186,10 @@ export default class HttpRequester {
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
-
+        // A piped request writes an error answer into the stream like a CSV, so its status decides.
+        .on('response', (response: { status: number }) => {
+          if (response.status >= 400) reject(this.buildError(response.status, undefined));
+        })
         .pipe(stream)
         .on('finish', () => {
           resolve();
