@@ -1,3 +1,10 @@
+# @forestadmin/agent-bff [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.2...@forestadmin/agent-bff@1.50.0) (2026-12-18)
+
+
+### Features
+
+* **agent-bff:** configure the absolute session lifetime ([#2150](https://github.com/ForestAdmin/agent-nodejs/issues/2150)) ([aff64e2](https://github.com/ForestAdmin/agent-nodejs/commit/aff64e2ec8b8a3cc51653a769c20a718fafb7fa1))
+
 ## @forestadmin/agent-bff [1.49.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.1...@forestadmin/agent-bff@1.49.2) (2026-12-17)
 
 
