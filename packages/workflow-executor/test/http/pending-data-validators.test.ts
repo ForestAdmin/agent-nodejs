@@ -174,6 +174,18 @@ describe('patchBodySchemas', () => {
       expect(() => schema.parse({ userConfirmed: false, selectedOption: 'maybe' })).toThrow();
     });
 
+    it('accepts a confirmation naming the records a Bulk action ran on', () => {
+      const parsed = schema.parse({ userConfirmed: true, actionResult: {}, recordIds: ['1', '2'] });
+
+      expect(parsed).toEqual({ userConfirmed: true, actionResult: {}, recordIds: ['1', '2'] });
+    });
+
+    it('rejects a confirmation naming an empty list of records', () => {
+      expect(() =>
+        schema.parse({ userConfirmed: true, actionResult: {}, recordIds: [] }),
+      ).toThrow();
+    });
+
     it('accepts a pending-approval submit carrying the approval request id', () => {
       const parsed = schema.parse({
         userConfirmed: true,

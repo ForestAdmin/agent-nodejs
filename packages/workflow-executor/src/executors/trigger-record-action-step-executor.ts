@@ -1,17 +1,17 @@
 import type { TriggerActionOutcome } from './trigger-action-approvals';
-import type { ActionForm, ActionFormField } from '../ports/agent-port';
-import type { StepExecutionResult } from '../types/execution-context';
+import type { ActionForm, ActionFormField, GetActionFormQuery } from '../ports/agent-port';
+import type { ExecutionContext, StepExecutionResult } from '../types/execution-context';
 import type {
   ActionRef,
   AiFilledFormValue,
   FullAiFallback,
+  StepExecutionData,
   TriggerRecordActionStepExecutionData,
 } from '../types/step-execution-data';
 import type { ActionSchema, CollectionSchema, RecordRef } from '../types/validated/collection';
 import type { TriggerActionStepDefinition } from '../types/validated/step-definition';
 
 import { DynamicStructuredTool, HumanMessage, SystemMessage } from '@forestadmin/ai-proxy';
-import { isDeepStrictEqual } from 'util';
 import { z } from 'zod';
 
 import {
@@ -20,14 +20,16 @@ import {
   ActionRequiresApprovalError,
   ApprovalBranchesMissingError,
   ApprovalRequestUntrackedError,
+  ConfirmedRecordsMismatchError,
   NoActionsError,
   PinnedArgNotFoundError,
   StepStateError,
 } from '../errors';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
-import htmlToPlainText from './html-to-plain-text';
 import RecordStepExecutor from './record-step-executor';
 import TriggerActionApprovals from './trigger-action-approvals';
+import fillFormWithAi from './trigger-action-form-fill';
+import { serializeRecordId } from '../record-id';
 import { StepExecutionMode } from '../types/validated/step-definition';
 
 const TRIGGER_ACTION_SYSTEM_PROMPT = `You are an AI agent triggering an action on a record based on a user request.
@@ -53,48 +55,58 @@ Important rules:
 - When a rich text field's value comes from a previous step written in HTML, keep its HTML as written.
 - Any other text field takes plain text: never write an HTML tag in it. When its value comes from a previous step written in HTML, keep the text and drop the tags.`;
 
-const PLACEHOLDER_VALUE = /^<[\w\s-]+>$/;
-
-// Models asked to leave a field out still send a token like "<UNKNOWN>"; the agent would count it
-// as a value and the action would run with it.
-function isPlaceholder(value: unknown): boolean {
-  return typeof value === 'string' && PLACEHOLDER_VALUE.test(value.trim());
-}
-
-function isMissing(value: unknown): boolean {
-  return value === undefined || value === null || value === '';
-}
-
-// An empty list the AI sends is a deliberate answer (clear a checkbox group); one the agent sends back
-// means it dropped the value.
-function isEmptyValue(value: unknown): boolean {
-  return isMissing(value) || (Array.isArray(value) && value.length === 0);
-}
-
-// An Enum value outside the options is rejected rather than kept: a field without a change hook
-// keeps it as is, and the AI could never correct it once its options show up. Choice widgets are
-// not checked, a dynamic-search dropdown only lists the current suggestions.
-function isAmongOptions(field: ActionFormField, value: unknown): boolean {
-  if (!field.enumValues) return true;
-
-  const candidates = Array.isArray(value) ? value : [value];
-
-  return candidates.every(candidate =>
-    field.enumValues.some(option => String(option) === String(candidate)),
-  );
-}
-
-function isPlainTextField(field: ActionFormField | undefined): boolean {
-  return field?.type === 'String' && !field.isRichText;
-}
-
 interface ActionTarget extends ActionRef {
   selectedRecordRef: RecordRef;
+  // Every record of the Multiple step the action runs once on, selectedRecordRef the first.
+  selectedRecordRefs?: RecordRef[];
   isGlobal?: boolean;
   approvalMessage?: string;
 }
 
+// The records the action runs on, and the form and execute queries name them by.
+function recordIdsOf(target: ActionTarget): Pick<GetActionFormQuery, 'id' | 'ids'> {
+  // Global actions run on no record — building the form against one yields the wrong
+  // record-scoped defaults/dynamic fields, and links the approval to a record.
+  if (target.isGlobal) return {};
+  if (target.selectedRecordRefs) return { ids: target.selectedRecordRefs.map(r => r.recordId) };
+
+  return { id: target.selectedRecordRef.recordId };
+}
+
+// The records a Bulk action runs once on: the Multiple step's, read once by the factory.
+export interface AllRecordsSource {
+  records: RecordRef[];
+}
+
+// A once-on-all step is one whose row carries the records it runs on: the factory routes a started
+// step on this, so every save of the executor goes through `saveRow`, which writes them.
+export function runsOnAllRecords(row: StepExecutionData): boolean {
+  return 'selectedRecordRefs' in row;
+}
+
+function sameRecords(refs: RecordRef[], recordIds: string[]): boolean {
+  const listed = new Set(refs.map(ref => serializeRecordId(ref.recordId)));
+  const confirmed = new Set(recordIds);
+
+  return (
+    confirmed.size === recordIds.length &&
+    confirmed.size === listed.size &&
+    recordIds.every(id => listed.has(id))
+  );
+}
+
 export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<TriggerActionStepDefinition> {
+  // The Multiple step's records a Bulk action runs once on, when the factory chose that.
+  private readonly allRecordsSource?: AllRecordsSource;
+
+  constructor(
+    context: ExecutionContext<TriggerActionStepDefinition>,
+    allRecordsSource?: AllRecordsSource,
+  ) {
+    super(context);
+    this.allRecordsSource = allRecordsSource;
+  }
+
   private readonly approvals = new TriggerActionApprovals(this.context, outcome =>
     this.buildOutcomeResult(outcome),
   );
@@ -134,6 +146,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
         const ranAction = {
           selectedRecordRef: existing.selectedRecordRef,
+          ...(existing.selectedRecordRefs && { selectedRecordRefs: existing.selectedRecordRefs }),
           actionName: existing.executionParams?.name ?? existing.pendingData?.name ?? 'unknown',
         };
 
@@ -162,7 +175,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       return this.handleConfirmationFlow<TriggerRecordActionStepExecutionData>(
         pending,
         async exec => {
-          const { selectedRecordRef, pendingData, userConfirmation } = exec;
+          const { selectedRecordRef, selectedRecordRefs, pendingData, userConfirmation } = exec;
 
           // The frontend executes the action natively and posts the result back. A confirmed step
           // must carry an actionResult — UNLESS the submission only created an approval request
@@ -180,8 +193,26 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
             );
           }
 
+          // A confirmation names its records only on a step run once on all, and then names them
+          // all: one naming none ran the action on one record, and records named on a step run
+          // per record mean the front ran it on several.
+          const confirmedIds = userConfirmation.recordIds;
+
+          if (
+            selectedRecordRefs
+              ? !sameRecords(selectedRecordRefs, confirmedIds ?? [])
+              : confirmedIds !== undefined
+          ) {
+            throw new ConfirmedRecordsMismatchError(
+              this.context.runId,
+              this.context.stepIndex,
+              isPendingApproval ? userConfirmation.approvalRequest?.id : undefined,
+            );
+          }
+
           const target: ActionTarget = {
             selectedRecordRef,
+            ...(selectedRecordRefs && { selectedRecordRefs }),
             displayName: pendingData.displayName,
             name: pendingData.name,
           };
@@ -201,13 +232,20 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     // "On record" pins the source by stable step id (revise-safe); legacy steps without it fall
     // back to AI record selection among the available source records.
-    const selectedRecordRef =
-      preRecordedArgs?.selectedRecordStepId !== undefined
-        ? await this.resolveSourceRecordRef(
-            preRecordedArgs.selectedRecordStepId,
-            preRecordedArgs.relationPath,
-          )
-        : await this.resolveRecordRef(step.prompt, { writes: true });
+    const selectedRecordRefs = this.allRecordsSource?.records;
+    let selectedRecordRef: RecordRef;
+
+    if (selectedRecordRefs) {
+      [selectedRecordRef] = selectedRecordRefs;
+    } else if (preRecordedArgs?.selectedRecordStepId !== undefined) {
+      selectedRecordRef = await this.resolveSourceRecordRef(
+        preRecordedArgs.selectedRecordStepId,
+        preRecordedArgs.relationPath,
+      );
+    } else {
+      selectedRecordRef = await this.resolveRecordRef(step.prompt, { writes: true });
+    }
+
     const schema = await this.getCollectionSchema(selectedRecordRef.collectionName);
     const recordedAction = preRecordedArgs?.actionName;
     const selection =
@@ -229,6 +267,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     const target: ActionTarget = {
       selectedRecordRef,
+      ...(selectedRecordRefs && { selectedRecordRefs }),
       displayName: action.displayName,
       name: action.name,
       isGlobal: action.type === 'global',
@@ -238,9 +277,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     const form = await this.context.agent.getActionForm({
       collection: selectedRecordRef.collectionName,
       action: target.name,
-      // Global actions run on no record — building the form against one yields the wrong
-      // record-scoped defaults/dynamic fields (must match executeAction, which omits the id too).
-      ...(target.isGlobal ? {} : { id: selectedRecordRef.recordId }),
+      ...recordIdsOf(target),
     });
     const hasForm = form.fields.length > 0;
 
@@ -257,11 +294,18 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     }
 
     // AI-assisted + Full AI share the same fill loop; only the exit differs.
-    const { aiFilledValues, form: filledForm } = await this.fillFormWithAi(
-      selectedRecordRef,
-      target.name,
+    const { aiFilledValues, form: filledForm } = await fillFormWithAi(
       form,
-      target.isGlobal,
+      currentForm => this.askAiToFillForm(currentForm, target),
+      values =>
+        this.context.agent.getActionForm({
+          collection: target.selectedRecordRef.collectionName,
+          action: target.name,
+          ...recordIdsOf(target),
+          values,
+        }),
+      this.context.logger,
+      this.logCtx,
     );
     const reviewState = { fields: filledForm.fields, aiFilledValues };
 
@@ -315,7 +359,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     form?: { fields: ActionFormField[]; aiFilledValues: AiFilledFormValue[] },
     fullAiFallback?: FullAiFallback,
   ): Promise<StepExecutionResult> {
-    await this.context.runStore.saveStepExecution(this.context.runId, {
+    await this.saveRow({
       type: 'trigger-action',
       stepIndex: this.context.stepIndex,
       pendingData: {
@@ -330,124 +374,12 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     return this.buildOutcomeResult({ status: 'awaiting-input' });
   }
 
-  // Shared AI form-fill loop (reused by Full AI). Iteratively asks the AI to
-  // fill the fields it has context for (leave-empty-if-unsure), re-applying after each pass so
-  // change hooks reveal dependent fields. Bounded by max iterations + no-progress detection so an
-  // oscillating dynamic form can't loop forever. Returns the values in fill order + the final form.
-  private async fillFormWithAi(
-    recordRef: RecordRef,
-    action: string,
-    initialForm: ActionForm,
-    isGlobal?: boolean,
-  ): Promise<{ aiFilledValues: AiFilledFormValue[]; form: ActionForm }> {
-    const MAX_ITERATIONS = 10;
-    const accumulator: Record<string, unknown> = {};
-    const ordered: AiFilledFormValue[] = [];
-    const refilledFields = new Set<string>();
-    let fieldsShownToAi = new Set<string>();
-    let form = initialForm;
-    let pass = 0;
-
-    for (; pass < MAX_ITERATIONS; pass += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      const aiValues = await this.askAiToFillForm(form);
-      let progressed = false;
-      const formOrder = form.fields.map(f => f.name);
-      // A change hook can clear a value set before the field it depends on, and the values are
-      // replayed in fill order, so each pass is recorded in the form's order, not the AI's.
-      const valuesInFormOrder = Object.entries(aiValues).sort(
-        ([a], [b]) => formOrder.indexOf(a) - formOrder.indexOf(b),
-      );
-
-      for (const [field, aiValue] of valuesInFormOrder) {
-        const formField = form.fields.find(f => f.name === field);
-        const value =
-          isPlainTextField(formField) && typeof aiValue === 'string'
-            ? htmlToPlainText(aiValue)
-            : aiValue;
-
-        if (value !== aiValue) {
-          this.context.logger('Debug', 'AI form-fill: HTML turned into text for a plain field', {
-            ...this.logCtx,
-            field,
-          });
-        }
-
-        const filledByAi = Object.prototype.hasOwnProperty.call(accumulator, field);
-        // The AI gets one more try on a value the form no longer holds (emptied by the agent, or out of
-        // options a hook swapped); without that bound, such a hook would run the loop to the cap.
-        const noLongerHeld =
-          formField !== undefined &&
-          (isEmptyValue(formField.value) ||
-            !isAmongOptions(formField, formField.value) ||
-            form.invalidValues.some(invalid => invalid.field === field));
-        const reopened =
-          filledByAi &&
-          noLongerHeld &&
-          !refilledFields.has(field) &&
-          !isDeepStrictEqual(accumulator[field], value);
-
-        if (
-          !isMissing(value) &&
-          !isPlaceholder(value) &&
-          formField &&
-          isAmongOptions(formField, value) &&
-          (!filledByAi || reopened)
-        ) {
-          if (filledByAi) refilledFields.add(field);
-          accumulator[field] = value;
-          ordered.push({ field, value });
-          progressed = true;
-        }
-      }
-
-      // No-progress guard: the AI added nothing new this pass → it has no more context to offer.
-      if (!progressed) break;
-
-      const shownThisPass = new Set(form.fields.map(f => f.name));
-      fieldsShownToAi = shownThisPass;
-
-      // Re-apply so change hooks reveal/adjust dependent fields for the next pass.
-      // eslint-disable-next-line no-await-in-loop
-      form = await this.context.agent.getActionForm({
-        collection: recordRef.collectionName,
-        action,
-        ...(isGlobal ? {} : { id: recordRef.recordId }),
-        values: accumulator,
-      });
-
-      const revealedFields = form.fields.some(f => !shownThisPass.has(f.name));
-      if (form.canExecute && !revealedFields) break;
-    }
-
-    if (pass === MAX_ITERATIONS) {
-      this.context.logger('Warn', 'AI form-fill stopped at the pass limit', {
-        ...this.logCtx,
-        passes: MAX_ITERATIONS,
-        requiredFields: form.requiredFields,
-        fieldsNeverShownToAi: form.fields
-          .map(f => f.name)
-          .filter(name => !fieldsShownToAi.has(name)),
-      });
-    }
-
-    // Drop any value whose field no longer exists after the hooks (state drift) — fail-safe.
-    const finalFieldNames = new Set(form.fields.map(f => f.name));
-    const aiFilledValues = ordered.filter(v => finalFieldNames.has(v.field));
-
-    // Debug: net retained values + whether the form can execute.
-    this.context.logger('Debug', 'AI form-fill: final values', {
-      ...this.logCtx,
-      aiFilledValues,
-      canExecute: form.canExecute,
-    });
-
-    return { aiFilledValues, form };
-  }
-
   // One AI fill pass: present the current form fields and ask the AI for values it's confident
   // about. The strict leave-empty rule (never guess) lives in the prompt + tool description.
-  private async askAiToFillForm(form: ActionForm): Promise<Record<string, unknown>> {
+  private async askAiToFillForm(
+    form: ActionForm,
+    target: ActionTarget,
+  ): Promise<Record<string, unknown>> {
     const { stepDefinition: step } = this.context;
     const fieldLines = form.fields
       .map(field => {
@@ -501,10 +433,21 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     const contextMessage = this.buildContextMessage();
     const previousStepsMessages = await this.buildPreviousStepsMessages();
+    const { selectedRecordRefs } = target;
     const messages = [
       contextMessage,
       ...previousStepsMessages,
       new SystemMessage(FILL_FORM_SYSTEM_PROMPT),
+      // One submission covers every record: a value read from one of them would apply to all.
+      ...(selectedRecordRefs
+        ? [
+            new SystemMessage(
+              `This action runs once on ${selectedRecordRefs.length} records of ` +
+                `${target.selectedRecordRef.collectionName} together. Fill only values that hold ` +
+                'for all of them, never one specific to a single record.',
+            ),
+          ]
+        : []),
       new SystemMessage(`Action form fields:\n${fieldLines}`),
       new HumanMessage(`**Request**: ${step.prompt ?? 'Fill the action form.'}`),
     ];
@@ -545,15 +488,15 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     // the audit trail. Omitted for a formless action (executor just triggers it).
     form?: { values: Record<string, unknown>; aiFilledValues: AiFilledFormValue[] },
   ): Promise<StepExecutionResult> {
-    const { selectedRecordRef, displayName, name } = target;
+    const { selectedRecordRef, selectedRecordRefs, displayName, name } = target;
+    const allRecords = selectedRecordRefs && { selectedRecordRefs };
 
     const outcome = await this.context.agent
       .executeAction(
         {
           collection: selectedRecordRef.collectionName,
           action: name,
-          // Global actions run on no record — omit the id so the approval isn't linked to one.
-          ...(target.isGlobal ? {} : { id: selectedRecordRef.recordId }),
+          ...recordIdsOf(target),
           ...(form && { values: form.values }),
           ...(target.approvalMessage && { approvalMessage: target.approvalMessage }),
           // A request filed here would stay open with no run to follow its review.
@@ -561,7 +504,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         },
         {
           beforeCall: () =>
-            this.context.runStore.saveStepExecution(this.context.runId, {
+            this.saveRow({
               type: 'trigger-action',
               stepIndex: this.context.stepIndex,
               selectedRecordRef,
@@ -597,7 +540,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
         );
       }
 
-      await this.context.runStore.saveStepExecution(this.context.runId, {
+      await this.saveRow({
         type: 'trigger-action',
         stepIndex: this.context.stepIndex,
         executionParams: { displayName, name },
@@ -613,11 +556,12 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
       return this.approvals.settle(outcome.approvalRequest, {
         selectedRecordRef,
+        ...allRecords,
         actionName: name,
       });
     }
 
-    await this.context.runStore.saveStepExecution(this.context.runId, {
+    await this.saveRow({
       type: 'trigger-action',
       stepIndex: this.context.stepIndex,
       executionParams: { displayName, name },
@@ -656,7 +600,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     target: ActionTarget,
     existingExecution: TriggerRecordActionStepExecutionData,
   ): Promise<StepExecutionResult> {
-    const { selectedRecordRef, displayName, name } = target;
+    const { selectedRecordRef, selectedRecordRefs, displayName, name } = target;
     const confirmation = existingExecution.userConfirmation;
     const submissionOutcome = confirmation?.submissionOutcome ?? 'executed';
     const approvalRequest = confirmation?.approvalRequest;
@@ -665,7 +609,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     if (pausesOnApproval && !approvalRequest) throw new ApprovalRequestUntrackedError(name);
 
-    await this.context.runStore.saveStepExecution(this.context.runId, {
+    await this.saveRow({
       ...existingExecution,
       type: 'trigger-action',
       stepIndex: this.context.stepIndex,
@@ -688,10 +632,23 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     });
 
     if (submissionOutcome === 'pending-approval') {
-      return this.approvals.settle(approvalRequest, { selectedRecordRef, actionName: name });
+      return this.approvals.settle(approvalRequest, {
+        selectedRecordRef,
+        ...(selectedRecordRefs && { selectedRecordRefs }),
+        actionName: name,
+      });
     }
 
     return this.approvals.executedResult();
+  }
+
+  // Every row this executor saves: a once-on-all step's carries its records, so a re-dispatch
+  // routes it the way it started (`runsOnAllRecords`).
+  private saveRow(row: TriggerRecordActionStepExecutionData): Promise<void> {
+    return this.context.runStore.saveStepExecution(this.context.runId, {
+      ...row,
+      ...(this.allRecordsSource && { selectedRecordRefs: this.allRecordsSource.records }),
+    });
   }
 
   private async selectAction(

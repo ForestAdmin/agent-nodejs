@@ -28,6 +28,8 @@ export const ApprovalActionTargetSchema = z
     collectionName: z.string().min(1),
     actionName: z.string().min(1),
     recordId: z.string().min(1),
+    // A Bulk action run once on every record of a Multiple step: all of them, recordId the first.
+    recordIds: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict();
 export type ApprovalActionTarget = z.infer<typeof ApprovalActionTargetSchema>;

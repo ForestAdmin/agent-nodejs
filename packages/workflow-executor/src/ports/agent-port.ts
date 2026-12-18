@@ -43,6 +43,8 @@ export type ExecuteActionQuery = {
   collection: string;
   action: string;
   id?: Id[];
+  // Several records, one composite id each: a Bulk action run once on all of them. Wins over `id`.
+  ids?: Id[][];
   // Pre-filled form values. Set on the form before execution, going through the agent's
   // normal server-side validation — no bypass. Omitted for formless actions.
   values?: Record<string, unknown>;
@@ -56,6 +58,7 @@ export type GetActionFormQuery = {
   action: string;
   // Omitted for global actions (no record context), like ExecuteActionQuery.
   id?: Id[];
+  ids?: Id[][];
   // Optional values to apply before reading the form back (fires the change hooks so dependent
   // fields appear/update). Soft-applied: unknown fields are reported in `skippedFields`.
   values?: Record<string, unknown>;

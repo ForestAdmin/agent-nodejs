@@ -126,6 +126,39 @@ describe('toStepDefinition', () => {
       });
     });
 
+    it('should forward runsOnAllRecords on a trigger-action task', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.TriggerAction,
+        preRecordedArgs: {
+          selectedRecordStepId: 'load-1',
+          actionName: 'refund',
+          runsOnAllRecords: true,
+        },
+      } as Partial<ServerWorkflowTask>);
+
+      expect(toStepDefinition(task)).toMatchObject({
+        type: StepType.TriggerAction,
+        preRecordedArgs: {
+          selectedRecordStepId: 'load-1',
+          actionName: 'refund',
+          runsOnAllRecords: true,
+        },
+      });
+    });
+
+    it('should throw InvalidStepDefinitionError when runsOnAllRecords is not a boolean', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.TriggerAction,
+        preRecordedArgs: {
+          selectedRecordStepId: 'load-1',
+          actionName: 'refund',
+          runsOnAllRecords: 'yes',
+        },
+      } as unknown as Partial<ServerWorkflowTask>);
+
+      expect(() => toStepDefinition(task)).toThrow(InvalidStepDefinitionError);
+    });
+
     it('should carry the approval outcomes of a trigger-action task saved with both branches', () => {
       const task = makeTask({
         taskType: ServerTaskTypeEnum.TriggerAction,

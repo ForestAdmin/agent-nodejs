@@ -33,6 +33,7 @@ import {
   ApprovalOutcomesPerRecordError,
   CallRecordNotLoadedError,
   OAuthReauthRequiredError,
+  PinnedArgNotFoundError,
   SourceRecordMissingError,
   SourceRecordStepNotReachedError,
   SourceRunsOncePerRecordError,
@@ -54,7 +55,10 @@ import PerRecordStepExecutor from './per-record-step-executor';
 import { classifyMissingSourceRecord, findPinnedLoadStep } from './pinned-record';
 import ReadRecordStepExecutor from './read-record-step-executor';
 import SkippedForNoRecordStepExecutor from './skipped-for-no-record-step-executor';
-import TriggerRecordActionStepExecutor from './trigger-record-action-step-executor';
+import TriggerRecordActionStepExecutor, {
+  type AllRecordsSource,
+  runsOnAllRecords,
+} from './trigger-record-action-step-executor';
 import UpdateRecordStepExecutor from './update-record-step-executor';
 import { isPerRecordExecution, isSkippedForNoRecord } from '../types/step-execution-data';
 import { StepType, WORKFLOW_START_STEP_ID } from '../types/validated/step-definition';
@@ -99,6 +103,58 @@ function findPerRecordSource(step: AvailableStepExecution): PerRecordSource | nu
   }
 
   return null;
+}
+
+const LOADED_NOTHING = 'loaded-nothing';
+
+// A Trigger Action reading its records straight from a Multiple step, whose pinned action is Bulk,
+// runs that action once on all the records, as the list view does, instead of once per record.
+// Only when the orchestrator sent `runsOnAllRecords`: it does so once the orchestrator and the run
+// view both handle a step on several records, which a version floor on this package cannot ensure.
+async function findAllRecordsSource(
+  step: AvailableStepExecution,
+  source: PerRecordSource,
+  context: ExecutionContext,
+): Promise<AllRecordsSource | typeof LOADED_NOTHING | null> {
+  if (step.stepDefinition.type !== StepType.TriggerAction || source.direct !== source.root) {
+    return null;
+  }
+
+  const args = step.stepDefinition.preRecordedArgs;
+  if (args?.actionName === undefined || args.relationPath !== undefined) return null;
+
+  const executions = await context.runStore.getStepExecutions(step.runId);
+  const stored = executions.find(e => e.stepIndex === step.stepIndex);
+  // A step already started once on all keeps that way even dispatched again without the key:
+  // the per-record path would overwrite its row, dropping its approval or running its action again.
+  if (args.runsOnAllRecords !== true && !(stored && runsOnAllRecords(stored))) return null;
+
+  // Completed by hand, it loaded nothing whatever a timed-out run saved late: the per-record path
+  // names the empty list, as for any load that loaded nothing.
+  if (source.root.manuallyCompleted === true) return LOADED_NOTHING;
+
+  const loaded = findStepExecution(source.root, executions);
+  // Never ran: the per-record path names the missing source, as for an empty list.
+  if (loaded?.type !== 'load-related-record') return LOADED_NOTHING;
+
+  const result = loaded.executionResult;
+  const records = result && 'records' in result ? result.records : [];
+  // Nothing loaded: the per-record path names the empty list, whatever the action's scope.
+  if (records.length === 0) return LOADED_NOTHING;
+
+  const allRecords: AllRecordsSource = { records };
+
+  // A step already started keeps the way it started, whatever the action's scope reads now:
+  // switching would drop its paused form, its approval request or its write-ahead marker.
+  if (stored) return runsOnAllRecords(stored) ? allRecords : null;
+
+  const schema = await context.schemaResolver.resolve(records[0].collectionName);
+  const action = schema.actions.find(({ name }) => name === args.actionName);
+  // A pinned action the schema no longer has is named here, before approval branches could blame
+  // the step's record for it.
+  if (!action) throw new PinnedArgNotFoundError('action', args.actionName, schema.collectionName);
+
+  return action.type === 'bulk' ? allRecords : null;
 }
 
 // A load counts as empty once it loaded no record: none found, every candidate declined,
@@ -285,7 +341,20 @@ export default class StepExecutorFactory {
       }
 
       if (perRecordSource) {
-        if ((step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true) {
+        const allRecordsSource = await findAllRecordsSource(step, perRecordSource, context);
+
+        if (allRecordsSource && allRecordsSource !== LOADED_NOTHING) {
+          return new TriggerRecordActionStepExecutor(
+            context as ExecutionContext<TriggerActionStepDefinition>,
+            allRecordsSource,
+          );
+        }
+
+        // An empty or missing list fails the step on its own, so its approval branches are no reason to.
+        if (
+          allRecordsSource !== LOADED_NOTHING &&
+          (step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true
+        ) {
           throw new ApprovalOutcomesPerRecordError();
         }
 
