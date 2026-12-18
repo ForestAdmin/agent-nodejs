@@ -3,7 +3,7 @@ import nock from 'nock';
 import HttpRequester from '../../src/http-requester';
 import {
   AgentHttpError,
-  ChartVariableMissingError,
+  ChartRouteVariableError,
   UnexpectedAgentAnswerError,
   createRemoteAgentClient,
 } from '../../src/index';
@@ -213,20 +213,51 @@ describe('classic charts', () => {
           apiRoute: '/forest/_charts/mrr/{{period.selectedValue}}',
         }),
       ).rejects.toMatchObject({
-        constructor: ChartVariableMissingError,
+        constructor: ChartRouteVariableError,
         variable: 'period.selectedValue',
       });
     });
   });
 
+  describe('on an API route, with several variables', () => {
+    it('injects every variable of its route, a 0 included', async () => {
+      const scope = agentAnswers('/forest/_charts/eu/0', { countCurrent: 9 });
+
+      await client.apiChart(
+        {
+          type: 'Value',
+          apiRoute: '/forest/_charts/{{region.selectedValue}}/{{offset.selectedValue}}',
+        },
+        { contextVariables: { 'region.selectedValue': 'eu', 'offset.selectedValue': 0 } },
+      );
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it.each(['.', '..'])(
+      'rejects a route variable worth %s, which would post the chart to another route',
+      async value => {
+        await expect(
+          client.apiChart(
+            { type: 'Value', apiRoute: '/forest/_charts/mrr/{{region.selectedValue}}' },
+            { contextVariables: { 'region.selectedValue': value } },
+          ),
+        ).rejects.toMatchObject({
+          constructor: ChartRouteVariableError,
+          variable: 'region.selectedValue',
+        });
+      },
+    );
+  });
+
   describe('on a query', () => {
     const query = { type: 'Value' as const, query: 'SELECT 1 AS value', connectionName: 'main' };
 
-    function agentAnnounces(status: number, capabilities: unknown = {}) {
+    function agentAnnounces(status: number, capabilities: Record<string, unknown> = {}) {
       return nock(AGENT_URL)
         .post('/forest/_internal/capabilities', { collectionNames: [] })
         .query(true)
-        .reply(status, capabilities);
+        .reply(status, { collections: [], ...capabilities });
     }
 
     function newClient() {
@@ -293,6 +324,37 @@ describe('classic charts', () => {
         constructor: AgentHttpError,
         status: 500,
       });
+      await queryClient.queryChart(query);
+
+      expect(scope.isDone()).toBe(true);
+    });
+
+    it.each([
+      ['no value', {}],
+      ['an empty list', { value: [] }],
+    ])(
+      'reads a Value query whose agent answers %s, as for no row, as null',
+      async (_, attributes) => {
+        agentAnnounces(200, { nativeQueryConnections: [{ name: 'main' }] });
+        nock(AGENT_URL)
+          .post('/forest/_internal/native_query')
+          .query(true)
+          .reply(200, { data: { id: 'a1', type: 'stats', attributes } });
+
+        await expect(newClient().queryChart(query)).resolves.toBeNull();
+      },
+    );
+
+    it('rejects a capabilities answer that is not one, such as a proxy page, and asks again', async () => {
+      nock(AGENT_URL)
+        .post('/forest/_internal/capabilities')
+        .query(true)
+        .reply(200, '<html>Sign in</html>', { 'Content-Type': 'text/html' });
+      agentAnnounces(200, { nativeQueryConnections: [{ name: 'main' }] });
+      const scope = agentAnswers('/forest/_internal/native_query', { countCurrent: 1 });
+      const queryClient = newClient();
+
+      await expect(queryClient.queryChart(query)).rejects.toThrow(UnexpectedAgentAnswerError);
       await queryClient.queryChart(query);
 
       expect(scope.isDone()).toBe(true);

@@ -10,7 +10,7 @@ export {
   AgentTimeoutError,
   AgentUnreachableError,
   ApprovalRequestCreationError,
-  ChartVariableMissingError,
+  ChartRouteVariableError,
   InvalidActionFileValueError,
   RecordNotFoundError,
   UnexpectedAgentAnswerError,
@@ -35,6 +35,7 @@ export type {
   ChartValue,
   CollectionChartDefinition,
   QueryChartDefinition,
+  QueryChartValue,
 } from './domains/stats';
 export type { default as Action } from './domains/action';
 export type { ActionFormDescription } from './action-fields/form-description';

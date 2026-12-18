@@ -1,6 +1,6 @@
 import type HttpRequester from './http-requester';
 
-import AgentHttpError from './errors';
+import AgentHttpError, { UnexpectedAgentAnswerError } from './errors';
 
 export type AgentCapabilities = {
   nativeQuery: boolean;
@@ -9,6 +9,7 @@ export type AgentCapabilities = {
 };
 
 type CapabilitiesAnswer = {
+  collections?: unknown[];
   nativeQueryConnections?: unknown[];
   agentCapabilities?: { canUseAuditTrail?: boolean; canUseAuditTrailTimeline?: boolean };
 };
@@ -30,6 +31,12 @@ async function readCapabilities(httpRequester: HttpRequester): Promise<AgentCapa
       body: { collectionNames: [] },
       skipDeserialization: true,
     });
+
+    if (!Array.isArray(answer?.collections)) {
+      throw new UnexpectedAgentAnswerError(
+        'The agent answered its capabilities with no list of collections: check its URL and any proxy in front of it.',
+      );
+    }
 
     return {
       nativeQuery: Boolean(answer?.nativeQueryConnections?.length),

@@ -4,6 +4,7 @@ import type {
   ChartOptions,
   ChartValue,
   QueryChartDefinition,
+  QueryChartValue,
 } from './stats';
 import type { CallLogger } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
@@ -13,7 +14,7 @@ import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
 import Chart from './chart';
 import Collection from './collection';
-import { injectRouteVariables, loadStats, templatedChartBody } from './stats';
+import { injectRouteVariables, loadQueryStats, loadStats, templatedChartBody } from './stats';
 import agentCapabilitiesOf from '../agent-capabilities';
 
 export type SmartActionPermissionsOverride = Partial<{
@@ -110,13 +111,14 @@ export default class RemoteAgentClient<
   async queryChart<Definition extends QueryChartDefinition>(
     definition: Definition,
     options?: ChartOptions,
-  ): Promise<ChartValue<Definition['type']>> {
+  ): Promise<QueryChartValue<Definition['type']>> {
     const { nativeQuery } = await agentCapabilitiesOf(this.httpRequester);
 
-    return loadStats(
+    return loadQueryStats(
       this.httpRequester,
       nativeQuery ? '/forest/_internal/native_query' : '/forest/stats',
       templatedChartBody(definition, options),
+      definition.type,
     );
   }
 

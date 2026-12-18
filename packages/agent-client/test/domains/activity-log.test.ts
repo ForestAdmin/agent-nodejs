@@ -111,7 +111,11 @@ describe('activity logging inside agent-client calls', () => {
 
   it('should write no entry for a chart, like a count', async () => {
     const activityLogger = { run: jest.fn(), record: jest.fn() };
-    const query = jest.fn(async () => ({ data: { attributes: { value: 1 } } }));
+    const query = jest.fn(async ({ path }: { path: string }) =>
+      path === '/forest/_internal/capabilities'
+        ? { collections: [] }
+        : { data: { attributes: { value: 1 } } },
+    );
     const client = new RemoteAgentClient({
       httpRequester: { query } as unknown as HttpRequester,
       activityLogger,

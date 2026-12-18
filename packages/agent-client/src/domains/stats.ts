@@ -2,7 +2,7 @@ import type HttpRequester from '../http-requester';
 import type { RecordId } from '../types';
 import type { RawTree } from '@forestadmin/forestadmin-client';
 
-import { ChartVariableMissingError, UnexpectedAgentAnswerError } from '../errors';
+import { ChartRouteVariableError, UnexpectedAgentAnswerError } from '../errors';
 import serializeRecordId from '../record-id';
 
 type Aggregated = { aggregator: 'Count' | 'Sum'; aggregateFieldName?: string | null };
@@ -52,6 +52,10 @@ export type ChartValue<Type extends string> = {
   Leaderboard: Array<{ key: ChartKey; value: number }>;
 }[Type & CollectionChartDefinition['type']];
 
+export type QueryChartValue<Type extends string> = Type extends 'Value' | 'Objective'
+  ? ChartValue<Type> | null
+  : ChartValue<Type>;
+
 export type ChartOptions = {
   /** The record the chart is shown on, which its filters can refer to. */
   recordId?: RecordId;
@@ -60,6 +64,10 @@ export type ChartOptions = {
 };
 
 const CURRENT_USER_VARIABLE_PREFIX = 'currentUser.';
+const DOT_SEGMENTS = new Set(['.', '..']);
+const SINGLE_VALUE_TYPES = new Set(['Value', 'Objective']);
+const NO_VALUE =
+  'The agent answered the chart with no value: check its URL and any proxy in front of it.';
 const TEMPLATE_VARIABLE = /{{([\w\s$+,:;=?@#|.^*<>()%!-]+)}}/g;
 
 function serializedRecordId(recordId?: RecordId): string | undefined {
@@ -102,10 +110,38 @@ export function injectRouteVariables(
   return route.replace(TEMPLATE_VARIABLE, (_, variable: string) => {
     const value = contextVariables[variable];
 
-    if (value === undefined || value === null) throw new ChartVariableMissingError(variable);
+    if (value === undefined || value === null) {
+      throw new ChartRouteVariableError(variable, 'which the page gave no value');
+    }
+
+    if (DOT_SEGMENTS.has(String(value))) {
+      throw new ChartRouteVariableError(
+        variable,
+        'whose value would post the chart to another route',
+      );
+    }
 
     return encodeURIComponent(String(value));
   });
+}
+
+async function postStats(
+  httpRequester: HttpRequester,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<{ value?: unknown }> {
+  // Read raw: the deserializer would camelCase the keys of a grouped record (`_id` becomes `Id`).
+  const result = await httpRequester.query<{ data?: { attributes?: { value?: unknown } } }>({
+    method: 'post',
+    path,
+    body,
+    skipDeserialization: true,
+  });
+  const attributes = result?.data?.attributes;
+
+  if (!attributes || typeof attributes !== 'object') throw new UnexpectedAgentAnswerError(NO_VALUE);
+
+  return attributes;
 }
 
 export async function loadStats<Value>(
@@ -113,19 +149,24 @@ export async function loadStats<Value>(
   path: string,
   body: Record<string, unknown>,
 ): Promise<Value> {
-  // Read raw: the deserializer would camelCase the keys of a grouped record (`_id` becomes `Id`).
-  const result = await httpRequester.query<{ data?: { attributes?: { value?: Value } } }>({
-    method: 'post',
-    path,
-    body,
-    skipDeserialization: true,
-  });
+  const { value } = await postStats(httpRequester, path, body);
 
-  if (result?.data?.attributes?.value === undefined) {
-    throw new UnexpectedAgentAnswerError(
-      'The agent answered the chart with no value: check its URL and any proxy in front of it.',
-    );
+  if (value === undefined) throw new UnexpectedAgentAnswerError(NO_VALUE);
+
+  return value as Value;
+}
+
+export async function loadQueryStats<Value>(
+  httpRequester: HttpRequester,
+  path: string,
+  body: Record<string, unknown>,
+  type: string,
+): Promise<Value | null> {
+  const { value } = await postStats(httpRequester, path, body);
+
+  if (value === undefined || (SINGLE_VALUE_TYPES.has(type) && Array.isArray(value))) {
+    return null;
   }
 
-  return result.data.attributes.value;
+  return value as Value;
 }

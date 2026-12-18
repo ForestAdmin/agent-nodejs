@@ -270,9 +270,9 @@ export class ActivityLogBlockedError extends Error {
   }
 }
 
-export class ChartVariableMissingError extends Error {
-  constructor(readonly variable: string) {
-    super(`The chart's route reads "${variable}", which the page gave no value`);
-    this.name = 'ChartVariableMissingError';
+export class ChartRouteVariableError extends Error {
+  constructor(readonly variable: string, reason: string) {
+    super(`The chart's route reads "${variable}", ${reason}`);
+    this.name = 'ChartRouteVariableError';
   }
 }
