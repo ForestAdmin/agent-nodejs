@@ -48,6 +48,10 @@ export default function toUpdateStepRequest(
     context.selectedOption = outcome.selectedOption;
   }
 
+  if (outcome.type === 'guidance' && outcome.selectedOptions !== undefined) {
+    context.selectedOptions = outcome.selectedOptions;
+  }
+
   if (outcome.type === 'record') {
     const {
       approvalRequest,

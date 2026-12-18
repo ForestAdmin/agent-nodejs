@@ -94,6 +94,15 @@ export class MalformedToolCallError extends WorkflowExecutorError {
   }
 }
 
+export class AiChoiceOutsideOptionsError extends WorkflowExecutorError {
+  constructor(details: string) {
+    super(
+      `AI choice not usable: ${details}`,
+      "The AI's choice did not match the step's options. Choose the options yourself.",
+    );
+  }
+}
+
 export class RecordNotFoundError extends WorkflowOperatorError {
   constructor(collectionName: string, recordId: RecordId) {
     super(

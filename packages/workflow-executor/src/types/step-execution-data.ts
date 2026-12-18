@@ -296,8 +296,23 @@ export interface GuidanceStepExecutionData extends BaseStepExecutionData {
   type: 'guidance';
   // aiGenerated → front shows the "AI" badge until first edit. Empty {} marks an AI degrade: field
   // opens empty, no badge, AI not retried on re-dispatch.
-  pendingData?: { userInput?: string; aiGenerated?: boolean };
-  executionResult?: { userInput?: string; generatedByAi?: boolean };
+  pendingData?: {
+    userInput?: string;
+    aiGenerated?: boolean;
+    suggestedOptions?: GuidanceSelectedOption[];
+    reasoning?: string;
+  };
+  executionResult?: {
+    userInput?: string;
+    generatedByAi?: boolean;
+    selectedOptions?: GuidanceSelectedOption[];
+    reasoning?: string;
+  };
+}
+
+export interface GuidanceSelectedOption {
+  id: string;
+  label: string;
 }
 
 // -- A step running once per record --

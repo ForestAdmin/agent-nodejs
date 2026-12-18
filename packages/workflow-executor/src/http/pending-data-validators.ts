@@ -107,8 +107,20 @@ const loadRelatedRecordPatchSchema = z
 const guidancePatchSchema = z
   .object({
     userInput: z.string().optional(),
+    selectedOptions: z
+      .array(z.string().min(1))
+      .min(1)
+      .refine(ids => new Set(ids).size === ids.length, {
+        message: 'each option can be selected once',
+      })
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine(data => data.userInput === undefined || data.selectedOptions === undefined, {
+    message: 'Send either "userInput" or "selectedOptions", not both',
+  });
+
+export type GuidanceSubmission = z.infer<typeof guidancePatchSchema>;
 
 const conditionPatchSchema = z.object({ selectedOption: z.string() }).strict();
 
