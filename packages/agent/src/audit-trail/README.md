@@ -75,10 +75,18 @@ auditTrail: {
 },
 ```
 
-Use the collection and field names the agent exposes (those of `.forestadmin-schema.json`), not the
-database ones: if `ssn` is renamed to `socialNumber`, redact `socialNumber`. Only top-level fields
-can be redacted, and an unknown name is ignored without a warning. Smart action forms use the list of
-the action's collection, matched on the form field names.
+Use the collection name the agent exposes, and the field names before `renameField`: if `ssn` is
+renamed to `socialNumber`, redact `ssn`. Only top-level fields can be redacted. Smart action forms use the list of the action's collection, matched on the form
+field names.
+
+A name which matches no field is reported by a warning when the agent starts, and nothing is masked
+for it. The warning can be ignored when the name is the one of a smart action form field.
+
+A field or a collection removed from the agent (`removeField`, `removeCollection`) is never stored.
+
+Fields are stored under their names before `renameField`, and the agent renames them when it serves
+the entries: a rename covers the whole history. Entries stored by an agent which kept the renamed
+names are served as they were stored.
 
 ## What gets stored
 
@@ -112,9 +120,11 @@ just that leaf rather than the whole document. A key present on only one side (a
 was added, or one that was removed) is simply **omitted** from the other side — never written as a
 placeholder — so `'key' in previousValues` is itself the signal that the key didn't exist before.
 
-Writes initiated from inside a smart action are audited too — `context.collection.update` /
-`create` / `delete` calls go through the internal hook decorator and produce rows under the same
-correlation key as the action.
+Writes initiated from inside a smart action or a hook are audited too — `context.collection` and
+`context.dataSource` calls go through the internal hook decorator and produce rows under the same
+correlation key as the request. With `critical: true`, they are refused like any other write when
+their entry can't be recorded. Writes made from an override (`overrideCreate`, `overrideUpdate`,
+`overrideDelete`) are not seen: only the overridden operation is.
 
 The action invocation itself is also recorded — one row per targeted record, or one row attached to
 no record (`record_id: ''`) for a global action or a select-all bulk run. This is the only way a
@@ -172,9 +182,12 @@ collection.addAction('Suspend', {
 `before` and `after` are both required: `undefined` is logged as an error and stores nothing, rather
 than being taken for a creation or a deletion.
 
+Don't call it for a write made through `context.collection` or `context.dataSource`: that write is
+already audited, and the change would be stored twice.
+
 The agent computes the diff, applies `redact`, and fills in the user and the correlation key, so the
 entry is grouped with the action that made it. Use the same field names as in the rest of the
-action.
+action: the names before `renameField`.
 
 - **Give the same fields on both sides.** A field missing (or `undefined`) on one side of an update
   is ignored with a warning, as it can't be told apart from a field really added or removed.

@@ -276,7 +276,7 @@ export default class BinaryCollectionDecorator extends CollectionDecorator {
     return { columnType: nestedType, useHex };
   }
 
-  private convertRecord(toBackend: boolean, record: RecordData): RecordData {
+  convertRecord(toBackend: boolean, record: RecordData): RecordData {
     if (!record) return record;
 
     return Object.fromEntries(

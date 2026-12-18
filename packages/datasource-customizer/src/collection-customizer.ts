@@ -23,7 +23,7 @@ import type {
   TSchema,
   TSortClause,
 } from './templates';
-import type { OneToManyEmbeddedDefinition, Plugin } from './types';
+import type { ExposedCollection, OneToManyEmbeddedDefinition, Plugin } from './types';
 import type { CollectionSchema, Logger, Operator } from '@forestadmin/datasource-toolkit';
 
 import {
@@ -273,6 +273,9 @@ export default class CollectionCustomizer<
   /**
    * Like {@link addHook} but also fires for writes initiated from inside a smart action
    * (`context.collection.update`/`create`/`delete`). Used by the audit-trail plugin.
+   *
+   * The handler runs below the renames, the removals and the binary conversion: see
+   * {@link getExposedCollection}.
    */
   addInternalHook<P extends HookPosition, T extends HookType>(
     position: P,
@@ -284,6 +287,36 @@ export default class CollectionCustomizer<
         .getCollection(this.name)
         .addHook(position, type, handler as unknown as HookHandler<HooksContext[P][T]>);
     });
+  }
+
+  /**
+   * What the agent exposes of the records an internal hook reads, under the names the hook reads,
+   * or `null` when the collection was removed. To be called once every customization is applied.
+   */
+  getExposedCollection(): ExposedCollection | null {
+    const { binary, publication, renameField } = this.stack;
+    if (!publication.isPublished(this.name)) return null;
+
+    const binaryCollection = binary.getCollection(this.name);
+    const renamedCollection = renameField.getCollection(this.name);
+    const { schema } = publication.getCollection(this.name);
+    const columns = Object.keys(schema.fields).filter(
+      name => schema.fields[name].type === 'Column',
+    );
+
+    return {
+      schema,
+      exposedNames: Object.fromEntries(
+        columns.map(name => [name, renamedCollection.getExposedName(name)]),
+      ),
+      exposeValues: record => {
+        const converted = binaryCollection.convertRecord(false, record);
+
+        return Object.fromEntries(
+          columns.filter(name => name in converted).map(name => [name, converted[name]]),
+        );
+      },
+    };
   }
 
   /**

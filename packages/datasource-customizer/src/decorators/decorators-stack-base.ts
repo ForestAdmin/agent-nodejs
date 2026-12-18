@@ -17,13 +17,47 @@ import type ValidationCollectionDecorator from './validation/collection';
 import type WriteDataSourceDecorator from './write/datasource';
 import type {
   Caller,
+  CompositeId,
   DataSource,
   DataSourceDecorator,
   Logger,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
-import { MissingSchemaElementError } from '@forestadmin/datasource-toolkit';
+import { MissingSchemaElementError, SchemaUtils } from '@forestadmin/datasource-toolkit';
+
+// Actions run below the binary conversion, but may also give a value the agent already exposes:
+// only a Buffer is converted, or a data URI would be wrapped twice.
+function exposeBuffers(
+  collection: BinaryCollectionDecorator | undefined,
+  record: RecordData,
+): RecordData {
+  const isBinary = (value: unknown) =>
+    Buffer.isBuffer(value) ||
+    (Array.isArray(value) && value.length > 0 && value.every(item => Buffer.isBuffer(item)));
+  const buffers = Object.entries(record).filter(([, value]) => isBinary(value));
+
+  return collection && buffers.length
+    ? { ...record, ...collection.convertRecord(false, Object.fromEntries(buffers)) }
+    : record;
+}
+
+function exposeRecordId(
+  collection: BinaryCollectionDecorator | undefined,
+  recordId: AuditedChange['recordId'],
+): AuditedChange['recordId'] {
+  const ids = Array.isArray(recordId) ? recordId : [recordId];
+  const primaryKeys = collection ? SchemaUtils.getPrimaryKeys(collection.schema) : [];
+  if (ids.length !== primaryKeys.length) return recordId;
+
+  const exposed = exposeBuffers(
+    collection,
+    Object.fromEntries(primaryKeys.map((name, index) => [name, ids[index]])),
+  );
+  const exposedIds = primaryKeys.map(name => exposed[name]) as CompositeId;
+
+  return Array.isArray(recordId) ? exposedIds : exposedIds[0];
+}
 
 export type Options = {
   ignoreMissingSchemaElementErrors?: boolean;
@@ -58,6 +92,8 @@ export default abstract class DecoratorsStackBase {
   write: WriteDataSourceDecorator;
   override: DataSourceDecorator<OverrideCollectionDecorator>;
 
+  private hasBuilt = false;
+
   constructor(options: Options) {
     this.options = {
       ignoreMissingSchemaElementErrors: false,
@@ -65,12 +101,10 @@ export default abstract class DecoratorsStackBase {
     };
   }
 
-  // Actions run below `renameField`, while the audit trail and its `redact` option use the names the
-  // agent exposes: without the translation, a renamed field would escape redaction.
   // The layers are those of the stack running the action: a restart replaces the ones of `this`
   // before the customizations are applied again.
   protected async recordChange(
-    { publication, renameField }: Pick<DecoratorsStackBase, 'publication' | 'renameField'>,
+    { binary, publication }: Pick<DecoratorsStackBase, 'binary' | 'publication'>,
     caller: Caller,
     change: AuditedChange,
   ): Promise<void> {
@@ -92,25 +126,17 @@ export default abstract class DecoratorsStackBase {
       return;
     }
 
-    const collection = renameField.collections.find(({ name }) => name === change?.collection);
-
-    const rename = (record: RecordData | null) => {
-      if (!record) return record;
-
-      const renamed = new Map<string, unknown>();
-
-      for (const [name, value] of Object.entries(record)) {
-        const exposedName = collection?.getExposedName(name) ?? name;
-        // An unknown field can bear the name another one is exposed under: the real field wins.
-        if (exposedName !== name || !renamed.has(name)) renamed.set(exposedName, value);
-      }
-
-      return Object.fromEntries(renamed);
-    };
+    const binaryCollection = binary.collections.find(({ name }) => name === change?.collection);
+    const expose = (record: RecordData | null) => record && exposeBuffers(binaryCollection, record);
 
     await this.auditRecorder(
       caller,
-      change && { ...change, before: rename(change.before), after: rename(change.after) },
+      change && {
+        ...change,
+        recordId: exposeRecordId(binaryCollection, change.recordId),
+        before: expose(change.before),
+        after: expose(change.after),
+      },
     );
   }
 
@@ -174,7 +200,7 @@ export default abstract class DecoratorsStackBase {
    * that all customizations are applied in the right order.
    */
   async applyQueuedCustomizations(logger: Logger, dataSource: DataSource): Promise<void> {
-    const isFirstStack = !!this.dataSource;
+    const hasWorkingStack = this.hasBuilt;
     this.logger = logger;
 
     // backup customization, stack and last datasource
@@ -186,8 +212,10 @@ export default abstract class DecoratorsStackBase {
 
     try {
       await this._applyQueuedCustomizations(logger);
+      this.hasBuilt = true;
     } catch (error) {
-      if (!isFirstStack) {
+      // A first build which failed leaves an incomplete stack: a retry must not serve it.
+      if (!hasWorkingStack) {
         throw error;
       } else {
         this.restoreStack(stackBackup);
