@@ -282,6 +282,27 @@ describe('context.auditTrail.record()', () => {
     ]);
   });
 
+  it('stores as given a binary id and value the agent already exposes', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({
+        collection: 'files',
+        recordId: 'abcd',
+        before: { content: 'data:application/octet-stream;base64,YQ==' },
+        after: { content: 'data:application/octet-stream;base64,Yg==' },
+      }),
+    );
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        recordId: 'abcd',
+        previousValues: { content: 'data:application/octet-stream;base64,YQ==' },
+        newValues: { content: 'data:application/octet-stream;base64,Yg==' },
+      }),
+    ]);
+  });
+
   it('stores a field set from null, and one set to null', async () => {
     const { agent, listTimeline } = setup();
 

@@ -26,7 +26,19 @@ import type {
 
 import { MissingSchemaElementError, SchemaUtils } from '@forestadmin/datasource-toolkit';
 
-// Actions run below the binary conversion: a binary id is stored as the agent exposes it.
+// Actions run below the binary conversion, but may also give a value the agent already exposes:
+// only a Buffer is converted, or a data URI would be wrapped twice.
+function exposeBuffers(
+  collection: BinaryCollectionDecorator | undefined,
+  record: RecordData,
+): RecordData {
+  const buffers = Object.entries(record).filter(([, value]) => Buffer.isBuffer(value));
+
+  return collection && buffers.length
+    ? { ...record, ...collection.convertRecord(false, Object.fromEntries(buffers)) }
+    : record;
+}
+
 function exposeRecordId(
   collection: BinaryCollectionDecorator | undefined,
   recordId: AuditedChange['recordId'],
@@ -35,8 +47,8 @@ function exposeRecordId(
   const primaryKeys = collection ? SchemaUtils.getPrimaryKeys(collection.schema) : [];
   if (ids.length !== primaryKeys.length) return recordId;
 
-  const exposed = collection.convertRecord(
-    false,
+  const exposed = exposeBuffers(
+    collection,
     Object.fromEntries(primaryKeys.map((name, index) => [name, ids[index]])),
   );
   const exposedIds = primaryKeys.map(name => exposed[name]) as CompositeId;
@@ -129,9 +141,7 @@ export default abstract class DecoratorsStackBase {
 
       const renamed = new Map<string, unknown>();
 
-      for (const [name, value] of Object.entries(
-        binaryCollection?.convertRecord(false, record) ?? record,
-      )) {
+      for (const [name, value] of Object.entries(exposeBuffers(binaryCollection, record))) {
         const exposedName = collection?.getExposedName(name) ?? name;
         // An unknown field can bear the name another one is exposed under: the real field wins.
         if (exposedName !== name || !renamed.has(name)) renamed.set(exposedName, value);
