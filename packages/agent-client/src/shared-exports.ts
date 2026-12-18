@@ -26,6 +26,15 @@ export type { PublishedRecordKey } from './record-key';
 export type { FieldType, PrimitiveShape } from './schema/field-type';
 export type { ApprovalRequestedResult } from './approval-requested';
 export type { ActionExecuteResult } from './domains/action';
+export type {
+  ApiRouteChartDefinition,
+  ChartKey,
+  ChartOptions,
+  ChartValue,
+  CollectionChartDefinition,
+  LegacyChartParameters,
+  QueryChartDefinition,
+} from './domains/stats';
 export type { default as Action } from './domains/action';
 export type { ActionFormDescription } from './action-fields/form-description';
 export type { SelectOptions } from './types';
