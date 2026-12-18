@@ -278,6 +278,37 @@ describe('StepSummaryBuilder', () => {
       expect(result).not.toContain('Loaded:');
     });
 
+    // PRD-2790: an AI step reading a skipped step is told which load was empty, not a raw marker.
+    it('says a step skipped for an empty load did nothing, naming the load by index', () => {
+      const step: StepDefinition = {
+        type: StepType.ReadRecord,
+        executionType: StepExecutionMode.FullyAutomated,
+        prompt: 'Read the UBO',
+      };
+      const outcome: StepOutcome = {
+        type: 'record',
+        stepId: 'read-ubo',
+        stepIndex: 3,
+        status: 'success',
+        skippedForNoRecord: true,
+      };
+      const execution: StepExecutionData = {
+        type: 'read-record',
+        stepIndex: 3,
+        executionResult: { skipped: true, emptySourceStepIndex: 1 },
+      };
+
+      const result = StepSummaryBuilder.build(step, outcome, execution);
+
+      expect(result).toBe(
+        [
+          'Step "read-ubo" (index 3):',
+          '  Prompt: Read the UBO',
+          '  Skipped: the load at index 1 loaded no record, so this step did nothing.',
+        ].join('\n'),
+      );
+    });
+
     it('renders load-related-record pending state with Pending: line', () => {
       const step: StepDefinition = {
         type: StepType.LoadRelatedRecord,
@@ -667,6 +698,12 @@ describe('StepSummaryBuilder', () => {
           { sourceRecordRef: ubo(2), attempt: 1, error: 'boom' },
           { sourceRecordRef: ubo(3), attempt: 1, pendingData: { value: 1 } },
           { sourceRecordRef: ubo(4), attempt: 1 },
+          // PRD-2790: a record whose own load found nothing names that load, not the raw marker.
+          {
+            sourceRecordRef: ubo(5),
+            attempt: 1,
+            executionResult: { skipped: true, emptySourceStepIndex: 1 },
+          },
         ],
       } as unknown as StepExecutionData;
 
@@ -681,6 +718,7 @@ describe('StepSummaryBuilder', () => {
           '  - ubos #2: failed: boom',
           '  - ubos #3: awaiting input: {"value":1}',
           '  - ubos #4: not run',
+          '  - ubos #5: skipped: the load at index 1 loaded no record',
         ].join('\n'),
       );
     });

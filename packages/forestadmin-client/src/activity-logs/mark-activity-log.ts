@@ -8,6 +8,7 @@ import processDrainer from './activity-log-drainer';
 import { describeCause, wait } from './shared';
 import { HttpError } from '../utils/errors';
 
+const BAD_REQUEST = 400;
 const SERVER_ERROR = 500;
 /** Not found: the document may not be visible yet. 0: unreachable. 408: timeout. 429: throttled. */
 const RETRYABLE_TRANSITION_STATUSES = new Set([0, 404, 408, 429]);
@@ -29,6 +30,7 @@ async function updateStatus(
   context: ActivityLogContext,
   pending: PendingActivityLog,
   status: ActivityLogStatus,
+  recordIds: string[] | undefined,
   attempt = 1,
 ): Promise<void> {
   try {
@@ -36,8 +38,23 @@ async function updateStatus(
       forestServerToken: pending.forestServerToken,
       activityLog: pending.activityLog,
       status,
+      recordIds,
     });
   } catch (error) {
+    // A Forest server that predates record ids on a status update refuses them: the status still lands.
+    if (recordIds?.length && error instanceof HttpError && error.status === BAD_REQUEST) {
+      context.logger(
+        'Warn',
+        'The activity log status update with record ids got a 400, the status is sent alone',
+        {
+          activityLogId: pending.activityLog.id,
+          cause: describeCause(error),
+        },
+      );
+
+      return updateStatus(context, pending, status, undefined, attempt);
+    }
+
     if (!isRetryableTransitionFailure(error) || attempt >= MAX_STATUS_ATTEMPTS) throw error;
 
     context.logger('Debug', 'Activity log status transition failed, retrying it', {
@@ -46,7 +63,7 @@ async function updateStatus(
       cause: describeCause(error),
     });
     await wait(STATUS_RETRY_DELAY_MS);
-    await updateStatus(context, pending, status, attempt + 1);
+    await updateStatus(context, pending, status, recordIds, attempt + 1);
   }
 }
 
@@ -55,12 +72,13 @@ export default function markActivityLog(
   context: ActivityLogContext,
   pending: PendingActivityLog,
   status: ActivityLogStatus,
+  recordIds?: string[],
 ): void {
   const { id, attributes } = pending.activityLog;
 
   processDrainer
     .track(
-      () => updateStatus(context, pending, status),
+      () => updateStatus(context, pending, status, recordIds),
       `'${status}' transition of the activity log ${id}`,
     )
     .catch(error => {

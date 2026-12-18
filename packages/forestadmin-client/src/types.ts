@@ -306,6 +306,7 @@ export interface UpdateActivityLogStatusParams {
   forestServerToken: string;
   activityLog: ActivityLogResponse;
   status: 'completed' | 'failed' | 'canceled';
+  recordIds?: string[];
 }
 
 /**

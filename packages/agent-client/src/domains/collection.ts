@@ -1,11 +1,11 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
 import type { RelationOptions } from './relation';
-import type { CallOptions } from '../activity-log';
-import type { CreateApprovalRequest } from '../approval-request-creator';
+import type { CallLogger, CallOptions } from '../activity-log';
+import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
-import type { ActivityLogger, ForestSchemaAction } from '@forestadmin/forestadmin-client';
+import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
@@ -19,6 +19,16 @@ import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
 
 const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
+
+function createdRecordIds(created: unknown): string[] | undefined {
+  const id = (created as { id?: unknown } | null | undefined)?.id;
+
+  if (typeof id === 'number' || (typeof id === 'string' && id !== '')) {
+    return [serializeRecordId(id)];
+  }
+
+  return undefined;
+}
 
 function serializeActionIds(context?: BaseActionContext): string[] {
   return (context?.recordIds ?? [context?.recordId])
@@ -37,7 +47,7 @@ export default class Collection extends CollectionChart {
   protected readonly name: string;
   protected readonly actionEndpoints?: ActionEndpointsByCollection;
   protected readonly createApprovalRequest?: CreateApprovalRequest;
-  protected readonly activityLogger?: ActivityLogger;
+  protected readonly activityLogger?: CallLogger;
   protected readonly actionTimeoutMs: number;
   protected readonly schema?: AgentSchema;
 
@@ -55,7 +65,7 @@ export default class Collection extends CollectionChart {
     actionEndpoints?: ActionEndpointsByCollection;
     schema?: AgentSchema;
     createApprovalRequest?: CreateApprovalRequest;
-    activityLogger?: ActivityLogger;
+    activityLogger?: CallLogger;
     actionTimeoutMs?: number;
   }) {
     super(name, httpRequester);
@@ -261,7 +271,7 @@ export default class Collection extends CollectionChart {
   ): Promise<Data> {
     const requestBody = { data: { attributes, type: this.name } };
 
-    return runLogged(
+    return runLogged<Data>(
       this.activityLogger,
       { action: 'create', collectionName: this.name, label: 'created' },
       () =>
@@ -270,7 +280,7 @@ export default class Collection extends CollectionChart {
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
-      callOptions,
+      { ...callOptions, outcome: { recordIdsOf: createdRecordIds } },
     );
   }
 

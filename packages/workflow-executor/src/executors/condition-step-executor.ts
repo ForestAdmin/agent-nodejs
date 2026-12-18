@@ -1,9 +1,9 @@
 import type { RecordSourceRead, RecordSourceReader } from './condition-record-source';
+import type { ConditionTreeScope, ResolvedConditionValue } from './condition-tree-evaluator';
+import type { Clock } from './deterministic-condition-evaluator';
 import type { StepExecutionResult } from '../types/execution-context';
 import type {
   ConditionEvaluation,
-  ConditionNotLoadedReason,
-  ConditionResult,
   ConditionStepExecutionData,
   PausedConditionExecutionParams,
   StepExecutionData,
@@ -11,7 +11,6 @@ import type {
 import type {
   ConditionStepDefinition,
   DeterministicCondition,
-  DeterministicConditionGroup,
   DeterministicConditionStep,
 } from '../types/validated/step-definition';
 import type { ConditionStepOutcome, ErrorKind } from '../types/validated/step-outcome';
@@ -22,20 +21,18 @@ import { z } from 'zod';
 import {
   InvalidStepDefinitionError,
   MalformedToolCallError,
-  MissingConditionQuantifierError,
   PerRecordSubWorkflowEndConditionError,
   StepStateError,
 } from '../errors';
 import BaseStepExecutor, { findLatestStepInFrame } from './base-step-executor';
 import createRecordSourceReader from './condition-record-source';
-import evaluateOperator, { type Clock } from './deterministic-condition-evaluator';
+import evaluateConditionGroup from './condition-tree-evaluator';
 import patchBodySchemas from '../http/pending-data-validators';
 import { serializeRecordId } from '../record-id';
-import { isPerRecordExecution } from '../types/step-execution-data';
+import { isPerRecordExecution, isSkippedForNoRecord } from '../types/step-execution-data';
 import {
   StepExecutionMode,
   StepType,
-  isDeterministicConditionGroup,
   isDeterministicConditionStep,
 } from '../types/validated/step-definition';
 
@@ -49,36 +46,6 @@ interface GatewayDecision {
   selectedOption: string | null;
   reasoning: string;
 }
-
-interface EvaluatedCondition {
-  met: boolean | null;
-  reason?: ConditionNotLoadedReason;
-  records?: { matched: number; evaluated: number; unchecked?: string[] };
-  // Serialized source record ids of the records without a value, set only when one of them could
-  // still change the answer: the condition is then undecided rather than not met.
-  unchecked?: string[];
-}
-
-// Three-valued: null is a condition a record without a value could still turn either way.
-function combine(aggregator: 'and' | 'or', verdicts: Array<boolean | null>): boolean | null {
-  const settling = aggregator === 'or';
-  if (verdicts.includes(settling)) return settling;
-
-  return verdicts.includes(null) ? null : !settling;
-}
-
-interface EvaluationScope {
-  stepExecutions: StepExecutionData[];
-  clock: Clock;
-  readRecordSource: RecordSourceReader;
-}
-
-type RecordValue = { recordId: string; found: boolean; value?: unknown; recordMissing?: true };
-
-type ResolvedConditionValue =
-  | { found: true; value: unknown }
-  | { found: 'per-record'; values: RecordValue[] }
-  | { found: false; reason: ConditionNotLoadedReason };
 
 const GATEWAY_SYSTEM_PROMPT = `You are an AI agent selecting the correct option for a workflow gateway decision.
 
@@ -233,10 +200,23 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     const { optionConditions, fallbackOption } = step.preRecordedArgs;
     // One clock per step, so "today" cannot flip between the first and the last condition.
     const clock: Clock = { now: new Date(), timezone: this.context.timezone };
-    const scope: EvaluationScope = {
-      stepExecutions,
+    const readRecordSource = createRecordSourceReader(this.context, step, stepExecutions);
+    const scope: ConditionTreeScope = {
       clock,
-      readRecordSource: createRecordSourceReader(this.context, step, stepExecutions),
+      resolve: (option, condition) =>
+        this.resolveConditionValue(option, condition, stepExecutions, readRecordSource),
+      onUnresolved: (condition, reason) =>
+        this.context.logger(
+          'Warn',
+          'Condition value could not be resolved, counting it as not met',
+          {
+            ...this.logCtx,
+            sourceType: condition.sourceType,
+            sourceStepId: condition.sourceStepId,
+            fieldName: condition.fieldName,
+            reason,
+          },
+        ),
     };
     const unchecked = new Set<string>();
 
@@ -252,7 +232,7 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       }
 
       // eslint-disable-next-line no-await-in-loop
-      const group = await this.evaluateGroup(option, { aggregator, conditions }, scope);
+      const group = await evaluateConditionGroup(option, { aggregator, conditions }, scope);
 
       // Only a record without a value that could still change a quantified condition leaves the
       // option undecided.
@@ -311,162 +291,6 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     });
 
     return this.buildOutcomeResult({ status: 'success', selectedOption });
-  }
-
-  // A value that could not be read counts as not met, as on a single record. A group's verdict is
-  // three-valued like its conditions', and its trace `met` is false while undecided.
-  private async evaluateGroup(
-    option: string,
-    { aggregator, conditions }: DeterministicConditionGroup,
-    scope: EvaluationScope,
-  ): Promise<{
-    verdict: boolean | null;
-    unchecked: string[];
-    met: boolean;
-    conditions: ConditionResult[];
-  }> {
-    const evaluated: Array<{
-      verdict: boolean | null;
-      unchecked: string[];
-      result: ConditionResult;
-    }> = [];
-
-    for (const [index, node] of conditions.entries()) {
-      // eslint-disable-next-line no-await-in-loop
-      evaluated.push(await this.evaluateNode(option, node, index, scope));
-    }
-
-    const verdict = combine(
-      aggregator,
-      evaluated.map(child => child.verdict),
-    );
-
-    return {
-      verdict,
-      unchecked: verdict === null ? evaluated.flatMap(child => child.unchecked) : [],
-      met: verdict === true,
-      conditions: evaluated.map(child => child.result),
-    };
-  }
-
-  private async evaluateNode(
-    option: string,
-    node: DeterministicConditionGroup['conditions'][number],
-    index: number,
-    scope: EvaluationScope,
-  ): Promise<{ verdict: boolean | null; unchecked: string[]; result: ConditionResult }> {
-    if (isDeterministicConditionGroup(node)) {
-      const { verdict, unchecked, ...result } = await this.evaluateGroup(option, node, scope);
-
-      return { verdict, unchecked, result: { index, ...result } as ConditionResult };
-    }
-
-    const result = await this.evaluateCondition(option, node, scope);
-
-    return {
-      verdict: result.unchecked ? null : result.met === true,
-      unchecked: result.unchecked ?? [],
-      result: {
-        index,
-        met: result.met,
-        ...(result.reason && { reason: result.reason }),
-        ...(result.records && { records: result.records }),
-      } as ConditionResult,
-    };
-  }
-
-  private async evaluateCondition(
-    option: string,
-    condition: DeterministicCondition,
-    { stepExecutions, clock, readRecordSource }: EvaluationScope,
-  ): Promise<EvaluatedCondition> {
-    const resolved = await this.resolveConditionValue(
-      option,
-      condition,
-      stepExecutions,
-      readRecordSource,
-    );
-
-    if (resolved.found === 'per-record') {
-      if (!condition.quantifier) {
-        throw new MissingConditionQuantifierError(option, condition.fieldName);
-      }
-
-      return this.evaluateOverRecords(condition, resolved.values, clock);
-    }
-
-    // The reason is what keeps the fallback from passing for a decision the data took: the run view
-    // words it instead of showing a bare cross. Returning here also means "never read" is not
-    // "read and empty", so present and blank get no answer out of it either.
-    if (resolved.found === false) {
-      this.context.logger('Warn', 'Condition value could not be resolved, counting it as not met', {
-        ...this.logCtx,
-        sourceType: condition.sourceType,
-        sourceStepId: condition.sourceStepId,
-        fieldName: condition.fieldName,
-        reason: resolved.reason,
-      });
-
-      return { met: null, reason: resolved.reason };
-    }
-
-    const met = evaluateOperator(condition.operator, resolved.value, condition.value, clock);
-    if (!condition.quantifier) return { met };
-
-    const records = { matched: met === true ? 1 : 0, evaluated: met === null ? 0 : 1 };
-
-    // "none" holds when the one record does not match; an undecided value stays undecided.
-    return { met: condition.quantifier === 'none' && met !== null ? !met : met, records };
-  }
-
-  // A record whose value decides nothing (not read, or read empty for a comparison) is unchecked;
-  // a record its path leads nowhere from fails the condition, whatever the quantifier.
-  private evaluateOverRecords(
-    condition: DeterministicCondition,
-    values: RecordValue[],
-    clock: Clock,
-  ): EvaluatedCondition {
-    const unchecked: string[] = [];
-    let matched = 0;
-    let evaluated = 0;
-    let missing = 0;
-
-    values.forEach(({ recordId, found, value, recordMissing }) => {
-      if (recordMissing) {
-        missing += 1;
-        evaluated += 1;
-
-        return;
-      }
-
-      const met = found
-        ? evaluateOperator(condition.operator, value, condition.value, clock)
-        : null;
-
-      if (met === null) {
-        unchecked.push(recordId);
-      } else {
-        evaluated += 1;
-        if (met) matched += 1;
-      }
-    });
-
-    const records = { matched, evaluated, ...(unchecked.length > 0 && { unchecked }) };
-    const quantifier = condition.quantifier as NonNullable<DeterministicCondition['quantifier']>;
-    // The records read can settle it whatever the others hold: one match answers any and none, one
-    // record that does not match answers every.
-    const settled = {
-      any: matched > 0 ? true : undefined,
-      every: matched < evaluated ? false : undefined,
-      none: matched > 0 || missing > 0 ? false : undefined,
-    }[quantifier];
-
-    if (settled !== undefined) return { met: settled, records };
-    if (unchecked.length > 0) return { met: null, records, unchecked };
-    // Over no record at all, "every" and "none" would hold vacuously: nothing was checked.
-    if (evaluated === 0) return { met: false, records };
-
-    return { met: quantifier !== 'any', records };
   }
 
   // Same live-path + most-recent-occurrence resolution as resolveSourceRecordRef: previousSteps
@@ -532,7 +356,10 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       };
     }
 
-    if (execution?.type !== 'read-record') return { found: false, reason: 'field-not-loaded' };
+    // A Get Data skipped because its load was empty read nothing, so the Decision takes its default.
+    if (execution?.type !== 'read-record' || isSkippedForNoRecord(execution)) {
+      return { found: false, reason: 'field-not-loaded' };
+    }
 
     const field = execution.executionResult.fields.find(f => f.name === condition.fieldName);
     if (!field || !('value' in field)) return { found: false, reason: 'field-not-loaded' };

@@ -711,6 +711,19 @@ describe('the Multiple flag and the condition quantifier', () => {
     expect(parsed.preRecordedArgs?.multiple).toBe(true);
   });
 
+  // PRD-2790: a load saved while PRD-2399's Skip/Stop setting was drafted still parses.
+  it.each([['skip'], ['stop'], [null], ['later']])(
+    'drops the no-record setting %p a load was saved with',
+    value => {
+      const parsed = LoadRelatedRecordStepDefinitionSchema.parse({
+        type: StepType.LoadRelatedRecord,
+        preRecordedArgs: { relationName: 'ubos', ifNoRecords: value },
+      });
+
+      expect(parsed.preRecordedArgs).toEqual({ relationName: 'ubos' });
+    },
+  );
+
   const conditionWith = (quantifier: unknown) => ({
     type: StepType.Condition,
     options: ['Escalate', 'Approve'],

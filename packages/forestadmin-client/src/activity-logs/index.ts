@@ -97,9 +97,9 @@ export default class ActivityLogsService {
   }
 
   async updateActivityLogStatus(params: UpdateActivityLogStatusParams): Promise<void> {
-    const { forestServerToken, activityLog, status } = params;
+    const { forestServerToken, activityLog, status, recordIds } = params;
 
-    const body = { status };
+    const body = recordIds?.length ? { status, records: recordIds } : { status };
 
     await this.forestAdminServerInterface.updateActivityLogStatus(
       this.getHttpOptions(forestServerToken),

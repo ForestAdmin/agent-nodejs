@@ -1,3 +1,10 @@
+## @forestadmin/forestadmin-client [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.50.0...@forestadmin/forestadmin-client@1.50.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **agent-client:** link a created record to its activity log ([#2133](https://github.com/ForestAdmin/agent-nodejs/issues/2133)) ([8ce0b5c](https://github.com/ForestAdmin/agent-nodejs/commit/8ce0b5cbf4d7a67e39732f6479ac5371b60c4788))
+
 # @forestadmin/forestadmin-client [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.49.1...@forestadmin/forestadmin-client@1.50.0) (2026-12-08)
 
 

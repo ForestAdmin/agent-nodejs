@@ -225,6 +225,8 @@ export type McpEmbedOptions = {
 };
 
 export type GatewayApiOptions = BffEmbedOptions & {
+  /** Absolute lifetime of new OAuth sessions in seconds, from 1 to 691200. Defaults to 86400. */
+  sessionTtlSeconds?: number;
   /**
    * The AI provider answering the Zendesk app's AI queries instead of Forest's AI server, in the
    * shape `addWorkflowExecutor({ ai })` takes. Omitted, the API uses the embedded runtime's `ai`

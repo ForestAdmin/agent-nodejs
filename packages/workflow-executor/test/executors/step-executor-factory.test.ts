@@ -9,6 +9,7 @@ import { OAuthReauthRequiredError } from '../../src/errors';
 import GuidanceStepExecutor from '../../src/executors/guidance-step-executor';
 import McpStepExecutor from '../../src/executors/mcp-step-executor';
 import PerRecordStepExecutor from '../../src/executors/per-record-step-executor';
+import SkippedForNoRecordStepExecutor from '../../src/executors/skipped-for-no-record-step-executor';
 import StepExecutorFactory from '../../src/executors/step-executor-factory';
 import TriggerRecordActionStepExecutor from '../../src/executors/trigger-record-action-step-executor';
 import SchemaCache from '../../src/schema-cache';
@@ -66,7 +67,7 @@ function makeContextConfig(): StepContextConfig {
     aiModelPort: { getModel: jest.fn().mockReturnValue({}) },
     agentPort: {},
     workflowPort: {},
-    runStore: {},
+    runStore: { getStepExecutions: jest.fn().mockResolvedValue([]) },
     schemaCache: new SchemaCache(),
     logger: jest.fn(),
     forestServerUrl: FOREST_SERVER_URL,
@@ -696,7 +697,7 @@ describe('StepExecutorFactory.create', () => {
         expect(executor).toBeInstanceOf(PerRecordStepExecutor);
       });
 
-      it('leaves a Multiple step that loaded nothing to the per-record path', async () => {
+      it('skips it when its Multiple step loaded nothing, as any step using an empty load', async () => {
         const loadedNothing = {
           ...loadedStores,
           executionResult: { ...loadedStores.executionResult, records: [] },
@@ -704,7 +705,7 @@ describe('StepExecutorFactory.create', () => {
 
         const executor = await create(triggerRefund(), withRefundScope('bulk', [loadedNothing]));
 
-        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+        expect(executor).toBeInstanceOf(SkippedForNoRecordStepExecutor);
       });
 
       it('leaves a Multiple step that loaded nothing to the per-record path, approval branches included', async () => {

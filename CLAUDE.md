@@ -46,13 +46,13 @@ yarn test:coverage      # Run tests with coverage
 
 - Every server-side package that talks to an agent (`agent-bff` Gateway, `mcp-server`, `workflow-executor`, any new one) does it through `@forestadmin/agent-client` only. Never a raw `HttpRequester`, never a hand-built agent URL or query.
 - The business rules of an agent call live in agent-client, not in the surface:
-  - Activity logs: one entry per action, write, delete and read. An action sent for approval leaves its entry `canceled` plus one `createApproval` entry. A write whose log cannot be created does not run; a read runs with a warning. agent-client writes them with the activity logger it is handed.
+  - Activity logs: one entry per action, write, delete and read. An action sent for approval leaves its entry `canceled` plus one `createApproval` entry. A write whose log cannot be created does not run; a read runs with a warning. agent-client writes them with the activity logger it is handed, or, in the browser entry, the one it builds from `forestServer`.
   - Approval requests: agent-client files them, with the Forest server connection of that logger.
   - Action calls: the form description, the check of its values before the execute is sent, the unknown outcome of an execute, the reading of a failed call, the in-process transport and the callable actions of a schema.
-- The activity logger belongs to `@forestadmin/forestadmin-client` (`createActivityLogger`): an activity log is a Forest server concern, and some logged operations never call the agent.
+- The activity logger belongs to `@forestadmin/forestadmin-client` (`createActivityLogger`): an activity log is a Forest server concern, and some logged operations never call the agent. The browser entry has its own logger, sending the same requests by collection id, because a page cannot bundle forestadmin-client.
 - A surface builds the logger with its `ActivityLogSource` and context (Forest server connection, logger, workflow run), hands it to agent-client, wraps with `activityLogger.run` only an operation that is not one agent call, and maps agent-client's errors to its own answer.
 - agent-client's API stays business-level: filters, sort, pagination, fields, search, time zone. Never wire parameters such as `page[size]`, `fields[x]` or `searchExtended`.
-- The Forest UI does not use agent-client and keeps writing its own logs.
+- The Forest UI's React micro-frontends reach the agent through `@forestadmin/agent-client/browser`. It needs a `forestServer` whose `source` is `'front'`: every logged method is logged as the admin UI logs it, by collection id and never under the MCP source, and approval requests are filed with the same server. A page has no logger of its own, so an operation that is not one agent call cannot be logged from a page yet.
 
 ### Key Technologies
 
@@ -207,4 +207,5 @@ Decisions live in `docs/adr/`. Run `/adr` to record one.
 - [Bedrock is reached only through AiClient, by the runtime and the Gateway API, and its models pass an allowlist](docs/adr/2026-11-18-bedrock-is-reached-only-through-aiclient-by-the-runtime-and-the-gatewa.md) — 2026-11-18-bedrock-is-reached-only-through-aiclient-by-the-runtime-and-the-gatewa [accepted]
 - [Activity logging lives inside agent-client, and every surface only passes its context](docs/adr/2026-11-23-activity-logging-lives-inside-agent-client-and-every-surface-only-pass.md) — 2026-11-23-activity-logging-lives-inside-agent-client-and-every-surface-only-pass [superseded by 2026-12-03-activity-logs-are-written-by-a-forestadmin-client-logger-that-agent-cl]
 - [Activity logs are written by a forestadmin-client logger that agent-client is handed](docs/adr/2026-12-03-activity-logs-are-written-by-a-forestadmin-client-logger-that-agent-cl.md) — 2026-12-03-activity-logs-are-written-by-a-forestadmin-client-logger-that-agent-cl [accepted]
+- [The Forest UI reaches the agent through agent-client's browser entry, which always logs as the front](docs/adr/2026-12-16-the-forest-ui-reaches-the-agent-through-agent-client-s-browser-entry-w.md) — 2026-12-16-the-forest-ui-reaches-the-agent-through-agent-client-s-browser-entry-w [accepted]
 <!-- ADR:INDEX:END -->

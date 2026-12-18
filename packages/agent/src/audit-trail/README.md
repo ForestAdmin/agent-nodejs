@@ -75,6 +75,11 @@ auditTrail: {
 },
 ```
 
+Use the collection and field names the agent exposes (those of `.forestadmin-schema.json`), not the
+database ones: if `ssn` is renamed to `socialNumber`, redact `socialNumber`. Only top-level fields
+can be redacted, and an unknown name is ignored without a warning. Smart action forms use the list of
+the action's collection, matched on the form field names.
+
 ## What gets stored
 
 The `forest.audit_logs` table has one row per audited change:
@@ -131,6 +136,61 @@ up through the `create`/`update`/`delete` rows it produced under the same correl
 
 Which action ran **is** recorded here, in `action_name` (unlike a create/update/delete row, where
 it's always `null`).
+
+## Recording a change made outside Forest
+
+When a smart action changes data through an API rather than through Forest, no hook sees the change.
+The action declares it with `context.auditTrail.record()`, once per impacted record:
+
+```ts
+collection.addAction('Suspend', {
+  scope: 'Single',
+  execute: async (context, resultBuilder) => {
+    const before = await context.getRecord(['id', 'status', 'limit']);
+    await api.suspendAccount(before.id);
+    const account = await api.getAccount(before.id);
+
+    await context.auditTrail.record({
+      collection: 'accounts',
+      recordId: before.id,
+      before,
+      after: { id: account.id, status: account.status, limit: account.limit },
+    });
+
+    return resultBuilder.success('Account suspended');
+  },
+});
+```
+
+| field        | description                                                                          |
+| ------------ | ------------------------------------------------------------------------------------ |
+| `collection` | collection whose history gets the entry; not necessarily the one of the action       |
+| `recordId`   | primary key, as an array in the order of the key columns when it is composite        |
+| `before`     | state before the change, `null` when the change created the record                   |
+| `after`      | state after the change, `null` when the change deleted the record                    |
+
+`before` and `after` are both required: `undefined` is logged as an error and stores nothing, rather
+than being taken for a creation or a deletion.
+
+The agent computes the diff, applies `redact`, and fills in the user and the correlation key, so the
+entry is grouped with the action that made it. Use the same field names as in the rest of the
+action.
+
+- **Give the same fields on both sides.** A field missing (or `undefined`) on one side of an update
+  is ignored with a warning, as it can't be told apart from a field really added or removed.
+- **Give the values in the same format on both sides.** They are compared as they are: a date
+  written `2026-01-01T00:00:00Z` before and `2026-01-01T00:00:00.000Z` after is a change.
+- Fields which are not columns of the collection are ignored with a warning. A collection the agent
+  does not expose is recorded as given, with a warning: this is expected on an RPC agent recording
+  for a collection only its gateway knows.
+- A change on a collection hidden with `removeCollection` is not stored, and logs a warning.
+- **Give the whole record when it is created or deleted**: `/state` rebuilds the record from that
+  entry, so a field left out is missing from its past states.
+- It works in the actions defined on the agent, not in those of a `DataSourceCustomizer` passed as a
+  data source: there, the call only logs a warning.
+- Nothing is stored when no field changed.
+- **It is best effort, even with `critical: true`**: the change already happened, so a failure is
+  logged and the action goes on. Without the `auditTrail` option, the call only logs a warning.
 
 ## Write protocol
 

@@ -27,7 +27,7 @@ import { findStepExecution } from './base-step-executor';
 import IterationRunStore, { isSameRecord } from './iteration-run-store';
 import { classifyMissingSourceRecord } from './pinned-record';
 import { serializeRecordId } from '../record-id';
-import { isPerRecordExecution } from '../types/step-execution-data';
+import { emptySourceStepIndexOf, isPerRecordExecution } from '../types/step-execution-data';
 import { StepType } from '../types/validated/step-definition';
 
 // Read before any type-specific confirmation: Get Data has none, and a failed record of any step
@@ -252,10 +252,12 @@ export default class PerRecordStepExecutor implements IStepExecutor {
 
     const { sourceRecordRef } = row.iterations[index];
 
-    if (!this.reachesRecord(sourceRecordRef, executions)) {
+    const unreached = this.unreachedRecord(sourceRecordRef, executions);
+
+    if (unreached) {
       row.iterations[index] = {
         ...row.iterations[index],
-        executionResult: { skipped: true },
+        executionResult: unreached,
         finishedAt: new Date().toISOString(),
       };
       await this.persist(row);
@@ -334,19 +336,28 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     return { status: 'error' };
   }
 
-  // A record whose per-record source found nothing for it is skipped by the steps after it.
-  private reachesRecord(sourceRecordRef: RecordRef, executions: StepExecutionData[]): boolean {
+  // A record whose per-record source loaded nothing for it is skipped by the steps after it, naming
+  // the empty load: the one the source's record names, else the source itself, whatever left it empty
+  // (nothing found, a decline, a record handed over or skipped). Null runs the record.
+  private unreachedRecord(
+    sourceRecordRef: RecordRef,
+    executions: StepExecutionData[],
+  ): { skipped: true; emptySourceStepIndex?: number } | null {
     const { root, direct } = this.source;
-    if (direct === root) return true;
+    if (direct === root) return null;
 
     const execution = findStepExecution(direct, executions);
-    if (!isPerRecordExecution(execution)) return false;
+    if (!isPerRecordExecution(execution)) return { skipped: true };
 
     const result = execution.iterations.find(iteration =>
       isSameRecord(iteration.sourceRecordRef, sourceRecordRef),
-    )?.executionResult;
+    )?.executionResult as { record?: unknown } | undefined;
+    if (result && 'record' in result) return null;
 
-    return Boolean(result && 'record' in result);
+    return {
+      skipped: true,
+      emptySourceStepIndex: emptySourceStepIndexOf(result) ?? direct.stepOutcome.stepIndex,
+    };
   }
 
   // The step timeout applies to each record. The race does not abort the call it gives up on, so

@@ -1,16 +1,12 @@
 import type ActionField from '../action-fields/action-field';
 import type FieldFormStates from '../action-fields/field-form-states';
 import type { ActionFormDescription } from '../action-fields/form-description';
-import type { CallOptions } from '../activity-log';
-import type { CreateApprovalRequest } from '../approval-request-creator';
+import type { CallLogger, CallOptions } from '../activity-log';
+import type { CreateApprovalRequest } from '../approval-request';
 import type { ApprovalRequestedResult } from '../approval-requested';
 import type HttpRequester from '../http-requester';
 import type { RecordId } from '../types';
-import type {
-  ActivityLogStatus,
-  ActivityLogger,
-  ForestSchemaAction,
-} from '@forestadmin/forestadmin-client';
+import type { ActivityLogStatus, ForestSchemaAction } from '@forestadmin/forestadmin-client';
 
 import ActionFieldCheckbox from '../action-fields/action-field-checkbox';
 import ActionFieldCheckboxGroup from '../action-fields/action-field-checkbox-group';
@@ -118,7 +114,7 @@ export default class Action {
   private actionPath: string;
   private readonly createApprovalRequest?: CreateApprovalRequest;
   private readonly timezone?: string;
-  private readonly activityLogger?: ActivityLogger;
+  private readonly activityLogger?: CallLogger;
   private readonly executeTimeoutMs?: number;
 
   constructor({
@@ -143,7 +139,7 @@ export default class Action {
     actionId?: string;
     createApprovalRequest?: CreateApprovalRequest;
     timezone?: string;
-    activityLogger?: ActivityLogger;
+    activityLogger?: CallLogger;
     executeTimeoutMs?: number;
   }) {
     this.collectionName = collectionName;

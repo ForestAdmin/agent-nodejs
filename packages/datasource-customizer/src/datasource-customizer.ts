@@ -1,3 +1,4 @@
+import type { AuditRecorder } from './decorators/actions/types/audit-trail';
 import type { DataSourceChartDefinition } from './decorators/chart/types';
 import type { TCollectionName, TSchema } from './templates';
 import type { DataSourceOptions, Plugin } from './types';
@@ -177,6 +178,11 @@ export default class DataSourceCustomizer<S extends TSchema = TSchema> {
     });
 
     return this;
+  }
+
+  /** Plug what `context.auditTrail.record()` writes to in smart actions. */
+  setAuditRecorder(recorder: AuditRecorder): void {
+    this.stack.auditRecorder = recorder;
   }
 
   async getDataSource(logger: Logger): Promise<DataSource> {

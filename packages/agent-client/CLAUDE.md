@@ -2,13 +2,27 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Public API DX is a requirement
+
+The front's micro-frontends and other teams call this package. A pull request that makes its public API harder to use is not merged.
+
+The library absorbs as much of the complexity as it can. When using a method would make a caller write a version test, a retry, a mapping or bookkeeping such as carrying filters from one page to the next, that work moves into the client.
+
+- One way to call each thing. A method's name says what it does; one object never holds two methods whose names could be taken for one another.
+- The caller never has to handle the agent's version or capabilities, even when it knows them: the SDK does that work and picks the route and the body format itself.
+- No support for an agent too old for any customer to still run it in production: that code is never called, yet every caller and reviewer pays for it.
+- The client does the repetitive work: templating, record id serialization, pagination.
+- A failure the caller's code handles at run time, such as an agent answer, a missing record or a refused action, throws a typed error exported from the package, never a bare `Error`. A misuse the caller fixes in its own code, such as a wrong setting or argument, may stay a plain `Error`.
+- Types guide the caller: a return type follows from the arguments, such as a chart's value from its `type`.
+- Every public method has a call example in this file, and is added with a test that calls it the way a caller will: through `createRemoteAgentClient`, against the agent's HTTP answer.
+
 ## Overview
 
 `@forestadmin/agent-client` is a typed HTTP client that talks to a *running* Forest Admin agent's REST API (the `/forest/*` routes). It lets server-side code drive a deployed agent — list/CRUD records, run charts, trigger smart actions, export CSV — without going through the browser UI. It is consumed by sibling packages (e.g. `mcp-server`) that need to invoke an agent programmatically.
 
 ## Architecture
 
-Entry point is `createRemoteAgentClient(...)` in `src/index.ts`, which wires an `HttpRequester` into a `RemoteAgentClient`. The object model is a chain of thin wrappers, each holding the shared `HttpRequester`:
+Entry point is `createRemoteAgentClient(...)` in `src/index.ts`, which wires an `HttpRequester` into a `RemoteAgentClient` through `src/client-factory.ts`, shared with the browser entry. The object model is a chain of thin wrappers, each holding the shared `HttpRequester`:
 
 - `RemoteAgentClient` (`domains/remote-agent-client.ts`) — root. `extends Chart` (so client-level dashboard charts hang off it). Exposes `.collection(name)` and the permission-override helpers. Generic over a `TypingsSchema` so collection names are type-checked against a generated schema.
 - `Collection` (`domains/collection.ts`) `extends CollectionChart` — the workhorse: `list`/`getOne`/`count`/`create`/`update`/`delete`/`search`/`exportCsv`/`capabilities`, plus factories for `.segment()`, `.relation()`, and `.action()`.
@@ -16,7 +30,7 @@ Entry point is `createRemoteAgentClient(...)` in `src/index.ts`, which wires an 
 
 **Two things flow through everything:**
 
-1. **`HttpRequester`** (`http-requester.ts`) is the only thing that touches the network (superagent). It bearer-auths, defaults the query to the requester's `options.timezone` or `Europe/Paris` when unset (`createRemoteAgentClient` threads its `timezone` param into that option; a call's own `timezone` option overrides both), JSON:API-deserializes responses into camelCase (falling back to raw body/text), and on HTTP errors throws a typed `AgentHttpError(status, body, responseText)`. A timeout throws `AgentTimeoutError`, a connection that never reached the agent `AgentUnreachableError`; any other failure without a response propagates raw. `createRemoteAgentClient` picks the requester: the in-process one when given a `dispatcher`, else HTTP to `url`, with `timeoutMs` bounding a call that sets none.
+1. **`HttpRequester`** (`http-requester.ts`) is the only thing that touches the network (superagent, which swaps in its XHR client in a browser). It bearer-auths, defaults the query to the requester's `options.timezone` or `Europe/Paris` when unset (`createRemoteAgentClient` threads its `timezone` param into that option; a call's own `timezone` option overrides both), JSON:API-deserializes responses into camelCase (falling back to raw body/text), and on HTTP errors throws a typed `AgentHttpError(status, body, responseText)`. A timeout throws `AgentTimeoutError`, a connection that never reached the agent `AgentUnreachableError`; any other failure without a response propagates raw. `createRemoteAgentClient` picks the requester: the in-process one when given a `dispatcher`, else HTTP to `url`, with `timeoutMs` bounding a call that sets none.
 2. **`QuerySerializer`** (`query-serializer.ts`) turns a `SelectOptions` (`types.ts`) into the agent's query-string shape (`fields[collection]`, `page[size]`, JSON-stringified `filters`, `sort`, `timezone`). It emits no key for an absent value. The search is trimmed and a blank one left out; `searchExtended` is sent only when true, alongside a search.
 
 **Smart actions** are the most stateful part. `await collection.action(name, context)` loads the form and returns the `Action`: `setFields` / `getFieldX().fill()` fill it, `describeForm()` reads it, `execute()` checks its values and sends it under its activity log entry. Loading looks up the action's endpoint in the `ActionEndpointsByCollection` schema, then `FieldFormStates` (`action-fields/field-form-states.ts`) POSTs to `:endpoint/hooks/load` to fetch the dynamic form; `setFields` re-POSTs to `:endpoint/hooks/change` to re-evaluate dependent fields. Both hook calls carry `timezone` in the query when the action context supplied one, and so does the execute, so date-dependent defaults and the action itself resolve in the caller's timezone instead of the requester's default. All three calls also send `smart_action_id` in the body when the action endpoints give the action an `id`, like the admin UI does; some hosts refuse a smart action request without it. Concrete `ActionField*` classes (`action-fields/`) are typed accessors over those form states; `getField` dispatches on the field type string. The execute POSTs the collected values, and `toActionError` (`domains/action.ts`) translates `AgentHttpError` into semantic `ActionRequiresApprovalError` (403) / `ActionFormValidationError` (400/422).
@@ -32,20 +46,30 @@ Every server-side package reaches an agent through this package only (see the ro
 - A caller gives the client its agent (`agent: { url }` or `agent: { dispatcher }`), `timeoutMs` and `schema`; it never builds a requester or the action endpoints. It reads the schema through `client.schema`, or `schemaHelpers.agentSchemaOf(collections)` where it holds no client: `.collection(c).actions` and `.collection(c).relation(r)`. The other `schemaHelpers` (record keys, column types, capability operators) serve the same callers that hold no client.
 - `serializeRecordId` and `deserializeRecordId` stay exported: the workflow executor stores record ids in that format. `AGENT_DISPATCH_TIMEOUT_CODE` stays exported for `agent-bff`, which re-exports it to the hosts that write a dispatcher. An export no package imports is dropped. `HttpRequester` and `RemoteAgentClient` stay exported for `agent-testing`, which drives a running agent over HTTP.
 - The API stays business-level. A caller passes filters, sort, pagination, fields, search and time zone through `SelectOptions`; only `QuerySerializer` knows the wire parameters.
-- Logging is off unless the caller hands an `activityLogger`. `agent-testing` leaves it off.
+- On the server entry, logging is off unless the caller hands an `activityLogger`. `agent-testing` leaves it off. The browser entry always logs.
+
+## Browser entry
+
+- `@forestadmin/agent-client/browser` (`src/browser.ts`) is what a browser page imports: the same `createRemoteAgentClient({ agent: { url }, token, timezone, schema, timeoutMs })` and the same `RemoteAgentClient`, plus a required `forestServer` and `onUnauthorized`, called on a 401 answered to the token still in use; its failure, thrown or rejected, is logged and the agent error thrown anyway. It sends the session cookie (`withCredentials`) like the admin UI, and sets no timeout unless given one.
+- Both entries re-export `src/shared-exports.ts`: an export a browser page can use goes there, once. Both build the client through `src/client-factory.ts`, which reads every `ClientOptions` field, each entry passing only its requester, its timeout default and its approval creator. `src/index.ts` adds only the server parts.
+- It must never reach `@forestadmin/forestadmin-client`, `@forestadmin/datasource-toolkit` or a Node built-in at runtime, and has no in-process transport. `test/browser-entry.test.ts` bundles it for the browser and fails when one comes back; a type-only import is fine.
+- `forestServer` is a union on `source`, with one branch today: `{ source: 'front', url, token, renderingId, collectionIds }`. The entry builds its logger from it (`src/browser-activity-logger.ts`) and files approval requests with it: a page client cannot exist without both. A `'front'` client logs as the admin UI does, by collection id on `/api/activity-logs-requests` and without the `Forest-Application-Source` header, so its logs never land under the MCP source; it has no by-name route. A logged method on a collection missing from, or empty in, `collectionIds` throws before the agent or the Forest server is called (`count` and the other unlogged calls still reach the agent); an entry with no collection is sent with a null one. A new source is a new branch of the union.
+- That logger is the twin of forestadmin-client's on the by-id route: same bodies, fail policy and status retries, over superagent. A change to one changes the other: `test/browser-activity-logger.test.ts` replays each scenario through both, the server one given `collectionIdOf`, and compares what the Forest server receives apart from the source header. Approval requests share `src/approval-request.ts` with the server entry, only the transport differs.
+- `yarn build` emits the CommonJS `dist/` with tsc, and `dist/browser.mjs` and `dist/browser.cjs` with esbuild, superagent left external and the CommonJS dependencies bundled with `global` defined. The `exports` map gives a browser bundler the `.mjs` or the `.cjs`, and Node the `.mjs` or tsc's CommonJS. A dependency imported from the browser entry is imported by default or by a full file path (`jsonapi-serializer/lib/deserializer.js`): Node ESM cannot read a named export from most CommonJS packages.
+- `exportCsv` streams to a Node `WriteStream` and does not work in a browser.
 
 ## Activity log
 
-- Turn it on: `createRemoteAgentClient({ activityLogger: createActivityLogger({ serverUrl, serverToken, renderingId, source: ActivityLogSource.X, logger }) })`, both from `@forestadmin/forestadmin-client`. Approval requests are filed with that logger's Forest server connection; without a logger an action that needs an approval cannot request one.
+- Turn it on: `createRemoteAgentClient({ activityLogger: createActivityLogger({ serverUrl, serverToken, renderingId, source: ActivityLogSource.X, logger }) })`, both from `@forestadmin/forestadmin-client`. A page passes `forestServer` instead (see Browser entry). Approval requests are filed with that logger's Forest server connection; without a logger an action that needs an approval cannot request one.
 - Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list`, `get` or `target` logs `listRelatedData` on the parent record, `get` one entry for both of its reads, `create` / `update` / `delete` / `associate` / `dissociate` and `action.execute()` log a write. An action's entry is opened only once its values pass the check, just before the execute is sent: loading or filling the form, an unknown action and refused values log nothing. `count` logs nothing.
 - A caller only turns logging on or off: what an entry says is decided here. A relation is named by its field's `displayName` in the client's schema, else its name: a list is labelled `list relation "<name>"` plus its search and filter, a `get` or `target` read `list relation "<name>"`. `activityLogLabel` is deprecated.
 - A method's last argument runs a `beforeCall` once the entry exists, right before the agent is called, even with logging off: the workflow executor writes its idempotency marker there. `onLogged` is its deprecated name.
-- Entries go to the Forest server by collection name, or by collection id and workflow run when `collectionIdOf` is set.
+- On the server entry, entries go to the Forest server by collection name, or by collection id and workflow run when `collectionIdOf` is set. The browser entry always sends the collection id.
 - A write whose entry cannot be created throws `ActivityLogBlockedError` and does not run. A read runs and the failure is logged. A 401 or 403 from the audit store refuses both, unless `onExpiredCredential` is set, in which case a 401 lets a read run.
 - An action sent for approval: its entry is marked `canceled`, and once the approval request is filed one `createApproval` entry is written and marked `completed`. Failing to write it is logged and changes nothing for the caller.
 - An execute that got no answer (timeout, connection reset, gateway 502/504) throws `ActionOutcomeUnknownError` and leaves its entry `pending`: the action may have run. The execute is allowed the client's `actionTimeoutMs`, 30 s by default, or the call's own `maxTimeAllowed`, apart from the `timeoutMs` of every other call.
-- A call that reaches no agent method is logged by the surface with `activityLogger.run(entry, operation)`.
-- Status transitions are fire-and-forget: call `drainActivityLogs()` from `@forestadmin/forestadmin-client` on shutdown and in tests.
+- A call that reaches no agent method is logged by the surface with `activityLogger.run(entry, operation)`. A page holds no logger, so it cannot log such a call yet.
+- Status transitions are fire-and-forget: call `drainActivityLogs()` from `@forestadmin/forestadmin-client` on shutdown and in tests. The browser logger has no drain: a page keeps no shutdown.
 
 ## Commands
 
