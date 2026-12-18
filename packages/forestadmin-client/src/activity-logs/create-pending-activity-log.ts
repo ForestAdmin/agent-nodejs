@@ -22,6 +22,9 @@ const ACTION_TYPES: Record<ActivityLogAction, ActivityLogType> = {
   filter: 'read',
   listRelatedData: 'read',
   describeCollection: 'read',
+  openRecordHistory: 'read',
+  openProjectHistory: 'read',
+  export: 'read',
   action: 'write',
   create: 'write',
   update: 'write',
@@ -102,7 +105,7 @@ async function writeActivityLog(
     label: entry.label,
   };
 
-  if (context.collectionIdOf || entry.collectionId) {
+  if (context.collectionIdOf || entry.collectionId || !entry.collectionName) {
     const collectionId =
       entry.collectionId ??
       (entry.collectionName ? await context.collectionIdOf?.(entry.collectionName) : undefined);

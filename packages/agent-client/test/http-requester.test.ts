@@ -471,6 +471,7 @@ describe('HttpRequester', () => {
         timeout: jest.fn().mockReturnThis(),
         set: jest.fn().mockReturnThis(),
         query: jest.fn().mockReturnThis(),
+        on: jest.fn().mockReturnThis(),
         pipe: jest.fn().mockReturnValue(mockPipeResult),
       };
 
@@ -490,6 +491,18 @@ describe('HttpRequester', () => {
       expect(mockRequest.set).toHaveBeenCalledWith('Authorization', 'Bearer test-token');
       expect(mockRequest.set).toHaveBeenCalledWith('Accept', 'text/csv');
       expect(mockRequest.pipe).toHaveBeenCalledWith(mockStream);
+    });
+
+    it('should reject with the agent error when the agent refuses the export', async () => {
+      mockRequest.on.mockImplementation(function (this: any, event: string, callback: any) {
+        if (event === 'response') callback({ status: 403 });
+
+        return this;
+      });
+
+      await expect(
+        requester.stream({ path: '/forest/users.csv', contentType: 'text/csv', stream: {} as any }),
+      ).rejects.toMatchObject({ name: 'AgentHttpError', status: 403 });
     });
 
     it('should use custom timeout if provided', async () => {

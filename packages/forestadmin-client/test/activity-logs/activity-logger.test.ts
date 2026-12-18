@@ -364,6 +364,26 @@ describe('runWithActivityLog', () => {
     });
   });
 
+  describe('when a history or export entry cannot be created on the by-name route', () => {
+    it.each(['openRecordHistory', 'export'] as const)(
+      'should send %s as a read and run anyway',
+      async action => {
+        const service = rejectingService(new Error('down'));
+
+        await expect(
+          runWithActivityLog(
+            contextOf(service),
+            { action, collectionName: 'books' },
+            async () => 'done',
+          ),
+        ).resolves.toBe('done');
+        expect(service.createMcpActivityLog).toHaveBeenCalledWith(
+          expect.objectContaining({ action, type: 'read' }),
+        );
+      },
+    );
+  });
+
   describe('when the context writes through the collection id route', () => {
     it('should resolve the collection id and send the workflow run', async () => {
       const service = fakeService();
@@ -386,6 +406,25 @@ describe('runWithActivityLog', () => {
         label: 'triggered the action "Refund"',
         workflow,
       });
+    });
+
+    it('should write an entry naming no collection on the rendering route, which the by-name route refuses', async () => {
+      const service = fakeService();
+
+      await runWithActivityLog(
+        contextOf(service),
+        { action: 'openProjectHistory' },
+        async () => 'done',
+      );
+
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'openProjectHistory',
+          type: 'read',
+          collectionName: undefined,
+        }),
+      );
     });
 
     it('should write the collection id the entry carries without looking it up', async () => {

@@ -153,6 +153,13 @@ export class RecordNotFoundError extends Error {
   }
 }
 
+export class UnexpectedAgentAnswerError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnexpectedAgentAnswerError';
+  }
+}
+
 export class InProcessStreamingUnsupportedError extends Error {
   constructor() {
     super('Streaming is not supported over the in-process transport');
@@ -245,6 +252,13 @@ export class ApprovalRequestCreationError extends Error {
   constructor(readonly cause: unknown) {
     super('The action requires an approval, but the approval request could not be created.');
     this.name = 'ApprovalRequestCreationError';
+  }
+}
+
+export class AuditTrailUnavailableError extends Error {
+  constructor(message = 'The agent serves no audit trail: it is not configured on it') {
+    super(message);
+    this.name = 'AuditTrailUnavailableError';
   }
 }
 
