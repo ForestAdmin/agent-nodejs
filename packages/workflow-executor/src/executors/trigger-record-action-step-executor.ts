@@ -193,10 +193,15 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
             );
           }
 
-          // A confirmation naming no records comes from a front that ran the action on one record.
+          // A confirmation names its records only on a step run once on all, and then names them
+          // all: one naming none ran the action on one record, and records named on a step run
+          // per record mean the front ran it on several.
+          const confirmedIds = userConfirmation.recordIds;
+
           if (
-            selectedRecordRefs &&
-            !sameRecords(selectedRecordRefs, userConfirmation.recordIds ?? [])
+            selectedRecordRefs
+              ? !sameRecords(selectedRecordRefs, confirmedIds ?? [])
+              : confirmedIds !== undefined
           ) {
             throw new ConfirmedRecordsMismatchError(
               this.context.runId,
@@ -291,7 +296,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     // AI-assisted + Full AI share the same fill loop; only the exit differs.
     const { aiFilledValues, form: filledForm } = await fillFormWithAi(
       form,
-      currentForm => this.askAiToFillForm(currentForm),
+      currentForm => this.askAiToFillForm(currentForm, target),
       values =>
         this.context.agent.getActionForm({
           collection: target.selectedRecordRef.collectionName,
@@ -371,7 +376,10 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
   // One AI fill pass: present the current form fields and ask the AI for values it's confident
   // about. The strict leave-empty rule (never guess) lives in the prompt + tool description.
-  private async askAiToFillForm(form: ActionForm): Promise<Record<string, unknown>> {
+  private async askAiToFillForm(
+    form: ActionForm,
+    target: ActionTarget,
+  ): Promise<Record<string, unknown>> {
     const { stepDefinition: step } = this.context;
     const fieldLines = form.fields
       .map(field => {
@@ -425,10 +433,21 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
 
     const contextMessage = this.buildContextMessage();
     const previousStepsMessages = await this.buildPreviousStepsMessages();
+    const { selectedRecordRefs } = target;
     const messages = [
       contextMessage,
       ...previousStepsMessages,
       new SystemMessage(FILL_FORM_SYSTEM_PROMPT),
+      // One submission covers every record: a value read from one of them would apply to all.
+      ...(selectedRecordRefs
+        ? [
+            new SystemMessage(
+              `This action runs once on ${selectedRecordRefs.length} records of ` +
+                `${target.selectedRecordRef.collectionName} together. Fill only values that hold ` +
+                'for all of them, never one specific to a single record.',
+            ),
+          ]
+        : []),
       new SystemMessage(`Action form fields:\n${fieldLines}`),
       new HumanMessage(`**Request**: ${step.prompt ?? 'Fill the action form.'}`),
     ];

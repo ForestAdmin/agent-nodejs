@@ -736,6 +736,31 @@ describe('TriggerRecordActionStepExecutor', () => {
   });
 
   describe('confirmation accepted (Branch A)', () => {
+    it('refuses a confirmation naming records on a step run once per record', async () => {
+      const agentPort = makeMockAgentPort();
+      const execution: TriggerRecordActionStepExecutionData = {
+        type: 'trigger-action',
+        stepIndex: 0,
+        pendingData: { displayName: 'Send Welcome Email', name: 'send-welcome-email' },
+        userConfirmation: { userConfirmed: true, actionResult: { ok: true }, recordIds: ['42'] },
+        selectedRecordRef: makeRecordRef(),
+      };
+      const runStore = makeMockRunStore({
+        getStepExecutions: jest.fn().mockResolvedValue([execution]),
+      });
+      const context = makeContext({ agentPort, runStore });
+
+      const result = await new TriggerRecordActionStepExecutor(context).execute();
+
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({ status: 'error', errorKind: 'operator' }),
+      );
+      expect(runStore.saveStepExecution).not.toHaveBeenCalledWith(
+        'run-1',
+        expect.objectContaining({ idempotencyPhase: 'done' }),
+      );
+    });
+
     it('saves the frontend-provided actionResult without re-executing the action', async () => {
       const agentPort = makeMockAgentPort();
       const execution: TriggerRecordActionStepExecutionData = {
@@ -4912,6 +4937,28 @@ describe('TriggerRecordActionStepExecutor on every record of a Multiple step', (
         values: { reason: 'Closing' },
       },
       expect.objectContaining({ id: 1 }),
+    );
+  });
+
+  it('tells the AI filling the form that one submission covers every record', async () => {
+    const mockModel = makeMockModel({ values: { reason: 'Closing' } }, 'fill_action_form');
+    const { executor, agentPort } = await setUp({}, {}, { model: mockModel.model });
+    (agentPort.getActionForm as jest.Mock).mockResolvedValue({
+      fields: [{ name: 'reason', type: 'String', isRequired: true }],
+      canExecute: false,
+      requiredFields: ['reason'],
+      invalidValues: [],
+      skippedFields: [],
+    });
+
+    await executor.execute();
+
+    const prompt = (mockModel.invoke.mock.calls[0][0] as { content: unknown }[])
+      .map(m => m.content)
+      .filter((c): c is string => typeof c === 'string')
+      .join('\n');
+    expect(prompt).toContain(
+      'This action runs once on 3 records of stores together. Fill only values that hold for all of them, never one specific to a single record.',
     );
   });
 
