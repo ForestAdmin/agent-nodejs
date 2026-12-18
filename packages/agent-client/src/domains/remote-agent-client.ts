@@ -1,5 +1,9 @@
 import type { ActionEndpointsByCollection } from './action';
-import type { ProjectAuditTrailOptions, ProjectAuditTrailPage } from './audit-trail';
+import type {
+  ProjectAuditTrailCursor,
+  ProjectAuditTrailOptions,
+  ProjectAuditTrailPage,
+} from './audit-trail';
 import type { CallLogger } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
@@ -9,6 +13,8 @@ import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 import {
   assertTimelineSortable,
   auditTrailQuery,
+  firstPageFilters,
+  isFirstPage,
   readAuditTrail,
   throwProjectAuditTrailFailure,
 } from './audit-trail';
@@ -112,30 +118,34 @@ export default class RemoteAgentClient<
    * the project history as opened, as the admin UI does when it shows it, and again on each refetch.
    */
   async auditTrail(options: ProjectAuditTrailOptions = {}): Promise<ProjectAuditTrailPage> {
-    await assertTimelineSortable(this.httpRequester, options.sort);
+    const cursor: ProjectAuditTrailCursor = isFirstPage(options)
+      ? { position: {}, pageSize: options.pageSize, filters: firstPageFilters(options) }
+      : options.cursor;
 
-    const read = () => this.readAuditTrailPage(options);
+    await assertTimelineSortable(this.httpRequester, cursor.filters.sort);
 
-    if (options.cursor?.after || options.cursor?.before) return read();
+    const read = () => this.readAuditTrailPage(cursor);
+
+    if (options.cursor) return read();
 
     return runLogged(this.activityLogger, { action: 'openProjectHistory' }, read);
   }
 
   private async readAuditTrailPage({
+    position,
     pageSize,
-    cursor,
-    ...options
-  }: ProjectAuditTrailOptions): Promise<ProjectAuditTrailPage> {
+    filters,
+  }: ProjectAuditTrailCursor): Promise<ProjectAuditTrailPage> {
     const answer = await this.httpRequester
       .query<unknown>({
         method: 'get',
         path: '/forest/_audit-trail',
         query: {
-          ...auditTrailQuery(options),
+          ...auditTrailQuery(filters),
           ...(pageSize && { 'page[size]': pageSize }),
-          ...(cursor?.after && { after: cursor.after }),
-          ...(cursor?.before && { before: cursor.before }),
-          ...(cursor?.excludeIds?.length && { excludeIds: cursor.excludeIds.join(',') }),
+          ...(position.after && { after: position.after }),
+          ...(position.before && { before: position.before }),
+          ...(position.excludeIds?.length && { excludeIds: position.excludeIds.join(',') }),
         },
         skipDeserialization: true,
       })
@@ -144,7 +154,7 @@ export default class RemoteAgentClient<
 
     return {
       entries: data,
-      cursor: meta?.cursor ?? null,
+      cursor: meta?.cursor ? { position: meta.cursor, pageSize, filters } : null,
       ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
     };
   }

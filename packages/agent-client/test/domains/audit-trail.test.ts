@@ -66,7 +66,7 @@ describe('audit trail', () => {
       expect(page).toEqual({ entries: [], count: 0, availableUsers: [], cursor: null });
     });
 
-    it('sends the filters, the page and the time zone the caller asked for', async () => {
+    it('sends the filters and the time zone the caller asked for', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
         .query({
@@ -78,9 +78,8 @@ describe('audit trail', () => {
           startDate: '2026-01-01',
           endDate: '2026-02-01',
           'page[size]': '10',
-          'page[number]': '2',
         })
-        .reply(200, { data: [], meta: { count: 10 } });
+        .reply(200, { data: [], meta: { count: 0 } });
 
       const page = await client.collection('customers').auditTrail(42, {
         sort: 'asc',
@@ -90,11 +89,10 @@ describe('audit trail', () => {
         startDate: '2026-01-01',
         endDate: '2026-02-01',
         pageSize: 10,
-        cursor: { pageNumber: 2 },
         timezone: 'America/New_York',
       });
 
-      expect(page).toEqual({ entries: [], count: 10, cursor: null });
+      expect(page).toEqual({ entries: [], count: 0, cursor: null });
     });
 
     it('names no page for the first one, so the agent sends its authors', async () => {
@@ -109,35 +107,40 @@ describe('audit trail', () => {
         entries: [entry, entry],
         count: 5,
         availableUsers,
-        cursor: { pageNumber: 2 },
+        cursor: expect.any(Object),
       });
     });
 
-    it('walks the pages with the cursor it hands back until the last one', async () => {
+    it('walks the pages with only the cursor it hands back, keeping the first page filters', async () => {
+      const filtered = {
+        timezone: 'Europe/Paris',
+        sort: '-timestamp',
+        operations: 'update',
+        search: 'Ada',
+        'page[size]': '2',
+      };
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
-        .query({
-          timezone: 'Europe/Paris',
-          sort: '-timestamp',
-          'page[size]': '2',
-          'page[number]': '2',
-        })
+        .query(filtered)
         .reply(200, { data: [entry, entry], meta: { count: 5 } });
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
-        .query({
-          timezone: 'Europe/Paris',
-          sort: '-timestamp',
-          'page[size]': '2',
-          'page[number]': '3',
-        })
+        .query({ ...filtered, 'page[number]': '2' })
+        .reply(200, { data: [entry, entry], meta: { count: 5 } });
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query({ ...filtered, 'page[number]': '3' })
         .reply(200, { data: [entry], meta: { count: 5 } });
       const customers = client.collection('customers');
 
-      const second = await customers.auditTrail(42, { pageSize: 2, cursor: { pageNumber: 2 } });
-      const last = await customers.auditTrail(42, { pageSize: 2, cursor: second.cursor });
+      const first = await customers.auditTrail(42, {
+        pageSize: 2,
+        operations: ['update'],
+        search: 'Ada',
+      });
+      const second = await customers.auditTrail(42, { cursor: first.cursor });
+      const last = await customers.auditTrail(42, { cursor: second.cursor });
 
-      expect(second.cursor).toEqual({ pageNumber: 3 });
       expect(last).toEqual({ entries: [entry], count: 5, cursor: null });
     });
 
@@ -149,7 +152,7 @@ describe('audit trail', () => {
 
       const page = await client.collection('customers').auditTrail(42, { pageSize: 200 });
 
-      expect(page.cursor).toEqual({ pageNumber: 2 });
+      expect(page.cursor).not.toBeNull();
     });
 
     it.each([0, -1, 2.5])(
@@ -174,7 +177,7 @@ describe('audit trail', () => {
 
       const page = await client.collection('customers').auditTrail(42, { pageSize: 2 });
 
-      expect(page).toEqual({ entries: [entry, entry], cursor: { pageNumber: 2 } });
+      expect(page).toEqual({ entries: [entry, entry], cursor: expect.any(Object) });
     });
 
     it('sends no filter for an empty list of authors or operations', async () => {
@@ -277,45 +280,61 @@ describe('audit trail', () => {
   });
 
   describe('of the whole project', () => {
-    it('reads one page and hands back the cursor of the next one', async () => {
-      const cursor = { before: '2026-12-01T10:00:00.000Z', excludeIds: [3] };
+    it('reads one page and hands back a cursor for the next one', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail')
         .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '50' })
-        .reply(200, { data: [entry], meta: { cursor, availableUsers } });
+        .reply(200, {
+          data: [entry],
+          meta: { cursor: { before: '2026-12-01T10:00:00.000Z', excludeIds: [3] }, availableUsers },
+        });
 
       const page = await client.auditTrail({ pageSize: 50 });
 
-      expect(page).toEqual({ entries: [entry], cursor, availableUsers });
+      expect(page).toEqual({ entries: [entry], cursor: expect.any(Object), availableUsers });
     });
 
-    it('resumes from a cursor and says when the walk is over', async () => {
+    it('walks the timeline oldest first with only the cursor, keeping its filters, to the end', async () => {
       agentAnnounces(200, {
         agentCapabilities: { canUseAuditTrailTimeline: true, canSortAuditTrailTimeline: true },
       });
+      const filtered = {
+        timezone: 'Europe/Paris',
+        sort: 'timestamp',
+        'page[size]': '50',
+        operations: 'delete',
+      };
       nock(AGENT_URL)
         .get('/forest/_audit-trail')
-        .query({
-          timezone: 'Europe/Paris',
-          sort: 'timestamp',
-          'page[size]': '50',
-          after: '2026-12-01T10:00:00.000Z',
-          excludeIds: '3,4',
-          operations: 'delete',
-        })
+        .query(filtered)
+        .reply(200, {
+          data: [entry],
+          meta: { cursor: { after: '2026-12-01T10:00:00.000Z', excludeIds: [3, 4] } },
+        });
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail')
+        .query({ ...filtered, after: '2026-12-01T10:00:00.000Z', excludeIds: '3,4' })
         .reply(200, { data: [], meta: { cursor: null } });
+      const timelineClient = newClient();
 
-      const page = await newClient().auditTrail({
+      const first = await timelineClient.auditTrail({
         pageSize: 50,
         sort: 'asc',
         operations: ['delete'],
-        cursor: { after: '2026-12-01T10:00:00.000Z', excludeIds: [3, 4] },
       });
+      const last = await timelineClient.auditTrail({ cursor: first.cursor });
 
-      expect(page).toEqual({ entries: [], cursor: null });
+      expect(last).toEqual({ entries: [], cursor: null });
     });
 
     it('resumes a newest-first walk from the cursor the agent handed back', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail')
+        .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '50' })
+        .reply(200, {
+          data: [entry],
+          meta: { cursor: { before: '2026-12-01T10:00:00.000Z', excludeIds: [3] } },
+        });
       nock(AGENT_URL)
         .get('/forest/_audit-trail')
         .query({
@@ -327,12 +346,10 @@ describe('audit trail', () => {
         })
         .reply(200, { data: [entry], meta: { cursor: null } });
 
-      const page = await client.auditTrail({
-        pageSize: 50,
-        cursor: { before: '2026-12-01T10:00:00.000Z', excludeIds: [3] },
-      });
+      const first = await client.auditTrail({ pageSize: 50 });
+      const last = await client.auditTrail({ cursor: first.cursor });
 
-      expect(page).toEqual({ entries: [entry], cursor: null });
+      expect(last).toEqual({ entries: [entry], cursor: null });
     });
 
     it('rejects an answer the browser could not parse rather than end the walk', async () => {
@@ -358,6 +375,14 @@ describe('audit trail', () => {
         entries: [entry],
         cursor: null,
       });
+    });
+
+    it('rejects asking the timeline oldest first from an agent with no timeline as having none', async () => {
+      agentAnnounces(200, { agentCapabilities: { canUseAuditTrail: false } });
+
+      await expect(newClient().auditTrail({ sort: 'asc' })).rejects.toThrow(
+        new AuditTrailUnavailableError(),
+      );
     });
 
     it('rejects asking the timeline oldest first from an agent that cannot sort it', async () => {

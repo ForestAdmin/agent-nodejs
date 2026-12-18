@@ -126,7 +126,9 @@ describe('activity logging inside agent-client calls', () => {
       const { client } = clientOf(service);
 
       await client.collection('users').auditTrail(7);
-      await client.collection('users').auditTrail(7, { cursor: { pageNumber: 2 } });
+      await client
+        .collection('users')
+        .auditTrail(7, { cursor: { pageNumber: 2, pageSize: 20, filters: {} } });
 
       expect(entries()).toEqual([
         {
@@ -144,7 +146,7 @@ describe('activity logging inside agent-client calls', () => {
       const { client } = clientOf(service);
 
       await client.auditTrail();
-      await client.auditTrail({ cursor: { after: 'c1' } });
+      await client.auditTrail({ cursor: { position: { after: 'c1' }, filters: {} } });
 
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
       expect(service.createActivityLog).toHaveBeenCalledTimes(1);
@@ -161,22 +163,13 @@ describe('activity logging inside agent-client calls', () => {
       const { service } = setup();
       const { client, query } = clientOf(service);
 
-      await client.auditTrail({ cursor: { before: 'c1', excludeIds: [3] } });
+      await client.auditTrail({
+        cursor: { position: { before: 'c1', excludeIds: [3] }, filters: {} },
+      });
 
       expect(query).toHaveBeenCalledTimes(1);
       expect(service.createActivityLog).not.toHaveBeenCalled();
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
-    });
-
-    it('should log opening the project history when its cursor holds no position', async () => {
-      const { service } = setup();
-      const { client } = clientOf(service);
-
-      await client.auditTrail({ cursor: { excludeIds: [] } });
-
-      expect(service.createActivityLog).toHaveBeenCalledWith(
-        expect.objectContaining({ action: 'openProjectHistory' }),
-      );
     });
 
     it('should log a CSV export of a segment and of a live query segment', async () => {

@@ -30,11 +30,11 @@ export type { ApprovalRequestedResult } from './approval-requested';
 export type { ActionExecuteResult } from './domains/action';
 export type {
   AuditOperation,
-  AuditTrailCursor,
   AuditTrailEntry,
   AuditTrailOptions,
   AuditTrailUser,
   RecordAuditTrailCursor,
+  ProjectAuditTrailCursor,
   ProjectAuditTrailOptions,
   ProjectAuditTrailPage,
   RecordAuditTrailOptions,

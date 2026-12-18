@@ -45,24 +45,31 @@ export type AuditTrailOptions = {
   timezone?: string;
 };
 
-export type RecordAuditTrailCursor = { pageNumber: number };
+type FirstPageOptions = AuditTrailOptions & { pageSize?: number; cursor?: never };
 
-export type RecordAuditTrailOptions = AuditTrailOptions & {
-  pageSize?: number;
-  cursor?: RecordAuditTrailCursor;
+/** Handed back by a page: passed alone, it reads the next page with the first page's filters. */
+export type RecordAuditTrailCursor = {
+  pageNumber: number;
+  pageSize: number;
+  filters: AuditTrailOptions;
 };
 
-export type ProjectAuditTrailOptions = AuditTrailOptions & {
-  pageSize?: number;
-  cursor?: AuditTrailCursor;
-};
+export type RecordAuditTrailOptions = FirstPageOptions | { cursor: RecordAuditTrailCursor };
 
-/** Where the previous page of the project's audit trail ended, as the agent handed it back. */
-export type AuditTrailCursor = {
+export type TimelinePosition = {
   after?: string;
   before?: string;
   excludeIds?: Array<string | number>;
 };
+
+/** Handed back by a page: passed alone, it reads the next page with the first page's filters. */
+export type ProjectAuditTrailCursor = {
+  position: TimelinePosition;
+  pageSize?: number;
+  filters: AuditTrailOptions;
+};
+
+export type ProjectAuditTrailOptions = FirstPageOptions | { cursor: ProjectAuditTrailCursor };
 
 export type RecordAuditTrailPage = {
   entries: AuditTrailEntry[];
@@ -76,13 +83,13 @@ export type RecordAuditTrailPage = {
 export type ProjectAuditTrailPage = {
   entries: AuditTrailEntry[];
   /** `null` once there is no further page. */
-  cursor: AuditTrailCursor | null;
+  cursor: ProjectAuditTrailCursor | null;
   availableUsers?: AuditTrailUser[];
 };
 
 export type AuditTrailResponse = {
   data?: AuditTrailEntry[];
-  meta?: { count?: number; cursor?: AuditTrailCursor | null; availableUsers?: AuditTrailUser[] };
+  meta?: { count?: number; cursor?: TimelinePosition | null; availableUsers?: AuditTrailUser[] };
 };
 
 export function readAuditTrail(body: unknown): AuditTrailResponse & { data: AuditTrailEntry[] } {
@@ -95,6 +102,20 @@ export function readAuditTrail(body: unknown): AuditTrailResponse & { data: Audi
   }
 
   return answer as AuditTrailResponse & { data: AuditTrailEntry[] };
+}
+
+export function isFirstPage(
+  options: FirstPageOptions | { cursor: unknown },
+): options is FirstPageOptions {
+  return !options.cursor;
+}
+
+export function firstPageFilters({
+  pageSize,
+  cursor,
+  ...filters
+}: FirstPageOptions): AuditTrailOptions {
+  return filters;
 }
 
 export function auditTrailQuery(options: AuditTrailOptions = {}): Record<string, string> {
@@ -147,7 +168,9 @@ export async function assertTimelineSortable(
 ): Promise<void> {
   if (sort !== 'asc') return;
 
-  const { auditTrailTimelineSort } = await agentCapabilitiesOf(httpRequester);
+  const { auditTrailTimeline, auditTrailTimelineSort } = await agentCapabilitiesOf(httpRequester);
+
+  if (!auditTrailTimeline) throw new AuditTrailUnavailableError();
 
   if (!auditTrailTimelineSort) {
     throw new AuditTrailUnavailableError(

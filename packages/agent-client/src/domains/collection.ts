@@ -10,7 +10,13 @@ import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
-import { auditTrailQuery, readAuditTrail, throwRecordAuditTrailFailure } from './audit-trail';
+import {
+  auditTrailQuery,
+  firstPageFilters,
+  isFirstPage,
+  readAuditTrail,
+  throwRecordAuditTrailFailure,
+} from './audit-trail';
 import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
@@ -50,6 +56,12 @@ function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
 const FIRST_PAGE = 1;
 const AUDIT_TRAIL_PAGE_SIZE = 20;
 const AUDIT_TRAIL_MAX_PAGE_SIZE = 100;
+
+function auditTrailPageSize(asked = AUDIT_TRAIL_PAGE_SIZE): number {
+  return Number.isInteger(asked) && asked >= 1
+    ? Math.min(asked, AUDIT_TRAIL_MAX_PAGE_SIZE)
+    : AUDIT_TRAIL_PAGE_SIZE;
+}
 
 export default class Collection extends CollectionChart {
   protected readonly name: string;
@@ -245,24 +257,22 @@ export default class Collection extends CollectionChart {
 
   private async readAuditTrailPage(
     recordId: RecordId,
-    {
-      pageSize: askedPageSize = AUDIT_TRAIL_PAGE_SIZE,
-      cursor,
-      ...options
-    }: RecordAuditTrailOptions,
+    options: RecordAuditTrailOptions,
   ): Promise<RecordAuditTrailPage> {
-    const pageSize =
-      Number.isInteger(askedPageSize) && askedPageSize >= 1
-        ? Math.min(askedPageSize, AUDIT_TRAIL_MAX_PAGE_SIZE)
-        : AUDIT_TRAIL_PAGE_SIZE;
-    const pageNumber = cursor?.pageNumber ?? FIRST_PAGE;
+    const { pageNumber, pageSize, filters } = isFirstPage(options)
+      ? {
+          pageNumber: FIRST_PAGE,
+          pageSize: auditTrailPageSize(options.pageSize),
+          filters: firstPageFilters(options),
+        }
+      : options.cursor;
     const serializedId = serializeRecordId(recordId);
     const answer = await this.httpRequester
       .query<unknown>({
         method: 'get',
         path: `/forest/_audit-trail/${this.name}/${encodeURIComponent(serializedId)}`,
         query: {
-          ...auditTrailQuery(options),
+          ...auditTrailQuery(filters),
           'page[size]': pageSize,
           ...(pageNumber > FIRST_PAGE && { 'page[number]': pageNumber }),
         },
@@ -283,7 +293,7 @@ export default class Collection extends CollectionChart {
       entries: data,
       ...(meta?.count !== undefined && { count: meta.count }),
       ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
-      cursor: hasNextPage ? { pageNumber: pageNumber + 1 } : null,
+      cursor: hasNextPage ? { pageNumber: pageNumber + 1, pageSize, filters } : null,
     };
   }
 

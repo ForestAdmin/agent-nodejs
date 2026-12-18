@@ -38,17 +38,16 @@ Every server-side package reaches an agent through this package only (see the ro
 
 ```ts
 const customers = client.collection('customers');
-const filters = { pageSize: 20, operations: ['update'], search: 'Ada' } as const;
-let page = await customers.auditTrail(42, filters);
-while (page.cursor) page = await customers.auditTrail(42, { ...filters, cursor: page.cursor });
+let page = await customers.auditTrail(42, { pageSize: 20, operations: ['update'], search: 'Ada' });
+while (page.cursor) page = await customers.auditTrail(42, { cursor: page.cursor });
 
-const timeline = await client.auditTrail({ pageSize: 50, sort: 'desc' });
-const older = await client.auditTrail({ pageSize: 50, sort: 'desc', cursor: timeline.cursor });
+const timeline = await client.auditTrail({ pageSize: 50, sort: 'asc' });
+const later = timeline.cursor && (await client.auditTrail({ cursor: timeline.cursor }));
 
-await customers.exportCsv(fs.createWriteStream('customers.csv'), { filters });
+await customers.exportCsv(fs.createWriteStream('customers.csv'), { search: 'Ada' });
 ```
 
-- `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail(options)` the project timeline. Both take the same filters, a `pageSize` and the `cursor` the previous page handed back, `null` on the last page: the caller never counts pages, and passes the same filters with each cursor, which holds only the position. A record's page also carries the `count` of its entries. The client sends a record's page size, 20 by default and 100 at most like the agent, a size under 1 or not whole reading as 20, so it can tell the last page from the count. The timeline asked oldest first (`sort: 'asc'`) of an agent that does not announce `canSortAuditTrailTimeline` throws `AuditTrailUnavailableError` before any read.
+- `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail(options)` the project timeline. The first page takes the filters and a `pageSize`, and hands back a `cursor`, `null` on the last page. The next page takes that `cursor` alone, which carries the filters and the page size: its type refuses other options beside it, so the caller never counts pages nor carries filters along. A record's page also carries the `count` of its entries. The client sends a record's page size, 20 by default and 100 at most like the agent, a size under 1 or not whole reading as 20, so it can tell the last page from the count. The timeline asked oldest first (`sort: 'asc'`) of an agent that does not announce `canSortAuditTrailTimeline` throws `AuditTrailUnavailableError` before any read.
 - Their entries are read raw: the values of a change keep the keys they were stored with. An answer holding no list of entries, such as a proxy's HTML page, throws `UnexpectedAgentAnswerError` rather than read as an empty trail.
 - A 404 is read against the agent's capabilities (`/forest/_internal/capabilities`, asked once per client): `AuditTrailUnavailableError` when the agent serves no audit trail (`canUseAuditTrail`) or, for the project, no timeline (`canUseAuditTrailTimeline`), else, on a record, `RecordNotFoundError`, a record outside the caller's scope included. A capabilities read that fails leaves the 404 as it came, an `AgentHttpError`.
 - The first page of either audit trail logs the history as opened, as the admin UI does when it shows it: `openRecordHistory` with the record, `openProjectHistory` with no collection. A page read with a cursor logs nothing. A first page fetched again, with new filters for instance, logs it again, where the admin UI logs it once per opening: a caller that refetches it logs every fetch.
