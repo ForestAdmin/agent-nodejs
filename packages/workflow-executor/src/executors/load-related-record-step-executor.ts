@@ -28,6 +28,7 @@ import {
   RelationPathSourceEmptyError,
   StepStateError,
 } from '../errors';
+import EMPTY_LOAD_OUTCOME from './empty-load-outcome';
 import RecordStepExecutor from './record-step-executor';
 import {
   selectBestRecordIndex,
@@ -331,6 +332,10 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
     if (this.isMultiple) {
       const candidates = await this.collectMultipleCandidates(target, suggestViaAi);
 
+      if (candidates.availableRecordIds.length === 0 && this.skipsWhenEmpty) {
+        return this.persistSkip(target);
+      }
+
       return this.persistAwaitInput(target, sourceSchema, {
         ...this.multiplePendingFields(candidates),
         suggestNoRecord: suggestViaAi && candidates.suggestedRecords?.length === 0,
@@ -341,6 +346,7 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       target,
       suggestViaAi,
     );
+    if (availableRecordIds.length === 0 && this.skipsWhenEmpty) return this.persistSkip(target);
 
     return this.persistAwaitInput(target, sourceSchema, {
       availableRecordIds,
@@ -839,7 +845,8 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
   private async persistSkip(
     target: Pick<RelationTarget, 'selectedRecordRef' | 'name' | 'displayName'>,
   ): Promise<StepExecutionResult> {
-    // Full AI made this call on its own — log it so an unexpectedly empty relation is auditable.
+    // Full AI, or a load with nothing to offer, made this call on its own: logged so an empty
+    // relation is auditable.
     this.context.logger(
       'Info',
       'load-related-record: no candidate to load, continuing without a record',
@@ -850,11 +857,39 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       type: 'load-related-record',
       stepIndex: this.context.stepIndex,
       executionParams: { name: target.name, displayName: target.displayName },
-      executionResult: { skipped: true },
+      executionResult: this.emptyLoadResult,
       selectedRecordRef: target.selectedRecordRef,
     });
 
-    return this.buildOutcomeResult({ status: 'success' });
+    return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
+  }
+
+  // A decline loads no record either, which the orchestrator needs to skip a Sub-workflow on it. It
+  // keeps the bare skip, so the run view shows the records the operator turned down, and the steps
+  // after it name this load on their own.
+  protected override async declineConfirmation(
+    execution: LoadRelatedRecordStepExecutionData,
+  ): Promise<StepExecutionResult> {
+    await super.declineConfirmation(execution);
+
+    return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
+  }
+
+  // One record's run of a load running once per record names itself as the empty load, so the
+  // run view can say so on that record and on the records the steps after it skip.
+  private get emptyLoadResult(): { skipped: true; emptySourceStepIndex?: number } {
+    return this.context.perRecordLabel !== undefined
+      ? { skipped: true, emptySourceStepIndex: this.context.stepIndex }
+      : { skipped: true };
+  }
+
+  // A load with no record to offer carries on rather than wait for a person to say so. A Single
+  // load with no pinned relation still pauses, since the operator can switch to one that has
+  // records. A Multiple load never switches relation, so nothing is gained by pausing it.
+  private get skipsWhenEmpty(): boolean {
+    return (
+      this.isMultiple || this.context.stepDefinition.preRecordedArgs?.relationName !== undefined
+    );
   }
 
   // No source record, so neither the record nor the relation is saved: a step pinned to this one
@@ -872,11 +907,12 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'load-related-record',
       stepIndex: this.context.stepIndex,
-      executionResult: { skipped: true },
+      executionResult: this.emptyLoadResult,
       ...(loadedCollectionName && { loadedCollectionName }),
     });
 
-    return this.buildOutcomeResult({ status: 'success' });
+    // A count of zero is what tells the orchestrator to skip a Sub-workflow pinned to this load.
+    return this.buildOutcomeResult(EMPTY_LOAD_OUTCOME);
   }
 
   private async pinnedRelationTarget(
@@ -908,10 +944,11 @@ export default class LoadRelatedRecordStepExecutor extends RecordStepExecutor<Lo
       selectedRecordRef,
     });
 
+    // A Single step reports its one record too: the orchestrator reads a load completed by hand with
+    // no count as one that loaded nothing.
     return this.buildOutcomeResult({
       status: 'success',
-      ...('records' in loaded &&
-        loaded.records.length > 0 && { loadedRecordCount: loaded.records.length }),
+      loadedRecordCount: 'records' in loaded ? loaded.records.length : 1,
     });
   }
 

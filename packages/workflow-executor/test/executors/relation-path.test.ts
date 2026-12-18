@@ -396,12 +396,44 @@ describe('a record step whose source is reached through to-one relations', () =>
 
       const result = await new LoadRelatedRecordStepExecutor(context).execute();
 
-      expect(result.stepOutcome.status).toBe('success');
+      // The orchestrator skips a Sub-workflow pinned to this load only on a count of zero.
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({ status: 'success', loadedRecordCount: 0 }),
+      );
       expect(agentPort.getSingleRelatedData).not.toHaveBeenCalled();
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'load-related-record',
         stepIndex: 2,
         executionResult: { skipped: true },
+        loadedCollectionName: 'countries',
+      });
+    });
+
+    it('names itself as the empty load on one record of a load running once per record', async () => {
+      const runStore = makeRunStore();
+      const context = {
+        ...makeContext(
+          {
+            type: StepType.LoadRelatedRecord,
+            executionType: StepExecutionMode.Manual,
+            title: 'Load country',
+            preRecordedArgs: {
+              selectedRecordStepId: WORKFLOW_START_STEP_ID,
+              relationPath: ['customer', 'address'],
+              relationName: 'country',
+            },
+          },
+          { agentPort: makeAgentPort({ 'claims/3/customer': null }), runStore },
+        ),
+        perRecordLabel: 'Claims #3',
+      };
+
+      await new LoadRelatedRecordStepExecutor(context).execute();
+
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'load-related-record',
+        stepIndex: 2,
+        executionResult: { skipped: true, emptySourceStepIndex: 2 },
         loadedCollectionName: 'countries',
       });
     });
@@ -1108,7 +1140,7 @@ describe('a record step whose source is reached through to-one relations', () =>
         const result = await new UpdateRecordStepExecutor(context).execute();
 
         expect(result.stepOutcome.error).toBe(
-          '"Find claim" loaded no Latest claim, so the Sub-workflow that runs once for each has none to run for.',
+          '"Find claim" loaded no Latest claim, so the Sub-workflow has none to run for.',
         );
       });
 

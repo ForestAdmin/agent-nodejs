@@ -285,7 +285,9 @@ export interface LoadRelatedRecordStepExecutionData
   executionResult?:
     | { relation: RelationRef; record: RecordRef }
     | { relation: RelationRef; records: RecordRef[] }
-    | { skipped: true };
+    // emptySourceStepIndex: set on one record's run of a load running once per record that loaded
+    // nothing for that record.
+    | { skipped: true; emptySourceStepIndex?: number };
   // What a step left empty by its relation path was to load, when its relation was pinned.
   loadedCollectionName?: string;
 }
@@ -346,6 +348,34 @@ export interface PerRecordStepExecutionData extends BaseStepExecutionData {
   idempotencyPhase?: undefined;
 }
 
+// A step skipped because the load it reads loaded no record (PRD-2790): it ran on no
+// record, so it holds only the load that came back empty, which the run view names.
+export interface SkippedForNoRecordStepExecutionData extends BaseStepExecutionData {
+  type: PerRecordExecution['type'];
+  executionResult: { skipped: true; emptySourceStepIndex: number };
+  iterations?: undefined;
+  loadedCollectionName?: undefined;
+  selectedRecordRef?: undefined;
+  executionParams?: undefined;
+  pendingData?: undefined;
+  userConfirmation?: undefined;
+  idempotencyPhase?: undefined;
+}
+
+// The empty load a step or record skipped for names, by index (PRD-2790).
+export function emptySourceStepIndexOf(result: unknown): number | undefined {
+  const index = (result as { emptySourceStepIndex?: unknown } | null | undefined)
+    ?.emptySourceStepIndex;
+
+  return typeof index === 'number' ? index : undefined;
+}
+
+export function isSkippedForNoRecord(
+  execution: StepExecutionData | undefined,
+): execution is SkippedForNoRecordStepExecutionData {
+  return emptySourceStepIndexOf(execution?.executionResult) !== undefined;
+}
+
 export function isPerRecordExecution(
   execution: StepExecutionData | undefined,
 ): execution is PerRecordStepExecutionData {
@@ -367,6 +397,7 @@ export type StepExecutionData =
   | LoadRelatedRecordStepExecutionData
   | McpStepExecutionData
   | GuidanceStepExecutionData
-  | PerRecordStepExecutionData;
+  | PerRecordStepExecutionData
+  | SkippedForNoRecordStepExecutionData;
 
 export type ExecutedStepExecutionData = StepExecutionData;

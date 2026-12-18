@@ -70,6 +70,10 @@ export default function toUpdateStepRequest(
     context.loadedRecordCount = outcome.loadedRecordCount;
   }
 
+  if (outcome.type === 'record' && outcome.skippedForNoRecord) {
+    context.skippedForNoRecord = true;
+  }
+
   if (outcome.type === 'mcp' && outcome.awaitingInputReason !== undefined) {
     context.awaitingInputReason = outcome.awaitingInputReason;
   }

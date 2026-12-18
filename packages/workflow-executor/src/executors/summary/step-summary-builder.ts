@@ -3,14 +3,17 @@ import type { StepDefinition } from '../../types/validated/step-definition';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
 import StepExecutionFormatters from './step-execution-formatters';
-import { isPerRecordExecution } from '../../types/step-execution-data';
+import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-execution-data';
 
 function summarizeIteration(iteration: StepIteration): string {
   const { collectionName, recordId } = iteration.sourceRecordRef;
+  const emptyLoadIndex = emptySourceStepIndexOf(iteration.executionResult);
   let outcome = 'not run';
 
   if (iteration.error !== undefined) {
     outcome = `failed: ${iteration.error}`;
+  } else if (emptyLoadIndex !== undefined) {
+    outcome = `skipped: the load at index ${emptyLoadIndex} loaded no record`;
   } else if (iteration.executionResult !== undefined) {
     outcome = JSON.stringify(iteration.executionResult);
   } else if (iteration.pendingData !== undefined) {
@@ -66,6 +69,16 @@ export default class StepSummaryBuilder {
         lines.push(`  Proposed: ${JSON.stringify(execution.pendingData)}`);
         lines.push(
           `  Note: the user handled this step manually — the actual outcome may differ from the proposal above.`,
+        );
+
+        return lines.join('\n');
+      }
+
+      const emptyLoadIndex = emptySourceStepIndexOf(execution.executionResult);
+
+      if (emptyLoadIndex !== undefined) {
+        lines.push(
+          `  Skipped: the load at index ${emptyLoadIndex} loaded no record, so this step did nothing.`,
         );
 
         return lines.join('\n');
