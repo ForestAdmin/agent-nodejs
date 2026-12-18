@@ -2,6 +2,7 @@ import type HttpRequester from '../http-requester';
 import type { RecordId } from '../types';
 import type { RawTree } from '@forestadmin/forestadmin-client';
 
+import { ChartVariableMissingError, UnexpectedAgentAnswerError } from '../errors';
 import serializeRecordId from '../record-id';
 
 type Aggregated = { aggregator: 'Count' | 'Sum'; aggregateFieldName?: string | null };
@@ -35,15 +36,6 @@ export type QueryChartDefinition = {
   connectionName?: string;
 };
 
-/**
- * The parameters an agent older than chart templating reads (forest-express before 9, forest_liana
- * before 8), built as the admin UI builds them for that agent's version.
- */
-export type LegacyChartParameters = { type: CollectionChartDefinition['type'] } & Record<
-  string,
-  unknown
->;
-
 export type ApiRouteChartDefinition = {
   type: CollectionChartDefinition['type'];
   apiRoute: string;
@@ -67,10 +59,23 @@ export type ChartOptions = {
   contextVariables?: Record<string, unknown>;
 };
 
-export function serializedRecordId(recordId?: RecordId): string | undefined {
+const CURRENT_USER_VARIABLE_PREFIX = 'currentUser.';
+const TEMPLATE_VARIABLE = /{{([\w\s$+,:;=?@#|.^*<>()%!-]+)}}/g;
+
+function serializedRecordId(recordId?: RecordId): string | undefined {
   if (recordId === undefined || recordId === null || recordId === '') return undefined;
 
   return serializeRecordId(recordId);
+}
+
+function variablesTheAgentReads(
+  contextVariables: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(contextVariables).filter(
+      ([key]) => !key.startsWith(CURRENT_USER_VARIABLE_PREFIX),
+    ),
+  );
 }
 
 export function templatedChartBody(
@@ -83,8 +88,24 @@ export function templatedChartBody(
     ...chart,
     // Agents that template charts read the record from contextVariables, older ones from record_id.
     ...(record && { record_id: record }),
-    contextVariables: { ...contextVariables, ...(record && { recordId: record }) },
+    contextVariables: {
+      ...variablesTheAgentReads(contextVariables),
+      ...(record && { recordId: record }),
+    },
   };
+}
+
+export function injectRouteVariables(
+  route: string,
+  contextVariables: Record<string, unknown> = {},
+): string {
+  return route.replace(TEMPLATE_VARIABLE, (_, variable: string) => {
+    const value = contextVariables[variable];
+
+    if (value === undefined || value === null) throw new ChartVariableMissingError(variable);
+
+    return encodeURIComponent(String(value));
+  });
 }
 
 export async function loadStats<Value>(
@@ -101,7 +122,7 @@ export async function loadStats<Value>(
   });
 
   if (result?.data?.attributes?.value === undefined) {
-    throw new Error(
+    throw new UnexpectedAgentAnswerError(
       'The agent answered the chart with no value: check its URL and any proxy in front of it.',
     );
   }

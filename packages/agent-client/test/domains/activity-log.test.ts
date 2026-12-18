@@ -122,12 +122,12 @@ describe('activity logging inside agent-client calls', () => {
       aggregateFieldName: null,
     };
 
-    await client.collection('users').chart(value);
-    await client.collection('users').legacyChart({ type: 'Value', aggregator: 'Count' });
+    await client.collection('users').computeChart(value);
     await client.queryChart({ type: 'Value', query: 'SELECT 1', connectionName: 'main' });
     await client.apiChart({ type: 'Value', apiRoute: '/forest/_charts/mrr' });
 
-    expect(query).toHaveBeenCalledTimes(4);
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ path: '/forest/stats/users' }));
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ path: '/forest/_charts/mrr' }));
     expect(activityLogger.run).not.toHaveBeenCalled();
     expect(activityLogger.record).not.toHaveBeenCalled();
   });

@@ -13,7 +13,8 @@ import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
 import Chart from './chart';
 import Collection from './collection';
-import { loadStats, templatedChartBody } from './stats';
+import { injectRouteVariables, loadStats, templatedChartBody } from './stats';
+import agentCapabilitiesOf from '../agent-capabilities';
 
 export type SmartActionPermissionsOverride = Partial<{
   triggerEnabled: boolean;
@@ -106,14 +107,12 @@ export default class RemoteAgentClient<
     await this.overridePermissions?.({});
   }
 
-  /**
-   * Computes a chart defined by a SQL query. Agents that do not announce `canUseNativeQuery` (v1)
-   * answer it on their stats route: pass `nativeQuery: false` for them.
-   */
   async queryChart<Definition extends QueryChartDefinition>(
     definition: Definition,
-    { nativeQuery = true, ...options }: ChartOptions & { nativeQuery?: boolean } = {},
+    options?: ChartOptions,
   ): Promise<ChartValue<Definition['type']>> {
+    const { nativeQuery } = await agentCapabilitiesOf(this.httpRequester);
+
     return loadStats(
       this.httpRequester,
       nativeQuery ? '/forest/_internal/native_query' : '/forest/stats',
@@ -121,15 +120,15 @@ export default class RemoteAgentClient<
     );
   }
 
-  /**
-   * Computes a chart served by a route of the agent's own (`apiRoute`). `route` is that route with
-   * the page's variables injected, when it holds any; the body keeps the route as declared.
-   */
   async apiChart<Definition extends ApiRouteChartDefinition>(
     definition: Definition,
-    { route = definition.apiRoute, ...options }: ChartOptions & { route?: string } = {},
+    options?: ChartOptions,
   ): Promise<ChartValue<Definition['type']>> {
-    return loadStats(this.httpRequester, route, templatedChartBody(definition, options));
+    return loadStats(
+      this.httpRequester,
+      injectRouteVariables(definition.apiRoute, options?.contextVariables),
+      templatedChartBody(definition, options),
+    );
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {

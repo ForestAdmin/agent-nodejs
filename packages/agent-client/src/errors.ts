@@ -153,6 +153,13 @@ export class RecordNotFoundError extends Error {
   }
 }
 
+export class UnexpectedAgentAnswerError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnexpectedAgentAnswerError';
+  }
+}
+
 export class InProcessStreamingUnsupportedError extends Error {
   constructor() {
     super('Streaming is not supported over the in-process transport');
@@ -260,5 +267,12 @@ export class ActivityLogBlockedError extends Error {
       `The operation was not performed because its activity log could not be written (${reason})`,
     );
     this.name = 'ActivityLogBlockedError';
+  }
+}
+
+export class ChartVariableMissingError extends Error {
+  constructor(readonly variable: string) {
+    super(`The chart's route reads "${variable}", which the page gave no value`);
+    this.name = 'ChartVariableMissingError';
   }
 }

@@ -10,8 +10,10 @@ export {
   AgentTimeoutError,
   AgentUnreachableError,
   ApprovalRequestCreationError,
+  ChartVariableMissingError,
   InvalidActionFileValueError,
   RecordNotFoundError,
+  UnexpectedAgentAnswerError,
   UnknownActionFieldError,
 } from './errors';
 export { default as RemoteAgentClient } from './domains/remote-agent-client';
@@ -32,7 +34,6 @@ export type {
   ChartOptions,
   ChartValue,
   CollectionChartDefinition,
-  LegacyChartParameters,
   QueryChartDefinition,
 } from './domains/stats';
 export type { default as Action } from './domains/action';

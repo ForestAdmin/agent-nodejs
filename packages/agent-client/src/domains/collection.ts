@@ -1,12 +1,7 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
 import type { RelationOptions } from './relation';
-import type {
-  ChartOptions,
-  ChartValue,
-  CollectionChartDefinition,
-  LegacyChartParameters,
-} from './stats';
+import type { ChartOptions, ChartValue, CollectionChartDefinition } from './stats';
 import type { CallLogger, CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
@@ -18,7 +13,7 @@ import Action from './action';
 import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
-import { loadStats, serializedRecordId, templatedChartBody } from './stats';
+import { loadStats, templatedChartBody } from './stats';
 import FieldFormStates from '../action-fields/field-form-states';
 import runLogged from '../activity-log';
 import toCount from '../count-response';
@@ -213,8 +208,7 @@ export default class Collection extends CollectionChart {
     });
   }
 
-  /** Computes a chart of this collection, defined as the Forest server stores it. */
-  async chart<Definition extends CollectionChartDefinition>(
+  async computeChart<Definition extends CollectionChartDefinition>(
     definition: Definition,
     options?: ChartOptions,
   ): Promise<ChartValue<Definition['type']>> {
@@ -223,18 +217,6 @@ export default class Collection extends CollectionChart {
       `/forest/stats/${this.name}`,
       templatedChartBody({ ...definition, sourceCollectionName: this.name }, options),
     );
-  }
-
-  /** `chart` for an agent older than chart templating, which reads other parameters. */
-  async legacyChart<Parameters extends LegacyChartParameters>(
-    parameters: Parameters,
-    { recordId }: Pick<ChartOptions, 'recordId'> = {},
-  ): Promise<ChartValue<Parameters['type']>> {
-    return loadStats(this.httpRequester, `/forest/stats/${this.name}`, {
-      ...parameters,
-      collection: this.name,
-      ...(serializedRecordId(recordId) && { record_id: serializedRecordId(recordId) }),
-    });
   }
 
   async count(options?: SelectOptions): Promise<number | null> {

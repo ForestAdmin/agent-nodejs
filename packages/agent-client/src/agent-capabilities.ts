@@ -1,0 +1,49 @@
+import type HttpRequester from './http-requester';
+
+import AgentHttpError from './errors';
+
+export type AgentCapabilities = { nativeQuery: boolean; auditTrail: boolean };
+
+type CapabilitiesAnswer = {
+  nativeQueryConnections?: unknown[];
+  agentCapabilities?: { canUseAuditTrail?: boolean };
+};
+
+const ROUTE_ABSENT_STATUSES = new Set([404, 405, 501]);
+const NONE_ANNOUNCED: AgentCapabilities = { nativeQuery: false, auditTrail: false };
+
+const announcedByRequester = new WeakMap<HttpRequester, Promise<AgentCapabilities>>();
+
+async function readCapabilities(httpRequester: HttpRequester): Promise<AgentCapabilities> {
+  try {
+    const answer = await httpRequester.query<CapabilitiesAnswer | null>({
+      method: 'post',
+      path: '/forest/_internal/capabilities',
+      body: { collectionNames: [] },
+      skipDeserialization: true,
+    });
+
+    return {
+      nativeQuery: Boolean(answer?.nativeQueryConnections?.length),
+      auditTrail: Boolean(answer?.agentCapabilities?.canUseAuditTrail),
+    };
+  } catch (error) {
+    if (error instanceof AgentHttpError && ROUTE_ABSENT_STATUSES.has(error.status)) {
+      return NONE_ANNOUNCED;
+    }
+
+    throw error;
+  }
+}
+
+export default function agentCapabilitiesOf(
+  httpRequester: HttpRequester,
+): Promise<AgentCapabilities> {
+  if (!announcedByRequester.has(httpRequester)) {
+    const announced = readCapabilities(httpRequester);
+    announcedByRequester.set(httpRequester, announced);
+    announced.catch(() => announcedByRequester.delete(httpRequester));
+  }
+
+  return announcedByRequester.get(httpRequester);
+}

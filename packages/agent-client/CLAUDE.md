@@ -34,11 +34,36 @@ Every server-side package reaches an agent through this package only (see the ro
 - The API stays business-level. A caller passes filters, sort, pagination, fields, search and time zone through `SelectOptions`; only `QuerySerializer` knows the wire parameters.
 - On the server entry, logging is off unless the caller hands an `activityLogger`. `agent-testing` leaves it off. The browser entry always logs.
 
-## Classic charts
+## Charts
 
-- `collection.chart(definition, { recordId, contextVariables })` posts to `/forest/stats/:collection` the chart as the admin UI sends it (`toJSON({ forAgentApi: true })`: a field grouped through a relation is `relation:displayField`, the filter is the agent's condition tree), adding `sourceCollectionName`, the `contextVariables` and, when given a record, `record_id` too: the body is what the admin UI sends, because the agent checks the chart against the rendering's permissions by hashing it. `client.queryChart(definition, { nativeQuery })` does the same for a SQL chart, on `/forest/_internal/native_query`, or on `/forest/stats` with `nativeQuery: false` for an agent that does not announce `canUseNativeQuery`. `client.apiChart(definition, { route })` posts a chart served by the agent's own route to `route`, the declared `apiRoute` with the page's variables injected. A record id is sent serialized (`a|b` for a composite one), and the value is read raw so the keys of a grouped record stay as the agent sent them.
-- An agent older than chart templating (forest-express before 9, forest_liana before 8) reads other parameters, which also depend on its version: the caller builds them as the admin UI does and `collection.legacyChart(parameters, { recordId })` adds only `collection` and `record_id`.
-- A chart answer holding no value, such as a proxy's HTML page, throws rather than draw an empty chart.
+A smart chart is written in the agent's code and called by its name. A classic chart is built in the admin UI and stored by the Forest server: the caller hands its definition.
+
+| Chart | Method |
+| --- | --- |
+| Smart chart of the dashboard | `client.valueChart(name)`, and `distributionChart`, `percentageChart`, `objectiveChart`, `leaderboardChart`, `timeBasedChart` |
+| Smart chart of a record | `collection.valueChart(name, { recordId })`, and the same five others |
+| Classic chart of a collection | `collection.computeChart(definition, { recordId, contextVariables })` |
+| Classic chart of a SQL query | `client.queryChart(definition, { recordId, contextVariables })` |
+| Classic chart of an API route | `client.apiChart(definition, { recordId, contextVariables })` |
+
+```ts
+const revenue = await client.collection('orders').computeChart(
+  { type: 'Value', aggregator: 'Sum', aggregateFieldName: 'amount', filter },
+  { recordId: customerId, contextVariables: { 'period.selectedValue': 'Q1' } },
+);
+const signups = await client.queryChart({ type: 'Line', query, connectionName: 'main' });
+const mrr = await client.apiChart(
+  { type: 'Value', apiRoute: '/forest/_charts/mrr/{{region.selectedValue}}' },
+  { contextVariables: { 'region.selectedValue': 'eu' } },
+);
+```
+
+- The value is typed by the definition's `type`: `{ countCurrent, countPrevious? }` for a `Value`, a list of `{ key, value }` for a `Pie`.
+- `computeChart` posts to `/forest/stats/:collection` the chart as the admin UI sends it (`toJSON({ forAgentApi: true })`: a field grouped through a relation is `relation:displayField`, the filter is the agent's condition tree), adding `sourceCollectionName`, the `contextVariables` and, when given a record, `record_id` too: the body is what the admin UI sends, because the agent checks the chart against the rendering's permissions by hashing it. The `currentUser.*` variables are left out of the body, as the admin UI does: the agent computes them.
+- `queryChart` picks its route: the client asks the agent's `/forest/_internal/capabilities` once, and posts to `/forest/_internal/native_query` when it announces a native query connection, else, or when the agent has no capabilities route (404, 405, 501), to `/forest/stats`. A failed capabilities read rejects the chart and is asked again on the next one.
+- `apiChart` posts to its `apiRoute` with every `{{variable}}` replaced by its `contextVariables` value, URL-encoded, `currentUser.*` ones included; the body keeps the route as declared. A variable with no value throws `ChartVariableMissingError` before any call.
+- A record id is sent serialized (`a|b` for a composite one), and the value is read raw so the keys of a grouped record stay as the agent sent them. An answer holding no value, such as a proxy's HTML page, throws `UnexpectedAgentAnswerError` rather than draw an empty chart.
+- An agent older than chart templating (forest-express before 9, forest_liana before 8) is not served: it is past the end of life the admin UI announces.
 
 ## Browser entry
 
