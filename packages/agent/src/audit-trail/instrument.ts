@@ -572,7 +572,9 @@ function warnUnknownRedactedFields(
     if (!collection) {
       warn(`names the collection "${collectionName}", which does not exist.`);
     } else if (exposed) {
-      for (const fieldName of fieldNames.filter(name => !exposed.internalNames[name])) {
+      for (const fieldName of fieldNames.filter(
+        name => !Object.prototype.hasOwnProperty.call(exposed.internalNames, name),
+      )) {
         const newName = Object.keys(exposed.internalNames).find(
           name => exposed.internalNames[name] === fieldName,
         );

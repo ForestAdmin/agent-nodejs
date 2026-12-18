@@ -630,7 +630,7 @@ describe('auditTrail against a real agent', () => {
 
   it('warns about the redacted names which match nothing', async () => {
     const { warnings } = await startAgent({
-      redact: { accounts: ['name', 'holderName', 'status', 'nmae'], acounts: ['name'] },
+      redact: { accounts: ['name', 'holderName', 'status', 'nmae', 'toString'], acounts: ['name'] },
       customize: agent => {
         renameName(agent);
         agent.customizeCollection('accounts', accounts => accounts.removeField('status'));
@@ -640,6 +640,7 @@ describe('auditTrail against a real agent', () => {
     expect(warnings()).toEqual([
       expect.stringContaining('"name" of "accounts", renamed: use "holderName" instead'),
       expect.stringContaining('"nmae" of "accounts", which is not one of its columns'),
+      expect.stringContaining('"toString" of "accounts", which is not one of its columns'),
       expect.stringContaining('the collection "acounts", which does not exist'),
     ]);
   });
