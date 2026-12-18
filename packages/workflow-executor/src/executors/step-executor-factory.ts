@@ -120,10 +120,14 @@ async function findAllRecordsSource(
   }
 
   const args = step.stepDefinition.preRecordedArgs;
-  if (args?.runsOnAllRecords !== true) return null;
-  if (args.actionName === undefined || args.relationPath !== undefined) return null;
+  if (args?.actionName === undefined || args.relationPath !== undefined) return null;
 
   const executions = await context.runStore.getStepExecutions(step.runId);
+  const stored = executions.find(e => e.stepIndex === step.stepIndex);
+  // A step already started once on all keeps that way even dispatched again without the key:
+  // the per-record path would overwrite its row, dropping its approval or running its action again.
+  if (args.runsOnAllRecords !== true && !(stored && runsOnAllRecords(stored))) return null;
+
   const loaded = findStepExecution(source.root, executions);
   // Never ran: the per-record path names the missing source, as for an empty list.
   if (loaded?.type !== 'load-related-record') return LOADED_NOTHING;
@@ -137,7 +141,6 @@ async function findAllRecordsSource(
 
   // A step already started keeps the way it started, whatever the action's scope reads now:
   // switching would drop its paused form, its approval request or its write-ahead marker.
-  const stored = executions.find(e => e.stepIndex === step.stepIndex);
   if (stored) return runsOnAllRecords(stored) ? allRecords : null;
 
   const schema = await context.schemaResolver.resolve(records[0].collectionName);

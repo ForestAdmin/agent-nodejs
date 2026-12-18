@@ -656,6 +656,26 @@ describe('StepExecutorFactory.create', () => {
         ).not.toHaveBeenCalled();
       });
 
+      it('keeps running it once on all the records when dispatched again without runsOnAllRecords', async () => {
+        const startedOnAll = {
+          type: 'trigger-action',
+          stepIndex: 1,
+          selectedRecordRef: storeRecords[0],
+          selectedRecordRefs: storeRecords,
+          pendingData: { name: 'refund', displayName: 'Refund' },
+        };
+        const config = withRefundScope('bulk', [loadedStores, startedOnAll]);
+
+        const executor = await create(
+          triggerRefund({
+            preRecordedArgs: { selectedRecordStepId: 'load-stores', actionName: 'refund' },
+          }),
+          config,
+        );
+
+        expect(executor).toBeInstanceOf(TriggerRecordActionStepExecutor);
+      });
+
       it('runs it once per record when pinned to a step chained after the Multiple step', async () => {
         const executor = await StepExecutorFactory.create(
           makeStep({
