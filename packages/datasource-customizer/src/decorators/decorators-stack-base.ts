@@ -102,16 +102,10 @@ export default abstract class DecoratorsStackBase {
     };
   }
 
-  // Actions run below `renameField`, while the audit trail and its `redact` option use the names the
-  // agent exposes: without the translation, a renamed field would escape redaction.
   // The layers are those of the stack running the action: a restart replaces the ones of `this`
   // before the customizations are applied again.
   protected async recordChange(
-    {
-      binary,
-      publication,
-      renameField,
-    }: Pick<DecoratorsStackBase, 'binary' | 'publication' | 'renameField'>,
+    { binary, publication }: Pick<DecoratorsStackBase, 'binary' | 'publication'>,
     caller: Caller,
     change: AuditedChange,
   ): Promise<void> {
@@ -133,22 +127,8 @@ export default abstract class DecoratorsStackBase {
       return;
     }
 
-    const collection = renameField.collections.find(({ name }) => name === change?.collection);
     const binaryCollection = binary.collections.find(({ name }) => name === change?.collection);
-
-    const expose = (record: RecordData | null) => {
-      if (!record) return record;
-
-      const renamed = new Map<string, unknown>();
-
-      for (const [name, value] of Object.entries(exposeBuffers(binaryCollection, record))) {
-        const exposedName = collection?.getExposedName(name) ?? name;
-        // An unknown field can bear the name another one is exposed under: the real field wins.
-        if (exposedName !== name || !renamed.has(name)) renamed.set(exposedName, value);
-      }
-
-      return Object.fromEntries(renamed);
-    };
+    const expose = (record: RecordData | null) => record && exposeBuffers(binaryCollection, record);
 
     await this.auditRecorder(
       caller,

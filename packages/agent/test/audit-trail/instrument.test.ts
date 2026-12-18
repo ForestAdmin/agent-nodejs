@@ -70,10 +70,10 @@ function fakeCollection(
     },
     getExposedCollection: () => ({
       schema,
-      internalNames: Object.fromEntries(
+      exposedNames: Object.fromEntries(
         Object.keys((schema as typeof baseSchema).fields).map(field => [field, field]),
       ),
-      exposeRecord: (record: Record<string, unknown>) => record,
+      exposeValues: (record: Record<string, unknown>) => record,
     }),
   };
 

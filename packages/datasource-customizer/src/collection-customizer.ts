@@ -290,8 +290,8 @@ export default class CollectionCustomizer<
   }
 
   /**
-   * Translates what an internal hook reads into what the agent exposes, or `null` when the
-   * collection was removed. To be called once every customization is applied.
+   * What the agent exposes of the records an internal hook reads, under the names the hook reads,
+   * or `null` when the collection was removed. To be called once every customization is applied.
    */
   getExposedCollection(): ExposedCollection | null {
     const { binary, publication, renameField } = this.stack;
@@ -299,24 +299,21 @@ export default class CollectionCustomizer<
 
     const binaryCollection = binary.getCollection(this.name);
     const renamedCollection = renameField.getCollection(this.name);
-    const internalNames: Record<string, string> = {};
-
-    for (const [name, field] of Object.entries(
-      publication.getCollection(this.name).schema.fields,
-    )) {
-      if (field.type === 'Column') internalNames[renamedCollection.getExposedName(name)] = name;
-    }
+    const { schema } = publication.getCollection(this.name);
+    const columns = Object.keys(schema.fields).filter(
+      name => schema.fields[name].type === 'Column',
+    );
 
     return {
-      schema: renamedCollection.schema,
-      internalNames,
-      exposeRecord: record => {
+      schema,
+      exposedNames: Object.fromEntries(
+        columns.map(name => [name, renamedCollection.getExposedName(name)]),
+      ),
+      exposeValues: record => {
         const converted = binaryCollection.convertRecord(false, record);
 
         return Object.fromEntries(
-          Object.entries(internalNames)
-            .filter(([, internalName]) => internalName in converted)
-            .map(([exposedName, internalName]) => [exposedName, converted[internalName]]),
+          columns.filter(name => name in converted).map(name => [name, converted[name]]),
         );
       },
     };

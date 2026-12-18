@@ -20,6 +20,7 @@ import {
 import InMemoryAuditStore from './in-memory-store';
 import Agent from '../../src/agent';
 import { installAuditTrailHooks as auditTrail } from '../../src/audit-trail';
+import * as routes from '../../src/routes';
 import * as factories from '../__factories__';
 
 const operators = new Set(['Equal', 'In', 'NotEqual', 'GreaterThan', 'LessThan', 'Present']);
@@ -324,6 +325,7 @@ describe('auditTrail against a real agent', () => {
 
     return {
       agent,
+      store,
       accounts: agent.dataSource.getCollection('accounts'),
       matchId,
       entries,
@@ -340,7 +342,7 @@ describe('auditTrail against a real agent', () => {
   const renameName = (agent: TestAgent) =>
     agent.customizeCollection('accounts', accounts => accounts.renameField('name', 'holderName'));
 
-  it('stores a renamed field once per write, under its exposed name', async () => {
+  it('stores a renamed field once per write, under its original name', async () => {
     const setup = await startAgent({ customize: renameName });
 
     await writeEverything(setup);
@@ -349,26 +351,47 @@ describe('auditTrail against a real agent', () => {
       expect.objectContaining({
         operation: 'create',
         recordId: '1',
-        newValues: { id: 1, status: 'open', holderName: 'Acme' },
+        newValues: { id: 1, status: 'open', name: 'Acme' },
       }),
       expect.objectContaining({
         operation: 'update',
         recordId: '1',
-        previousValues: { holderName: 'Acme' },
-        newValues: { holderName: 'Globex' },
+        previousValues: { name: 'Acme' },
+        newValues: { name: 'Globex' },
       }),
       expect.objectContaining({
         operation: 'delete',
         recordId: '1',
-        previousValues: { id: 1, status: 'open', holderName: 'Globex' },
+        previousValues: { id: 1, status: 'open', name: 'Globex' },
       }),
     ]);
   });
 
-  it('masks a renamed field on create, update and delete when given its exposed name', async () => {
+  it('hands the routes the entries under the exposed names, including older ones', async () => {
+    const makeRoutes = jest.spyOn(routes, 'default').mockReturnValue([]);
+    const setup = await startAgent({ customize: renameName });
+    await setup.accounts.create(caller('r-create'), [{ status: 'open', holderName: 'Acme' }]);
+    setup.store.seed({
+      ...setup.entries()[0],
+      id: 2,
+      newValues: { holderName: 'Stored before the original names' },
+    });
+
+    // eslint-disable-next-line @typescript-eslint/dot-notation
+    Agent.prototype['getRoutes'].call(setup.agent, setup.agent.dataSource, {});
+    const { store } = makeRoutes.mock.calls[0][1].auditTrail;
+
+    expect(await store.listByRecord({ collection: 'accounts', recordId: '1' })).toEqual([
+      expect.objectContaining({ newValues: { id: 1, status: 'open', holderName: 'Acme' } }),
+      expect.objectContaining({ newValues: { holderName: 'Stored before the original names' } }),
+    ]);
+    makeRoutes.mockRestore();
+  });
+
+  it('masks a renamed field on create, update and delete when given its original name', async () => {
     const setup = await startAgent({
       customize: renameName,
-      redact: { accounts: ['holderName'] },
+      redact: { accounts: ['name'] },
     });
 
     await writeEverything(setup);
@@ -376,16 +399,16 @@ describe('auditTrail against a real agent', () => {
     expect(setup.entries()).toEqual([
       expect.objectContaining({
         operation: 'create',
-        newValues: { id: 1, status: 'open', holderName: '[redacted]' },
+        newValues: { id: 1, status: 'open', name: '[redacted]' },
       }),
       expect.objectContaining({
         operation: 'update',
-        previousValues: { holderName: '[redacted]' },
-        newValues: { holderName: '[redacted]' },
+        previousValues: { name: '[redacted]' },
+        newValues: { name: '[redacted]' },
       }),
       expect.objectContaining({
         operation: 'delete',
-        previousValues: { id: 1, status: 'open', holderName: '[redacted]' },
+        previousValues: { id: 1, status: 'open', name: '[redacted]' },
       }),
     ]);
     expect(setup.warnings()).toEqual([]);
@@ -405,8 +428,8 @@ describe('auditTrail against a real agent', () => {
         operation: 'update',
         status: 'done',
         recordId: '2',
-        previousValues: { ref: 1 },
-        newValues: { ref: 2 },
+        previousValues: { id: 1 },
+        newValues: { id: 2 },
       }),
     );
   });
@@ -431,18 +454,18 @@ describe('auditTrail against a real agent', () => {
     await setup.accounts.execute(caller('r-action'), 'Close', {}, new Filter({}));
 
     expect(setup.entries()).toEqual([
-      expect.objectContaining({ operation: 'create', newValues: { id: 1, status: 'Acme' } }),
+      expect.objectContaining({ operation: 'create', newValues: { id: 1, name: 'Acme' } }),
       expect.objectContaining({
         operation: 'update',
-        previousValues: { status: 'Acme' },
-        newValues: { status: 'Globex' },
+        previousValues: { name: 'Acme' },
+        newValues: { name: 'Globex' },
       }),
     ]);
   });
 
   it('audits the writes of a smart action, under its correlation key', async () => {
     const { accounts, entries } = await startAgent({
-      redact: { accounts: ['holderName'] },
+      redact: { accounts: ['name'] },
       customize: agent =>
         agent.customizeCollection('accounts', collection =>
           collection.renameField('name', 'holderName').addAction('Archive', {
@@ -464,14 +487,14 @@ describe('auditTrail against a real agent', () => {
         collection: 'accounts',
         operation: 'create',
         correlationKey: 'r-action',
-        newValues: { id: 1, status: 'open', holderName: '[redacted]' },
+        newValues: { id: 1, status: 'open', name: '[redacted]' },
       }),
       expect.objectContaining({
         collection: 'accounts',
         operation: 'update',
         correlationKey: 'r-action',
-        previousValues: { status: 'open', holderName: '[redacted]' },
-        newValues: { status: 'closed', holderName: '[redacted]' },
+        previousValues: { status: 'open', name: '[redacted]' },
+        newValues: { status: 'closed', name: '[redacted]' },
       }),
       expect.objectContaining({
         collection: 'archives',
@@ -483,7 +506,7 @@ describe('auditTrail against a real agent', () => {
         collection: 'accounts',
         operation: 'delete',
         correlationKey: 'r-action',
-        previousValues: { id: 1, status: 'closed', holderName: '[redacted]' },
+        previousValues: { id: 1, status: 'closed', name: '[redacted]' },
       }),
     ]);
   });
@@ -572,7 +595,7 @@ describe('auditTrail against a real agent', () => {
   });
 
   it('follows a rename and a collection added between two restarts', async () => {
-    const { agent, entries } = await startAgent({ redact: { accounts: ['holderName'] } });
+    const { agent, entries } = await startAgent({ redact: { accounts: ['name'] } });
     const added = new BaseDataSource();
     added.addCollection(new AccountsCollection(added, 'added'));
     renameName(agent);
@@ -587,7 +610,7 @@ describe('auditTrail against a real agent', () => {
     expect(entries()).toEqual([
       expect.objectContaining({
         collection: 'accounts',
-        newValues: { id: 1, status: 'open', holderName: '[redacted]' },
+        newValues: { id: 1, status: 'open', name: '[redacted]' },
       }),
       expect.objectContaining({
         collection: 'added',
@@ -638,7 +661,9 @@ describe('auditTrail against a real agent', () => {
     });
 
     expect(warnings()).toEqual([
-      expect.stringContaining('"name" of "accounts", renamed: use "holderName" instead'),
+      expect.stringContaining(
+        '"holderName" of "accounts", which is renamed: use its original name "name"',
+      ),
       expect.stringContaining('"nmae" of "accounts", which is not one of its columns'),
       expect.stringContaining('"toString" of "accounts", which is not one of its columns'),
       expect.stringContaining('the collection "acounts", which does not exist'),

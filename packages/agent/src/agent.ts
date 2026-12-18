@@ -28,6 +28,7 @@ import { readFile, writeFile } from 'fs/promises';
 import stringify from 'json-stringify-pretty-compact';
 
 import { buildChangeRecorder, installAuditTrailHooks } from './audit-trail';
+import exposeStoredNames from './audit-trail/exposed-names';
 import EmbeddedServices from './embedded-services';
 import EmbeddedWorkflowExecutor from './embedded-workflow-executor';
 import FrameworkMounter from './framework-mounter';
@@ -451,8 +452,29 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     return this;
   }
 
+  private getExposedCollection(name: string) {
+    return this.customizer.collections
+      .find(collection => collection.name === name)
+      ?.getExposedCollection();
+  }
+
   protected getRoutes(dataSource: DataSource, services: ForestAdminHttpDriverServices) {
-    return makeRoutes(dataSource, this.options, services);
+    const { auditTrail } = this.options;
+
+    return makeRoutes(
+      dataSource,
+      {
+        ...this.options,
+        auditTrail: auditTrail && {
+          ...auditTrail,
+          store: exposeStoredNames(
+            auditTrail.store,
+            name => this.getExposedCollection(name)?.exposedNames,
+          ),
+        },
+      },
+      services,
+    );
   }
 
   /**
@@ -517,7 +539,11 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
 
     const dataSource = await this.nocodeCustomizer.getDataSource(this.options.logger);
     this.customizer.setAuditRecorder(
-      buildChangeRecorder(this.options.auditTrail, dataSource, this.options.logger),
+      buildChangeRecorder(
+        this.options.auditTrail,
+        name => this.getExposedCollection(name)?.schema,
+        this.options.logger,
+      ),
     );
 
     return dataSource;

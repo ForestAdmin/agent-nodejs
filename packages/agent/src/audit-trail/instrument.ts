@@ -344,11 +344,12 @@ export const buildPendingRecord = (
   newValues: redactValues(entry.newValues, redactedFields),
 });
 
-// The hooks run below the renames, the removals and the binary conversion: the filters and the
-// records they handle keep their internal names, and only what is stored is exposed.
+// The hooks run below the renames, the removals and the binary conversion. Fields are stored under
+// the names the hooks read, and renamed only when sent to the UI, so a later rename covers the whole
+// history.
 function instrumentCollection(
   collection: CollectionCustomizer,
-  { schema: exposedSchema, internalNames, exposeRecord }: ExposedCollection,
+  { schema: exposedSchema, exposeValues }: ExposedCollection,
   recorder: Recorder,
   redactedFields: string[],
   logger: Logger | undefined,
@@ -361,12 +362,9 @@ function instrumentCollection(
     return field.type === 'Column' && !field.isReadOnly;
   });
   const primaryKeys = SchemaUtils.getPrimaryKeys(exposedSchema);
-  const internalPrimaryKeys = SchemaUtils.getPrimaryKeys(schema);
   // PKs may be read-only, but they are required to build the packed recordId; the diff itself
   // stays restricted to writableColumns.
-  const readProjection = [...new Set([...primaryKeys, ...writableColumns])].map(
-    column => internalNames[column],
-  );
+  const readProjection = [...new Set([...primaryKeys, ...writableColumns])];
   const { name } = collection;
 
   const buildRecord = (
@@ -422,7 +420,7 @@ function instrumentCollection(
     pendingIdsByData.delete(context.data);
 
     await Promise.all(
-      context.records.map(exposeRecord).map((record, index) =>
+      context.records.map(exposeValues).map((record, index) =>
         recorder.confirm(pendingIds[index] ?? null, {
           operation: 'create',
           recordId: toPackedRecordId(record, primaryKeys),
@@ -446,7 +444,7 @@ function instrumentCollection(
     enforceSnapshotCap('update', truncated);
     const before = truncated ? fetched.slice(0, MAX_SNAPSHOT_RECORDS) : fetched;
 
-    const pendingRecords = before.map(exposeRecord).map(record =>
+    const pendingRecords = before.map(exposeValues).map(record =>
       buildRecord(context.caller, {
         operation: 'update',
         recordId: toPackedRecordId(record, primaryKeys),
@@ -471,28 +469,28 @@ function instrumentCollection(
     // writable primary key — re-querying with that same filter would find nothing, silently
     // dropping the entry instead of filing it under the record's new id.
     const expectedRecords = before.map(record => ({ ...record, ...context.patch }));
-    const expectedIds = expectedRecords.map(record => internalPrimaryKeys.map(pk => record[pk]));
+    const expectedIds = expectedRecords.map(record => primaryKeys.map(pk => record[pk]));
     const after = (await context.collection.list(
       { conditionTree: ConditionTreeFactory.matchIds(schema, expectedIds) } as never,
       readProjection as never[],
     )) as RecordData[];
     const afterById = new Map(
       after
-        .map(exposeRecord)
+        .map(exposeValues)
         .map(record => [toPackedRecordId(record, primaryKeys), record] as const),
     );
 
     await Promise.all(
       before.map((record, index) => {
         const updated = afterById.get(
-          toPackedRecordId(exposeRecord(expectedRecords[index]), primaryKeys),
+          toPackedRecordId(exposeValues(expectedRecords[index]), primaryKeys),
         );
         const pendingId = pendingIds[index] ?? null;
 
         if (!updated) return undefined;
 
         const { previousValues, newValues } = changedValues(
-          exposeRecord(record),
+          exposeValues(record),
           updated,
           writableColumns,
         );
@@ -524,7 +522,7 @@ function instrumentCollection(
     enforceSnapshotCap('delete', truncated);
     const before = truncated ? fetched.slice(0, MAX_SNAPSHOT_RECORDS) : fetched;
 
-    const pendingRecords = before.map(exposeRecord).map(record =>
+    const pendingRecords = before.map(exposeValues).map(record =>
       buildRecord(context.caller, {
         operation: 'delete',
         recordId: toPackedRecordId(record, primaryKeys),
@@ -544,7 +542,7 @@ function instrumentCollection(
     const { before, pendingIds } = snapshot;
 
     await Promise.all(
-      before.map(exposeRecord).map((record, index) =>
+      before.map(exposeValues).map((record, index) =>
         recorder.confirm(pendingIds[index] ?? null, {
           operation: 'delete',
           recordId: toPackedRecordId(record, primaryKeys),
@@ -573,14 +571,16 @@ function warnUnknownRedactedFields(
       warn(`names the collection "${collectionName}", which does not exist.`);
     } else if (exposed) {
       for (const fieldName of fieldNames.filter(
-        name => !Object.prototype.hasOwnProperty.call(exposed.internalNames, name),
+        name => !Object.prototype.hasOwnProperty.call(exposed.exposedNames, name),
       )) {
-        const newName = Object.keys(exposed.internalNames).find(
-          name => exposed.internalNames[name] === fieldName,
+        const originalName = Object.keys(exposed.exposedNames).find(
+          name => exposed.exposedNames[name] === fieldName,
         );
 
-        if (newName) {
-          warn(`names "${fieldName}" of "${collectionName}", renamed: use "${newName}" instead.`);
+        if (originalName) {
+          warn(
+            `names "${fieldName}" of "${collectionName}", which is renamed: use its original name "${originalName}".`,
+          );
         } else if (collection.schema.fields[fieldName]?.type !== 'Column') {
           // Not an unknown name when it is a removed field, which is never stored.
           warn(

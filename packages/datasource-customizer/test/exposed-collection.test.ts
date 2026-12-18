@@ -25,7 +25,7 @@ async function setup(customize: (customizer: DataSourceCustomizer) => void = () 
 }
 
 describe('DataSourceCustomizer > getExposedCollection', () => {
-  it('translates an internal record into the one the agent exposes', async () => {
+  it('keeps the names an internal hook reads, without the removed fields', async () => {
     const customizer = await setup(c =>
       c.customizeCollection('books', books =>
         books.removeField('secret').renameField('title', 'name'),
@@ -34,11 +34,11 @@ describe('DataSourceCustomizer > getExposedCollection', () => {
 
     const exposed = customizer.getCollection('books').getExposedCollection();
 
-    expect(exposed.internalNames).toEqual({ id: 'id', name: 'title' });
-    expect(Object.keys(exposed.schema.fields)).toEqual(['id', 'name']);
+    expect(exposed.exposedNames).toEqual({ id: 'id', title: 'name' });
+    expect(Object.keys(exposed.schema.fields)).toEqual(['id', 'title']);
     expect(
-      exposed.exposeRecord({ id: Buffer.from('abcd', 'hex'), title: 'Dune', secret: 'x' }),
-    ).toEqual({ id: 'abcd', name: 'Dune' });
+      exposed.exposeValues({ id: Buffer.from('abcd', 'hex'), title: 'Dune', secret: 'x' }),
+    ).toEqual({ id: 'abcd', title: 'Dune' });
   });
 
   it('leaves out the fields missing from the record', async () => {
@@ -46,7 +46,7 @@ describe('DataSourceCustomizer > getExposedCollection', () => {
 
     const exposed = customizer.getCollection('books').getExposedCollection();
 
-    expect(exposed.exposeRecord({ title: 'Dune' })).toEqual({ title: 'Dune' });
+    expect(exposed.exposeValues({ title: 'Dune' })).toEqual({ title: 'Dune' });
   });
 
   it('returns null for a removed collection', async () => {

@@ -533,7 +533,7 @@ describe('Agent', () => {
       });
       const options = factories.forestAdminHttpDriverOptions.build({ forestAdminClient });
       const agent = new Agent(options);
-      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { close };
+      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { store: {}, close };
 
       await expect(() => agent.start()).rejects.toThrow('subscription failed');
 
@@ -551,7 +551,7 @@ describe('Agent', () => {
         forestAdminClient,
       });
       const agent = new Agent(options);
-      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { close };
+      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { store: {}, close };
 
       await expect(() => agent.start()).rejects.toThrow('subscription failed');
 
@@ -568,7 +568,7 @@ describe('Agent', () => {
       const close = jest.fn().mockResolvedValue(undefined);
       const options = factories.forestAdminHttpDriverOptions.build();
       const agent = new Agent(options);
-      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { close };
+      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { store: {}, close };
       (agent as unknown as { embeddedExecutor: { start: jest.Mock } }).embeddedExecutor = {
         start: jest.fn().mockRejectedValue(new Error('executor failed')),
       };
@@ -596,7 +596,7 @@ describe('Agent', () => {
       const close = jest.fn().mockResolvedValue(undefined);
       const options = factories.forestAdminHttpDriverOptions.build();
       const agent = new Agent(options);
-      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { close };
+      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { store: {}, close };
 
       await agent.stop();
 
@@ -614,7 +614,7 @@ describe('Agent', () => {
       });
       const options = factories.forestAdminHttpDriverOptions.build();
       const agent = new Agent(options);
-      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { close };
+      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { store: {}, close };
       jest.spyOn(FrameworkMounter.prototype, 'stop').mockImplementationOnce(async () => {
         order.push('framework stop');
       });
@@ -636,7 +636,7 @@ describe('Agent', () => {
       const close = jest.fn().mockRejectedValue(new Error('connection reset'));
       const options = factories.forestAdminHttpDriverOptions.build({ logger: mockLogger });
       const agent = new Agent(options);
-      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { close };
+      (agent as unknown as { options: { auditTrail: unknown } }).options.auditTrail = { store: {}, close };
 
       await expect(agent.stop()).resolves.toBeUndefined();
 
