@@ -1,8 +1,12 @@
 import nock from 'nock';
 
-import AgentHttpError from '../../src/errors';
 import HttpRequester from '../../src/http-requester';
-import { createRemoteAgentClient } from '../../src/index';
+import {
+  AuditTrailUnavailableError,
+  RecordNotFoundError,
+  UnexpectedAgentAnswerError,
+  createRemoteAgentClient,
+} from '../../src/index';
 
 const AGENT_URL = 'https://agent.example.com';
 
@@ -19,8 +23,19 @@ const entry = {
 };
 const availableUsers = [{ id: 1, firstName: 'Ada', lastName: 'L', email: 'ada@example.com' }];
 
+function newClient() {
+  return createRemoteAgentClient({ agent: { url: AGENT_URL }, token: 'token' });
+}
+
+function agentAnnounces(status: number, capabilities: unknown) {
+  return nock(AGENT_URL)
+    .post('/forest/_internal/capabilities', { collectionNames: [] })
+    .query(true)
+    .reply(status, capabilities);
+}
+
 describe('audit trail', () => {
-  const client = createRemoteAgentClient({ agent: { url: AGENT_URL }, token: 'token' });
+  const client = newClient();
 
   afterEach(() => {
     nock.cleanAll();
@@ -31,12 +46,12 @@ describe('audit trail', () => {
     it('reads the newest entries first, with their values exactly as stored', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
-        .query({ timezone: 'Europe/Paris', sort: '-timestamp' })
+        .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '20' })
         .reply(200, { data: [entry], meta: { count: 1, availableUsers } });
 
       const page = await client.collection('customers').auditTrail(42);
 
-      expect(page).toEqual({ entries: [entry], count: 1, availableUsers });
+      expect(page).toEqual({ entries: [entry], count: 1, availableUsers, cursor: null });
     });
 
     it('hands back a count of zero for a record with no history', async () => {
@@ -47,7 +62,7 @@ describe('audit trail', () => {
 
       const page = await client.collection('customers').auditTrail(42);
 
-      expect(page).toEqual({ entries: [], count: 0, availableUsers: [] });
+      expect(page).toEqual({ entries: [], count: 0, availableUsers: [], cursor: null });
     });
 
     it('sends the filters, the page and the time zone the caller asked for', async () => {
@@ -61,10 +76,10 @@ describe('audit trail', () => {
           search: 'grace',
           startDate: '2026-01-01',
           endDate: '2026-02-01',
-          'page[size]': '20',
+          'page[size]': '10',
           'page[number]': '2',
         })
-        .reply(200, { data: [] });
+        .reply(200, { data: [], meta: { count: 10 } });
 
       const page = await client.collection('customers').auditTrail(42, {
         sort: 'asc',
@@ -73,42 +88,85 @@ describe('audit trail', () => {
         search: '  grace ',
         startDate: '2026-01-01',
         endDate: '2026-02-01',
-        pagination: { size: 20, number: 2 },
+        pageSize: 10,
+        cursor: { pageNumber: 2 },
         timezone: 'America/New_York',
       });
 
-      expect(page).toEqual({ entries: [] });
+      expect(page).toEqual({ entries: [], count: 10, cursor: null });
     });
 
     it('names no page for the first one, so the agent sends its authors', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
-        .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '20' })
-        .reply(200, { data: [entry], meta: { count: 1, availableUsers } });
+        .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '2' })
+        .reply(200, { data: [entry, entry], meta: { count: 5, availableUsers } });
 
-      const page = await client
-        .collection('customers')
-        .auditTrail(42, { pagination: { size: 20, number: 1 } });
+      const page = await client.collection('customers').auditTrail(42, { pageSize: 2 });
 
-      expect(page).toEqual({ entries: [entry], count: 1, availableUsers });
+      expect(page).toEqual({
+        entries: [entry, entry],
+        count: 5,
+        availableUsers,
+        cursor: { pageNumber: 2 },
+      });
+    });
+
+    it('walks the pages with the cursor it hands back until the last one', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query({
+          timezone: 'Europe/Paris',
+          sort: '-timestamp',
+          'page[size]': '2',
+          'page[number]': '2',
+        })
+        .reply(200, { data: [entry, entry], meta: { count: 5 } });
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query({
+          timezone: 'Europe/Paris',
+          sort: '-timestamp',
+          'page[size]': '2',
+          'page[number]': '3',
+        })
+        .reply(200, { data: [entry], meta: { count: 5 } });
+      const customers = client.collection('customers');
+
+      const second = await customers.auditTrail(42, { pageSize: 2, cursor: { pageNumber: 2 } });
+      const last = await customers.auditTrail(42, { pageSize: 2, cursor: second.cursor });
+
+      expect(second.cursor).toEqual({ pageNumber: 3 });
+      expect(last).toEqual({ entries: [entry], count: 5, cursor: null });
+    });
+
+    it('hands back a next page after a full page when the agent sends no count', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query(true)
+        .reply(200, { data: [entry, entry] });
+
+      const page = await client.collection('customers').auditTrail(42, { pageSize: 2 });
+
+      expect(page).toEqual({ entries: [entry, entry], cursor: { pageNumber: 2 } });
     });
 
     it('sends no filter for an empty list of authors or operations', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
-        .query({ timezone: 'Europe/Paris', sort: '-timestamp' })
+        .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '20' })
         .reply(200, { data: [] });
 
       await expect(
         client.collection('customers').auditTrail(42, { userIds: [], operations: [] }),
-      ).resolves.toEqual({ entries: [] });
+      ).resolves.toEqual({ entries: [], cursor: null });
     });
 
     it('rejects an answer the browser could not parse rather than show no history', async () => {
       jest.spyOn(HttpRequester.prototype, 'query').mockResolvedValueOnce(null);
 
       await expect(client.collection('customers').auditTrail(42)).rejects.toThrow(
-        'The agent answered the audit trail with no list of entries',
+        UnexpectedAgentAnswerError,
       );
     });
 
@@ -131,6 +189,7 @@ describe('audit trail', () => {
 
       await expect(client.collection('customers').auditTrail('a/b')).resolves.toEqual({
         entries: [],
+        cursor: null,
       });
     });
 
@@ -145,12 +204,29 @@ describe('audit trail', () => {
       expect(scope.isDone()).toBe(true);
     });
 
-    it('rejects with a 404 the caller can read when the agent has no audit trail', async () => {
-      nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(404, {});
+    it.each([
+      ['announces none', 200, { agentCapabilities: { canUseAuditTrail: false } }],
+      ['has no capabilities route', 404, {}],
+    ])(
+      'rejects with AuditTrailUnavailableError when the agent %s',
+      async (_, capabilitiesStatus, capabilities) => {
+        nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(404, {});
+        agentAnnounces(capabilitiesStatus, capabilities);
 
-      await expect(client.collection('customers').auditTrail(42)).rejects.toMatchObject({
-        constructor: AgentHttpError,
-        status: 404,
+        await expect(newClient().collection('customers').auditTrail(42)).rejects.toBeInstanceOf(
+          AuditTrailUnavailableError,
+        );
+      },
+    );
+
+    it('rejects with RecordNotFoundError a record the agent does not find in its audit trail', async () => {
+      nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(404, {});
+      agentAnnounces(200, { agentCapabilities: { canUseAuditTrail: true } });
+
+      await expect(newClient().collection('customers').auditTrail(42)).rejects.toMatchObject({
+        constructor: RecordNotFoundError,
+        collectionName: 'customers',
+        recordId: '42',
       });
     });
   });
@@ -215,8 +291,17 @@ describe('audit trail', () => {
       jest.spyOn(HttpRequester.prototype, 'query').mockResolvedValueOnce(null);
 
       await expect(client.auditTrail()).rejects.toThrow(
-        'The agent answered the audit trail with no list of entries',
+        new UnexpectedAgentAnswerError(
+          'The agent answered the audit trail with no list of entries: check its URL and any proxy in front of it.',
+        ),
       );
+    });
+
+    it('rejects with AuditTrailUnavailableError when the agent serves no audit trail', async () => {
+      nock(AGENT_URL).get('/forest/_audit-trail').query(true).reply(404, {});
+      agentAnnounces(200, { agentCapabilities: { canUseAuditTrail: false } });
+
+      await expect(newClient().auditTrail()).rejects.toBeInstanceOf(AuditTrailUnavailableError);
     });
   });
 });

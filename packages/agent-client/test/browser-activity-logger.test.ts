@@ -302,7 +302,7 @@ describe('browser activity logger', () => {
     it('for a record history opened, logged once on its first page', async () => {
       const open = (client: RemoteAgentClient) => async () => {
         await client.collection('users').auditTrail(7);
-        await client.collection('users').auditTrail(7, { pagination: { number: 2 } });
+        await client.collection('users').auditTrail(7, { cursor: { pageNumber: 2 } });
       };
 
       const fromServer = await requestsOf(open(serverClientOf()), 2);

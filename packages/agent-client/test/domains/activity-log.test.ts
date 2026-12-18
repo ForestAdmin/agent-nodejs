@@ -126,7 +126,7 @@ describe('activity logging inside agent-client calls', () => {
       const { client } = clientOf(service);
 
       await client.collection('users').auditTrail(7);
-      await client.collection('users').auditTrail(7, { pagination: { number: 2 } });
+      await client.collection('users').auditTrail(7, { cursor: { pageNumber: 2 } });
 
       expect(entries()).toEqual([
         {

@@ -10,13 +10,14 @@ import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
-import { auditTrailQuery, readAuditTrail } from './audit-trail';
+import { auditTrailQuery, readAuditTrail, throwAuditTrailFailure } from './audit-trail';
 import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
 import runLogged from '../activity-log';
 import toCount from '../count-response';
+import { RecordNotFoundError } from '../errors';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
 
@@ -47,6 +48,7 @@ function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
 
 // The agent sends the authors only on a request that names no page.
 const FIRST_PAGE = 1;
+const AUDIT_TRAIL_PAGE_SIZE = 20;
 
 export default class Collection extends CollectionChart {
   protected readonly name: string;
@@ -218,8 +220,8 @@ export default class Collection extends CollectionChart {
   }
 
   /**
-   * One page of a record's audit trail. A 404 means the agent serves no audit trail. Its first page
-   * logs the history as opened, as the admin UI does when it shows it, and again on each refetch.
+   * One page of a record's audit trail. Its first page logs the history as opened, as the admin UI
+   * does when it shows it, and again on each refetch.
    */
   async auditTrail(
     recordId: RecordId,
@@ -227,7 +229,7 @@ export default class Collection extends CollectionChart {
   ): Promise<RecordAuditTrailPage> {
     const read = () => this.readAuditTrailPage(recordId, options);
 
-    if (options.pagination?.number > FIRST_PAGE) return read();
+    if (options.cursor) return read();
 
     return runLogged(
       this.activityLogger,
@@ -242,27 +244,37 @@ export default class Collection extends CollectionChart {
 
   private async readAuditTrailPage(
     recordId: RecordId,
-    { pagination, ...options }: RecordAuditTrailOptions,
+    { pageSize = AUDIT_TRAIL_PAGE_SIZE, cursor, ...options }: RecordAuditTrailOptions,
   ): Promise<RecordAuditTrailPage> {
-    const { data, meta } = readAuditTrail(
-      await this.httpRequester.query<unknown>({
+    const pageNumber = cursor?.pageNumber ?? FIRST_PAGE;
+    const serializedId = serializeRecordId(recordId);
+    const answer = await this.httpRequester
+      .query<unknown>({
         method: 'get',
-        path: `/forest/_audit-trail/${this.name}/${encodeURIComponent(
-          serializeRecordId(recordId),
-        )}`,
+        path: `/forest/_audit-trail/${this.name}/${encodeURIComponent(serializedId)}`,
         query: {
           ...auditTrailQuery(options),
-          ...(pagination?.size && { 'page[size]': pagination.size }),
-          ...(pagination?.number > FIRST_PAGE && { 'page[number]': pagination.number }),
+          'page[size]': pageSize,
+          ...(pageNumber > FIRST_PAGE && { 'page[number]': pageNumber }),
         },
         skipDeserialization: true,
-      }),
-    );
+      })
+      .catch(error =>
+        throwAuditTrailFailure(
+          this.httpRequester,
+          error,
+          () => new RecordNotFoundError(this.name, serializedId),
+        ),
+      );
+    const { data, meta } = readAuditTrail(answer);
+    const read = (pageNumber - FIRST_PAGE) * pageSize + data.length;
+    const hasNextPage = meta?.count === undefined ? data.length === pageSize : read < meta.count;
 
     return {
       entries: data,
       ...(meta?.count !== undefined && { count: meta.count }),
       ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
+      cursor: hasNextPage ? { pageNumber: pageNumber + 1 } : null,
     };
   }
 

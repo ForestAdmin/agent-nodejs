@@ -10,8 +10,10 @@ export {
   AgentTimeoutError,
   AgentUnreachableError,
   ApprovalRequestCreationError,
+  AuditTrailUnavailableError,
   InvalidActionFileValueError,
   RecordNotFoundError,
+  UnexpectedAgentAnswerError,
   UnknownActionFieldError,
 } from './errors';
 export { default as RemoteAgentClient } from './domains/remote-agent-client';
@@ -32,6 +34,7 @@ export type {
   AuditTrailEntry,
   AuditTrailOptions,
   AuditTrailUser,
+  RecordAuditTrailCursor,
   ProjectAuditTrailOptions,
   ProjectAuditTrailPage,
   RecordAuditTrailOptions,

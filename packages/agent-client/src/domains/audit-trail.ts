@@ -1,3 +1,10 @@
+import type HttpRequester from '../http-requester';
+
+import agentCapabilitiesOf from '../agent-capabilities';
+import AgentHttpError, { AuditTrailUnavailableError, UnexpectedAgentAnswerError } from '../errors';
+
+const NOT_FOUND = 404;
+
 export type AuditOperation = 'create' | 'update' | 'delete' | 'action' | 'action_failed';
 
 export type AuditTrailEntry = {
@@ -37,8 +44,11 @@ export type AuditTrailOptions = {
   timezone?: string;
 };
 
+export type RecordAuditTrailCursor = { pageNumber: number };
+
 export type RecordAuditTrailOptions = AuditTrailOptions & {
-  pagination?: { size?: number; number?: number };
+  pageSize?: number;
+  cursor?: RecordAuditTrailCursor;
 };
 
 export type ProjectAuditTrailOptions = AuditTrailOptions & {
@@ -58,6 +68,8 @@ export type RecordAuditTrailPage = {
   count?: number;
   /** The authors matching the filters, on the first page only. */
   availableUsers?: AuditTrailUser[];
+  /** `null` once there is no further page. */
+  cursor: RecordAuditTrailCursor | null;
 };
 
 export type ProjectAuditTrailPage = {
@@ -76,7 +88,7 @@ export function readAuditTrail(body: unknown): AuditTrailResponse & { data: Audi
   const answer = body as AuditTrailResponse | null;
 
   if (!Array.isArray(answer?.data)) {
-    throw new Error(
+    throw new UnexpectedAgentAnswerError(
       'The agent answered the audit trail with no list of entries: check its URL and any proxy in front of it.',
     );
   }
@@ -96,4 +108,18 @@ export function auditTrailQuery(options: AuditTrailOptions = {}): Record<string,
     ...(options.endDate && { endDate: options.endDate }),
     ...(options.timezone && { timezone: options.timezone }),
   };
+}
+
+export async function throwAuditTrailFailure(
+  httpRequester: HttpRequester,
+  error: unknown,
+  recordNotFound?: () => Error,
+): Promise<never> {
+  if (!(error instanceof AgentHttpError) || error.status !== NOT_FOUND) throw error;
+
+  const { auditTrail } = await agentCapabilitiesOf(httpRequester);
+
+  if (!auditTrail) throw new AuditTrailUnavailableError();
+
+  throw recordNotFound?.() ?? error;
 }

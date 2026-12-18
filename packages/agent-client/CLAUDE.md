@@ -36,8 +36,21 @@ Every server-side package reaches an agent through this package only (see the ro
 
 ## Audit trail
 
-- `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail({ pageSize, cursor, ...options })` the project timeline, which hands back the `cursor` of its next page (`null` at the end). Their entries are read raw: the values of a change keep the keys they were stored with. An answer holding no list of entries, such as a proxy's HTML page, throws rather than read as an empty trail. A 404 is thrown as an `AgentHttpError`: on the record route it means the agent serves no audit trail, or, under a record scope, a record outside it.
-- The first page of either audit trail logs the history as opened, as the admin UI does when it shows it: `openRecordHistory` with the record, `openProjectHistory` with no collection. Later pages log nothing. A first page fetched again, with new filters for instance, logs it again, where the admin UI logs it once per opening: a caller that refetches it logs every fetch.
+```ts
+const customers = client.collection('customers');
+let page = await customers.auditTrail(42, { pageSize: 20, operations: ['update'], search: 'Ada' });
+while (page.cursor) page = await customers.auditTrail(42, { pageSize: 20, cursor: page.cursor });
+
+const timeline = await client.auditTrail({ pageSize: 50, sort: 'desc' });
+const older = await client.auditTrail({ pageSize: 50, cursor: timeline.cursor });
+
+await customers.exportCsv(fs.createWriteStream('customers.csv'), { filters });
+```
+
+- `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail(options)` the project timeline. Both take the same filters, a `pageSize` and the `cursor` the previous page handed back, `null` on the last page: the caller never counts pages. A record's page also carries the `count` of its entries. The client sends a record's page size, 20 by default, so it can tell the last page from the count.
+- Their entries are read raw: the values of a change keep the keys they were stored with. An answer holding no list of entries, such as a proxy's HTML page, throws `UnexpectedAgentAnswerError` rather than read as an empty trail.
+- A 404 is read against the agent's capabilities (`/forest/_internal/capabilities`, asked once per client): `AuditTrailUnavailableError` when the agent serves no audit trail, else, on a record, `RecordNotFoundError`, a record outside the caller's scope included.
+- The first page of either audit trail logs the history as opened, as the admin UI does when it shows it: `openRecordHistory` with the record, `openProjectHistory` with no collection. A page read with a cursor logs nothing. A first page fetched again, with new filters for instance, logs it again, where the admin UI logs it once per opening: a caller that refetches it logs every fetch.
 
 ## Browser entry
 

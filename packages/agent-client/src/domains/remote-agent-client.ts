@@ -6,7 +6,7 @@ import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
 import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
-import { auditTrailQuery, readAuditTrail } from './audit-trail';
+import { auditTrailQuery, readAuditTrail, throwAuditTrailFailure } from './audit-trail';
 import Chart from './chart';
 import Collection from './collection';
 import runLogged from '../activity-log';
@@ -119,8 +119,8 @@ export default class RemoteAgentClient<
     cursor,
     ...options
   }: ProjectAuditTrailOptions): Promise<ProjectAuditTrailPage> {
-    const { data, meta } = readAuditTrail(
-      await this.httpRequester.query<unknown>({
+    const answer = await this.httpRequester
+      .query<unknown>({
         method: 'get',
         path: '/forest/_audit-trail',
         query: {
@@ -131,8 +131,9 @@ export default class RemoteAgentClient<
           ...(cursor?.excludeIds?.length && { excludeIds: cursor.excludeIds.join(',') }),
         },
         skipDeserialization: true,
-      }),
-    );
+      })
+      .catch(error => throwAuditTrailFailure(this.httpRequester, error));
+    const { data, meta } = readAuditTrail(answer);
 
     return {
       entries: data,
