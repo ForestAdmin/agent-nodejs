@@ -1,5 +1,7 @@
+/* eslint-disable max-classes-per-file */
 import type {
   Caller,
+  DataSource,
   FieldSchema,
   Filter as IFilter,
   PaginatedFilter,
@@ -16,7 +18,9 @@ import {
 } from '@forestadmin/datasource-toolkit';
 
 import InMemoryAuditStore from './in-memory-store';
+import Agent from '../../src/agent';
 import { installAuditTrailHooks as auditTrail } from '../../src/audit-trail';
+import * as factories from '../__factories__';
 
 const operators = new Set(['Equal', 'In', 'NotEqual', 'GreaterThan', 'LessThan', 'Present']);
 
@@ -249,5 +253,79 @@ describe('auditTrail against a real DataSourceCustomizer stack', () => {
       previousValues: { status: 'pending' },
       newValues: { status: 'closed' },
     });
+  });
+});
+
+describe('redact on a field renamed by the customer, against a real agent', () => {
+  class TestAgent extends Agent {
+    dataSource: DataSource;
+
+    protected override getRoutes(dataSource: DataSource) {
+      this.dataSource = dataSource;
+
+      return [];
+    }
+
+    protected override async sendSchema(): Promise<void> {
+      // The schema is not what these tests are about.
+    }
+  }
+
+  async function writeWithRedact(redactedField: string) {
+    const store = new InMemoryAuditStore();
+    const agent = new TestAgent(
+      factories.forestAdminHttpDriverOptions.build({
+        auditTrail: { connectionString: 'sqlite::memory:' },
+      }),
+    );
+    // eslint-disable-next-line @typescript-eslint/dot-notation
+    Object.assign(agent['options'].auditTrail, { store, redact: { accounts: [redactedField] } });
+
+    agent.addDataSource(async () => {
+      const dataSource = new BaseDataSource();
+      dataSource.addCollection(new AccountsCollection(dataSource));
+
+      return dataSource;
+    });
+    agent.customizeCollection('accounts', accounts => accounts.renameField('name', 'holderName'));
+    await agent.start();
+
+    const accounts = agent.dataSource.getCollection('accounts');
+    const filter = new Filter({
+      conditionTree: ConditionTreeFactory.matchIds(accounts.schema, [[1]]),
+    });
+    await accounts.create(caller('r-create'), [{ status: 'open', holderName: 'Acme' }]);
+    await accounts.update(caller('r-update'), filter, { holderName: 'Globex' });
+    await accounts.delete(caller('r-delete'), filter);
+
+    return store.listTimeline({ collections: ['accounts'], limit: 10, order: 'asc' });
+  }
+
+  it('masks the field on create, update and delete when given its exposed name', async () => {
+    expect(await writeWithRedact('holderName')).toEqual([
+      expect.objectContaining({
+        operation: 'create',
+        newValues: { id: 1, status: 'open', holderName: '[redacted]' },
+      }),
+      expect.objectContaining({
+        operation: 'update',
+        previousValues: { holderName: '[redacted]' },
+        newValues: { holderName: '[redacted]' },
+      }),
+      expect.objectContaining({
+        operation: 'delete',
+        previousValues: { id: 1, status: 'open', holderName: '[redacted]' },
+      }),
+    ]);
+  });
+
+  it('does not mask the field when given its database name', async () => {
+    expect(await writeWithRedact('name')).toContainEqual(
+      expect.objectContaining({
+        operation: 'update',
+        previousValues: { holderName: 'Acme' },
+        newValues: { holderName: 'Globex' },
+      }),
+    );
   });
 });

@@ -131,7 +131,7 @@ const toPackedRecordId = (record: RecordData, primaryKeys: string[]): string => 
   return primaryKeys.map(pk => String(record[pk])).join('|');
 };
 
-const pickColumns = (record: RecordData, columns: string[]): Record<string, unknown> =>
+export const pickColumns = (record: RecordData, columns: string[]): Record<string, unknown> =>
   Object.fromEntries(columns.map(column => [column, toJsonSafe(record[column]) ?? null]));
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -192,7 +192,7 @@ const diff = (before: unknown, after: unknown): Delta | null => {
 
 // Diffs against the record actually persisted by the write (`after`), not the requested patch, so
 // the log reflects normalization/coercion/side effects applied by the datasource or a decorator.
-const changedValues = (
+export const changedValues = (
   before: RecordData,
   after: RecordData,
   columns: string[],
@@ -214,7 +214,7 @@ const changedValues = (
 
 export const REDACTED = '[redacted]';
 
-const redactValues = (
+export const redactValues = (
   values: Record<string, unknown>,
   redactedFields: string[],
 ): Record<string, unknown> => {
@@ -324,6 +324,25 @@ export function buildRecorder(
   };
 }
 
+export const buildPendingRecord = (
+  caller: Caller,
+  collection: string,
+  redactedFields: string[],
+  entry: Pick<PendingAuditRecord, 'operation' | 'recordId' | 'previousValues' | 'newValues'>,
+): PendingAuditRecord => ({
+  timestamp: new Date().toISOString(),
+  collection,
+  userId: caller.id,
+  userFirstName: caller.firstName,
+  userLastName: caller.lastName,
+  userEmail: caller.email,
+  actionName: null,
+  correlationKey: caller.requestId,
+  ...entry,
+  previousValues: redactValues(entry.previousValues, redactedFields),
+  newValues: redactValues(entry.newValues, redactedFields),
+});
+
 function instrumentCollection(
   collection: CollectionCustomizer,
   recorder: Recorder,
@@ -346,19 +365,7 @@ function instrumentCollection(
   const buildRecord = (
     caller: Caller,
     entry: Pick<PendingAuditRecord, 'operation' | 'recordId' | 'previousValues' | 'newValues'>,
-  ): PendingAuditRecord => ({
-    timestamp: new Date().toISOString(),
-    collection: name,
-    userId: caller.id,
-    userFirstName: caller.firstName,
-    userLastName: caller.lastName,
-    userEmail: caller.email,
-    actionName: null,
-    correlationKey: caller.requestId,
-    ...entry,
-    previousValues: redactValues(entry.previousValues, redactedFields),
-    newValues: redactValues(entry.newValues, redactedFields),
-  });
+  ): PendingAuditRecord => buildPendingRecord(caller, name, redactedFields, entry);
 
   // Requests one more than the cap: fetching exactly `MAX_SNAPSHOT_RECORDS` can never distinguish
   // "matched exactly the cap" (nothing lost) from "matched more than it" (truncated) — the extra

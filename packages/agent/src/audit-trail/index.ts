@@ -22,5 +22,6 @@ export {
   matchesServedValues,
   searchCondition,
 } from './value-filters';
+export { default as buildChangeRecorder } from './record-change';
 export { default as revertRecord } from './revert';
 export * from './types';

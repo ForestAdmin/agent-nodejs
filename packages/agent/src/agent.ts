@@ -27,7 +27,7 @@ import Router from '@koa/router';
 import { readFile, writeFile } from 'fs/promises';
 import stringify from 'json-stringify-pretty-compact';
 
-import { installAuditTrailHooks } from './audit-trail';
+import { buildChangeRecorder, installAuditTrailHooks } from './audit-trail';
 import EmbeddedServices from './embedded-services';
 import EmbeddedWorkflowExecutor from './embedded-workflow-executor';
 import FrameworkMounter from './framework-mounter';
@@ -513,17 +513,25 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     this.nocodeCustomizer.addDataSource(this.customizer.getFactory());
     this.nocodeCustomizer.use(this.customizationService.addCustomizations);
 
-    if (installAuditTrail && this.options.auditTrail) {
-      const { store, redact, critical } = this.options.auditTrail;
-      this.nocodeCustomizer.use(installAuditTrailHooks, {
-        store,
-        redact,
-        critical,
-        logger: this.options.logger,
-      });
-    }
+    if (installAuditTrail && this.options.auditTrail) this.installAuditTrail();
 
-    return this.nocodeCustomizer.getDataSource(this.options.logger);
+    const dataSource = await this.nocodeCustomizer.getDataSource(this.options.logger);
+    this.customizer.setAuditRecorder(
+      buildChangeRecorder(this.options.auditTrail, dataSource, this.options.logger),
+    );
+
+    return dataSource;
+  }
+
+  // Overridden by the RPC agent, whose writes are already audited by the agent calling it.
+  protected installAuditTrail(): void {
+    const { store, redact, critical } = this.options.auditTrail;
+    this.nocodeCustomizer.use(installAuditTrailHooks, {
+      store,
+      redact,
+      critical,
+      logger: this.options.logger,
+    });
   }
 
   private buildSchemaMeta(): ForestSchema['meta'] {
