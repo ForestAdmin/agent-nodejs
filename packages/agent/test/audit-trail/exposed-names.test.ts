@@ -105,6 +105,20 @@ describe('exposeStoredNames', () => {
     expect(store.listByRecord).toHaveBeenCalledWith({ ...query, fields: ['name'] });
   });
 
+  it.each([
+    ['listByRecord', []],
+    ['countByRecord', 0],
+    ['listDistinctUsers', []],
+  ] as const)(
+    'finds nothing in %s for a field only stored under a name served as another',
+    async (method, nothing) => {
+      const { store, exposed } = setup([row({ newValues: { name: 'Acme' } })]);
+
+      expect(await exposed[method]({ ...query, fields: ['name'] })).toEqual(nothing);
+      expect(store[method]).not.toHaveBeenCalled();
+    },
+  );
+
   it('leaves the writes and the optional methods of the store as they are', () => {
     const { store } = setup([]);
     const withoutTimeline = { ...store, listTimeline: undefined };

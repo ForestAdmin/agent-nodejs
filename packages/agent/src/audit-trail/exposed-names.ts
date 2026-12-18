@@ -48,7 +48,7 @@ export default function exposeStoredNames(
     query: Q,
   ): Q => {
     const names = exposedNamesOf(query.collection);
-    if (!names || !query.fields) return query;
+    if (!names || !query.fields?.length) return query;
 
     // A stored name which is the original name of another field is served under that one.
     const stored = query.fields.flatMap(field => [
@@ -59,10 +59,25 @@ export default function exposeStoredNames(
     return { ...query, fields: [...new Set(stored)] };
   };
 
+  // The store reads an empty list as no filter: a filter on names stored under none matches nothing.
+  const matchesNothing = (query: Pick<AuditHistoryQuery, 'fields'>) => query.fields?.length === 0;
+
   return Object.assign(Object.create(store) as AuditStore, {
-    listByRecord: query => exposeRows(store.listByRecord(withStoredFields(query))),
-    countByRecord: query => store.countByRecord(withStoredFields(query)),
-    listDistinctUsers: query => store.listDistinctUsers(withStoredFields(query)),
+    listByRecord: async query => {
+      const stored = withStoredFields(query);
+
+      return matchesNothing(stored) ? [] : exposeRows(store.listByRecord(stored));
+    },
+    countByRecord: async query => {
+      const stored = withStoredFields(query);
+
+      return matchesNothing(stored) ? 0 : store.countByRecord(stored);
+    },
+    listDistinctUsers: async query => {
+      const stored = withStoredFields(query);
+
+      return matchesNothing(stored) ? [] : store.listDistinctUsers(stored);
+    },
     listByCorrelation: query => exposeRows(store.listByCorrelation(query)),
     listByCorrelations: query => exposeRows(store.listByCorrelations(query)),
     ...(store.listTimeline && {
