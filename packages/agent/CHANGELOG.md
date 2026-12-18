@@ -1,3 +1,18 @@
+# @forestadmin/agent [1.121.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.120.3...@forestadmin/agent@1.121.0) (2026-12-18)
+
+
+### Features
+
+* **agent:** let smart actions record changes made outside forest in the audit trail ([#2154](https://github.com/ForestAdmin/agent-nodejs/issues/2154)) ([bce1d41](https://github.com/ForestAdmin/agent-nodejs/commit/bce1d41d7113bc21d960504801035257d6c184c6))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.77.0
+
 ## @forestadmin/agent [1.120.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.120.2...@forestadmin/agent@1.120.3) (2026-12-17)
 
 
