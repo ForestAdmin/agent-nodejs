@@ -9,7 +9,7 @@ The front's micro-frontends and other teams call this package. A pull request th
 - One way to call each thing. A method's name says what it does; one object never holds two methods whose names could be taken for one another.
 - The caller never knows the agent's version or capabilities: the client picks the route and the body format itself.
 - The client does the repetitive work: templating, record id serialization, pagination.
-- A failure a caller can branch on throws a typed error exported from the package, never a bare `Error`. A guard on a missing setting at client creation may stay a plain `Error`.
+- A failure the caller's code handles at run time, such as an agent answer, a missing record or a refused action, throws a typed error exported from the package, never a bare `Error`. A misuse the caller fixes in its own code, such as a wrong setting or argument, may stay a plain `Error`.
 - Types guide the caller: a return type follows from the arguments, such as a chart's value from its `type`.
 - Every public method has a call example in this file, and is added with a test that calls it the way a caller will: through `createRemoteAgentClient`, against the agent's HTTP answer.
 
