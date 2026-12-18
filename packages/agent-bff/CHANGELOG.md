@@ -1,3 +1,13 @@
+## @forestadmin/agent-bff [1.49.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.1...@forestadmin/agent-bff@1.49.2) (2026-12-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.23.0
+
 ## @forestadmin/agent-bff [1.49.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.0...@forestadmin/agent-bff@1.49.1) (2026-12-15)
 
 

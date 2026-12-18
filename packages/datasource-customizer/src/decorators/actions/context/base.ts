@@ -54,7 +54,9 @@ export default class ActionContext<
    *   after: { id: after.id, status: after.status },
    * });
    */
-  readonly auditTrail: { record: (change: AuditedChange) => Promise<void> };
+  readonly auditTrail: {
+    record: <C extends TCollectionName<S>>(change: AuditedChange<S, C>) => Promise<void>;
+  };
 
   constructor(
     collection: Collection,

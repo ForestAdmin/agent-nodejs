@@ -1,3 +1,10 @@
+# @forestadmin/agent-client [1.23.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.22.1...@forestadmin/agent-client@1.23.0) (2026-12-17)
+
+
+### Features
+
+* **agent-client:** add a browser entry built as ESM and CommonJS ([#2155](https://github.com/ForestAdmin/agent-nodejs/issues/2155)) ([d17b61d](https://github.com/ForestAdmin/agent-nodejs/commit/d17b61d259f98aacfeea7a0761eb42ece2049fc6))
+
 ## @forestadmin/agent-client [1.22.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.22.0...@forestadmin/agent-client@1.22.1) (2026-12-15)
 
 

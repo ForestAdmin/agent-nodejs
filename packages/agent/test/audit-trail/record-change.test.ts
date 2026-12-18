@@ -103,7 +103,6 @@ class TestAgent extends Agent {
       }),
     );
 
-    this.customizeCollection('removed', removed => removed.renameField('taxId', 'fiscalNumber'));
     this.removeCollection('removed');
 
     await this.start();
@@ -239,19 +238,18 @@ describe('context.auditTrail.record()', () => {
     ]);
   });
 
-  it('redacts a renamed field of a collection the agent removed', async () => {
-    const { agent, listTimeline } = setup({ redact: { removed: ['fiscalNumber'] } });
+  it('stores nothing for a collection the agent removed, and warns about it', async () => {
+    const { agent, logger, listTimeline } = setup();
 
     await agent.runActionRecording(
       change({ collection: 'removed', before: { taxId: 'A1' }, after: { taxId: 'B2' } }),
     );
 
-    expect(listTimeline()).toEqual([
-      expect.objectContaining({
-        previousValues: { fiscalNumber: '[redacted]' },
-        newValues: { fiscalNumber: '[redacted]' },
-      }),
-    ]);
+    expect(listTimeline()).toEqual([]);
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      'context.auditTrail.record() is ignored: the collection "removed" was removed.',
+    );
   });
 
   it('stores a field set from null, and one set to null', async () => {

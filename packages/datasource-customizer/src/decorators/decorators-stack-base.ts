@@ -8,7 +8,7 @@ import type OperatorsEmulateCollectionDecorator from './operators-emulate/collec
 import type OverrideCollectionDecorator from './override/collection';
 import type PublicationDataSourceDecorator from './publication/datasource';
 import type RelationCollectionDecorator from './relation/collection';
-import type RenameFieldDataSourceDecorator from './rename-field/datasource';
+import type RenameFieldCollectionDecorator from './rename-field/collection';
 import type SchemaCollectionDecorator from './schema/collection';
 import type SearchCollectionDecorator from './search/collection';
 import type SegmentCollectionDecorator from './segment/collection';
@@ -49,7 +49,7 @@ export default abstract class DecoratorsStackBase {
   lateOpEmulate: DataSourceDecorator<OperatorsEmulateCollectionDecorator>;
   publication: PublicationDataSourceDecorator;
   relation: DataSourceDecorator<RelationCollectionDecorator>;
-  renameField: RenameFieldDataSourceDecorator;
+  renameField: DataSourceDecorator<RenameFieldCollectionDecorator>;
   schema: DataSourceDecorator<SchemaCollectionDecorator>;
   search: DataSourceDecorator<SearchCollectionDecorator>;
   segment: DataSourceDecorator<SegmentCollectionDecorator>;
@@ -70,10 +70,10 @@ export default abstract class DecoratorsStackBase {
 
   // Actions run below `renameField`, while the audit trail and its `redact` option use the names the
   // agent exposes: without the translation, a renamed field would escape redaction.
-  // `renameField` is the one of the stack running the action: a restart replaces `this.renameField`
-  // before the renames are applied again.
+  // The layers are those of the stack running the action: a restart replaces the ones of `this`
+  // before the customizations are applied again.
   protected async recordChange(
-    renameField: RenameFieldDataSourceDecorator,
+    { publication, renameField }: Pick<DecoratorsStackBase, 'publication' | 'renameField'>,
     caller: Caller,
     change: AuditedChange,
   ): Promise<void> {
@@ -86,13 +86,24 @@ export default abstract class DecoratorsStackBase {
       return;
     }
 
+    if (change && !publication.isPublished(change.collection)) {
+      this.logger?.(
+        'Warn',
+        `context.auditTrail.record() is ignored: the collection "${change.collection}" was removed.`,
+      );
+
+      return;
+    }
+
+    const collection = renameField.collections.find(({ name }) => name === change?.collection);
+
     const rename = (record: RecordData | null) => {
       if (!record) return record;
 
       const renamed = new Map<string, unknown>();
 
       for (const [name, value] of Object.entries(record)) {
-        const exposedName = renameField.getExposedName(change.collection, name);
+        const exposedName = collection?.getExposedName(name) ?? name;
         // An unknown field can bear the name another one is exposed under: the real field wins.
         if (exposedName !== name || !renamed.has(name)) renamed.set(exposedName, value);
       }

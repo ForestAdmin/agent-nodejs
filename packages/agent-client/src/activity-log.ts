@@ -4,6 +4,8 @@ import type {
   ActivityLogger,
 } from '@forestadmin/forestadmin-client';
 
+export type CallLogger = Pick<ActivityLogger, 'run' | 'record'>;
+
 export type CallOptions = {
   beforeCall?: () => Promise<void>;
   /** @deprecated Use `beforeCall`. */
@@ -11,7 +13,7 @@ export type CallOptions = {
 };
 
 export default async function runLogged<T>(
-  activityLogger: ActivityLogger | undefined,
+  activityLogger: CallLogger | undefined,
   entry: ActivityLogEntry,
   operation: () => Promise<T>,
   options?: CallOptions & Pick<ActivityLogRunOptions<T>, 'outcome'>,
