@@ -15,7 +15,7 @@ import { z } from 'zod';
 
 import {
   AiAssistUnavailableError,
-  MalformedToolCallError,
+  AiChoiceOutsideOptionsError,
   StepStateError,
   extractErrorMessage,
 } from '../errors';
@@ -80,13 +80,21 @@ function findSelectionProblem(
 
   const known = new Set(step.options.map(option => option.id));
   const unknown = ids.filter(id => typeof id !== 'string' || !known.has(id));
-  if (unknown.length) return `${JSON.stringify(unknown)} not among the step's options`;
+  if (unknown.length) return `${unknown.length} selected id(s) not among the step's options`;
 
   if (step.inputType === SINGLE_CHOICE_INPUT_TYPE && new Set(ids).size > 1) {
     return `a ${SINGLE_CHOICE_INPUT_TYPE} step takes one option`;
   }
 
   return undefined;
+}
+
+function readAiOptionIds(value: unknown): unknown[] {
+  if (value === undefined || value === null) return [];
+
+  const ids = Array.isArray(value) ? value : [value];
+
+  return ids.map(id => (typeof id === 'number' ? String(id) : id));
 }
 
 function toSelectedOptions(
@@ -200,7 +208,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
   }
 
   private logChoiceDegrade(reason: unknown): void {
-    if (!(reason instanceof MalformedToolCallError)) {
+    if (!(reason instanceof AiChoiceOutsideOptionsError)) {
       this.logAiDegrade(reason);
 
       return;
@@ -349,7 +357,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       new SystemMessage(GUIDANCE_RESPONSE_SYSTEM_PROMPT),
       new HumanMessage(
         `**Step instructions**: ${
-          step.prompt ?? step.title ?? 'Provide the response for this step.'
+          step.prompt || step.title || 'Provide the response for this step.'
         }`,
       ),
     ];
@@ -424,9 +432,9 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
         messages,
         tool,
       );
-      const ids = Array.isArray(args.optionIds) ? args.optionIds : [];
+      const ids = readAiOptionIds(args.optionIds);
       const problem = findSelectionProblem(step, ids);
-      if (problem) throw new MalformedToolCallError(GUIDANCE_CHOICE_TOOL_NAME, problem);
+      if (problem) throw new AiChoiceOutsideOptionsError(GUIDANCE_CHOICE_TOOL_NAME, problem);
 
       return {
         options: toSelectedOptions(step, ids as string[]),

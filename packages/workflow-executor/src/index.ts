@@ -84,6 +84,7 @@ export {
   WorkflowExecutorError,
   MissingToolCallError,
   MalformedToolCallError,
+  AiChoiceOutsideOptionsError,
   RecordNotFoundError,
   NoRecordsError,
   NoReadableFieldsError,

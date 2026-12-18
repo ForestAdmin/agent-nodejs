@@ -522,6 +522,27 @@ describe('GuidanceStepExecutor', () => {
       });
     });
 
+    it('uses the step title as instructions when the prompt is empty', async () => {
+      const { model, invoke } = makeMockModel({ response: 'Auto-written summary' });
+
+      const executor = new GuidanceStepExecutor(
+        makeContext({
+          model,
+          stepDefinition: makeStep({
+            executionType: StepExecutionMode.FullyAutomated,
+            prompt: '',
+            title: 'Summarise the request',
+          }),
+        }),
+      );
+      await executor.execute();
+
+      const messages = invoke.mock.calls[0][0] as { content: string }[];
+      expect(messages[messages.length - 1].content).toBe(
+        '**Step instructions**: Summarise the request',
+      );
+    });
+
     it('replays success without re-calling the AI when executionResult already exists', async () => {
       const runStore = makeMockRunStore({
         getStepExecutions: jest.fn().mockResolvedValue([
@@ -689,7 +710,7 @@ describe('GuidanceStepExecutor', () => {
           'an id that is not among the options',
           'single-choice',
           { selectedOptions: ['opt-unknown'] },
-          'Invalid guidance input: ["opt-unknown"] not among the step\'s options',
+          "Invalid guidance input: 1 selected id(s) not among the step's options",
         ],
         [
           'more than one option on a single choice',
@@ -929,6 +950,36 @@ describe('GuidanceStepExecutor', () => {
         });
       });
 
+      it.each([
+        ['a bare id instead of a list', 'opt-rib', options],
+        ['a number for a numeric option id', [2], [{ id: '2', label: 'RIB' }]],
+      ])('saves the choice when the AI returns %s', async (_, optionIds, stepOptions) => {
+        const runStore = makeMockRunStore();
+        const { model } = makeChoiceModel({ optionIds });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+              options: stepOptions,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('success');
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [stepOptions.find(option => option.label === 'RIB')],
+            generatedByAi: true,
+          },
+        });
+      });
+
       it('stores no reasoning when the AI gave none', async () => {
         const runStore = makeMockRunStore();
         const { model } = makeChoiceModel({ optionIds: ['opt-none'] });
@@ -988,6 +1039,59 @@ describe('GuidanceStepExecutor', () => {
           expect.objectContaining({
             error: expect.stringContaining('malformed tool call for "submit_guidance_choice"'),
           }),
+        );
+      });
+
+      it('keeps the values the AI returned out of the degrade log', async () => {
+        const logger = jest.fn();
+        const { model } = makeChoiceModel({ optionIds: ['Jane Doe <jane@example.com>'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            logger,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        await executor.execute();
+
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'guidance: AI choice outside the options, degrading to manual',
+          expect.objectContaining({
+            error: expect.stringContaining("1 selected id(s) not among the step's options"),
+          }),
+        );
+        expect(JSON.stringify(logger.mock.calls)).not.toContain('jane@example.com');
+      });
+
+      it('logs a tool call the provider could not parse as an unavailable AI', async () => {
+        const logger = jest.fn();
+        const invoke = jest.fn().mockResolvedValue({
+          tool_calls: [],
+          invalid_tool_calls: [{ name: 'submit_guidance_choice', error: 'bad JSON', id: 'c1' }],
+        });
+        const model = {
+          bindTools: jest.fn().mockReturnValue({ invoke }),
+        } as unknown as ExecutionContext['model'];
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            logger,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        await executor.execute();
+
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'guidance: AI unavailable, degrading to manual',
+          expect.objectContaining({ error: expect.stringContaining('bad JSON') }),
         );
       });
 

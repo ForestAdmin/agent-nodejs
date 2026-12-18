@@ -94,6 +94,8 @@ export class MalformedToolCallError extends WorkflowExecutorError {
   }
 }
 
+export class AiChoiceOutsideOptionsError extends MalformedToolCallError {}
+
 export class RecordNotFoundError extends WorkflowOperatorError {
   constructor(collectionName: string, recordId: RecordId) {
     super(
