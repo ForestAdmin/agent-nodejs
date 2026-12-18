@@ -49,6 +49,8 @@ type FirstPageOptions = AuditTrailOptions & { pageSize?: number; cursor?: never 
 
 /** Handed back by a page: passed alone, it reads the next page with the first page's filters. */
 export type RecordAuditTrailCursor = {
+  collection: string;
+  recordId: string;
   pageNumber: number;
   pageSize: number;
   filters: AuditTrailOptions;
@@ -107,7 +109,19 @@ export function readAuditTrail(body: unknown): AuditTrailResponse & { data: Audi
 export function isFirstPage(
   options: FirstPageOptions | { cursor: unknown },
 ): options is FirstPageOptions {
-  return !options.cursor;
+  return options.cursor === undefined;
+}
+
+export function cursorAlone<Cursor>(options: { cursor: Cursor }): Cursor {
+  if (options.cursor === null) {
+    throw new Error('The audit trail has no further page: its cursor is null');
+  }
+
+  if (Object.keys(options).some(key => key !== 'cursor')) {
+    throw new Error('Pass a cursor alone: it carries the filters and page size of its first page');
+  }
+
+  return options.cursor;
 }
 
 export function firstPageFilters({

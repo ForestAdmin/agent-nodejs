@@ -144,6 +144,39 @@ describe('audit trail', () => {
       expect(last).toEqual({ entries: [entry], count: 5, cursor: null });
     });
 
+    it('refuses a cursor passed beside other options, which it would ignore', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query(true)
+        .reply(200, { data: [entry, entry], meta: { count: 5 } });
+      const customers = client.collection('customers');
+      const { cursor } = await customers.auditTrail(42, { pageSize: 2 });
+
+      await expect(
+        customers.auditTrail(42, { search: 'Ada', cursor } as unknown as { cursor: typeof cursor }),
+      ).rejects.toThrow('Pass a cursor alone');
+    });
+
+    it('refuses a null cursor rather than read the first page again', async () => {
+      await expect(client.collection('customers').auditTrail(42, { cursor: null })).rejects.toThrow(
+        'no further page',
+      );
+    });
+
+    it('refuses a cursor handed back for another record', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query(true)
+        .reply(200, { data: [entry, entry], meta: { count: 5 } });
+      const customers = client.collection('customers');
+      const { cursor } = await customers.auditTrail(42, { pageSize: 2 });
+
+      await expect(customers.auditTrail(43, { cursor })).rejects.toThrow('another record');
+      await expect(client.collection('orders').auditTrail(42, { cursor })).rejects.toThrow(
+        'another record',
+      );
+    });
+
     it('asks no more than the 100 entries the agent serves a page, so the walk reaches the end', async () => {
       nock(AGENT_URL)
         .get('/forest/_audit-trail/customers/42')
@@ -260,10 +293,25 @@ describe('audit trail', () => {
 
     it('rejects with the agent error any failure other than a 404, asking no capabilities', async () => {
       nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(500, {});
+      const capabilities = agentAnnounces(200, { agentCapabilities: { canUseAuditTrail: false } });
 
       await expect(newClient().collection('customers').auditTrail(42)).rejects.toMatchObject({
         constructor: AgentHttpError,
         status: 500,
+      });
+      expect(capabilities.isDone()).toBe(false);
+    });
+
+    it('rejects with the trail 404 when the capabilities answer holds no list of collections', async () => {
+      nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).reply(404, {});
+      nock(AGENT_URL)
+        .post('/forest/_internal/capabilities')
+        .query(true)
+        .reply(200, '<html>Sign in</html>', { 'Content-Type': 'text/html' });
+
+      await expect(newClient().collection('customers').auditTrail(42)).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 404,
       });
     });
 
@@ -350,6 +398,18 @@ describe('audit trail', () => {
       const last = await client.auditTrail({ cursor: first.cursor });
 
       expect(last).toEqual({ entries: [entry], cursor: null });
+    });
+
+    it('refuses a timeline cursor passed beside other options, which it would ignore', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail')
+        .query(true)
+        .reply(200, { data: [entry], meta: { cursor: { before: 'c1', excludeIds: [3] } } });
+      const { cursor } = await client.auditTrail({ pageSize: 50 });
+
+      await expect(
+        client.auditTrail({ pageSize: 10, cursor } as unknown as { cursor: typeof cursor }),
+      ).rejects.toThrow('Pass a cursor alone');
     });
 
     it('rejects an answer the browser could not parse rather than end the walk', async () => {

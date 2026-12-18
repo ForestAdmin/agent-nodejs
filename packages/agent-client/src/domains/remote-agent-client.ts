@@ -13,6 +13,7 @@ import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 import {
   assertTimelineSortable,
   auditTrailQuery,
+  cursorAlone,
   firstPageFilters,
   isFirstPage,
   readAuditTrail,
@@ -118,15 +119,16 @@ export default class RemoteAgentClient<
    * the project history as opened, as the admin UI does when it shows it, and again on each refetch.
    */
   async auditTrail(options: ProjectAuditTrailOptions = {}): Promise<ProjectAuditTrailPage> {
-    const cursor: ProjectAuditTrailCursor = isFirstPage(options)
+    const firstPage = isFirstPage(options);
+    const cursor: ProjectAuditTrailCursor = firstPage
       ? { position: {}, pageSize: options.pageSize, filters: firstPageFilters(options) }
-      : options.cursor;
+      : cursorAlone(options);
 
     await assertTimelineSortable(this.httpRequester, cursor.filters.sort);
 
     const read = () => this.readAuditTrailPage(cursor);
 
-    if (options.cursor) return read();
+    if (!firstPage) return read();
 
     return runLogged(this.activityLogger, { action: 'openProjectHistory' }, read);
   }

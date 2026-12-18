@@ -31,11 +31,13 @@ const UNREACHABLE_ERROR_CODES: ReadonlySet<string> = new Set([
 ]);
 
 function unreachableCause(error: unknown): (Error & { code: string }) | undefined {
-  if (!(error instanceof Error)) return undefined;
+  if (Object.prototype.toString.call(error) !== '[object Error]') return undefined;
 
   const { code, crossDomain } = error as { code?: unknown; crossDomain?: unknown };
 
-  if (crossDomain === true) return Object.assign(error, { code: BROWSER_NETWORK_ERROR_CODE });
+  if (crossDomain === true) {
+    return Object.assign(error as Error, { code: BROWSER_NETWORK_ERROR_CODE });
+  }
 
   return typeof code === 'string' && UNREACHABLE_ERROR_CODES.has(code)
     ? (error as Error & { code: string })
@@ -61,8 +63,25 @@ function logUnauthorizedFailure(error: unknown): void {
 
 type AnswerStream = {
   status: number;
+  headers?: Record<string, string | undefined>;
   on?: (event: string, listener: (chunk?: unknown) => void) => void;
 };
+
+const COMPRESSIONS = new Set<string>(['gzip', 'deflate']);
+
+async function decodedText(chunks: BlobPart[], encoding?: string): Promise<string> {
+  const body = new Blob(chunks);
+
+  if (!COMPRESSIONS.has(encoding)) return body.text();
+
+  try {
+    const format = encoding as CompressionFormat;
+
+    return await new Response(body.stream().pipeThrough(new DecompressionStream(format))).text();
+  } catch {
+    return '';
+  }
+}
 
 function toTransportError(error: unknown): unknown {
   if (isSuperagentTimeout(error)) return new AgentTimeoutError(error.message, error.timeout);
@@ -70,14 +89,6 @@ function toTransportError(error: unknown): unknown {
   const unreachable = unreachableCause(error);
 
   return unreachable ? new AgentUnreachableError(unreachable) : error;
-}
-
-function parsedJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }
 
 export default class HttpRequester {
@@ -198,6 +209,8 @@ export default class HttpRequester {
     const url = this.buildUrl(reqPath);
 
     return new Promise<void>((resolve, reject) => {
+      let refused = false;
+
       superagent
         .get(url)
         .timeout(maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000)
@@ -207,11 +220,15 @@ export default class HttpRequester {
         .on('error', error => reject(toTransportError(error)))
         // A piped request writes an error answer into the stream like a CSV, so its status decides.
         .on('response', (response: AnswerStream) => {
-          if (response.status >= 400) this.rejectRefusedStream(response, reject);
+          response.on?.('error', error => reject(toTransportError(error)));
+          if (response.status < 400) return;
+
+          refused = true;
+          this.rejectRefusedStream(response, reject);
         })
         .pipe(stream)
         .on('finish', () => {
-          resolve();
+          if (!refused) resolve();
         })
         .on('error', err => {
           console.error('Error occurred while streaming response:', err);
@@ -227,11 +244,11 @@ export default class HttpRequester {
       return;
     }
 
-    const chunks: string[] = [];
-    response.on('data', chunk => chunks.push(String(chunk)));
-    response.on('end', () => {
-      const text = chunks.join('');
-      reject(this.buildError(response.status, parsedJson(text), text));
+    const chunks: BlobPart[] = [];
+    response.on('data', chunk => chunks.push(chunk as BlobPart));
+    response.on('end', async () => {
+      const text = await decodedText(chunks, response.headers?.['content-encoding']);
+      reject(this.buildError(response.status, parseJson(text), text));
     });
   }
 

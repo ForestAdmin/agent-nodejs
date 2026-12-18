@@ -1,6 +1,10 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
-import type { RecordAuditTrailOptions, RecordAuditTrailPage } from './audit-trail';
+import type {
+  RecordAuditTrailCursor,
+  RecordAuditTrailOptions,
+  RecordAuditTrailPage,
+} from './audit-trail';
 import type { RelationOptions } from './relation';
 import type { CallLogger, CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
@@ -12,6 +16,7 @@ import type { WriteStream } from 'fs';
 import Action from './action';
 import {
   auditTrailQuery,
+  cursorAlone,
   firstPageFilters,
   isFirstPage,
   readAuditTrail,
@@ -240,33 +245,35 @@ export default class Collection extends CollectionChart {
     recordId: RecordId,
     options: RecordAuditTrailOptions = {},
   ): Promise<RecordAuditTrailPage> {
-    const read = () => this.readAuditTrailPage(recordId, options);
-
-    if (options.cursor) return read();
-
-    return runLogged(
-      this.activityLogger,
-      {
-        action: 'openRecordHistory',
-        collectionName: this.name,
-        recordIds: [serializeRecordId(recordId)],
-      },
-      read,
-    );
-  }
-
-  private async readAuditTrailPage(
-    recordId: RecordId,
-    options: RecordAuditTrailOptions,
-  ): Promise<RecordAuditTrailPage> {
-    const { pageNumber, pageSize, filters } = isFirstPage(options)
+    const serializedId = serializeRecordId(recordId);
+    const firstPage = isFirstPage(options);
+    const cursor: RecordAuditTrailCursor = firstPage
       ? {
+          collection: this.name,
+          recordId: serializedId,
           pageNumber: FIRST_PAGE,
           pageSize: auditTrailPageSize(options.pageSize),
           filters: firstPageFilters(options),
         }
-      : options.cursor;
-    const serializedId = serializeRecordId(recordId);
+      : cursorAlone(options);
+
+    if (cursor.collection !== this.name || cursor.recordId !== serializedId) {
+      throw new Error('This cursor belongs to another record: read that record with it');
+    }
+
+    const read = () => this.readAuditTrailPage(cursor);
+
+    if (!firstPage) return read();
+
+    return runLogged(
+      this.activityLogger,
+      { action: 'openRecordHistory', collectionName: this.name, recordIds: [serializedId] },
+      read,
+    );
+  }
+
+  private async readAuditTrailPage(cursor: RecordAuditTrailCursor): Promise<RecordAuditTrailPage> {
+    const { recordId: serializedId, pageNumber, pageSize, filters } = cursor;
     const answer = await this.httpRequester
       .query<unknown>({
         method: 'get',
@@ -293,7 +300,7 @@ export default class Collection extends CollectionChart {
       entries: data,
       ...(meta?.count !== undefined && { count: meta.count }),
       ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
-      cursor: hasNextPage ? { pageNumber: pageNumber + 1, pageSize, filters } : null,
+      cursor: hasNextPage ? { ...cursor, pageNumber: pageNumber + 1 } : null,
     };
   }
 

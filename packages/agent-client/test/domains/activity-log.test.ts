@@ -126,9 +126,9 @@ describe('activity logging inside agent-client calls', () => {
       const { client } = clientOf(service);
 
       await client.collection('users').auditTrail(7);
-      await client
-        .collection('users')
-        .auditTrail(7, { cursor: { pageNumber: 2, pageSize: 20, filters: {} } });
+      await client.collection('users').auditTrail(7, {
+        cursor: { collection: 'users', recordId: '7', pageNumber: 2, pageSize: 20, filters: {} },
+      });
 
       expect(entries()).toEqual([
         {

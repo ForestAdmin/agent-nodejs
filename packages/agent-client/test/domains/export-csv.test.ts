@@ -1,7 +1,11 @@
+import type { AddressInfo } from 'net';
+
 import { createWriteStream, mkdtempSync, readFileSync } from 'fs';
+import { createServer } from 'http';
 import nock from 'nock';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { gzipSync } from 'zlib';
 
 import { AgentHttpError, AgentUnreachableError, createRemoteAgentClient } from '../../src/index';
 
@@ -44,5 +48,44 @@ describe('exportCsv', () => {
     await expect(client.collection('customers').exportCsv(file())).rejects.toBeInstanceOf(
       AgentUnreachableError,
     );
+  });
+
+  it('rejects with the reason of a refusal a proxy compressed', async () => {
+    nock(AGENT_URL)
+      .get('/forest/customers.csv')
+      .query(true)
+      .reply(
+        403,
+        gzipSync(JSON.stringify({ errors: [{ detail: 'You are not allowed to export' }] })),
+        {
+          'Content-Encoding': 'gzip',
+        },
+      );
+
+    await expect(client.collection('customers').exportCsv(file())).rejects.toMatchObject({
+      constructor: AgentHttpError,
+      agentMessage: 'You are not allowed to export',
+    });
+  });
+
+  it('rejects an export whose connection is cut while the CSV streams', async () => {
+    const agent = createServer((_, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/csv' });
+      response.write('id,name\n');
+      setImmediate(() => response.socket.destroy());
+    });
+    await new Promise<void>(resolve => {
+      agent.listen(0, '127.0.0.1', resolve);
+    });
+    const { port } = agent.address() as AddressInfo;
+    const local = createRemoteAgentClient({ agent: { url: `http://127.0.0.1:${port}` } });
+
+    try {
+      await expect(local.collection('customers').exportCsv(file())).rejects.toBeInstanceOf(
+        AgentUnreachableError,
+      );
+    } finally {
+      agent.close();
+    }
   });
 });
