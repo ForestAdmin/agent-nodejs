@@ -722,6 +722,32 @@ describe('StepExecutorFactory.create', () => {
         expect(executor).toBeInstanceOf(PerRecordStepExecutor);
       });
 
+      it('fails as an empty list when its Multiple step was completed by hand, whatever a timed-out run saved late', async () => {
+        const config = withRefundScope('bulk');
+        const executor = await StepExecutorFactory.create(
+          makeStep({
+            stepIndex: 1,
+            stepDefinition: triggerRefund({ approvalOutcomes: true }),
+            previousSteps: [{ ...loadStores, manuallyCompleted: true }],
+          } as unknown as Partial<AvailableStepExecution>),
+          config,
+          jest.fn(),
+        );
+
+        const result = await executor.execute();
+
+        expect(executor).toBeInstanceOf(PerRecordStepExecutor);
+        expect(result.stepOutcome).toEqual(
+          expect.objectContaining({
+            status: 'error',
+            error: 'Its source step loaded no records, so this step has none to run for.',
+          }),
+        );
+        expect(
+          (config.agentPort as unknown as { getActionForm: jest.Mock }).getActionForm,
+        ).not.toHaveBeenCalled();
+      });
+
       it('leaves a Multiple step that never ran to the per-record path, approval branches included', async () => {
         const executor = await create(
           triggerRefund({ approvalOutcomes: true }),

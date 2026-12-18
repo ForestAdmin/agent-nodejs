@@ -129,6 +129,10 @@ async function findAllRecordsSource(
   // the per-record path would overwrite its row, dropping its approval or running its action again.
   if (args.runsOnAllRecords !== true && !(stored && runsOnAllRecords(stored))) return null;
 
+  // Completed by hand, it loaded nothing whatever a timed-out run saved late: the per-record path
+  // names the empty list, as for any load that loaded nothing.
+  if (source.root.manuallyCompleted === true) return LOADED_NOTHING;
+
   const loaded = findStepExecution(source.root, executions);
   // Never ran: the per-record path names the missing source, as for an empty list.
   if (loaded?.type !== 'load-related-record') return LOADED_NOTHING;
