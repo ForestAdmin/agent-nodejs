@@ -1,3 +1,10 @@
+# @forestadmin/workflow-executor [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.49.0...@forestadmin/workflow-executor@1.50.0) (2026-12-18)
+
+
+### Features
+
+* **workflow-executor:** run a Bulk action once on every record a Multiple step loaded ([#2152](https://github.com/ForestAdmin/agent-nodejs/issues/2152)) ([fea2312](https://github.com/ForestAdmin/agent-nodejs/commit/fea23127f630c31e613793a42a24d453e8926a74))
+
 # @forestadmin/workflow-executor [1.49.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.2...@forestadmin/workflow-executor@1.49.0) (2026-12-18)
 
 
