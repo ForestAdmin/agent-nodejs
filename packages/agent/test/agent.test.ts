@@ -9,6 +9,7 @@ import { readFile } from 'fs/promises';
 
 import * as factories from './__factories__';
 import Agent from '../src/agent';
+import { installAuditTrailHooks } from '../src/audit-trail';
 import FrameworkMounter from '../src/framework-mounter';
 import SchemaGenerator from '../src/utils/forest-schema/generator';
 
@@ -122,9 +123,26 @@ describe('Agent', () => {
 
       await agent.start();
 
-      // addCustomizations + installAuditTrailHooks, unlike generateSchemaOnly which skips the
-      // latter.
-      expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledTimes(2);
+      expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledWith(
+        installAuditTrailHooks,
+        expect.objectContaining({ critical: false, redact: undefined }),
+      );
+    });
+
+    test('queues the audit-trail hooks once, whatever the number of restarts', async () => {
+      const agent = new Agent({
+        ...options,
+        auditTrail: { connectionString: 'sqlite::memory:' },
+      });
+
+      await agent.start();
+      await agent.restart();
+      await agent.restart();
+
+      const hookCalls = jest
+        .mocked(DataSourceCustomizer.prototype.use)
+        .mock.calls.filter(([plugin]) => plugin === installAuditTrailHooks);
+      expect(hookCalls).toHaveLength(1);
     });
 
     test('start should create new schema definition/meta and upload apimap', async () => {
@@ -407,9 +425,13 @@ describe('Agent', () => {
 
         await agent.generateSchemaOnly();
 
-        // Only `customizationService.addCustomizations` — not the audit-trail plugin, which
+        // `customizationService.addCustomizations` and the hooks, but not the store's init, which
         // would otherwise connect to and migrate the (here, real in-memory) audit database.
-        expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledTimes(1);
+        expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledTimes(2);
+        expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledWith(
+          installAuditTrailHooks,
+          expect.anything(),
+        );
       });
     });
   });

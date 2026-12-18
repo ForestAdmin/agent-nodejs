@@ -92,11 +92,7 @@ export default abstract class DecoratorsStackBase {
   write: WriteDataSourceDecorator;
   override: DataSourceDecorator<OverrideCollectionDecorator>;
 
-  /** Whether the last build which succeeded ran a final plugin, `undefined` until one succeeds. */
-  private builtWithFinalCustomization?: boolean;
-
-  /** Runs after the whole queue, including what is queued between two restarts. */
-  finalCustomization?: (logger: Logger) => Promise<void>;
+  private hasBuilt = false;
 
   constructor(options: Options) {
     this.options = {
@@ -204,9 +200,7 @@ export default abstract class DecoratorsStackBase {
    * that all customizations are applied in the right order.
    */
   async applyQueuedCustomizations(logger: Logger, dataSource: DataSource): Promise<void> {
-    const hasWorkingStack =
-      this.builtWithFinalCustomization === true ||
-      (this.builtWithFinalCustomization === false && !this.finalCustomization);
+    const hasWorkingStack = this.hasBuilt;
     this.logger = logger;
 
     // backup customization, stack and last datasource
@@ -218,15 +212,9 @@ export default abstract class DecoratorsStackBase {
 
     try {
       await this._applyQueuedCustomizations(logger);
-
-      if (this.finalCustomization) {
-        await this.finalCustomization(logger);
-        await this._applyQueuedCustomizations(logger);
-      }
-
-      this.builtWithFinalCustomization = !!this.finalCustomization;
+      this.hasBuilt = true;
     } catch (error) {
-      // A stack whose build failed is incomplete: keeping it would serve it without its final plugin.
+      // A first build which failed leaves an incomplete stack: a retry must not serve it.
       if (!hasWorkingStack) {
         throw error;
       } else {

@@ -594,27 +594,19 @@ describe('auditTrail against a real agent', () => {
     expect(entries()).toHaveLength(1);
   });
 
-  it('follows a rename and a collection added between two restarts', async () => {
+  it('follows a rename made between two restarts', async () => {
     const { agent, entries } = await startAgent({ redact: { accounts: ['name'] } });
-    const added = new BaseDataSource();
-    added.addCollection(new AccountsCollection(added, 'added'));
     renameName(agent);
-    agent.addDataSource(async () => added);
     await agent.restart();
 
     await agent.dataSource
       .getCollection('accounts')
       .create(caller('r-create'), [{ status: 'open', holderName: 'Acme' }]);
-    await agent.dataSource.getCollection('added').create(caller('r-create'), [{ status: 'open' }]);
 
     expect(entries()).toEqual([
       expect.objectContaining({
         collection: 'accounts',
         newValues: { id: 1, status: 'open', name: '[redacted]' },
-      }),
-      expect.objectContaining({
-        collection: 'added',
-        newValues: { id: 1, status: 'open', name: null },
       }),
     ]);
   });

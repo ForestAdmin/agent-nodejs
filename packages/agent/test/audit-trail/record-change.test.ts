@@ -88,7 +88,7 @@ class TestAgent extends Agent {
             fields: {
               id: factories.columnSchema.build({ columnType: 'Binary', isPrimaryKey: true }),
               content: factories.columnSchema.build({ columnType: 'Binary' }),
-            attachments: factories.columnSchema.build({ columnType: ['Binary'] }),
+              attachments: factories.columnSchema.build({ columnType: ['Binary'] }),
             },
           }),
         }),

@@ -53,35 +53,11 @@ describe('DataSourceCustomizer > getExposedCollection', () => {
     let exposed: unknown;
     await setup(c => {
       c.removeCollection('books');
-      c.setFinalPlugin(dataSource => {
+      c.use(async dataSource => {
         exposed = dataSource.getCollection('books').getExposedCollection();
       });
     });
 
     expect(exposed).toBeNull();
-  });
-});
-
-describe('DataSourceCustomizer > setFinalPlugin', () => {
-  it('runs once per build, after the customizations queued later on', async () => {
-    const calls: string[] = [];
-    const customizer = await setup(c => {
-      c.setFinalPlugin(() => {
-        calls.push('replaced');
-      });
-      c.setFinalPlugin(() => {
-        calls.push('final');
-      });
-      c.use(async () => {
-        calls.push('queued');
-      });
-    });
-    customizer.use(async () => {
-      calls.push('queued later');
-    });
-
-    await customizer.getDataSource(jest.fn());
-
-    expect(calls).toEqual(['queued', 'final', 'queued', 'queued later', 'final']);
   });
 });
