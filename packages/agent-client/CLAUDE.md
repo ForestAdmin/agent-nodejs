@@ -2,6 +2,17 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Public API DX is a requirement
+
+The front's micro-frontends and other teams call this package. A pull request that makes its public API harder to use is not merged.
+
+- One way to call each thing. A method's name says what it does; one object never holds two methods whose names differ by a word.
+- The caller never knows the agent's version or capabilities: the client picks the route and the body format itself.
+- The client does the repetitive work: templating, record id serialization, pagination.
+- A failure throws a typed error exported from the package, never a bare `Error`.
+- Types guide the caller: a return type follows from the arguments, such as a chart's value from its `type`.
+- Every public method has a call example in this file, and is added with a test that calls it the way a caller will: through `createRemoteAgentClient`, against the agent's HTTP answer.
+
 ## Overview
 
 `@forestadmin/agent-client` is a typed HTTP client that talks to a *running* Forest Admin agent's REST API (the `/forest/*` routes). It lets server-side code drive a deployed agent — list/CRUD records, run charts, trigger smart actions, export CSV — without going through the browser UI. It is consumed by sibling packages (e.g. `mcp-server`) that need to invoke an agent programmatically.
