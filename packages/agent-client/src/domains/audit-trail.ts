@@ -110,16 +110,25 @@ export function auditTrailQuery(options: AuditTrailOptions = {}): Record<string,
   };
 }
 
-export async function throwAuditTrailFailure(
+export async function throwRecordAuditTrailFailure(
   httpRequester: HttpRequester,
   error: unknown,
-  recordNotFound?: () => Error,
+  recordNotFound: () => Error,
 ): Promise<never> {
   if (!(error instanceof AgentHttpError) || error.status !== NOT_FOUND) throw error;
 
   const { auditTrail } = await agentCapabilitiesOf(httpRequester);
 
-  if (!auditTrail) throw new AuditTrailUnavailableError();
+  throw auditTrail ? recordNotFound() : new AuditTrailUnavailableError();
+}
 
-  throw recordNotFound?.() ?? error;
+export async function throwProjectAuditTrailFailure(
+  httpRequester: HttpRequester,
+  error: unknown,
+): Promise<never> {
+  if (!(error instanceof AgentHttpError) || error.status !== NOT_FOUND) throw error;
+
+  const { auditTrailTimeline } = await agentCapabilitiesOf(httpRequester);
+
+  throw auditTrailTimeline ? error : new AuditTrailUnavailableError();
 }

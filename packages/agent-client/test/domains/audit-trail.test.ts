@@ -2,6 +2,7 @@ import nock from 'nock';
 
 import HttpRequester from '../../src/http-requester';
 import {
+  AgentHttpError,
   AuditTrailUnavailableError,
   RecordNotFoundError,
   UnexpectedAgentAnswerError,
@@ -138,6 +139,17 @@ describe('audit trail', () => {
 
       expect(second.cursor).toEqual({ pageNumber: 3 });
       expect(last).toEqual({ entries: [entry], count: 5, cursor: null });
+    });
+
+    it('asks no more than the 100 entries the agent serves a page, so the walk reaches the end', async () => {
+      nock(AGENT_URL)
+        .get('/forest/_audit-trail/customers/42')
+        .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '100' })
+        .reply(200, { data: Array(100).fill(entry), meta: { count: 500 } });
+
+      const page = await client.collection('customers').auditTrail(42, { pageSize: 200 });
+
+      expect(page.cursor).toEqual({ pageNumber: 2 });
     });
 
     it('hands back a next page after a full page when the agent sends no count', async () => {
@@ -297,11 +309,23 @@ describe('audit trail', () => {
       );
     });
 
-    it('rejects with AuditTrailUnavailableError when the agent serves no audit trail', async () => {
+    it('rejects with AuditTrailUnavailableError when the agent serves a record trail but no timeline', async () => {
       nock(AGENT_URL).get('/forest/_audit-trail').query(true).reply(404, {});
-      agentAnnounces(200, { agentCapabilities: { canUseAuditTrail: false } });
+      agentAnnounces(200, {
+        agentCapabilities: { canUseAuditTrail: true, canUseAuditTrailTimeline: false },
+      });
 
       await expect(newClient().auditTrail()).rejects.toBeInstanceOf(AuditTrailUnavailableError);
+    });
+
+    it('rejects with the agent error a 404 from an agent that serves the timeline', async () => {
+      nock(AGENT_URL).get('/forest/_audit-trail').query(true).reply(404, {});
+      agentAnnounces(200, { agentCapabilities: { canUseAuditTrailTimeline: true } });
+
+      await expect(newClient().auditTrail()).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 404,
+      });
     });
   });
 });

@@ -10,7 +10,7 @@ import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
-import { auditTrailQuery, readAuditTrail, throwAuditTrailFailure } from './audit-trail';
+import { auditTrailQuery, readAuditTrail, throwRecordAuditTrailFailure } from './audit-trail';
 import CollectionChart from './collection-chart';
 import Relation from './relation';
 import Segment from './segment';
@@ -49,6 +49,7 @@ function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
 // The agent sends the authors only on a request that names no page.
 const FIRST_PAGE = 1;
 const AUDIT_TRAIL_PAGE_SIZE = 20;
+const AUDIT_TRAIL_MAX_PAGE_SIZE = 100;
 
 export default class Collection extends CollectionChart {
   protected readonly name: string;
@@ -244,8 +245,13 @@ export default class Collection extends CollectionChart {
 
   private async readAuditTrailPage(
     recordId: RecordId,
-    { pageSize = AUDIT_TRAIL_PAGE_SIZE, cursor, ...options }: RecordAuditTrailOptions,
+    {
+      pageSize: askedPageSize = AUDIT_TRAIL_PAGE_SIZE,
+      cursor,
+      ...options
+    }: RecordAuditTrailOptions,
   ): Promise<RecordAuditTrailPage> {
+    const pageSize = Math.min(askedPageSize, AUDIT_TRAIL_MAX_PAGE_SIZE);
     const pageNumber = cursor?.pageNumber ?? FIRST_PAGE;
     const serializedId = serializeRecordId(recordId);
     const answer = await this.httpRequester
@@ -260,7 +266,7 @@ export default class Collection extends CollectionChart {
         skipDeserialization: true,
       })
       .catch(error =>
-        throwAuditTrailFailure(
+        throwRecordAuditTrailFailure(
           this.httpRequester,
           error,
           () => new RecordNotFoundError(this.name, serializedId),
