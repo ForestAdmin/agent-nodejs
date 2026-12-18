@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The front's micro-frontends and other teams call this package. A pull request that makes its public API harder to use is not merged.
 
-- One way to call each thing. A method's name says what it does; one object never holds two methods whose names differ by a word.
+- One way to call each thing. A method's name says what it does; one object never holds two methods whose names could be taken for one another.
 - The caller never knows the agent's version or capabilities: the client picks the route and the body format itself.
 - The client does the repetitive work: templating, record id serialization, pagination.
 - A failure throws a typed error exported from the package, never a bare `Error`.
