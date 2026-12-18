@@ -321,6 +321,27 @@ describe('DataSourceCustomizer', () => {
         await expect(customizer.getDataSource(logger)).rejects.toThrow('at least one dependency');
       });
 
+      it('should keep the old datasource when the previous build ran the final plugin', async () => {
+        const customizer = new DataSourceCustomizer();
+        customizer.addDataSource(async () =>
+          factories.dataSource.buildWithCollection(
+            factories.collection.build({ name: 'collection' }),
+          ),
+        );
+        customizer.setFinalPlugin(async () => {});
+        const ds = await customizer.getDataSource(logger);
+
+        customizer.customizeCollection('collection', collection =>
+          collection.addField('error', {
+            columnType: 'String',
+            dependencies: [],
+            getValues: () => [],
+          }),
+        );
+
+        expect(await customizer.getDataSource(logger)).toBe(ds);
+      });
+
       it('should log error and keep the old datasource on the reload', async () => {
         const customizer = new DataSourceCustomizer();
         const dataSource = factories.dataSource.buildWithCollection(

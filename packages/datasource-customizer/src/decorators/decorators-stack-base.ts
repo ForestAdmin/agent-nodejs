@@ -32,7 +32,10 @@ function exposeBuffers(
   collection: BinaryCollectionDecorator | undefined,
   record: RecordData,
 ): RecordData {
-  const buffers = Object.entries(record).filter(([, value]) => Buffer.isBuffer(value));
+  const isBinary = (value: unknown) =>
+    Buffer.isBuffer(value) ||
+    (Array.isArray(value) && value.length > 0 && value.every(item => Buffer.isBuffer(item)));
+  const buffers = Object.entries(record).filter(([, value]) => isBinary(value));
 
   return collection && buffers.length
     ? { ...record, ...collection.convertRecord(false, Object.fromEntries(buffers)) }

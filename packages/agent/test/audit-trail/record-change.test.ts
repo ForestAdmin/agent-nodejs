@@ -88,6 +88,7 @@ class TestAgent extends Agent {
             fields: {
               id: factories.columnSchema.build({ columnType: 'Binary', isPrimaryKey: true }),
               content: factories.columnSchema.build({ columnType: 'Binary' }),
+            attachments: factories.columnSchema.build({ columnType: ['Binary'] }),
             },
           }),
         }),
@@ -292,6 +293,31 @@ describe('context.auditTrail.record()', () => {
         recordId: 'abcd',
         previousValues: { content: 'data:application/octet-stream;base64,YQ==' },
         newValues: { content: 'data:application/octet-stream;base64,Yg==' },
+      }),
+    ]);
+  });
+
+  it('stores a list of binary values as the agent exposes it', async () => {
+    const { agent, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({
+        collection: 'files',
+        recordId: 'abcd',
+        before: { attachments: [Buffer.from('a')] },
+        after: { attachments: [Buffer.from('a'), Buffer.from('b')] },
+      }),
+    );
+
+    expect(listTimeline()).toEqual([
+      expect.objectContaining({
+        previousValues: { attachments: ['data:application/octet-stream;base64,YQ=='] },
+        newValues: {
+          attachments: [
+            'data:application/octet-stream;base64,YQ==',
+            'data:application/octet-stream;base64,Yg==',
+          ],
+        },
       }),
     ]);
   });

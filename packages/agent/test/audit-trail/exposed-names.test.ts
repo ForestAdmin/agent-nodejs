@@ -96,6 +96,15 @@ describe('exposeStoredNames', () => {
     },
   );
 
+  it('does not filter on a stored name which another field is now served under', async () => {
+    const store = { listByRecord: jest.fn().mockResolvedValue([]) } as unknown as AuditStore;
+    const exposed = exposeStoredNames(store, () => ({ name: 'holderName', holderName: 'alias' }));
+
+    await exposed.listByRecord({ ...query, fields: ['holderName'] });
+
+    expect(store.listByRecord).toHaveBeenCalledWith({ ...query, fields: ['name'] });
+  });
+
   it('leaves the writes and the optional methods of the store as they are', () => {
     const { store } = setup([]);
     const withoutTimeline = { ...store, listTimeline: undefined };

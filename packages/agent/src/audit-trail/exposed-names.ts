@@ -50,8 +50,9 @@ export default function exposeStoredNames(
     const names = exposedNamesOf(query.collection);
     if (!names || !query.fields) return query;
 
+    // A stored name which is the original name of another field is served under that one.
     const stored = query.fields.flatMap(field => [
-      field,
+      ...(!has(names, field) || names[field] === field ? [field] : []),
       ...Object.keys(names).filter(name => names[name] === field),
     ]);
 
