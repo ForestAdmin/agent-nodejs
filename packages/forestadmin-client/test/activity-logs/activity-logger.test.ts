@@ -362,9 +362,11 @@ describe('runWithActivityLog', () => {
 
       releaseTransition();
     });
+  });
 
+  describe('when a history or export entry cannot be created on the by-name route', () => {
     it.each(['openRecordHistory', 'export'] as const)(
-      'should log %s as a read, run anyway when its entry cannot be created',
+      'should send %s as a read and run anyway',
       async action => {
         const service = rejectingService(new Error('down'));
 
