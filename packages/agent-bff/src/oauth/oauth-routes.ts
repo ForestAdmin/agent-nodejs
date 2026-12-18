@@ -269,13 +269,8 @@ function serverAccessRemaining(serverTokens: ServerTokens, issuedAt: number): nu
   return saasRemaining;
 }
 
-function computeExpiresIn(
-  serverTokens: ServerTokens,
-  session: SessionState,
-  issuedAt: number,
-): number {
+function computeExpiresIn(serverTokens: ServerTokens, remaining: number, issuedAt: number): number {
   const saasRemaining = serverAccessRemaining(serverTokens, issuedAt);
-  const remaining = Math.floor(session.expiresAt / 1000) - issuedAt;
 
   if (remaining <= 0) {
     throw invalidGrant('The session expired during sign-in');
@@ -466,9 +461,13 @@ async function handleAuthorizationCodeGrant(
     clientId: request.clientId,
     expiresAt: options.sessionTokens.newSessionExpiresAt(),
   };
-  // Use the same whole-second timestamp for the deadline and the JWT's iat.
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const expiresInSeconds = computeExpiresIn(serverTokens, state, issuedAt);
+  const issuedAtMs = Date.now();
+  const issuedAt = Math.floor(issuedAtMs / 1000);
+  const expiresInSeconds = computeExpiresIn(
+    serverTokens,
+    options.sessionTokens.remainingSeconds(state, issuedAtMs),
+    issuedAt,
+  );
   const refreshToken = options.sessionTokens.sealRefreshToken(state);
 
   const accessToken = issueSessionAccessToken(
@@ -626,8 +625,9 @@ async function refreshSession(
     throw invalidGrant('The refresh token belongs to another user');
   }
 
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const remainingSeconds = options.sessionTokens.remainingSeconds(state);
+  const issuedAtMs = Date.now();
+  const issuedAt = Math.floor(issuedAtMs / 1000);
+  const remainingSeconds = options.sessionTokens.remainingSeconds(state, issuedAtMs);
 
   if (remainingSeconds <= 0) {
     throw invalidGrant('The session expired during the refresh');

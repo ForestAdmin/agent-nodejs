@@ -663,6 +663,18 @@ describe('oauth-routes POST /oauth/token', () => {
       });
     });
 
+    it('should not round 1.5 s left up to 2 s when sign-in starts 700 ms into a second', async () => {
+      const now = Math.floor(Date.now() / 1000) * 1000 + 700;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      const { app, sessionTokens } = buildApp(stubServerClient());
+      jest.spyOn(sessionTokens, 'newSessionExpiresAt').mockReturnValue(now + 1500);
+
+      const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
+
+      expect(response.status).toBe(200);
+      expect(response.body.expires_in).toBe(1);
+    });
+
     it('should reject a Forest access token that expires during identity lookup', async () => {
       const tokens = serverTokens();
       const { app } = buildApp(
