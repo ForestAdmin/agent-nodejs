@@ -4,6 +4,7 @@ import type {
   ServerStepHistory,
   ServerUserProfile,
 } from './server-types';
+import type { StepDefinition } from '../types/validated/step-definition';
 import type {
   ConditionStepOutcome,
   GuidanceStepOutcome,
@@ -52,8 +53,7 @@ function toRecordStatus(ctxStatus: unknown): RecordStepOutcome['status'] {
 // `context` may come from the executor (our StepOutcome, stored verbatim) or the legacy frontend
 // (free-form). We whitelist known fields per type to avoid leaking legacy ones back to the
 // orchestrator and to enforce the discriminated-union shape.
-function toStepOutcome(s: ServerStepHistory): StepOutcome {
-  const stepDef = toStepDefinition(s.stepDefinition);
+function toStepOutcome(s: ServerStepHistory, stepDef: StepDefinition): StepOutcome {
   const outcomeType = stepTypeToOutcomeType(stepDef.type);
   const ctx = (s.context ?? {}) as Record<string, unknown>;
 
@@ -129,9 +129,11 @@ function toApprovalRequestReviews(context: unknown): ApprovalRequestReview[] | u
 
 function tryMapStep(s: ServerStepHistory): Step | null {
   try {
+    const stepDefinition = toStepDefinition(s.stepDefinition, { fromHistory: true });
+
     return {
-      stepDefinition: toStepDefinition(s.stepDefinition),
-      stepOutcome: toStepOutcome(s),
+      stepDefinition,
+      stepOutcome: toStepOutcome(s, stepDefinition),
       ...(s.originalStepIndex !== undefined && { originalStepIndex: s.originalStepIndex }),
       // A load that reported records before a person completed it is not empty: the orchestrator
       // reads it the same way, so both sides run the steps using it.

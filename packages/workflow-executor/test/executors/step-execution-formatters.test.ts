@@ -171,6 +171,55 @@ describe('StepExecutionFormatters', () => {
         );
       });
 
+      it('lists the option labels the user selected', () => {
+        const execution: StepExecutionData = {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [
+              { id: 'opt-passport', label: 'Passport' },
+              { id: 'opt-rib', label: 'RIB' },
+            ],
+          },
+        };
+
+        expect(StepExecutionFormatters.format(execution)).toBe(
+          '  The user selected the following options: "Passport", "RIB"',
+        );
+      });
+
+      it('attributes a Full AI choice to the AI, with its reasoning', () => {
+        const execution: StepExecutionData = {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            generatedByAi: true,
+            reasoning: 'No bank details were uploaded.',
+          },
+        };
+
+        expect(StepExecutionFormatters.format(execution)).toBe(
+          '  The AI selected the following options: "RIB"\n' +
+            '  AI reasoning: "No bank details were uploaded."',
+        );
+      });
+
+      it('attributes a Full AI choice to the AI when it gave no reasoning', () => {
+        const execution: StepExecutionData = {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            generatedByAi: true,
+          },
+        };
+
+        expect(StepExecutionFormatters.format(execution)).toBe(
+          '  The AI selected the following options: "RIB"',
+        );
+      });
+
       it('returns null when executionResult is absent', () => {
         const execution: StepExecutionData = {
           type: 'guidance',

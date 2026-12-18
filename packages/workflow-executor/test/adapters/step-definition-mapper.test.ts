@@ -316,6 +316,105 @@ describe('toStepDefinition', () => {
       expect(toStepDefinition(task)).toMatchObject({ type: StepType.Guidance, executionType });
     });
 
+    it('maps a choice guideline task with its input type and options', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        prompt: 'Which documents are missing?',
+        executionType: ServerStepExecutionTypeEnum.FullyAutomated,
+        completionType: 'user-input',
+        inputType: 'multiple-choice',
+        options: [
+          { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+          { id: 'opt-rib', label: 'RIB', color: null },
+        ],
+      } as Partial<ServerWorkflowTask>);
+
+      expect(toStepDefinition(task)).toEqual({
+        type: StepType.Guidance,
+        prompt: 'Which documents are missing?',
+        title: 'Test task',
+        executionType: StepExecutionMode.FullyAutomated,
+        inputType: 'multiple-choice',
+        options: [
+          { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+          { id: 'opt-rib', label: 'RIB', color: undefined },
+        ],
+      });
+    });
+
+    it('rejects a choice guideline task without options at the zod boundary', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        completionType: 'user-input',
+        inputType: 'single-choice',
+        options: null,
+      } as Partial<ServerWorkflowTask>);
+
+      expect(() => toStepDefinition(task)).toThrow(
+        new InvalidStepDefinitionError('options: a single-choice step needs at least one option'),
+      );
+    });
+
+    it('ignores the input type and options of a simple completion guideline task', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        completionType: 'simple',
+        inputType: 'single-choice',
+        options: [{ id: 'opt-rib', label: 'RIB' }],
+      } as Partial<ServerWorkflowTask>);
+
+      const step = toStepDefinition(task);
+
+      expect(step).toMatchObject({ type: StepType.Guidance });
+      expect(step).not.toHaveProperty('inputType', expect.anything());
+      expect(step).not.toHaveProperty('options', expect.anything());
+    });
+
+    it('ignores the options left on a free-text guideline task', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        completionType: 'user-input',
+        inputType: 'free-text',
+        options: [{ id: 'opt-1', label: '' }],
+      } as Partial<ServerWorkflowTask>);
+
+      const step = toStepDefinition(task);
+
+      expect(step).toMatchObject({ type: StepType.Guidance, inputType: 'free-text' });
+      expect(step).not.toHaveProperty('options', expect.anything());
+    });
+
+    it('rejects an unknown guidance input type on the step being run', () => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        completionType: 'user-input',
+        inputType: 'date',
+      } as unknown as Partial<ServerWorkflowTask>);
+
+      expect(() => toStepDefinition(task)).toThrow(InvalidStepDefinitionError);
+    });
+
+    it.each([
+      ['an unknown input type', { inputType: 'date' }],
+      ['options it refuses', { inputType: 'single-choice', options: [{ id: 'opt-1', label: '' }] }],
+    ])('reads a history guidance step with %s as free text', (_, fields) => {
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        prompt: 'guide',
+        completionType: 'user-input',
+        ...fields,
+      } as unknown as Partial<ServerWorkflowTask>);
+
+      expect(toStepDefinition(task, { fromHistory: true })).toEqual({
+        type: StepType.Guidance,
+        prompt: 'guide',
+        title: 'Test task',
+        executionType: StepExecutionMode.AutomatedWithConfirmation,
+        inputType: undefined,
+        options: undefined,
+      });
+    });
+
     it('defaults a guideline task without executionType to manual', () => {
       const task = makeTask({ taskType: ServerTaskTypeEnum.Guideline, prompt: 'guide' });
       delete (task as { executionType?: unknown }).executionType;

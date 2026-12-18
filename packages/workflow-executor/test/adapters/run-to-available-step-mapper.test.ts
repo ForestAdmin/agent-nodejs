@@ -549,6 +549,37 @@ describe('toAvailableStepExecution', () => {
       });
     });
 
+    it('reads back a guidance success that reported its selected options', () => {
+      const run = makeRun({
+        workflowHistory: [
+          makeStepHistory({
+            stepName: 's0',
+            stepIndex: 0,
+            done: true,
+            context: {
+              status: 'success',
+              selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            },
+            stepDefinition: makeTaskStepDef({
+              taskType: ServerTaskTypeEnum.Guideline,
+              title: 'Guide',
+              prompt: 'Which documents are missing?',
+            }),
+          }),
+          makeStepHistory({ stepName: 's1', stepIndex: 1, done: false }),
+        ],
+      });
+
+      const result = toAvailableStepExecution(run);
+
+      expect(result?.previousSteps[0].stepOutcome).toEqual({
+        type: 'guidance',
+        stepId: 's0',
+        stepIndex: 0,
+        status: 'success',
+      });
+    });
+
     it('should map guidance step outcome with error status', () => {
       const run = makeRun({
         workflowHistory: [
