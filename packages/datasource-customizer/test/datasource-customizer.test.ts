@@ -281,6 +281,25 @@ describe('DataSourceCustomizer', () => {
         );
       });
 
+      it('should throw again when retried after a first build which failed', async () => {
+        const customizer = new DataSourceCustomizer();
+        customizer.addDataSource(async () =>
+          factories.dataSource.buildWithCollection(
+            factories.collection.build({ name: 'collection' }),
+          ),
+        );
+        customizer.customizeCollection('collection', collection =>
+          collection.addField('error', {
+            columnType: 'String',
+            dependencies: [],
+            getValues: () => [],
+          }),
+        );
+
+        await expect(customizer.getDataSource(logger)).rejects.toThrow('at least one dependency');
+        await expect(customizer.getDataSource(logger)).rejects.toThrow('at least one dependency');
+      });
+
       it('should log error and keep the old datasource on the reload', async () => {
         const customizer = new DataSourceCustomizer();
         const dataSource = factories.dataSource.buildWithCollection(

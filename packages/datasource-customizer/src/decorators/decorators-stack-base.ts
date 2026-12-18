@@ -17,13 +17,32 @@ import type ValidationCollectionDecorator from './validation/collection';
 import type WriteDataSourceDecorator from './write/datasource';
 import type {
   Caller,
+  CompositeId,
   DataSource,
   DataSourceDecorator,
   Logger,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
-import { MissingSchemaElementError } from '@forestadmin/datasource-toolkit';
+import { MissingSchemaElementError, SchemaUtils } from '@forestadmin/datasource-toolkit';
+
+// Actions run below the binary conversion: a binary id is stored as the agent exposes it.
+function exposeRecordId(
+  collection: BinaryCollectionDecorator | undefined,
+  recordId: AuditedChange['recordId'],
+): AuditedChange['recordId'] {
+  const ids = Array.isArray(recordId) ? recordId : [recordId];
+  const primaryKeys = collection ? SchemaUtils.getPrimaryKeys(collection.schema) : [];
+  if (ids.length !== primaryKeys.length) return recordId;
+
+  const exposed = collection.convertRecord(
+    false,
+    Object.fromEntries(primaryKeys.map((name, index) => [name, ids[index]])),
+  );
+  const exposedIds = primaryKeys.map(name => exposed[name]) as CompositeId;
+
+  return Array.isArray(recordId) ? exposedIds : exposedIds[0];
+}
 
 export type Options = {
   ignoreMissingSchemaElementErrors?: boolean;
@@ -58,6 +77,8 @@ export default abstract class DecoratorsStackBase {
   write: WriteDataSourceDecorator;
   override: DataSourceDecorator<OverrideCollectionDecorator>;
 
+  private built = false;
+
   /** Runs after the whole queue, including what is queued between two restarts. */
   finalCustomization?: (logger: Logger) => Promise<void>;
 
@@ -73,7 +94,11 @@ export default abstract class DecoratorsStackBase {
   // The layers are those of the stack running the action: a restart replaces the ones of `this`
   // before the customizations are applied again.
   protected async recordChange(
-    { publication, renameField }: Pick<DecoratorsStackBase, 'publication' | 'renameField'>,
+    {
+      binary,
+      publication,
+      renameField,
+    }: Pick<DecoratorsStackBase, 'binary' | 'publication' | 'renameField'>,
     caller: Caller,
     change: AuditedChange,
   ): Promise<void> {
@@ -96,13 +121,16 @@ export default abstract class DecoratorsStackBase {
     }
 
     const collection = renameField.collections.find(({ name }) => name === change?.collection);
+    const binaryCollection = binary.collections.find(({ name }) => name === change?.collection);
 
-    const rename = (record: RecordData | null) => {
+    const expose = (record: RecordData | null) => {
       if (!record) return record;
 
       const renamed = new Map<string, unknown>();
 
-      for (const [name, value] of Object.entries(record)) {
+      for (const [name, value] of Object.entries(
+        binaryCollection?.convertRecord(false, record) ?? record,
+      )) {
         const exposedName = collection?.getExposedName(name) ?? name;
         // An unknown field can bear the name another one is exposed under: the real field wins.
         if (exposedName !== name || !renamed.has(name)) renamed.set(exposedName, value);
@@ -113,7 +141,12 @@ export default abstract class DecoratorsStackBase {
 
     await this.auditRecorder(
       caller,
-      change && { ...change, before: rename(change.before), after: rename(change.after) },
+      change && {
+        ...change,
+        recordId: exposeRecordId(binaryCollection, change.recordId),
+        before: expose(change.before),
+        after: expose(change.after),
+      },
     );
   }
 
@@ -177,7 +210,7 @@ export default abstract class DecoratorsStackBase {
    * that all customizations are applied in the right order.
    */
   async applyQueuedCustomizations(logger: Logger, dataSource: DataSource): Promise<void> {
-    const isFirstStack = !!this.dataSource;
+    const hasWorkingStack = this.built;
     this.logger = logger;
 
     // backup customization, stack and last datasource
@@ -194,8 +227,11 @@ export default abstract class DecoratorsStackBase {
         await this.finalCustomization(logger);
         await this._applyQueuedCustomizations(logger);
       }
+
+      this.built = true;
     } catch (error) {
-      if (!isFirstStack) {
+      // A stack whose build failed is incomplete: keeping it would serve it without its final plugin.
+      if (!hasWorkingStack) {
         throw error;
       } else {
         this.restoreStack(stackBackup);

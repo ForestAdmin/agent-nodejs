@@ -488,6 +488,35 @@ describe('auditTrail against a real agent', () => {
     ]);
   });
 
+  it('audits once the write of an action added on the no-code customizer', async () => {
+    const { accounts, entries } = await startAgent({
+      customize: agent => {
+        // eslint-disable-next-line @typescript-eslint/dot-notation
+        agent['customizationService'].addCustomizations = async noCode => {
+          noCode.customizeCollection('accounts', collection =>
+            collection.addAction('Close', {
+              scope: 'Global',
+              execute: async context => {
+                await context.collection.update({}, { status: 'closed' });
+              },
+            }),
+          );
+        };
+      },
+    });
+    await accounts.create(caller('r-create'), [{ status: 'open' }]);
+
+    await accounts.execute(caller('r-nocode'), 'Close', {}, new Filter({}));
+
+    expect(entries().filter(({ operation }) => operation === 'update')).toEqual([
+      expect.objectContaining({
+        correlationKey: 'r-nocode',
+        previousValues: { status: 'open' },
+        newValues: { status: 'closed' },
+      }),
+    ]);
+  });
+
   it('does not audit a collection removed from the agent', async () => {
     const { accounts, entries } = await startAgent({
       redact: { archives: ['name'] },

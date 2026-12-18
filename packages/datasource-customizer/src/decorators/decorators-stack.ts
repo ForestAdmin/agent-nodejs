@@ -26,6 +26,7 @@ import WriteDataSourceDecorator from './write/datasource';
 export default class DecoratorsStack extends DecoratorsStackBase {
   buildStack(dataSource: DataSource) {
     let last: DataSource = dataSource;
+    let binary: DataSourceDecorator<BinaryCollectionDecorator>;
     let publication: PublicationDataSourceDecorator;
     let renameField: DataSourceDecorator<RenameFieldCollectionDecorator>;
 
@@ -62,13 +63,13 @@ export default class DecoratorsStack extends DecoratorsStackBase {
     // reaching for a "run first" option on `hook` itself.
     last = this.internalHook = new DataSourceDecorator(last, HookCollectionDecorator);
     last = this.action = new ActionDataSourceDecorator(last, (caller, change) =>
-      this.recordChange({ publication, renameField }, caller, change),
+      this.recordChange({ binary, publication, renameField }, caller, change),
     );
     last = this.schema = new DataSourceDecorator(last, SchemaCollectionDecorator);
     last = this.write = new WriteDataSourceDecorator(last);
     last = this.hook = new DataSourceDecorator(last, HookCollectionDecorator);
     last = this.validation = new DataSourceDecorator(last, ValidationCollectionDecorator);
-    last = this.binary = new DataSourceDecorator(last, BinaryCollectionDecorator);
+    last = this.binary = binary = new DataSourceDecorator(last, BinaryCollectionDecorator);
 
     // Step 4: Renaming must be either the very first or very last so that naming in customer code
     // is consistent.
