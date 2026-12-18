@@ -141,13 +141,14 @@ export default class PerRecordStepExecutor implements IStepExecutor {
     const { root } = this.source;
     const rootExecution = findStepExecution(root, executions);
     const result = rootExecution?.type === 'load-related-record' && rootExecution.executionResult;
-    // A load completed by hand loaded nothing, whatever a timed-out run saved late.
-    const records =
-      root.manuallyCompleted !== true && result && 'records' in result ? result.records : [];
+    // A load completed by hand loaded nothing, whatever a timed-out run saved late: the operator's
+    // call, not a fault.
+    const completedByHand = root.manuallyCompleted === true;
+    const records = !completedByHand && result && 'records' in result ? result.records : [];
 
     if (records.length === 0) {
       throw new SourceRecordMissingError(root.stepDefinition.title, {
-        errorKind: classifyMissingSourceRecord(rootExecution),
+        errorKind: completedByHand ? 'operator' : classifyMissingSourceRecord(rootExecution),
         errorSourceStepIndex: root.stepOutcome.stepIndex,
         emptyList: {
           recordsName:

@@ -722,7 +722,7 @@ describe('StepExecutorFactory.create', () => {
         expect(executor).toBeInstanceOf(PerRecordStepExecutor);
       });
 
-      it('fails as an empty list when its Multiple step was completed by hand, whatever a timed-out run saved late', async () => {
+      it('fails as an operator error when its Multiple step was completed by hand, whatever a timed-out run saved late', async () => {
         const config = withRefundScope('bulk');
         const executor = await StepExecutorFactory.create(
           makeStep({
@@ -741,6 +741,7 @@ describe('StepExecutorFactory.create', () => {
           expect.objectContaining({
             status: 'error',
             error: 'Its source step loaded no records, so this step has none to run for.',
+            errorKind: 'operator',
           }),
         );
         expect(
