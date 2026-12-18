@@ -100,7 +100,7 @@ export async function loadStats<Value>(
     skipDeserialization: true,
   });
 
-  if (!result?.data?.attributes) {
+  if (result?.data?.attributes?.value === undefined) {
     throw new Error(
       'The agent answered the chart with no value: check its URL and any proxy in front of it.',
     );

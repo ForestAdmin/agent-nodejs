@@ -133,6 +133,18 @@ describe('classic charts', () => {
       );
     });
 
+    it('sends record 0 as the record the chart is shown on', async () => {
+      agentAnswers('/forest/stats/orders', { countCurrent: 1 });
+
+      await client
+        .collection('orders')
+        .chart({ type: 'Value', aggregator: 'Count' }, { recordId: 0 });
+
+      expect(body).toEqual(
+        expect.objectContaining({ record_id: '0', contextVariables: { recordId: '0' } }),
+      );
+    });
+
     it('rejects with the agent error when the chart is not allowed', async () => {
       nock(AGENT_URL).post('/forest/stats/orders').query(true).reply(403, {});
 
@@ -214,6 +226,17 @@ describe('classic charts', () => {
       await expect(client.collection('orders').chart(definition)).rejects.toThrow(
         'The agent answered the chart with no value',
       );
+    });
+
+    it('rejects an API chart whose handler returned nothing rather than draw an empty chart', async () => {
+      nock(AGENT_URL)
+        .post('/forest/_charts/mrr')
+        .query(true)
+        .reply(200, { data: { id: 'a1', type: 'stats', attributes: {} } });
+
+      await expect(
+        client.apiChart({ type: 'Value', apiRoute: '/forest/_charts/mrr' }),
+      ).rejects.toThrow('The agent answered the chart with no value');
     });
 
     it('rejects an answer the browser could not parse rather than draw an empty chart', async () => {
