@@ -223,6 +223,7 @@ yarn start:dev         # node --env-file=.env dist/cli.js
 | `BFF_ALLOWED_ORIGINS`         | no        | Comma-separated CORS allow-list of origins (scheme + host + port). An entry may carry a single `*` as the leading host label — `https://*.apps.zdusercontent.com` — which matches exactly one DNS label there, and nothing else: not two labels, not the apex, and never the scheme or the port. The host left after `*.` must be at least two non-empty labels, so `https://*.com` is refused; a two-label public suffix such as `https://*.co.uk` is not, and would allow every site under it. Any other `*` in the host is refused at boot; a `*` outside the host — in userinfo, a path or a query — is stripped along with the rest of the URL, so `https://*@example.com` is simply the exact origin `https://example.com`. The Zendesk app origin `https://*.apps.zdusercontent.com` is always added to the list and cannot be removed; the effective list is logged at boot (`Info`, `Allowed origins: …`). Empty ⇒ only the Zendesk app origin.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `BFF_DEFAULT_TIMEZONE`        | no        | Fallback IANA timezone used when a request carries neither an `X-Forest-Timezone` header nor a body `timezone`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `BFF_PUBLIC_URL`              | no        | The BFF's own external base URL, published as `servers[0].url` in the OpenAPI document so a generated client resolves endpoints without being configured by hand. Absent, `servers[0].url` stays `/`, which a consumer that fetched the document over HTTP resolves against that URL — but which leaves a client generated from an offline `forest-bff openapi` export with no base URL at all. Trailing slashes are stripped. A malformed value fails the boot, and so does one carrying credentials, a query string or a fragment: credentials would be published to every reader of the document, and anything behind a `?` or `#` swallows the path a generated client appends. |
+| BFF_SESSION_TTL_SECONDS | no | Absolute lifetime of new OAuth sessions in seconds. Defaults to 86400 (24 hours). Allowed range is 1 to 691200 (8 days). |
 | `BFF_AGENT_TIMEOUT_MS`        | no        | How long the BFF waits for the customer agent on any data or action call except the action execute (see `BFF_ACTION_TIMEOUT_MS`), in milliseconds. Defaults to `10000`. Past it the route answers `504 agent_timeout`; any outright transport failure — a refused connection, an unresolvable host, a connection reset, a TLS failure — answers `502 network_error` instead. Surrounding whitespace is trimmed, then a malformed value (non-integer, `0`, or above 2147483647) fails the boot; an unset, empty, or whitespace-only value counts as absent and takes the default.                                                                                                                                                            |
 | `BFF_ACTION_TIMEOUT_MS`       | no        | How long the BFF waits for the customer agent on an action execute, in milliseconds. Defaults to the larger of `BFF_AGENT_TIMEOUT_MS` and `30000`; an explicit value always wins, even a lower one. Loading the action form and setting its fields keep `BFF_AGENT_TIMEOUT_MS`. Past it the route answers `504 agent_timeout` with `details.outcome: "unknown"`: the action may still have run. Surrounding whitespace is trimmed, then a malformed value (non-integer, `0`, or above 2147483647) fails the boot; an unset, empty, or whitespace-only value counts as absent and takes the default. |
 | `BFF_AI_TIMEOUT_MS`           | no        | How long `POST /agent/v1/ai/query` waits for the Forest server, or for the customer's AI provider when one is set, in milliseconds. Defaults to `120000` — an AI generation is slow, and neither the app nor the Forest server bounds it. Past it the route answers `504`. It is not the route's end-to-end cap: an expired session is refreshed first, under a separate hard-coded 60 s ceiling that answers `502`, so a request can exceed this value. Surrounding whitespace is trimmed, then a malformed value (non-integer, `0`, or above 2147483647) fails the boot; an unset, empty, or whitespace-only value counts as absent and takes the default.                                                       |
@@ -403,12 +404,19 @@ holds, and relays the answer back:
 
 ## Sessions & token rotation
 
+Use `addGateway({ api: { sessionTtlSeconds: 172800 } })` for two days, or set
+`FOREST_GATEWAY_API_SESSION_TTL_SECONDS=172800` on the standalone gateway.
+The standalone BFF uses `BFF_SESSION_TTL_SECONDS`. Blank values keep the one-day default.
+Apply the same value to all instances. A longer lifetime increases the time a compromised
+refresh token could remain usable. Refreshing never extends the original deadline.
+Existing sessions keep their original expiry.
+
 OAuth sessions hold no state in the BFF process: everything a session needs travels in the two tokens
 the client holds, sealed with `BFF_TOKEN_ENCRYPTION_KEY` (`api.tokenEncryptionKey` embedded,
 AES-256-GCM). Every instance sharing that key serves every session, and a restart loses none of them.
 
 - **Refresh token.** Opaque to the client: the sealed session state — the Forest server refresh
-  token, the rendering, the user, the OAuth client id and the session's absolute expiry (24 h after
+  token, the rendering, the user, the OAuth client id and the session's absolute expiry (by default 24 h after
   sign-in, kept across refreshes). A token that does not open under the key, was sealed for another
   purpose, or is past its expiry gets `400 invalid_grant`.
 - **Access token.** The `bff_access` JWT, signed with a key derived from `BFF_TOKEN_ENCRYPTION_KEY`
@@ -437,7 +445,7 @@ client removed from the list loses its sessions at their next refresh (`400 inva
 Limits:
 
 - **Forest server flag off.** No grant-wide reuse detection: a stolen refresh token, redeemed before
-  its owner, keeps the session until its 24 h expiry while the owner gets `invalid_grant`. Concurrent
+  its owner, keeps the session until its configured expiry while the owner gets `invalid_grant`. Concurrent
   refreshes on two instances each fork a pair, and a retry after a lost response signs the user out.
   The BFF logs a `Warn` at every sign-in on a grant the server did not tag (`meta.service: 'api'` and
   `meta.gatewayGrantId` in its refresh token), and at every refresh that returns the presented Forest
@@ -455,7 +463,7 @@ Limits:
 - **Revocation tail.** A `bff_access` token already issued keeps driving the AI relay and the
   activity-log writes until it expires, up to 15 min after the Forest server revoked its grant.
 - **No revocation in the BFF.** A stolen refresh token works on any instance until the Forest server
-  rejects it, at the latest at the session's 24 h expiry.
+  rejects it, at the latest at the session's configured expiry.
 - **Authorization codes.** The single-use claim of a code is per process; a code replayed on another
   instance relies on the Forest server refusing a second exchange.
 - **Upgrade.** Tokens issued before this mechanism do not open: users sign in once after the upgrade.
