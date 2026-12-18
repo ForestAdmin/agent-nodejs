@@ -1,3 +1,14 @@
+## @forestadmin/agent-testing [1.3.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-testing@1.3.3...@forestadmin/agent-testing@1.3.4) (2026-12-18)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.77.0
+* **@forestadmin/agent:** upgraded to 1.121.0
+
 ## @forestadmin/agent-testing [1.3.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-testing@1.3.2...@forestadmin/agent-testing@1.3.3) (2026-12-17)
 
 
