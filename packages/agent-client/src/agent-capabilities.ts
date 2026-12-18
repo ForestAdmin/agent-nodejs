@@ -2,15 +2,23 @@ import type HttpRequester from './http-requester';
 
 import AgentHttpError from './errors';
 
-export type AgentCapabilities = { nativeQuery: boolean; auditTrail: boolean };
+export type AgentCapabilities = {
+  nativeQuery: boolean;
+  auditTrail: boolean;
+  auditTrailTimeline: boolean;
+};
 
 type CapabilitiesAnswer = {
   nativeQueryConnections?: unknown[];
-  agentCapabilities?: { canUseAuditTrail?: boolean };
+  agentCapabilities?: { canUseAuditTrail?: boolean; canUseAuditTrailTimeline?: boolean };
 };
 
 const ROUTE_ABSENT_STATUSES = new Set([404, 405, 501]);
-const NONE_ANNOUNCED: AgentCapabilities = { nativeQuery: false, auditTrail: false };
+const NONE_ANNOUNCED: AgentCapabilities = {
+  nativeQuery: false,
+  auditTrail: false,
+  auditTrailTimeline: false,
+};
 
 const announcedByRequester = new WeakMap<HttpRequester, Promise<AgentCapabilities>>();
 
@@ -26,6 +34,7 @@ async function readCapabilities(httpRequester: HttpRequester): Promise<AgentCapa
     return {
       nativeQuery: Boolean(answer?.nativeQueryConnections?.length),
       auditTrail: Boolean(answer?.agentCapabilities?.canUseAuditTrail),
+      auditTrailTimeline: Boolean(answer?.agentCapabilities?.canUseAuditTrailTimeline),
     };
   } catch (error) {
     if (error instanceof AgentHttpError && ROUTE_ABSENT_STATUSES.has(error.status)) {
