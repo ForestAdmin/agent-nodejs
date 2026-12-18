@@ -2,6 +2,20 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Public API DX is a requirement
+
+The front's micro-frontends and other teams call this package. A pull request that makes its public API harder to use is not merged.
+
+The library absorbs as much of the complexity as it can. When using a method would make a caller write a version test, a retry, a mapping or bookkeeping such as carrying filters from one page to the next, that work moves into the client.
+
+- One way to call each thing. A method's name says what it does; one object never holds two methods whose names could be taken for one another.
+- The caller never has to handle the agent's version or capabilities, even when it knows them: the SDK does that work and picks the route and the body format itself.
+- No support for an agent too old for any customer to still run it in production: that code is never called, yet every caller and reviewer pays for it.
+- The client does the repetitive work: templating, record id serialization, pagination.
+- A failure the caller's code handles at run time, such as an agent answer, a missing record or a refused action, throws a typed error exported from the package, never a bare `Error`. A misuse the caller fixes in its own code, such as a wrong setting or argument, may stay a plain `Error`.
+- Types guide the caller: a return type follows from the arguments, such as a chart's value from its `type`.
+- Every public method has a call example in this file, and is added with a test that calls it the way a caller will: through `createRemoteAgentClient`, against the agent's HTTP answer.
+
 ## Overview
 
 `@forestadmin/agent-client` is a typed HTTP client that talks to a *running* Forest Admin agent's REST API (the `/forest/*` routes). It lets server-side code drive a deployed agent — list/CRUD records, run charts, trigger smart actions, export CSV — without going through the browser UI. It is consumed by sibling packages (e.g. `mcp-server`) that need to invoke an agent programmatically.
