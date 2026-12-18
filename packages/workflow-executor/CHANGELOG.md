@@ -1,3 +1,10 @@
+# @forestadmin/workflow-executor [1.49.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.2...@forestadmin/workflow-executor@1.49.0) (2026-12-18)
+
+
+### Features
+
+* **workflow-executor:** skip the steps using any empty load, and tell the orchestrator ([#2121](https://github.com/ForestAdmin/agent-nodejs/issues/2121)) ([109c16f](https://github.com/ForestAdmin/agent-nodejs/commit/109c16f65e38bd1c4f8cf7bca4828274026335ea))
+
 ## @forestadmin/workflow-executor [1.48.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.1...@forestadmin/workflow-executor@1.48.2) (2026-12-17)
 
 
