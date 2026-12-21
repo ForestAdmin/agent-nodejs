@@ -209,7 +209,7 @@ export default class HttpRequester {
     const url = this.buildUrl(reqPath);
 
     return new Promise<void>((resolve, reject) => {
-      let refused = false;
+      let refusedStatus: number | undefined;
 
       // Like the admin UI, an export has no default deadline: a large CSV streams for minutes.
       const request = superagent
@@ -224,18 +224,18 @@ export default class HttpRequester {
           response.on?.('error', error => reject(toTransportError(error)));
           if (response.status < 400) return;
 
-          refused = true;
+          refusedStatus = response.status;
           this.rejectRefusedStream(response, reject);
         });
 
       request
         .pipe(stream)
         .on('finish', () => {
-          if (!refused) resolve();
+          if (refusedStatus === undefined) resolve();
         })
         // superagent signals a compressed answer cut short by emitting `end` on the file stream.
         .on('end', () => {
-          if (refused || stream.writableEnded) return;
+          if (refusedStatus !== undefined || stream.writableEnded) return;
 
           const truncated = Object.assign(new Error('The agent answer ended before its end'), {
             code: 'Z_BUF_ERROR',
@@ -243,11 +243,15 @@ export default class HttpRequester {
           reject(new AgentUnreachableError(truncated));
         })
         .on('error', err => {
-          if (refused) return;
-
           request.abort();
-          console.error('Error occurred while streaming response:', err);
-          reject(err);
+
+          // A failed pipe pauses the answer, so a refusal's own reading would never reach its end.
+          if (refusedStatus !== undefined) {
+            reject(this.buildError(refusedStatus, undefined));
+          } else {
+            console.error('Error occurred while streaming response:', err);
+            reject(err);
+          }
         });
     });
   }

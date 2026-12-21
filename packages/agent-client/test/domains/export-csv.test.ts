@@ -188,6 +188,47 @@ describe('exportCsv', () => {
     }
   });
 
+  it('rejects with its status a refusal whose corrupt compressed body comes in parts', async () => {
+    const agent = createServer((_, response) => {
+      response.writeHead(502, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' });
+      response.write('not gzip');
+      setTimeout(() => response.end('more'), 50);
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+
+    try {
+      await expect(local.collection('customers').exportCsv(file())).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 502,
+      });
+    } finally {
+      agent.closeAllConnections();
+      agent.close();
+    }
+  });
+
+  it('rejects with its status a refusal its file cannot take', async () => {
+    const agent = createServer((_, response) => {
+      response.writeHead(502, { 'Content-Type': 'text/plain' });
+      response.write('Bad');
+      setTimeout(() => response.end(' gateway'), 50);
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+    const unwritable = new Writable({
+      write: (_chunk, _encoding, callback) => callback(new Error('ENOSPC')),
+    }) as unknown as WriteStream;
+
+    try {
+      await expect(local.collection('customers').exportCsv(unwritable)).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 502,
+      });
+    } finally {
+      agent.closeAllConnections();
+      agent.close();
+    }
+  });
+
   it('writes the whole CSV into a destination that is also readable', async () => {
     nock(AGENT_URL).get('/forest/customers.csv').query(true).reply(200, 'id,name\n1,Ada\n');
     const destination = new PassThrough();
