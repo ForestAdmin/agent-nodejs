@@ -1,3 +1,18 @@
+# @forestadmin/agent [1.123.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.122.2...@forestadmin/agent@1.123.0) (2026-12-21)
+
+
+### Features
+
+* **agent:** audit the writes made by smart actions and hooks ([#2157](https://github.com/ForestAdmin/agent-nodejs/issues/2157)) ([a7b5865](https://github.com/ForestAdmin/agent-nodejs/commit/a7b58652f69f6bad8ed754c5ae186a52774d03a3))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.78.0
+
 ## @forestadmin/agent [1.122.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.122.1...@forestadmin/agent@1.122.2) (2026-12-18)
 
 

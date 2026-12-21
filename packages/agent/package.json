@@ -1,6 +1,6 @@
 {
   "name": "@forestadmin/agent",
-  "version": "1.122.2",
+  "version": "1.123.0",
   "main": "dist/index.js",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -14,7 +14,7 @@
   "dependencies": {
     "@fast-csv/format": "^4.3.5",
     "@forestadmin/agent-toolkit": "1.2.1",
-    "@forestadmin/datasource-customizer": "1.77.0",
+    "@forestadmin/datasource-customizer": "1.78.0",
     "@forestadmin/datasource-toolkit": "1.59.0",
     "@forestadmin/forestadmin-client": "1.50.1",
     "@forestadmin/mcp-server": "1.32.2",
