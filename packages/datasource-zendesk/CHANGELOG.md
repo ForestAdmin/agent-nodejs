@@ -1,3 +1,13 @@
+## @forestadmin/datasource-zendesk [1.0.16](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-zendesk@1.0.15...@forestadmin/datasource-zendesk@1.0.16) (2026-12-21)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.78.0
+
 ## @forestadmin/datasource-zendesk [1.0.15](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-zendesk@1.0.14...@forestadmin/datasource-zendesk@1.0.15) (2026-12-18)
 
 
