@@ -255,6 +255,31 @@ describe('toAvailableStepExecution', () => {
     });
   });
 
+  it('names the run and the step when the pending guidance step has an unknown input type', () => {
+    const run = makeRun({
+      workflowHistory: [
+        makeStepHistory({
+          stepName: 'task-1',
+          stepIndex: 3,
+          stepDefinition: makeTaskStepDef({
+            taskType: ServerTaskTypeEnum.Guideline,
+            completionType: 'user-input',
+            inputType: 'date',
+          } as unknown as Partial<ServerWorkflowTask>),
+        }),
+      ],
+    });
+
+    const result = toAvailableStepExecution(run, logger);
+
+    expect(result?.stepDefinition).toMatchObject({ type: StepType.Guidance, inputType: undefined });
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      'guidance: unknown input type, running the step as free text',
+      { runId: '42', stepId: 'task-1', stepIndex: 3, inputType: 'date' },
+    );
+  });
+
   describe('carriesError', () => {
     it('marks the step dispatched while it still carries an error from its last report', () => {
       const run = makeRun({

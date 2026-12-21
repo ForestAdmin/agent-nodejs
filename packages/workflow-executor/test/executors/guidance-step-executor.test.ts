@@ -678,7 +678,7 @@ describe('GuidanceStepExecutor', () => {
         });
       });
 
-      it('saves the operator choice without the AI marks when a Full AI choice is revised', async () => {
+      it('saves an operator submission on a Full AI step without the AI marks or an AI call', async () => {
         const runStore = makeMockRunStore();
         const { model, bindTools } = makeChoiceModel({
           reasoning: 'unused',
@@ -1128,6 +1128,41 @@ describe('GuidanceStepExecutor', () => {
         );
       });
 
+      it('fails the step instead of degrading when the provider refuses the model', async () => {
+        const runStore = makeMockRunStore();
+        const providerError = Object.assign(
+          new Error('The provided model identifier is invalid.'),
+          {
+            name: 'ResourceNotFoundException',
+          },
+        );
+        const invoke = jest.fn().mockRejectedValue(providerError);
+        const model = {
+          bindTools: jest.fn().mockReturnValue({ invoke }),
+          model: 'unknown-model',
+        } as unknown as ExecutionContext['model'];
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect(result.stepOutcome).toEqual(
+          expect.objectContaining({
+            status: 'error',
+            errorKind: 'configuration',
+            error: expect.stringContaining('"unknown-model" was refused by the provider'),
+          }),
+        );
+        expect(runStore.saveStepExecution).not.toHaveBeenCalled();
+      });
+
       it('uses the step title as instructions when the prompt is empty', async () => {
         const { model, invoke } = makeChoiceModel({ reasoning: 'r', optionIds: ['opt-rib'] });
 
@@ -1222,6 +1257,7 @@ describe('GuidanceStepExecutor report to the orchestrator', () => {
           { id: 'opt-passport', label: 'Passport' },
           { id: 'opt-rib', label: 'RIB' },
         ],
+        generatedByAi: false,
       }),
     );
   });
@@ -1250,7 +1286,32 @@ describe('GuidanceStepExecutor report to the orchestrator', () => {
     const result = await executor.execute();
 
     expect(result.stepOutcome).toEqual(
-      expectedOutcome({ selectedOptions: [{ id: 'opt-passport', label: 'Passport' }] }),
+      expectedOutcome({
+        selectedOptions: [{ id: 'opt-passport', label: 'Passport' }],
+        generatedByAi: false,
+      }),
+    );
+  });
+
+  it('reports the options a person chose when a Full AI step degraded to manual', async () => {
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest
+        .fn()
+        .mockResolvedValue([{ type: 'guidance', stepIndex: 0, pendingData: {} }]),
+    });
+
+    const executor = new GuidanceStepExecutor(
+      makeContext({
+        runStore,
+        stepDefinition: makeChoiceStep({ executionType: StepExecutionMode.FullyAutomated }),
+        incomingPendingData: { selectedOptions: ['opt-rib'] },
+      }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expectedOutcome({ selectedOptions: [{ id: 'opt-rib', label: 'RIB' }], generatedByAi: false }),
     );
   });
 
@@ -1270,7 +1331,10 @@ describe('GuidanceStepExecutor report to the orchestrator', () => {
     const result = await executor.execute();
 
     expect(result.stepOutcome).toEqual(
-      expectedOutcome({ selectedOptions: [{ id: 'opt-passport', label: 'Passport' }] }),
+      expectedOutcome({
+        selectedOptions: [{ id: 'opt-passport', label: 'Passport' }],
+        generatedByAi: true,
+      }),
     );
   });
 
@@ -1299,7 +1363,29 @@ describe('GuidanceStepExecutor report to the orchestrator', () => {
     const result = await executor.execute();
 
     expect(result.stepOutcome).toEqual(
-      expectedOutcome({ selectedOptions: [{ id: 'opt-rib', label: 'RIB' }] }),
+      expectedOutcome({ selectedOptions: [{ id: 'opt-rib', label: 'RIB' }], generatedByAi: true }),
+    );
+  });
+
+  it('reports a stored person choice again when a Manual step is dispatched again', async () => {
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest.fn().mockResolvedValue([
+        {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: { selectedOptions: [{ id: 'opt-rib', label: 'RIB' }] },
+        },
+      ]),
+    });
+
+    const executor = new GuidanceStepExecutor(
+      makeContext({ runStore, stepDefinition: makeChoiceStep() }),
+    );
+
+    const result = await executor.execute();
+
+    expect(result.stepOutcome).toEqual(
+      expectedOutcome({ selectedOptions: [{ id: 'opt-rib', label: 'RIB' }], generatedByAi: false }),
     );
   });
 

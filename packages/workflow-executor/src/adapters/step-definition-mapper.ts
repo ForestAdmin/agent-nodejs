@@ -4,6 +4,7 @@ import type {
   ServerWorkflowTask,
   ServerWorkflowTaskGuideline,
 } from './server-types';
+import type { Logger } from '../ports/logger-port';
 import type {
   ConditionStepDefinition,
   GuidanceStepDefinition,
@@ -15,6 +16,7 @@ import { ServerTaskTypeEnum } from './server-types';
 import { InvalidStepDefinitionError, UnsupportedStepTypeError } from '../errors';
 import {
   ConditionStepDefinitionSchema,
+  GUIDANCE_INPUT_TYPES,
   GuidanceStepDefinitionSchema,
   LoadRelatedRecordStepDefinitionSchema,
   McpStepDefinitionSchema,
@@ -27,6 +29,7 @@ import {
 
 export interface StepDefinitionMappingOptions {
   fromHistory?: boolean;
+  logger?: Logger;
 }
 
 // A bare ZodError escaping this mapper is logged-and-dropped by the port's getAvailableRuns
@@ -49,14 +52,23 @@ function parseStepDefinition<Schema extends z.ZodType>(
 function mapGuidance(
   task: ServerWorkflowTaskGuideline,
   base: { prompt?: string | null; executionType: unknown; title?: string | null },
-  { fromHistory }: StepDefinitionMappingOptions,
+  { fromHistory, logger }: StepDefinitionMappingOptions,
 ): GuidanceStepDefinition {
   const takesInput = task.completionType === 'user-input';
+  const knownInputType = (GUIDANCE_INPUT_TYPES as readonly unknown[]).includes(task.inputType);
+
+  if (takesInput && task.inputType != null && !knownInputType) {
+    logger?.('Warn', 'guidance: unknown input type, running the step as free text', {
+      inputType: task.inputType,
+    });
+  }
+
+  const inputType = takesInput && knownInputType ? task.inputType : undefined;
   const input = {
     ...base,
     type: StepType.Guidance,
-    inputType: takesInput ? task.inputType : undefined,
-    options: takesInput && isChoiceGuidanceInputType(task.inputType) ? task.options : undefined,
+    inputType,
+    options: isChoiceGuidanceInputType(inputType) ? task.options : undefined,
   };
 
   if (!fromHistory) return parseStepDefinition(GuidanceStepDefinitionSchema, input);

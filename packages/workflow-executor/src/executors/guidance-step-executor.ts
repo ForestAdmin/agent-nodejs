@@ -103,10 +103,14 @@ function readAiOptionIds(value: unknown): unknown[] {
 
 function reportSelection(
   selectedOptions: GuidanceSelectedOption[] | undefined,
-): Pick<GuidanceStepOutcome, 'selectedOptions'> {
+  generatedByAi: boolean,
+): Pick<GuidanceStepOutcome, 'selectedOptions' | 'generatedByAi'> {
   if (!selectedOptions?.length) return {};
 
-  return { selectedOptions: selectedOptions.map(({ id, label }) => ({ id, label })) };
+  return {
+    selectedOptions: selectedOptions.map(({ id, label }) => ({ id, label })),
+    generatedByAi,
+  };
 }
 
 function toSelectedOptions(
@@ -127,18 +131,20 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     // Submit path (front POST) — identical in all modes, never calls the AI.
     if (incomingPendingData) return this.saveSubmission(incomingPendingData);
 
-    if (stepDefinition.executionType === StepExecutionMode.Manual) {
-      return this.buildOutcomeResult({ status: 'awaiting-input' });
-    }
-
     // Never re-run the AI on re-dispatch of the same (runId, stepIndex): replay the stored result.
     const existing = await this.findGuidanceExecution();
 
     if (existing?.executionResult) {
+      const { selectedOptions, generatedByAi } = existing.executionResult;
+
       return this.buildOutcomeResult({
         status: 'success',
-        ...reportSelection(existing.executionResult.selectedOptions),
+        ...reportSelection(selectedOptions, generatedByAi === true),
       });
+    }
+
+    if (stepDefinition.executionType === StepExecutionMode.Manual) {
+      return this.buildOutcomeResult({ status: 'awaiting-input' });
     }
 
     if (existing?.pendingData) return this.buildOutcomeResult({ status: 'awaiting-input' });
@@ -214,7 +220,10 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
         executionResult: { selectedOptions: choice.options, generatedByAi: true, ...reasoning },
       });
 
-      return this.buildOutcomeResult({ status: 'success', ...reportSelection(choice.options) });
+      return this.buildOutcomeResult({
+        status: 'success',
+        ...reportSelection(choice.options, true),
+      });
     }
 
     await this.context.runStore.saveStepExecution(this.context.runId, {
@@ -289,7 +298,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       executionResult: { selectedOptions: chosen },
     });
 
-    return this.buildOutcomeResult({ status: 'success', ...reportSelection(chosen) });
+    return this.buildOutcomeResult({ status: 'success', ...reportSelection(chosen, false) });
   }
 
   private async findGuidanceExecution(): Promise<GuidanceStepExecutionData | undefined> {
@@ -477,6 +486,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     errorKind?: ErrorKind;
     errorSourceStepIndex?: number;
     selectedOptions?: GuidanceStepOutcome['selectedOptions'];
+    generatedByAi?: GuidanceStepOutcome['generatedByAi'];
   }): StepExecutionResult {
     return {
       stepOutcome: {

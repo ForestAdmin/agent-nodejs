@@ -117,6 +117,7 @@ export const GuidanceStepOutcomeSchema = z
       .array(z.object({ id: z.string().min(1), label: z.string() }).strict())
       .min(1)
       .optional(),
+    generatedByAi: z.boolean().optional(),
   })
   .strict();
 export type GuidanceStepOutcome = z.infer<typeof GuidanceStepOutcomeSchema>;
