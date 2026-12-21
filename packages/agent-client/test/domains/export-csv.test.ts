@@ -166,11 +166,15 @@ describe('exportCsv', () => {
     }
   });
 
-  it('rejects with its status a refusal whose compressed reason is cut short', async () => {
-    const gzipped = gzipSync(JSON.stringify({ errors: [{ detail: 'Bad gateway' }] }));
-    const agent = createServer((_, response) => {
+  const gzippedReason = gzipSync(JSON.stringify({ errors: [{ detail: 'Bad gateway' }] }));
+
+  it.each([
+    ['cut short', gzippedReason.subarray(0, gzippedReason.length / 2)],
+    ['corrupt', Buffer.from('not gzip at all')],
+  ])('rejects with its status a refusal whose compressed reason is %s', async (_, body) => {
+    const agent = createServer((__, response) => {
       response.writeHead(502, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' });
-      response.end(gzipped.subarray(0, gzipped.length / 2));
+      response.end(body);
     });
     const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
 

@@ -243,6 +243,8 @@ export default class HttpRequester {
           reject(new AgentUnreachableError(truncated));
         })
         .on('error', err => {
+          if (refused) return;
+
           request.abort();
           console.error('Error occurred while streaming response:', err);
           reject(err);
