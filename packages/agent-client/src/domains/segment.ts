@@ -51,6 +51,7 @@ export default class Segment {
         ...this.serializeQuery(options),
         ...{ header: JSON.stringify(options?.fields) },
       },
+      maxTimeAllowed: options?.maxTimeAllowed,
       stream,
     });
   }

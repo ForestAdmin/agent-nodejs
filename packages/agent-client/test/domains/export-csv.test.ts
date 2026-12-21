@@ -31,13 +31,17 @@ describe('exportCsv', () => {
     expect(readFileSync(stream.path, 'utf8')).toBe('id,name\n1,Ada\n');
   });
 
-  describe('on an agent that stops sending', () => {
+  describe('on a slow or silent agent', () => {
     let agent: Server;
     let local: ReturnType<typeof createRemoteAgentClient>;
 
     beforeEach(async () => {
       agent = createServer((request, response) => {
-        if (request.url?.startsWith('/forest/stalled.csv')) {
+        if (request.url?.startsWith('/forest/slow.csv')) {
+          response.writeHead(200, { 'Content-Type': 'text/csv' });
+          response.write('id,name\n');
+          setTimeout(() => response.end('1,Ada\n'), 300);
+        } else if (request.url?.startsWith('/forest/stalled.csv')) {
           response.writeHead(200, { 'Content-Type': 'text/csv' });
           response.write('id,name\n');
         } else if (request.url?.startsWith('/forest/refused.csv')) {
@@ -54,7 +58,7 @@ describe('exportCsv', () => {
       const { port } = agent.address() as AddressInfo;
       local = createRemoteAgentClient({
         agent: { url: `http://127.0.0.1:${port}` },
-        timeoutMs: 200,
+        timeoutMs: 100,
       });
     });
 
@@ -64,13 +68,33 @@ describe('exportCsv', () => {
     });
 
     it.each([
+      ['a collection', () => local.collection('slow')],
+      ['a segment', () => local.collection('slow').segment('active')],
+    ])('writes the whole CSV of %s export slower than the client timeout', async (_, exporter) => {
+      const stream = file();
+
+      await exporter().exportCsv(stream);
+
+      expect(readFileSync(stream.path, 'utf8')).toBe('id,name\n1,Ada\n');
+    });
+
+    it.each([
       ['its CSV halfway', 'stalled'],
       ['the reason it refuses the export', 'refused'],
       ['any answer after a redirect', 'moved'],
-    ])('rejects with AgentTimeoutError when the agent stops sending %s', async (_, name) => {
-      await expect(local.collection(name).exportCsv(file())).rejects.toBeInstanceOf(
-        AgentTimeoutError,
-      );
+    ])(
+      'rejects with AgentTimeoutError past maxTimeAllowed when the agent stops sending %s',
+      async (_, name) => {
+        await expect(
+          local.collection(name).exportCsv(file(), { maxTimeAllowed: 200 }),
+        ).rejects.toMatchObject({ constructor: AgentTimeoutError, timeoutMs: 200 });
+      },
+    );
+
+    it('rejects a segment export with AgentTimeoutError past its maxTimeAllowed', async () => {
+      await expect(
+        local.collection('stalled').segment('active').exportCsv(file(), { maxTimeAllowed: 200 }),
+      ).rejects.toMatchObject({ constructor: AgentTimeoutError, timeoutMs: 200 });
     });
   });
 

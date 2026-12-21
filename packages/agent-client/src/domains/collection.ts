@@ -233,6 +233,7 @@ export default class Collection extends CollectionChart {
         // header is used separately by the CSV generator to build the first row of the CSV file
         ...(options?.fields && { header: JSON.stringify(options.fields) }),
       },
+      maxTimeAllowed: options?.maxTimeAllowed,
       stream,
     });
   }

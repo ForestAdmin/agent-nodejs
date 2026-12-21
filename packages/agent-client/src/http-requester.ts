@@ -211,9 +211,10 @@ export default class HttpRequester {
     return new Promise<void>((resolve, reject) => {
       let refused = false;
 
+      // Like the admin UI, an export has no default deadline: a large CSV streams for minutes.
       superagent
         .get(url)
-        .timeout(maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000)
+        .timeout(maxTimeAllowed ?? 0)
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
