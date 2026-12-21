@@ -235,6 +235,8 @@ export default class HttpRequester {
         })
         // superagent signals a compressed answer cut short by emitting `end` on the file stream.
         .on('end', () => {
+          if (refused || stream.writableEnded) return;
+
           const truncated = Object.assign(new Error('The agent answer ended before its end'), {
             code: 'Z_BUF_ERROR',
           });

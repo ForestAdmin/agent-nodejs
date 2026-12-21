@@ -5,7 +5,7 @@ import { type Server, createServer } from 'http';
 import nock from 'nock';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { Writable } from 'stream';
+import { PassThrough, Writable } from 'stream';
 import { gzipSync } from 'zlib';
 
 import {
@@ -164,6 +164,37 @@ describe('exportCsv', () => {
     } finally {
       agent.close();
     }
+  });
+
+  it('rejects with its status a refusal whose compressed reason is cut short', async () => {
+    const gzipped = gzipSync(JSON.stringify({ errors: [{ detail: 'Bad gateway' }] }));
+    const agent = createServer((_, response) => {
+      response.writeHead(502, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' });
+      response.end(gzipped.subarray(0, gzipped.length / 2));
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+
+    try {
+      await expect(local.collection('customers').exportCsv(file())).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 502,
+      });
+    } finally {
+      agent.close();
+    }
+  });
+
+  it('writes the whole CSV into a destination that is also readable', async () => {
+    nock(AGENT_URL).get('/forest/customers.csv').query(true).reply(200, 'id,name\n1,Ada\n');
+    const destination = new PassThrough();
+    let received = '';
+    destination.on('data', chunk => {
+      received += chunk;
+    });
+
+    await client.collection('customers').exportCsv(destination as unknown as WriteStream);
+
+    expect(received).toBe('id,name\n1,Ada\n');
   });
 
   it('stops downloading an export whose file cannot be written', async () => {
