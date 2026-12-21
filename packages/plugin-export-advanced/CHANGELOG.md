@@ -1,3 +1,13 @@
+## @forestadmin/plugin-export-advanced [1.1.60](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-export-advanced@1.1.59...@forestadmin/plugin-export-advanced@1.1.60) (2026-12-21)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.78.0
+
 ## @forestadmin/plugin-export-advanced [1.1.59](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-export-advanced@1.1.58...@forestadmin/plugin-export-advanced@1.1.59) (2026-12-18)
 
 
