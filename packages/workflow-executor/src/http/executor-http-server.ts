@@ -158,7 +158,7 @@ export default class ExecutorHttpServer {
       bodyParser({
         jsonLimit: MAX_REQUEST_BODY_SIZE,
         onError: err => {
-          throw bodyParserHttpError(err);
+          throw bodyParserHttpError(err) ?? err;
         },
       }),
     );

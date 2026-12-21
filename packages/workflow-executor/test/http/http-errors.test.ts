@@ -141,10 +141,10 @@ describe('bodyParserHttpError', () => {
     const result = bodyParserHttpError(cause);
 
     expect(result).toBeInstanceOf(PayloadTooLargeHttpError);
-    expect(result.status).toBe(413);
-    expect(result.userMessage).toBe('Request body too large');
-    expect(result.log).toBe(true);
-    expect(result.cause).toBe(cause);
+    expect(result?.status).toBe(413);
+    expect(result?.userMessage).toBe('Request body too large');
+    expect(result?.log).toBe(true);
+    expect(result?.cause).toBe(cause);
   });
 
   it.each([
@@ -153,14 +153,23 @@ describe('bodyParserHttpError', () => {
       'an unsupported encoding',
       Object.assign(new Error('Unsupported Content-Encoding'), { status: 415 }),
     ],
-    ['a corrupt compressed body', new Error('incorrect header check')],
   ])('maps %s to an unlogged 400 without the cause', (_, error) => {
     const result = bodyParserHttpError(error);
 
     expect(result).toBeInstanceOf(BadRequestHttpError);
-    expect(result.status).toBe(400);
-    expect(result.userMessage).toBe('Invalid request body');
-    expect(result.log).toBe(false);
-    expect(result.cause).toBeUndefined();
+    expect(result?.status).toBe(400);
+    expect(result?.userMessage).toBe('Invalid request body');
+    expect(result?.log).toBe(false);
+    expect(result?.cause).toBeUndefined();
+  });
+
+  it.each([
+    ['a decompression error carrying no status', new Error('incorrect header check')],
+    [
+      'a server-side stream error',
+      Object.assign(new Error('stream is not readable'), { status: 500 }),
+    ],
+  ])('returns null for %s', (_, error) => {
+    expect(bodyParserHttpError(error)).toBeNull();
   });
 });

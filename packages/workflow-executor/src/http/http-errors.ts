@@ -102,11 +102,16 @@ export function toHttpError(err: unknown): BaseHttpError | null {
 }
 
 // The JSON parser's error keeps the raw body it failed on, so only the size error, which carries
-// none, travels as a cause.
-export function bodyParserHttpError(err: unknown): BaseHttpError {
-  if ((err as { status?: number })?.status === 413) {
-    return new PayloadTooLargeHttpError({ log: true, cause: err });
+// none, travels as a cause. A failure carrying no client status stays a logged 500: the agent's
+// proxy forwards a Content-Encoding over a body it already decompressed.
+export function bodyParserHttpError(err: unknown): BaseHttpError | null {
+  const { status } = (err ?? {}) as { status?: number };
+
+  if (status === 413) return new PayloadTooLargeHttpError({ log: true, cause: err });
+
+  if (status !== undefined && status >= 400 && status < 500) {
+    return new BadRequestHttpError('Invalid request body');
   }
 
-  return new BadRequestHttpError('Invalid request body');
+  return null;
 }

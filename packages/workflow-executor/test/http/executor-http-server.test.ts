@@ -891,6 +891,28 @@ describe('ExecutorHttpServer', () => {
       expect(runner.triggerPoll).not.toHaveBeenCalled();
       expect(logger).not.toHaveBeenCalled();
     });
+
+    it('returns a logged 500 when an authenticated body fails to decompress', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const server = createServer({ runner, logger });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'gzip')
+        .send('{}');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Internal server error' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        'Unhandled HTTP error',
+        expect.objectContaining({ path: '/runs/run-1/trigger' }),
+      );
+    });
   });
 
   describe('start / stop', () => {
