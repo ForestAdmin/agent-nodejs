@@ -210,6 +210,7 @@ describe('classic charts', () => {
       ['no value', {}],
       ['null', { 'period.selectedValue': null }],
       ['an empty string', { 'period.selectedValue': '' }],
+      ['an empty list', { 'period.selectedValue': [] }],
     ])(
       'rejects a route variable the page gave %s, before calling the agent',
       async (_, contextVariables) => {
@@ -371,8 +372,11 @@ describe('classic charts', () => {
       },
     );
 
-    it('rejects a Pie query whose agent answers no value', async () => {
-      agentAnswersQuery({});
+    it.each([
+      ['no value', {}],
+      ['a null value', { value: null }],
+    ])('rejects a Pie query whose agent answers %s', async (_, attributes) => {
+      agentAnswersQuery(attributes);
 
       await expect(newClient().queryChart(pie)).rejects.toThrow(UnexpectedAgentAnswerError);
     });
