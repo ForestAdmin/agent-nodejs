@@ -1,7 +1,9 @@
 import type { RawTree, RawTreeBranch, RawTreeLeaf } from './types';
 import type ContextVariables from '../utils/context-variables';
 
-import ContextVariablesInjector, { CONTEXT_VARIABLE } from '../utils/context-variables-injector';
+import ContextVariablesInjector, {
+  contextVariablePattern,
+} from '../utils/context-variables-injector';
 
 export type TokenTags = Record<string, unknown>;
 
@@ -24,7 +26,7 @@ function leaves(tree: RawTree): RawTreeLeaf[] {
 
 function variablesOf(value: unknown): string[] {
   return typeof value === 'string'
-    ? [...value.matchAll(CONTEXT_VARIABLE)].map(([, key]) => key)
+    ? [...value.matchAll(contextVariablePattern())].map(([, key]) => key)
     : [];
 }
 
@@ -70,13 +72,15 @@ function injectEndUserLeaf(
   const resolve = (variable: string) => {
     const name = endUserTagName(variable);
 
-    return name ? tokenTagValue(tokenTags, name) : String(contextVariables.getValue(variable));
+    return name
+      ? tokenTagValue(tokenTags, name)
+      : ContextVariablesInjector.renderContextVariable(variable, contextVariables);
   };
 
   // One pass with a replacer function: an endUser value, which the end user may influence, is
   // never read as a replacement pattern nor scanned for further variables.
   const injectInto = (text: string) =>
-    text.replace(CONTEXT_VARIABLE, (_, variable) => resolve(variable));
+    text.replace(contextVariablePattern(), (_, variable) => resolve(variable));
   const isListOperator = LIST_OPERATORS.includes(leaf.operator.replace(/_/g, '').toLowerCase());
 
   if (!isListOperator || !hasEndUserTag(leaf.value)) {

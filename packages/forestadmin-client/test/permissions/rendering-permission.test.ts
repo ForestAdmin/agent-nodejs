@@ -381,7 +381,7 @@ describe('RenderingPermissionService', () => {
 
       expect(options.logger).toHaveBeenCalledWith(
         'Debug',
-        'Scope of books on rendering 1 matches no record: the token carries no endUser.id tag',
+        'Scope of books on rendering 1 matches no record: the token carries no endUser.id tag, or a blank one',
       );
     });
 

@@ -111,7 +111,7 @@ export default class RenderingPermissionService {
     if (missingTag) {
       this.options.logger(
         'Debug',
-        `Scope of ${collectionName} on rendering ${renderingId} matches no record: the token carries no ${missingTag} tag`,
+        `Scope of ${collectionName} on rendering ${renderingId} matches no record: the token carries no ${missingTag} tag, or a blank one`,
       );
 
       return matchNone();

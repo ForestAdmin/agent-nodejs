@@ -1,7 +1,10 @@
 import type ContextVariables from './context-variables';
 import type { RawTree, RawTreeBranch, RawTreeLeaf } from '../permissions/types';
 
-export const CONTEXT_VARIABLE = /{{([^}]+)}}/g;
+// A fresh regex per call: a shared global one carries its lastIndex from one search to the next.
+export function contextVariablePattern(): RegExp {
+  return /{{([^}]+)}}/g;
+}
 
 export default class ContextVariablesInjector {
   private static isTreeBranch(filter: RawTree): filter is RawTreeBranch {
@@ -12,7 +15,9 @@ export default class ContextVariablesInjector {
     if (ContextVariablesInjector.isTreeBranch(filter)) {
       return {
         ...filter,
-        conditions: filter.conditions.map(condition => this.mapFilterLeaves(condition, mapLeaf)),
+        conditions: filter.conditions.map(condition =>
+          ContextVariablesInjector.mapFilterLeaves(condition, mapLeaf),
+        ),
       };
     }
 
@@ -28,7 +33,7 @@ export default class ContextVariablesInjector {
     }
 
     let valueWithContextVariablesInjected: string = value;
-    const regex = new RegExp(CONTEXT_VARIABLE);
+    const regex = contextVariablePattern();
     let match = regex.exec(value);
     const encounteredVariables = [];
 
@@ -54,8 +59,15 @@ export default class ContextVariablesInjector {
     contextVariables: ContextVariables,
   ): ValueType {
     return this.injectContextInValueCustom(value, contextVariableKey =>
-      String(contextVariables.getValue(contextVariableKey)),
+      this.renderContextVariable(contextVariableKey, contextVariables),
     );
+  }
+
+  public static renderContextVariable(
+    contextVariableKey: string,
+    contextVariables: ContextVariables,
+  ): string {
+    return String(contextVariables.getValue(contextVariableKey));
   }
 
   public static injectContextInFilter(
