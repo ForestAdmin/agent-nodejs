@@ -635,6 +635,8 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     const submissionOutcome = confirmation?.submissionOutcome ?? 'executed';
     const approvalRequest = confirmation?.approvalRequest;
     const aiFilledValues = existingExecution.pendingData?.form?.aiFilledValues;
+    const reportedLabels = (confirmation?.actionResult as { fieldLabels?: unknown } | undefined)
+      ?.fieldLabels;
     const pausesOnApproval = this.approvals.hasOutcomes && submissionOutcome === 'pending-approval';
 
     if (pausesOnApproval && !approvalRequest) throw new ApprovalRequestUntrackedError(name);
@@ -646,10 +648,10 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       executionParams: { displayName, name },
       executionResult: {
         success: true,
+        ...(submissionOutcome === 'executed' && { actionResult: confirmation?.actionResult }),
         // A submission that only created an approval request has no result, at most the labels.
-        ...((submissionOutcome === 'executed' || confirmation?.actionResult !== undefined) && {
-          actionResult: confirmation?.actionResult,
-        }),
+        ...(submissionOutcome === 'pending-approval' &&
+          reportedLabels && { actionResult: { fieldLabels: reportedLabels } }),
         submissionOutcome,
         // AI-assisted = the human submitted natively (audit).
         submittedBy: 'user',

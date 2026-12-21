@@ -3743,6 +3743,62 @@ describe('TriggerRecordActionStepExecutor', () => {
       );
     });
 
+    it('keeps only the field labels of an action result reported with a pending-approval submission', async () => {
+      const execution: TriggerRecordActionStepExecutionData = {
+        type: 'trigger-action',
+        stepIndex: 0,
+        pendingData: { displayName: 'Process Refund', name: 'process-refund' },
+        userConfirmation: {
+          userConfirmed: true,
+          submissionOutcome: 'pending-approval',
+          submittedValues: { amount: 50 },
+          actionResult: {
+            success: 'Refunded',
+            html: '<p>done</p>',
+            fieldLabels: { amount: 'Refund amount' },
+          },
+        },
+        selectedRecordRef: makeRecordRef(),
+      };
+      const runStore = makeMockRunStore({
+        getStepExecutions: jest.fn().mockResolvedValue([execution]),
+      });
+
+      await new TriggerRecordActionStepExecutor(makeContext({ runStore })).execute();
+
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+        'run-1',
+        expect.objectContaining({
+          executionResult: expect.objectContaining({
+            actionResult: { fieldLabels: { amount: 'Refund amount' } },
+          }),
+        }),
+      );
+    });
+
+    it('stores no action result for a pending-approval submission reported without field labels', async () => {
+      const execution: TriggerRecordActionStepExecutionData = {
+        type: 'trigger-action',
+        stepIndex: 0,
+        pendingData: { displayName: 'Process Refund', name: 'process-refund' },
+        userConfirmation: {
+          userConfirmed: true,
+          submissionOutcome: 'pending-approval',
+          submittedValues: { amount: 50 },
+          actionResult: { success: 'Refunded' },
+        },
+        selectedRecordRef: makeRecordRef(),
+      };
+      const runStore = makeMockRunStore({
+        getStepExecutions: jest.fn().mockResolvedValue([execution]),
+      });
+
+      await new TriggerRecordActionStepExecutor(makeContext({ runStore })).execute();
+
+      const saved = (runStore.saveStepExecution as jest.Mock).mock.calls[0][1];
+      expect(saved.executionResult).not.toHaveProperty('actionResult');
+    });
+
     it('falls back to AI when no preRecordedArgs', async () => {
       const mockModel = makeMockModel({ actionName: 'Send Welcome Email', reasoning: 'r' });
       const context = makeContext({
