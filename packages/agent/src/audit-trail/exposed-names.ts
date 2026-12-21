@@ -26,7 +26,8 @@ export default function exposeStoredNames(store: AuditStore, namesOf: ExposedNam
       };
     });
 
-  // Searched under both names: the original one, and the exposed one older entries hold.
+  // Searched under both names: the original one, and the exposed one older entries hold, unless it is
+  // the original name of another field.
   const withStoredFields = <Q extends { collection: string; fields?: string[] }>(query: Q): Q => {
     const names = namesOf(query.collection);
     if (!names || !query.fields) return query;
@@ -34,7 +35,17 @@ export default function exposeStoredNames(store: AuditStore, namesOf: ExposedNam
     const originals = (field: string) =>
       [...names].filter(([, exposed]) => exposed === field).map(([original]) => original);
 
-    return { ...query, fields: [...new Set(query.fields.flatMap(f => [f, ...originals(f)]))] };
+    return {
+      ...query,
+      fields: [
+        ...new Set(
+          query.fields.flatMap(f => [
+            ...(!names.has(f) || names.get(f) === f ? [f] : []),
+            ...originals(f),
+          ]),
+        ),
+      ],
+    };
   };
 
   return Object.assign(Object.create(store) as AuditStore, {
