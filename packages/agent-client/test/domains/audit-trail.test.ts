@@ -269,6 +269,8 @@ describe('audit trail', () => {
     it.each([
       ['announces none', 200, { agentCapabilities: { canUseAuditTrail: false } }],
       ['has no capabilities route', 404, {}],
+      ['answers 405 on its capabilities route', 405, {}],
+      ['answers 501 on its capabilities route', 501, {}],
     ])(
       'rejects with AuditTrailUnavailableError when the agent %s',
       async (_, capabilitiesStatus, capabilities) => {
@@ -289,6 +291,19 @@ describe('audit trail', () => {
         constructor: AgentHttpError,
         status: 404,
       });
+    });
+
+    it('asks the capabilities again after a read of them failed', async () => {
+      nock(AGENT_URL).get('/forest/_audit-trail/customers/42').query(true).times(2).reply(404, {});
+      agentAnnounces(500, {});
+      agentAnnounces(200, { agentCapabilities: { canUseAuditTrail: false } });
+      const customers = newClient().collection('customers');
+
+      await expect(customers.auditTrail(42)).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 404,
+      });
+      await expect(customers.auditTrail(42)).rejects.toBeInstanceOf(AuditTrailUnavailableError);
     });
 
     it('rejects with the agent error any failure other than a 404, asking no capabilities', async () => {

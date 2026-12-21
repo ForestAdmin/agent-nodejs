@@ -1,10 +1,11 @@
 import type { AddressInfo } from 'net';
 
-import { createWriteStream, mkdtempSync, readFileSync } from 'fs';
+import { type WriteStream, createWriteStream, mkdtempSync, readFileSync } from 'fs';
 import { type Server, createServer } from 'http';
 import nock from 'nock';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { Writable } from 'stream';
 import { gzipSync } from 'zlib';
 
 import {
@@ -138,6 +139,55 @@ describe('exportCsv', () => {
       constructor: AgentHttpError,
       agentMessage: 'You are not allowed to export',
     });
+  });
+
+  async function listening(agent: Server): Promise<string> {
+    await new Promise<void>(resolve => {
+      agent.listen(0, '127.0.0.1', resolve);
+    });
+
+    return `http://127.0.0.1:${(agent.address() as AddressInfo).port}`;
+  }
+
+  it('rejects an export whose compressed CSV ends before its end', async () => {
+    const gzipped = gzipSync(`id,name\n${'1,Ada\n'.repeat(5000)}`);
+    const agent = createServer((_, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/csv', 'Content-Encoding': 'gzip' });
+      response.end(gzipped.subarray(0, gzipped.length / 2));
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+
+    try {
+      await expect(local.collection('customers').exportCsv(file())).rejects.toBeInstanceOf(
+        AgentUnreachableError,
+      );
+    } finally {
+      agent.close();
+    }
+  });
+
+  it('stops downloading an export whose file cannot be written', async () => {
+    let downloadStopped: () => void;
+    const stopped = new Promise<void>(resolve => {
+      downloadStopped = resolve;
+    });
+    const agent = createServer((_, response) => {
+      response.on('close', () => downloadStopped());
+      response.writeHead(200, { 'Content-Type': 'text/csv' });
+      response.write('id,name\n');
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+    const unwritable = new Writable({
+      write: (_chunk, _encoding, callback) => callback(new Error('ENOSPC')),
+    }) as unknown as WriteStream;
+
+    try {
+      await expect(local.collection('customers').exportCsv(unwritable)).rejects.toThrow('ENOSPC');
+      await stopped;
+    } finally {
+      agent.closeAllConnections();
+      agent.close();
+    }
   });
 
   it('rejects an export whose connection is cut while the CSV streams', async () => {

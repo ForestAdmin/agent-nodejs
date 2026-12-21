@@ -473,6 +473,7 @@ describe('HttpRequester', () => {
         query: jest.fn().mockReturnThis(),
         on: jest.fn().mockReturnThis(),
         pipe: jest.fn().mockReturnValue(mockPipeResult),
+        abort: jest.fn(),
       };
 
       mockSuperagent.get = jest.fn().mockReturnValue(mockRequest);
@@ -617,7 +618,7 @@ describe('HttpRequester', () => {
       expect(mockRequest.query).toHaveBeenCalledWith({ timezone: 'America/New_York' });
     });
 
-    it('should reject on error', async () => {
+    it('should reject and abort the download when the stream fails', async () => {
       const mockStream = {} as any;
       const error = new Error('Stream error');
 
@@ -638,6 +639,7 @@ describe('HttpRequester', () => {
           stream: mockStream,
         }),
       ).rejects.toThrow('Stream error');
+      expect(mockRequest.abort).toHaveBeenCalled();
     });
   });
 });

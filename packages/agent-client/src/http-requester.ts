@@ -212,7 +212,7 @@ export default class HttpRequester {
       let refused = false;
 
       // Like the admin UI, an export has no default deadline: a large CSV streams for minutes.
-      superagent
+      const request = superagent
         .get(url)
         .timeout(maxTimeAllowed ?? 0)
         .set('Authorization', `Bearer ${this.bearerToken}`)
@@ -226,12 +226,22 @@ export default class HttpRequester {
 
           refused = true;
           this.rejectRefusedStream(response, reject);
-        })
+        });
+
+      request
         .pipe(stream)
         .on('finish', () => {
           if (!refused) resolve();
         })
+        // superagent signals a compressed answer cut short by emitting `end` on the file stream.
+        .on('end', () => {
+          const truncated = Object.assign(new Error('The agent answer ended before its end'), {
+            code: 'Z_BUF_ERROR',
+          });
+          reject(new AgentUnreachableError(truncated));
+        })
         .on('error', err => {
+          request.abort();
           console.error('Error occurred while streaming response:', err);
           reject(err);
         });
