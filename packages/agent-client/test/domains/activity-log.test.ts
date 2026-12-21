@@ -121,7 +121,7 @@ describe('activity logging inside agent-client calls', () => {
       return { client, query, stream };
     }
 
-    it('should log opening a record history once, on its first page', async () => {
+    it('should log a record history read on every page, a page read with a cursor included', async () => {
       const { service, entries } = setup();
       const { client } = clientOf(service);
 
@@ -130,18 +130,17 @@ describe('activity logging inside agent-client calls', () => {
         cursor: { collection: 'users', recordId: '7', pageNumber: 2, pageSize: 20, filters: {} },
       });
 
-      expect(entries()).toEqual([
-        {
-          action: 'openRecordHistory',
-          type: 'read',
-          collectionName: 'users',
-          recordIds: ['7'],
-          label: undefined,
-        },
-      ]);
+      const read = {
+        action: 'openRecordHistory',
+        type: 'read',
+        collectionName: 'users',
+        recordIds: ['7'],
+        label: undefined,
+      };
+      expect(entries()).toEqual([read, read]);
     });
 
-    it('should log opening the project history once, on its first page, naming no collection', async () => {
+    it('should log a project history read on every page, naming no collection', async () => {
       const { service } = setup();
       const { client } = clientOf(service);
 
@@ -149,7 +148,7 @@ describe('activity logging inside agent-client calls', () => {
       await client.auditTrail({ cursor: { position: { after: 'c1' }, filters: {} } });
 
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
-      expect(service.createActivityLog).toHaveBeenCalledTimes(1);
+      expect(service.createActivityLog).toHaveBeenCalledTimes(2);
       expect(service.createActivityLog).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'openProjectHistory',
@@ -159,7 +158,7 @@ describe('activity logging inside agent-client calls', () => {
       );
     });
 
-    it('should log nothing on a later page of the newest-first timeline, which resumes before a cursor', async () => {
+    it('should log a later page of the newest-first timeline, which resumes before a cursor', async () => {
       const { service } = setup();
       const { client, query } = clientOf(service);
 
@@ -168,8 +167,10 @@ describe('activity logging inside agent-client calls', () => {
       });
 
       expect(query).toHaveBeenCalledTimes(1);
-      expect(service.createActivityLog).not.toHaveBeenCalled();
-      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+      expect(service.createActivityLog).toHaveBeenCalledTimes(1);
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'openProjectHistory', type: 'read' }),
+      );
     });
 
     it('should log a CSV export of a segment and of a live query segment', async () => {

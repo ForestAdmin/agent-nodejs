@@ -237,10 +237,7 @@ export default class Collection extends CollectionChart {
     });
   }
 
-  /**
-   * One page of a record's audit trail. Its first page logs the history as opened, as the admin UI
-   * does when it shows it, and again on each refetch.
-   */
+  /** One page of a record's audit trail. Every page read logs `openRecordHistory` on the record. */
   async auditTrail(
     recordId: RecordId,
     options: RecordAuditTrailOptions = {},
@@ -261,14 +258,10 @@ export default class Collection extends CollectionChart {
       throw new Error('This cursor belongs to another record: read that record with it');
     }
 
-    const read = () => this.readAuditTrailPage(cursor);
-
-    if (!firstPage) return read();
-
     return runLogged(
       this.activityLogger,
       { action: 'openRecordHistory', collectionName: this.name, recordIds: [serializedId] },
-      read,
+      () => this.readAuditTrailPage(cursor),
     );
   }
 

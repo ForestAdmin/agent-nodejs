@@ -115,8 +115,8 @@ export default class RemoteAgentClient<
   }
 
   /**
-   * One page of the audit trail of every collection the caller may read whole. Its first page logs
-   * the project history as opened, as the admin UI does when it shows it, and again on each refetch.
+   * One page of the audit trail of every collection the caller may read whole. Every page read logs
+   * `openProjectHistory`.
    */
   async auditTrail(options: ProjectAuditTrailOptions = {}): Promise<ProjectAuditTrailPage> {
     const firstPage = isFirstPage(options);
@@ -126,11 +126,9 @@ export default class RemoteAgentClient<
 
     await assertTimelineSortable(this.httpRequester, cursor.filters.sort);
 
-    const read = () => this.readAuditTrailPage(cursor);
-
-    if (!firstPage) return read();
-
-    return runLogged(this.activityLogger, { action: 'openProjectHistory' }, read);
+    return runLogged(this.activityLogger, { action: 'openProjectHistory' }, () =>
+      this.readAuditTrailPage(cursor),
+    );
   }
 
   private async readAuditTrailPage({
