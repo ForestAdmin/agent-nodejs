@@ -290,8 +290,14 @@ describe('RenderingPermissionService', () => {
 
     const getScope = (
       renderingPermission: RenderingPermissionService,
-      tokenTags?: Record<string, string>,
-    ) => renderingPermission.getScope({ renderingId: 1, collectionName: 'books', userId: 42, tokenTags });
+      tokenTags?: Record<string, unknown>,
+    ) =>
+      renderingPermission.getScope({
+        renderingId: 1,
+        collectionName: 'books',
+        userId: 42,
+        tokenTags,
+      });
 
     it('resolves an endUser variable from the token tag of the same name', async () => {
       const { renderingPermission } = setupScope({
@@ -429,7 +435,7 @@ describe('RenderingPermissionService', () => {
       expect(await getScope(renderingPermission)).toEqual({ ...scope, value: 'eu' });
     });
 
-    it.each(['in', 'not_in'])(
+    it.each(['in', 'not_in', 'includes_all', 'includes_none'])(
       'sends the endUser value as a one-value list under %s, so a comma never splits it',
       async operator => {
         const { renderingPermission } = setupScope({
@@ -443,6 +449,56 @@ describe('RenderingPermissionService', () => {
           operator,
           value: ['42,43'],
         });
+      },
+    );
+
+    it('keeps each endUser value one element of a list written beside other elements', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'customerId',
+        operator: 'in',
+        value:
+          '{{currentUser.tags.endUser.id}}, 5,{{currentUser.team.id}},{{currentUser.tags.endUser.alt}}',
+      });
+
+      expect(
+        await getScope(renderingPermission, { 'endUser.id': '42,43', 'endUser.alt': 'x,y' }),
+      ).toEqual({ field: 'customerId', operator: 'in', value: ['42,43', '5', '7', 'x,y'] });
+    });
+
+    it('keeps a list naming no endUser variable a text the agent splits, as today', async () => {
+      const scope = { field: 'region', operator: 'in', value: '{{currentUser.tags.region}},us' };
+      const { renderingPermission } = setupScope(scope);
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual({
+        ...scope,
+        value: 'eu,us',
+      });
+    });
+
+    it('resolves a number token tag as its text', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': 42 })).toEqual({
+        field: 'customerId',
+        operator: 'equal',
+        value: '42',
+      });
+    });
+
+    it.each([NaN, Infinity, true, null, { id: 42 }])(
+      'matches no record when the token tag is %p, neither a text nor a finite number',
+      async tagValue => {
+        const { renderingPermission } = setupScope({
+          field: 'customerId',
+          operator: 'equal',
+          value: '{{currentUser.tags.endUser.id}}',
+        });
+
+        expect(await getScope(renderingPermission, { 'endUser.id': tagValue })).toEqual(MATCH_NONE);
       },
     );
 

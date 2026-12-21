@@ -69,7 +69,7 @@ export interface ForestAdminClient {
      * The caller's token tags. `{{currentUser.tags.endUser.<name>}}` reads only the `endUser.<name>`
      * tag here: a scope naming one the token lacks matches no record.
      */
-    tokenTags?: Record<string, string>;
+    tokenTags?: Record<string, unknown>;
   }): Promise<RawTree>;
   /** Optional so that clients built before servers sent the flag keep compiling. */
   scopeAppliesToRelatedRecords?(params: {

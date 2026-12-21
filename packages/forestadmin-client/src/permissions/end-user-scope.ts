@@ -1,12 +1,13 @@
 import type { RawTree, RawTreeBranch, RawTreeLeaf } from './types';
 import type ContextVariables from '../utils/context-variables';
 
-export type TokenTags = Record<string, string>;
+export type TokenTags = Record<string, unknown>;
 
 const VARIABLE = /{{([^}]+)}}/g;
 const USER_TAG_PREFIX = 'currentUser.tags.';
 const END_USER_TAG_PREFIX = 'endUser.';
-const LIST_OPERATORS = ['in', 'notin'];
+const LIST_SEPARATOR = ',';
+const LIST_OPERATORS = ['in', 'notin', 'includesall', 'includesnone'];
 
 export function matchNone(): RawTree {
   return { aggregator: 'or', conditions: [] };
@@ -33,9 +34,16 @@ function endUserTagName(variable: string): string | null {
 }
 
 function tokenTagValue(tokenTags: TokenTags | undefined, name: string): string | null {
-  const value = tokenTags && Object.prototype.hasOwnProperty.call(tokenTags, name) && tokenTags[name];
+  const value =
+    tokenTags && Object.prototype.hasOwnProperty.call(tokenTags, name) && tokenTags[name];
+
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
 
   return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function hasEndUserTag(text: string): boolean {
+  return variablesOf(text).some(variable => endUserTagName(variable) !== null);
 }
 
 export function endUserTagsNamedBy(scope: RawTree): string[] {
@@ -73,12 +81,22 @@ export function injectEndUserScope(
     return name ? tokenTagValue(tokenTags, name) : String(contextVariables.getValue(variable));
   };
 
-  const onlyVariable = /^{{([^}]+)}}$/.exec(scope.value)?.[1];
+  const injectInto = (text: string) => text.replace(VARIABLE, (_, variable) => resolve(variable));
   const isListOperator = LIST_OPERATORS.includes(scope.operator.replace(/_/g, '').toLowerCase());
 
-  if (isListOperator && onlyVariable && endUserTagName(onlyVariable)) {
-    return { ...scope, value: [resolve(onlyVariable)] };
+  if (!isListOperator || !hasEndUserTag(scope.value)) {
+    return { ...scope, value: injectInto(scope.value) };
   }
 
-  return { ...scope, value: scope.value.replace(VARIABLE, (_, variable) => resolve(variable)) };
+  // Split the list before injecting, so a comma inside an endUser value stays inside its element:
+  // the agents split a string list on commas, which would let that value add elements.
+  const value = scope.value.split(LIST_SEPARATOR).flatMap(element => {
+    const injected = injectInto(element).trim();
+
+    return hasEndUserTag(element)
+      ? [injected]
+      : injected.split(LIST_SEPARATOR).map(item => item.trim());
+  });
+
+  return { ...scope, value };
 }
