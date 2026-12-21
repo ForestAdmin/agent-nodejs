@@ -1,13 +1,18 @@
 import type { AddressInfo } from 'net';
 
 import { createWriteStream, mkdtempSync, readFileSync } from 'fs';
-import { createServer } from 'http';
+import { type Server, createServer } from 'http';
 import nock from 'nock';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { gzipSync } from 'zlib';
 
-import { AgentHttpError, AgentUnreachableError, createRemoteAgentClient } from '../../src/index';
+import {
+  AgentHttpError,
+  AgentTimeoutError,
+  AgentUnreachableError,
+  createRemoteAgentClient,
+} from '../../src/index';
 
 const AGENT_URL = 'https://agent.example.com';
 
@@ -30,7 +35,19 @@ describe('exportCsv', () => {
     const agent = createServer((_, response) => {
       response.writeHead(200, { 'Content-Type': 'text/csv' });
       response.write('id,name\n');
-      setTimeout(() => response.end('1,Ada\n'), 300);
+      let row = 0;
+      const next = setInterval(() => {
+        row += 1;
+
+        if (row < 8) {
+          response.write(`${row},Ada\n`);
+
+          return;
+        }
+
+        clearInterval(next);
+        response.end();
+      }, 50);
     });
     await new Promise<void>(resolve => {
       agent.listen(0, '127.0.0.1', resolve);
@@ -48,7 +65,52 @@ describe('exportCsv', () => {
       agent.close();
     }
 
-    expect(readFileSync(stream.path, 'utf8')).toBe('id,name\n1,Ada\n');
+    expect(readFileSync(stream.path, 'utf8')).toBe(
+      `id,name\n${[1, 2, 3, 4, 5, 6, 7].map(row => `${row},Ada\n`).join('')}`,
+    );
+  });
+
+  describe('on an agent that stops sending', () => {
+    let agent: Server;
+    let local: ReturnType<typeof createRemoteAgentClient>;
+
+    beforeEach(async () => {
+      agent = createServer((request, response) => {
+        if (request.url?.startsWith('/forest/stalled.csv')) {
+          response.writeHead(200, { 'Content-Type': 'text/csv' });
+          response.write('id,name\n');
+        } else if (request.url?.startsWith('/forest/refused.csv')) {
+          response.writeHead(403, { 'Content-Type': 'application/json' });
+          response.write('{"errors":');
+        } else if (request.url?.startsWith('/forest/moved.csv')) {
+          response.writeHead(302, { Location: '/forest/silent.csv' });
+          response.end();
+        }
+      });
+      await new Promise<void>(resolve => {
+        agent.listen(0, '127.0.0.1', resolve);
+      });
+      const { port } = agent.address() as AddressInfo;
+      local = createRemoteAgentClient({
+        agent: { url: `http://127.0.0.1:${port}` },
+        timeoutMs: 200,
+      });
+    });
+
+    afterEach(() => {
+      agent.closeAllConnections();
+      agent.close();
+    });
+
+    it.each([
+      ['its CSV halfway', 'stalled'],
+      ['the reason it refuses the export', 'refused'],
+      ['any answer after a redirect', 'moved'],
+    ])('rejects with AgentTimeoutError when the agent stops sending %s', async (_, name) => {
+      await expect(local.collection(name).exportCsv(file())).rejects.toBeInstanceOf(
+        AgentTimeoutError,
+      );
+    });
   });
 
   it('rejects with the reason the agent gives for refusing the export', async () => {

@@ -208,32 +208,53 @@ export default class HttpRequester {
   }): Promise<void> {
     const url = this.buildUrl(reqPath);
 
+    const silenceMs = maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000;
+
     return new Promise<void>((resolve, reject) => {
       let refused = false;
+      let silence: ReturnType<typeof setTimeout>;
 
-      superagent
-        .get(url)
-        // A deadline would cut an export still streaming, so only the wait for its answer is bounded.
-        .timeout({ response: maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000 })
+      const settle = (error?: unknown) => {
+        clearTimeout(silence);
+        if (error) reject(error);
+        else resolve();
+      };
+
+      const request = superagent.get(url);
+
+      // A deadline would cut an export still streaming, and superagent arms no timer after a
+      // redirect, so the export is bounded by how long the agent stays silent.
+      const awake = () => {
+        clearTimeout(silence);
+        silence = setTimeout(() => {
+          request.abort();
+          settle(new AgentTimeoutError(`The agent sent nothing for ${silenceMs} ms`, silenceMs));
+        }, silenceMs);
+      };
+
+      awake();
+      request
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
-        .on('error', error => reject(toTransportError(error)))
+        .on('error', error => settle(toTransportError(error)))
         // A piped request writes an error answer into the stream like a CSV, so its status decides.
         .on('response', (response: AnswerStream) => {
-          response.on?.('error', error => reject(toTransportError(error)));
+          awake();
+          response.on?.('data', awake);
+          response.on?.('error', error => settle(toTransportError(error)));
           if (response.status < 400) return;
 
           refused = true;
-          this.rejectRefusedStream(response, reject);
+          this.rejectRefusedStream(response, settle);
         })
         .pipe(stream)
         .on('finish', () => {
-          if (!refused) resolve();
+          if (!refused) settle();
         })
         .on('error', err => {
           console.error('Error occurred while streaming response:', err);
-          reject(err);
+          settle(err);
         });
     });
   }
