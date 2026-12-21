@@ -261,6 +261,291 @@ describe('RenderingPermissionService', () => {
     });
   });
 
+  describe('getScope with the caller token tags', () => {
+    const MATCH_NONE = { aggregator: 'or', conditions: [] };
+    const team = { id: 7, name: 'dream' };
+    const userInfo = {
+      id: 42,
+      firstName: 'Jane',
+      lastName: 'Doe',
+      email: 'janedoe@forestadmin.com',
+      permissionLevel: 'User',
+      tags: { region: 'eu', 'endUser.id': 'from-the-record' },
+      roleId: 33,
+    };
+
+    beforeEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    function setupScope(scope: unknown) {
+      const context = setup();
+      context.serverInterface.getRenderingPermissions = jest
+        .fn()
+        .mockResolvedValue({ team, collections: { books: { scope } }, stats: {} });
+      context.getUserInfoMock.mockResolvedValue(userInfo);
+
+      return context;
+    }
+
+    const getScope = (
+      renderingPermission: RenderingPermissionService,
+      tokenTags?: Record<string, string>,
+    ) => renderingPermission.getScope({ renderingId: 1, collectionName: 'books', userId: 42, tokenTags });
+
+    it('resolves an endUser variable from the token tag of the same name', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual({
+        field: 'customerId',
+        operator: 'equal',
+        value: '42',
+      });
+    });
+
+    it('matches no record when the token carries no tag the scope names', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.accountId': '7' })).toEqual(MATCH_NONE);
+    });
+
+    it('matches no record when the caller passes no token tags, whatever the user record holds', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      });
+
+      expect(await getScope(renderingPermission)).toEqual(MATCH_NONE);
+    });
+
+    it('matches no record when the token tag is empty', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '' })).toEqual(MATCH_NONE);
+    });
+
+    it('matches no record when the missing tag sits in a nested branch beside other conditions', async () => {
+      const { renderingPermission } = setupScope({
+        aggregator: 'or',
+        conditions: [
+          { field: 'isPublic', operator: 'equal', value: true },
+          {
+            aggregator: 'and',
+            conditions: [
+              { field: 'teamId', operator: 'equal', value: '{{currentUser.team.id}}' },
+              {
+                field: 'accountId',
+                operator: 'equal',
+                value: '{{currentUser.tags.endUser.accountId}}',
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual(MATCH_NONE);
+    });
+
+    it('logs which tag was missing, without its value, when the scope matches no record', async () => {
+      const { renderingPermission, options } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      });
+
+      await getScope(renderingPermission, {});
+
+      expect(options.logger).toHaveBeenCalledWith(
+        'Debug',
+        'Scope of books on rendering 1 matches no record: the token carries no endUser.id tag',
+      );
+    });
+
+    it('reads the team from the user record and the endUser attribute from the token', async () => {
+      const { renderingPermission } = setupScope({
+        aggregator: 'and',
+        conditions: [
+          { field: 'teamId', operator: 'equal', value: '{{currentUser.team.id}}' },
+          {
+            field: 'accountId',
+            operator: 'equal',
+            value: '{{currentUser.tags.endUser.accountId}}',
+          },
+        ],
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.accountId': 'acc-9' })).toEqual({
+        aggregator: 'and',
+        conditions: [
+          { field: 'teamId', operator: 'equal', value: '7' },
+          { field: 'accountId', operator: 'equal', value: 'acc-9' },
+        ],
+      });
+    });
+
+    it('keeps reading the team and the other tags from the user record when the token holds tags of the same name', async () => {
+      const { renderingPermission } = setupScope({
+        aggregator: 'and',
+        conditions: [
+          { field: 'teamId', operator: 'equal', value: '{{currentUser.team.id}}' },
+          { field: 'region', operator: 'equal', value: '{{currentUser.tags.region}}' },
+          { field: 'customerId', operator: 'equal', value: '{{currentUser.tags.endUser.id}}' },
+        ],
+      });
+
+      expect(
+        await getScope(renderingPermission, { team: 'x', region: 'us', 'endUser.id': '42' }),
+      ).toEqual({
+        aggregator: 'and',
+        conditions: [
+          { field: 'teamId', operator: 'equal', value: '7' },
+          { field: 'region', operator: 'equal', value: 'eu' },
+          { field: 'customerId', operator: 'equal', value: '42' },
+        ],
+      });
+    });
+
+    it('leaves a scope naming no endUser variable as it is today, token tags or not', async () => {
+      const scope = { field: 'region', operator: 'equal', value: '{{currentUser.tags.region}}' };
+      const { renderingPermission } = setupScope(scope);
+
+      expect(await getScope(renderingPermission, { region: 'us' })).toEqual({
+        ...scope,
+        value: 'eu',
+      });
+      expect(await getScope(renderingPermission)).toEqual({ ...scope, value: 'eu' });
+    });
+
+    it.each(['in', 'not_in'])(
+      'sends the endUser value as a one-value list under %s, so a comma never splits it',
+      async operator => {
+        const { renderingPermission } = setupScope({
+          field: 'customerId',
+          operator,
+          value: '{{currentUser.tags.endUser.id}}',
+        });
+
+        expect(await getScope(renderingPermission, { 'endUser.id': '42,43' })).toEqual({
+          field: 'customerId',
+          operator,
+          value: ['42,43'],
+        });
+      },
+    );
+
+    it('injects an endUser value inside a longer text verbatim', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'reference',
+        operator: 'equal',
+        value: 'ref-{{currentUser.tags.endUser.id}}-{{currentUser.team.id}}',
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': "$&$'$`" })).toEqual({
+        field: 'reference',
+        operator: 'equal',
+        value: "ref-$&$'$`-7",
+      });
+    });
+
+    it('never injects a variable written inside an endUser value', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'reference',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}{{currentUser.email}}',
+      });
+
+      expect(
+        await getScope(renderingPermission, { 'endUser.id': '{{currentUser.email}}' }),
+      ).toEqual({
+        field: 'reference',
+        operator: 'equal',
+        value: '{{currentUser.email}}janedoe@forestadmin.com',
+      });
+    });
+
+    it('reads an endUser variable written with spaces inside the braces from the token too', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{ currentUser.tags.endUser.id }}',
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual({
+        field: 'customerId',
+        operator: 'equal',
+        value: '42',
+      });
+      expect(await getScope(renderingPermission)).toEqual(MATCH_NONE);
+    });
+
+    it('returns each end user their own scope for the same user and collection', async () => {
+      const { renderingPermission, serverInterface } = setupScope({
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      });
+
+      const [first, second] = await Promise.all([
+        getScope(renderingPermission, { 'endUser.id': '1' }),
+        getScope(renderingPermission, { 'endUser.id': '2' }),
+      ]);
+      const third = await getScope(renderingPermission, { 'endUser.id': '1' });
+
+      expect([first, second, third]).toEqual([
+        { field: 'customerId', operator: 'equal', value: '1' },
+        { field: 'customerId', operator: 'equal', value: '2' },
+        { field: 'customerId', operator: 'equal', value: '1' },
+      ]);
+      expect(serverInterface.getRenderingPermissions).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the token tags when it refetches a rendering that did not know the collection', async () => {
+      const { renderingPermission, serverInterface, getUserInfoMock } = setup();
+      serverInterface.getRenderingPermissions = jest
+        .fn()
+        .mockResolvedValueOnce({ team, collections: {}, stats: {} })
+        .mockResolvedValueOnce({
+          team,
+          collections: {
+            books: {
+              scope: {
+                field: 'customerId',
+                operator: 'equal',
+                value: '{{currentUser.tags.endUser.id}}',
+              },
+            },
+          },
+          stats: {},
+        });
+      getUserInfoMock.mockResolvedValue(userInfo);
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual({
+        field: 'customerId',
+        operator: 'equal',
+        value: '42',
+      });
+    });
+
+    it('returns null when the collection has no scope, token tags or not', async () => {
+      const { renderingPermission } = setupScope(null);
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toBeNull();
+    });
+  });
+
   describe('getUser', () => {
     it('should return the user info', async () => {
       const { renderingPermission, getUserInfoMock } = setup();

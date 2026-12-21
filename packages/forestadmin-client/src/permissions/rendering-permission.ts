@@ -1,8 +1,15 @@
+import type { TokenTags } from './end-user-scope';
 import type { CollectionRenderingPermissionV4, RawTree, Team, UserPermissionV4 } from './types';
 import type UserPermissionService from './user-permission';
 import type { Chart, QueryChart } from '../charts/types';
 import type { ForestAdminClientOptionsWithDefaults, ForestAdminServerInterface } from '../types';
 
+import {
+  endUserTagsNamedBy,
+  firstMissingEndUserTag,
+  injectEndUserScope,
+  matchNone,
+} from './end-user-scope';
 import { hashChartRequest, hashServerCharts } from './hash-chart';
 import isSegmentQueryAllowedOnConnection from './is-segment-query-allowed-on-connection';
 import isSegmentQueryAllowed from './is-segment-query-authorized';
@@ -39,15 +46,18 @@ export default class RenderingPermissionService {
     renderingId,
     collectionName,
     userId,
+    tokenTags,
   }: {
     renderingId: number | string;
     collectionName: string;
     userId: number | string;
+    tokenTags?: TokenTags;
   }): Promise<RawTree> {
     return this.getScopeOrRetry({
       renderingId,
       collectionName,
       userId,
+      tokenTags,
       // Only allow retry when not using server events
       allowRetry: !this.options.instantCacheRefresh,
     });
@@ -57,11 +67,13 @@ export default class RenderingPermissionService {
     renderingId,
     collectionName,
     userId,
+    tokenTags,
     allowRetry,
   }: {
     renderingId: number | string;
     collectionName: string;
     userId: number | string;
+    tokenTags?: TokenTags;
     allowRetry: boolean;
   }): Promise<RawTree> {
     const [permissions, userInfo] = await Promise.all([
@@ -79,6 +91,7 @@ export default class RenderingPermissionService {
           renderingId,
           collectionName,
           userId,
+          tokenTags,
           allowRetry: false,
         });
       }
@@ -86,10 +99,25 @@ export default class RenderingPermissionService {
       return null;
     }
 
-    return ContextVariablesInjector.injectContextInFilter(
-      collectionPermissions.scope,
-      new ContextVariables({ team: permissions.team, user: userInfo }),
-    );
+    const { scope } = collectionPermissions;
+    const contextVariables = new ContextVariables({ team: permissions.team, user: userInfo });
+
+    if (!scope || endUserTagsNamedBy(scope).length === 0) {
+      return ContextVariablesInjector.injectContextInFilter(scope, contextVariables);
+    }
+
+    const missingTag = firstMissingEndUserTag(scope, tokenTags);
+
+    if (missingTag) {
+      this.options.logger(
+        'Debug',
+        `Scope of ${collectionName} on rendering ${renderingId} matches no record: the token carries no ${missingTag} tag`,
+      );
+
+      return matchNone();
+    }
+
+    return injectEndUserScope(scope, contextVariables, tokenTags);
   }
 
   public async scopeAppliesToRelatedRecords({

@@ -57,15 +57,18 @@ export default class ForestAdminClientWithCache implements ForestAdminClient {
     renderingId,
     userId,
     collectionName,
+    tokenTags,
   }: {
     renderingId: number | string;
     userId: number | string;
     collectionName: string;
+    tokenTags?: Record<string, string>;
   }): Promise<RawTree> {
     return this.renderingPermissionService.getScope({
       renderingId,
       collectionName,
       userId,
+      ...(tokenTags && { tokenTags }),
     });
   }
 
