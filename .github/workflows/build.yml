@@ -154,6 +154,40 @@ jobs:
       - name: Run BFF integration tests
         run: yarn workspace @forestadmin/agent test --testPathPattern='bff/.*\.e2e'
 
+  mongoose-majors:
+    name: datasource-mongoose on mongoose ${{ matrix.mongoose }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [build]
+    strategy:
+      matrix:
+        mongoose: [6, 7, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+      - name: Start docker containers
+        run: docker compose -f ./packages/datasource-mongoose/docker-compose.yml up -d --wait --wait-timeout 180
+      - name: Restore dependencies from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            packages/*/node_modules
+          key: ${{ runner.os }}-modules-${{ hashFiles('yarn.lock') }}-${{ hashFiles('packages/*/package.json') }}-${{ hashFiles('patches/**') }}
+          fail-on-cache-miss: true
+      - name: Restore build from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/*/dist
+          key: ${{ runner.os }}-build-${{ github.sha }}
+          fail-on-cache-miss: true
+      - name: Test datasource-mongoose
+        env:
+          MONGOOSE_MAJOR: ${{ matrix.mongoose }}
+        run: yarn workspace @forestadmin/datasource-mongoose test
+
   send-coverage:
     name: Send Coverage
     runs-on: ubuntu-latest
@@ -213,7 +247,7 @@ jobs:
     concurrency:
       group: release-${{ github.ref }}
       cancel-in-progress: false
-    needs: [build-api-reference, send-coverage, lint, bff-integration-tests]
+    needs: [build-api-reference, send-coverage, lint, bff-integration-tests, mongoose-majors]
     if: |
       github.event_name == 'push'
       && (
