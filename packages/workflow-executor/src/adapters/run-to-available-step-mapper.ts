@@ -4,6 +4,7 @@ import type {
   ServerStepHistory,
   ServerUserProfile,
 } from './server-types';
+import type { Logger } from '../ports/logger-port';
 import type { StepDefinition } from '../types/validated/step-definition';
 import type {
   ConditionStepOutcome,
@@ -402,6 +403,7 @@ function carriesError(pending: ServerStepHistory): boolean {
 // userProfile) or an unmappable step definition.
 export default function toAvailableStepExecution(
   run: ServerHydratedWorkflowRun,
+  logger?: Logger,
 ): AvailableStepExecution | null {
   if (!run.collectionName) {
     throw new InvalidStepDefinitionError(
@@ -441,7 +443,17 @@ export default function toAvailableStepExecution(
       recordId: deserializeRecordId(run.selectedRecordId),
       stepIndex: 0,
     },
-    stepDefinition: toStepDefinition(pending.stepDefinition),
+    stepDefinition: toStepDefinition(pending.stepDefinition, {
+      logger:
+        logger &&
+        ((level, message, context) =>
+          logger(level, message, {
+            runId: String(run.id),
+            stepId: pending.stepName,
+            stepIndex: pending.stepIndex,
+            ...context,
+          })),
+    }),
     previousSteps: toPreviousSteps(run.workflowHistory, pending.stepIndex, excludedStepIndexes),
     user: toStepUser(run.id, run.userProfile),
     // UTC when the project has none set, when the orchestrator is too old to send one, and when

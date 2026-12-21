@@ -351,14 +351,42 @@ describe('toStepDefinition', () => {
       expect(step).not.toHaveProperty('options', expect.anything());
     });
 
-    it('rejects an unknown guidance input type on the step being run', () => {
+    it('runs a guidance step with an unknown input type as free text and warns', () => {
+      const logger = jest.fn();
+      const task = makeTask({
+        taskType: ServerTaskTypeEnum.Guideline,
+        prompt: 'guide',
+        completionType: 'user-input',
+        inputType: 'date',
+        options: [{ id: 'opt-1', label: 'One' }],
+      } as unknown as Partial<ServerWorkflowTask>);
+
+      expect(toStepDefinition(task, { logger })).toEqual({
+        type: StepType.Guidance,
+        prompt: 'guide',
+        title: 'Test task',
+        executionType: StepExecutionMode.AutomatedWithConfirmation,
+        inputType: undefined,
+        options: undefined,
+      });
+      expect(logger).toHaveBeenCalledWith(
+        'Warn',
+        'guidance: unknown input type, running the step as free text',
+        { inputType: 'date' },
+      );
+    });
+
+    it('does not warn about a known guidance input type', () => {
+      const logger = jest.fn();
       const task = makeTask({
         taskType: ServerTaskTypeEnum.Guideline,
         completionType: 'user-input',
-        inputType: 'date',
-      } as unknown as Partial<ServerWorkflowTask>);
+        inputType: 'free-text',
+      } as Partial<ServerWorkflowTask>);
 
-      expect(() => toStepDefinition(task)).toThrow(InvalidStepDefinitionError);
+      toStepDefinition(task, { logger });
+
+      expect(logger).not.toHaveBeenCalled();
     });
 
     it.each([

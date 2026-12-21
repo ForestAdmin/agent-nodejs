@@ -50,6 +50,7 @@ export default function toUpdateStepRequest(
 
   if (outcome.type === 'guidance' && outcome.selectedOptions !== undefined) {
     context.selectedOptions = outcome.selectedOptions;
+    context.generatedByAi = outcome.generatedByAi;
   }
 
   if (outcome.type === 'record') {

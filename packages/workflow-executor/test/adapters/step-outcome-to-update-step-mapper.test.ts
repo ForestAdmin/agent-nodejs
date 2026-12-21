@@ -254,6 +254,7 @@ describe('toUpdateStepRequest', () => {
         { id: 'opt-passport', label: 'Passport' },
         { id: 'opt-rib', label: 'RIB' },
       ],
+      generatedByAi: false,
     };
 
     const body = toUpdateStepRequest('42', outcome);
@@ -266,7 +267,27 @@ describe('toUpdateStepRequest', () => {
           { id: 'opt-passport', label: 'Passport' },
           { id: 'opt-rib', label: 'RIB' },
         ],
+        generatedByAi: false,
       },
+    });
+  });
+
+  it('reports a guidance choice the AI made', () => {
+    const outcome: StepOutcome = {
+      type: 'guidance',
+      stepId: 'step-1',
+      stepIndex: 0,
+      status: 'success',
+      selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+      generatedByAi: true,
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes.context).toEqual({
+      status: 'success',
+      selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+      generatedByAi: true,
     });
   });
 
