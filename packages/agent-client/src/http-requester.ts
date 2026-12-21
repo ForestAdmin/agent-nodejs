@@ -208,53 +208,31 @@ export default class HttpRequester {
   }): Promise<void> {
     const url = this.buildUrl(reqPath);
 
-    const silenceMs = maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000;
-
     return new Promise<void>((resolve, reject) => {
       let refused = false;
-      let silence: ReturnType<typeof setTimeout>;
 
-      const settle = (error?: unknown) => {
-        clearTimeout(silence);
-        if (error) reject(error);
-        else resolve();
-      };
-
-      const request = superagent.get(url);
-
-      // A deadline would cut an export still streaming, and superagent arms no timer after a
-      // redirect, so the export is bounded by how long the agent stays silent.
-      const awake = () => {
-        clearTimeout(silence);
-        silence = setTimeout(() => {
-          request.abort();
-          settle(new AgentTimeoutError(`The agent sent nothing for ${silenceMs} ms`, silenceMs));
-        }, silenceMs);
-      };
-
-      awake();
-      request
+      superagent
+        .get(url)
+        .timeout(maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000)
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
-        .on('error', error => settle(toTransportError(error)))
+        .on('error', error => reject(toTransportError(error)))
         // A piped request writes an error answer into the stream like a CSV, so its status decides.
         .on('response', (response: AnswerStream) => {
-          awake();
-          response.on?.('data', awake);
-          response.on?.('error', error => settle(toTransportError(error)));
+          response.on?.('error', error => reject(toTransportError(error)));
           if (response.status < 400) return;
 
           refused = true;
-          this.rejectRefusedStream(response, settle);
+          this.rejectRefusedStream(response, reject);
         })
         .pipe(stream)
         .on('finish', () => {
-          if (!refused) settle();
+          if (!refused) resolve();
         })
         .on('error', err => {
           console.error('Error occurred while streaming response:', err);
-          settle(err);
+          reject(err);
         });
     });
   }

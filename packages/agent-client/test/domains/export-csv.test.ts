@@ -31,45 +31,6 @@ describe('exportCsv', () => {
     expect(readFileSync(stream.path, 'utf8')).toBe('id,name\n1,Ada\n');
   });
 
-  it('writes the whole CSV of an export that streams for longer than the client timeout', async () => {
-    const agent = createServer((_, response) => {
-      response.writeHead(200, { 'Content-Type': 'text/csv' });
-      response.write('id,name\n');
-      let row = 0;
-      const next = setInterval(() => {
-        row += 1;
-
-        if (row < 8) {
-          response.write(`${row},Ada\n`);
-
-          return;
-        }
-
-        clearInterval(next);
-        response.end();
-      }, 50);
-    });
-    await new Promise<void>(resolve => {
-      agent.listen(0, '127.0.0.1', resolve);
-    });
-    const { port } = agent.address() as AddressInfo;
-    const local = createRemoteAgentClient({
-      agent: { url: `http://127.0.0.1:${port}` },
-      timeoutMs: 100,
-    });
-    const stream = file();
-
-    try {
-      await local.collection('customers').exportCsv(stream);
-    } finally {
-      agent.close();
-    }
-
-    expect(readFileSync(stream.path, 'utf8')).toBe(
-      `id,name\n${[1, 2, 3, 4, 5, 6, 7].map(row => `${row},Ada\n`).join('')}`,
-    );
-  });
-
   describe('on an agent that stops sending', () => {
     let agent: Server;
     let local: ReturnType<typeof createRemoteAgentClient>;

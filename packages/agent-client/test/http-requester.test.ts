@@ -528,6 +528,34 @@ describe('HttpRequester', () => {
       ).rejects.toMatchObject({ status: 403, body: undefined, responseText: undefined });
     });
 
+    it('should use custom timeout if provided', async () => {
+      const mockStream = {} as any;
+
+      await requester.stream({
+        path: '/forest/users.csv',
+        contentType: 'text/csv',
+        stream: mockStream,
+        maxTimeAllowed: 5000,
+      });
+
+      expect(mockRequest.timeout).toHaveBeenCalledWith(5000);
+    });
+
+    it("should fall back on the client's default timeout when the stream sets none", async () => {
+      const bounded = new HttpRequester('test-token', {
+        url: 'https://api.example.com',
+        defaultTimeoutMs: 2500,
+      });
+
+      await bounded.stream({
+        path: '/forest/users.csv',
+        contentType: 'text/csv',
+        stream: {} as any,
+      });
+
+      expect(mockRequest.timeout).toHaveBeenCalledWith(2500);
+    });
+
     it('should include query parameters', async () => {
       const mockStream = {} as any;
 
