@@ -206,17 +206,24 @@ describe('classic charts', () => {
       expect(body).toEqual({ ...chart, contextVariables: {} });
     });
 
-    it('rejects a route variable the page gave no value, before calling the agent', async () => {
-      await expect(
-        client.apiChart({
-          type: 'Value',
-          apiRoute: '/forest/_charts/mrr/{{period.selectedValue}}',
-        }),
-      ).rejects.toMatchObject({
-        constructor: ChartRouteVariableError,
-        variable: 'period.selectedValue',
-      });
-    });
+    it.each([
+      ['no value', {}],
+      ['null', { 'period.selectedValue': null }],
+      ['an empty string', { 'period.selectedValue': '' }],
+    ])(
+      'rejects a route variable the page gave %s, before calling the agent',
+      async (_, contextVariables) => {
+        await expect(
+          client.apiChart(
+            { type: 'Value', apiRoute: '/forest/_charts/mrr/{{period.selectedValue}}' },
+            { contextVariables },
+          ),
+        ).rejects.toMatchObject({
+          constructor: ChartRouteVariableError,
+          variable: 'period.selectedValue',
+        });
+      },
+    );
   });
 
   describe('on an API route, with several variables', () => {
@@ -344,6 +351,31 @@ describe('classic charts', () => {
         await expect(newClient().queryChart(query)).resolves.toBeNull();
       },
     );
+
+    const pie = { type: 'Pie' as const, query: 'SELECT 1', connectionName: 'main' };
+
+    function agentAnswersQuery(attributes: Record<string, unknown>) {
+      agentAnnounces(200, { nativeQueryConnections: [{ name: 'main' }] });
+      nock(AGENT_URL)
+        .post('/forest/_internal/native_query')
+        .query(true)
+        .reply(200, { data: { id: 'a1', type: 'stats', attributes } });
+    }
+
+    it.each([[[]], [[{ key: 'paid', value: 3 }]]])(
+      'reads a Pie query as the list its agent answers: %j',
+      async value => {
+        agentAnswersQuery({ value });
+
+        await expect(newClient().queryChart(pie)).resolves.toEqual(value);
+      },
+    );
+
+    it('rejects a Pie query whose agent answers no value', async () => {
+      agentAnswersQuery({});
+
+      await expect(newClient().queryChart(pie)).rejects.toThrow(UnexpectedAgentAnswerError);
+    });
 
     it('rejects a capabilities answer that is not one, such as a proxy page, and asks again', async () => {
       nock(AGENT_URL)

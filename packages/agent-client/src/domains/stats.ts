@@ -110,7 +110,7 @@ export function injectRouteVariables(
   return route.replace(TEMPLATE_VARIABLE, (_, variable: string) => {
     const value = contextVariables[variable];
 
-    if (value === undefined || value === null) {
+    if (value === undefined || value === null || value === '') {
       throw new ChartRouteVariableError(variable, 'which the page gave no value');
     }
 
@@ -164,9 +164,11 @@ export async function loadQueryStats<Value>(
 ): Promise<Value | null> {
   const { value } = await postStats(httpRequester, path, body);
 
-  if (value === undefined || (SINGLE_VALUE_TYPES.has(type) && Array.isArray(value))) {
-    return null;
+  if (!SINGLE_VALUE_TYPES.has(type)) {
+    if (value === undefined) throw new UnexpectedAgentAnswerError(NO_VALUE);
+
+    return value as Value;
   }
 
-  return value as Value;
+  return value === undefined || Array.isArray(value) ? null : (value as Value);
 }
