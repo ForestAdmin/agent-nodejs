@@ -20,6 +20,7 @@ import {
   NotFoundHttpError,
   ServiceUnavailableHttpError,
   UnauthorizedHttpError,
+  bodyParserHttpError,
   toHttpError,
 } from './http-errors';
 import {
@@ -153,7 +154,14 @@ export default class ExecutorHttpServer {
     });
 
     // After authentication, so the body of a request without a valid token is never read.
-    this.app.use(bodyParser({ jsonLimit: MAX_REQUEST_BODY_SIZE }));
+    this.app.use(
+      bodyParser({
+        jsonLimit: MAX_REQUEST_BODY_SIZE,
+        onError: err => {
+          throw bodyParserHttpError(err);
+        },
+      }),
+    );
 
     const router = new Router();
 

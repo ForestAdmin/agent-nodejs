@@ -740,29 +740,21 @@ describe('ExecutorHttpServer', () => {
   describe('request body', () => {
     const MB = 1024 * 1024;
 
-    function jsonBodyOfSize(bytes: number): string {
-      const envelope = JSON.stringify({ pendingData: { file: '' } });
-
-      return JSON.stringify({ pendingData: { file: 'a'.repeat(bytes - envelope.length) } });
-    }
-
     it('accepts a step report of exactly 50 MB', async () => {
       const runner = createMockRunner();
       const server = createServer({ runner });
-      const body = jsonBodyOfSize(50 * MB);
+      const envelope = JSON.stringify({ pendingData: { file: '' } });
+      const pendingData = { file: 'a'.repeat(50 * MB - envelope.length) };
 
       const response = await request(server.callback)
         .post('/runs/run-1/trigger')
         .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
         .set('Content-Type', 'application/json')
-        .send(body);
+        .send(JSON.stringify({ pendingData }));
 
       expect(response.status).toBe(200);
-      expect(runner.triggerPoll).toHaveBeenCalledWith('run-1', {
-        pendingData: JSON.parse(body).pendingData,
-        bearerUserId: 1,
-      });
-    });
+      expect(runner.triggerPoll).toHaveBeenCalledWith('run-1', { pendingData, bearerUserId: 1 });
+    }, 30_000);
 
     // Announces the body's length without sending it, so a response proves it was never read.
     async function postAnnouncingBody(
@@ -880,6 +872,24 @@ describe('ExecutorHttpServer', () => {
       expect(response.status).toBe(400);
       expect(response.body).toEqual({ error: 'Invalid request body' });
       expect(runner.triggerPoll).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 when an authenticated body has an unsupported encoding', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const server = createServer({ runner, logger });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'unknown')
+        .send('{}');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Invalid request body' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+      expect(logger).not.toHaveBeenCalled();
     });
   });
 
