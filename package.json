@@ -90,6 +90,7 @@
     "follow-redirects": "^1.16.1",
     "**/nx/smol-toml": "^1.7.1",
     "**/external-editor/tmp": "^0.2.7",
-    "**/@fastify/middie": "9.3.4"
+    "**/@fastify/middie": "9.3.4",
+    "**/mongoose/mongodb": "^6.22.0"
   }
 }
