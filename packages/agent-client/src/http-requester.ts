@@ -69,7 +69,7 @@ type AnswerStream = {
 
 const COMPRESSIONS = new Set<string>(['gzip', 'deflate']);
 
-async function decodedText(chunks: BlobPart[], encoding?: string): Promise<string> {
+async function decodedText(chunks: BlobPart[], encoding?: string): Promise<string | undefined> {
   const body = new Blob(chunks);
 
   if (!COMPRESSIONS.has(encoding)) return body.text();
@@ -79,7 +79,7 @@ async function decodedText(chunks: BlobPart[], encoding?: string): Promise<strin
 
     return await new Response(body.stream().pipeThrough(new DecompressionStream(format))).text();
   } catch {
-    return '';
+    return undefined;
   }
 }
 
@@ -213,7 +213,8 @@ export default class HttpRequester {
 
       superagent
         .get(url)
-        .timeout(maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000)
+        // A deadline would cut an export still streaming, so only the wait for its answer is bounded.
+        .timeout({ response: maxTimeAllowed ?? this.options.defaultTimeoutMs ?? 10_000 })
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })

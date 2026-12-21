@@ -18,6 +18,7 @@ import AgentHttpError, {
   AgentTimeoutError,
   AgentUnreachableError,
   ApprovalRequestCreationError,
+  AuditTrailUnavailableError,
 } from '../../src/errors';
 import agentSchemaOf from '../../src/schema/agent-schema';
 
@@ -171,6 +172,37 @@ describe('activity logging inside agent-client calls', () => {
       expect(service.createActivityLog).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'openProjectHistory', type: 'read' }),
       );
+    });
+
+    it('should log nothing when a cursor for another record is refused', async () => {
+      const { service } = setup();
+      const { client, query } = clientOf(service);
+
+      await expect(
+        client.collection('users').auditTrail(7, {
+          cursor: { collection: 'users', recordId: '8', pageNumber: 2, pageSize: 20, filters: {} },
+        }),
+      ).rejects.toThrow('This cursor belongs to another record');
+
+      expect(query).not.toHaveBeenCalled();
+      expect(service.createActivityLog).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+
+    it('should log nothing when an agent that cannot sort the timeline refuses it oldest first', async () => {
+      const { service } = setup();
+      const { client, query } = clientOf(service);
+      query.mockResolvedValueOnce({
+        collections: [],
+        agentCapabilities: { canUseAuditTrailTimeline: true },
+      } as never);
+
+      await expect(client.auditTrail({ sort: 'asc' })).rejects.toBeInstanceOf(
+        AuditTrailUnavailableError,
+      );
+
+      expect(service.createActivityLog).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
     });
 
     it('should log a CSV export of a segment and of a live query segment', async () => {

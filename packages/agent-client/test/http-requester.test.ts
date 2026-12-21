@@ -505,6 +505,29 @@ describe('HttpRequester', () => {
       ).rejects.toMatchObject({ name: 'AgentHttpError', status: 403 });
     });
 
+    it('should reject with no agent text when a compressed refusal does not decode', async () => {
+      mockRequest.on.mockImplementation(function (this: any, event: string, callback: any) {
+        if (event !== 'response') return this;
+
+        const listeners: Record<string, (chunk?: unknown) => void> = {};
+        callback({
+          status: 403,
+          headers: { 'content-encoding': 'gzip' },
+          on: (name: string, listener: (chunk?: unknown) => void) => {
+            listeners[name] = listener;
+          },
+        });
+        listeners.data(Buffer.from('not gzip'));
+        listeners.end();
+
+        return this;
+      });
+
+      await expect(
+        requester.stream({ path: '/forest/users.csv', contentType: 'text/csv', stream: {} as any }),
+      ).rejects.toMatchObject({ status: 403, body: undefined, responseText: undefined });
+    });
+
     it('should use custom timeout if provided', async () => {
       const mockStream = {} as any;
 
@@ -515,7 +538,7 @@ describe('HttpRequester', () => {
         maxTimeAllowed: 5000,
       });
 
-      expect(mockRequest.timeout).toHaveBeenCalledWith(5000);
+      expect(mockRequest.timeout).toHaveBeenCalledWith({ response: 5000 });
     });
 
     it("should fall back on the client's default timeout when the stream sets none", async () => {
@@ -530,7 +553,7 @@ describe('HttpRequester', () => {
         stream: {} as any,
       });
 
-      expect(mockRequest.timeout).toHaveBeenCalledWith(2500);
+      expect(mockRequest.timeout).toHaveBeenCalledWith({ response: 2500 });
     });
 
     it('should include query parameters', async () => {
