@@ -1,6 +1,7 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
 import type { RelationOptions } from './relation';
+import type { ChartOptions, ChartValue, CollectionChartDefinition } from './stats';
 import type { CallLogger, CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
@@ -13,6 +14,7 @@ import CollectionChart from './collection-chart';
 import RecordAuditTrail from './record-audit-trail';
 import Relation from './relation';
 import Segment from './segment';
+import { loadStats, templatedChartBody } from './stats';
 import FieldFormStates from '../action-fields/field-form-states';
 import runLogged, { runLoggedExport } from '../activity-log';
 import toCount from '../count-response';
@@ -222,6 +224,17 @@ export default class Collection extends CollectionChart {
       httpRequester: this.httpRequester,
       activityLogger: this.activityLogger,
     });
+  }
+
+  async computeChart<Definition extends CollectionChartDefinition>(
+    definition: Definition,
+    options?: ChartOptions,
+  ): Promise<ChartValue<Definition['type']>> {
+    return loadStats(
+      this.httpRequester,
+      `/forest/stats/${this.name}`,
+      templatedChartBody({ ...definition, sourceCollectionName: this.name }, options),
+    );
   }
 
   async count(options?: SelectOptions): Promise<number | null> {

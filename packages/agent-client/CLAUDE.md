@@ -18,7 +18,7 @@ The library absorbs as much of the complexity as it can. When using a method wou
 
 ## Overview
 
-`@forestadmin/agent-client` is a typed HTTP client that talks to a *running* Forest Admin agent's REST API (the `/forest/*` routes). It lets server-side code drive a deployed agent — list/CRUD records, run charts, trigger smart actions, export CSV — without going through the browser UI. It is consumed by sibling packages (e.g. `mcp-server`) that need to invoke an agent programmatically.
+`@forestadmin/agent-client` is a typed HTTP client that talks to a _running_ Forest Admin agent's REST API (the `/forest/*` routes). It lets server-side code drive a deployed agent — list/CRUD records, run charts, trigger smart actions, export CSV — without going through the browser UI. It is consumed by sibling packages (e.g. `mcp-server`) that need to invoke an agent programmatically.
 
 ## Architecture
 
@@ -68,6 +68,39 @@ await customers.exportCsv(fs.createWriteStream('customers.csv'), { search: 'Ada'
 - A 404 is read against the agent's capabilities (`/forest/_internal/capabilities`, asked once per client): `AuditTrailUnavailableError` when the agent serves no audit trail (`canUseAuditTrail`) or, for the project, no timeline (`canUseAuditTrailTimeline`), else, on a record, `RecordNotFoundError`, a record outside the caller's scope included. A capabilities read that fails leaves the 404 as it came, an `AgentHttpError`.
 - Every page read of either audit trail logs it: `openRecordHistory` with the record, `openProjectHistory` with no collection, a page read with a cursor or with new filters included. The admin UI logs a history once when it opens it, which is a bug of the front: agent-client logs every fetch and does not copy it.
 
+## Charts
+
+A smart chart is written in the agent's code and called by its name. A classic chart is built in the admin UI and stored by the Forest server: the caller hands its definition.
+
+| Chart                         | Method                                                                                                                        |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Smart chart of the dashboard  | `client.valueChart(name)`, and `distributionChart`, `percentageChart`, `objectiveChart`, `leaderboardChart`, `timeBasedChart` |
+| Smart chart of a record       | `collection.valueChart(name, { recordId })`, and the same five others                                                         |
+| Classic chart of a collection | `collection.computeChart(definition, { recordId, contextVariables })`                                                         |
+| Classic chart of a SQL query  | `client.queryChart(definition, { recordId, contextVariables })`                                                               |
+| Classic chart of an API route | `client.apiChart(definition, { recordId, contextVariables })`                                                                 |
+
+```ts
+const revenue = await client
+  .collection('orders')
+  .computeChart(
+    { type: 'Value', aggregator: 'Sum', aggregateFieldName: 'amount', filter },
+    { recordId: customerId, contextVariables: { 'period.selectedValue': 'Q1' } },
+  );
+const signups = await client.queryChart({ type: 'Line', query, connectionName: 'main' });
+const mrr = await client.apiChart(
+  { type: 'Value', apiRoute: '/forest/_charts/mrr/{{region.selectedValue}}' },
+  { contextVariables: { 'region.selectedValue': 'eu' } },
+);
+```
+
+- The value is typed by the definition's `type`: `{ countCurrent, countPrevious? }` for a `Value`, a list of `{ key, value }` for a `Pie`. A `Value` or `Objective` query whose SQL returns no row comes back `null`, as its type says.
+- `computeChart` posts to `/forest/stats/:collection` the chart as the admin UI sends it (`toJSON({ forAgentApi: true })`: a field grouped through a relation is `relation:displayField`, the filter is the agent's condition tree), adding `sourceCollectionName`, the `contextVariables` and, when given a record, `record_id` too: the body is what the admin UI sends, because the agent checks the chart against the rendering's permissions by hashing it. The `currentUser.*` variables are left out of the body, as the admin UI does: the agent computes them.
+- `queryChart` picks its route: the client asks the agent's `/forest/_internal/capabilities` once, and posts to `/forest/_internal/native_query` when it announces a native query connection, else, or when the agent has no capabilities route (404, 405, 501), to `/forest/stats`. A failed capabilities read, or an answer with no list of collections such as a proxy's page, rejects the chart with the error and is asked again on the next one.
+- `apiChart` posts to its `apiRoute` with every `{{variable}}` replaced by its `contextVariables` value, `currentUser.*` ones included, URL-encoded so a value holding a `/` stays one path segment (the admin UI injects it raw); the body keeps the route as declared. A variable with no value, or worth `.` or `..`, which would post the chart to another route, throws `ChartRouteVariableError` before any call.
+- A record id is sent serialized (`a|b` for a composite one), and the value is read raw so the keys of a grouped record stay as the agent sent them. An answer holding no value, such as a proxy's HTML page, throws `UnexpectedAgentAnswerError` rather than draw an empty chart.
+- An agent older than chart templating (forest-express before 9, forest_liana before 8) is not served: it is past the end of life the admin UI announces, and the client cannot read an agent's version. It is sent the templated body, which it does not read, so a host still running one keeps its charts off this client.
+
 ## Browser entry
 
 - `@forestadmin/agent-client/browser` (`src/browser.ts`) is what a browser page imports: the same `createRemoteAgentClient({ agent: { url }, token, timezone, schema, timeoutMs })` and the same `RemoteAgentClient`, plus a required `forestServer` and `onUnauthorized`, called on a 401 answered to the token still in use; its failure, thrown or rejected, is logged and the agent error thrown anyway. It sends the session cookie (`withCredentials`) like the admin UI, and sets no timeout unless given one.
@@ -81,7 +114,7 @@ await customers.exportCsv(fs.createWriteStream('customers.csv'), { search: 'Ada'
 ## Activity log
 
 - Turn it on: `createRemoteAgentClient({ activityLogger: createActivityLogger({ serverUrl, serverToken, renderingId, source: ActivityLogSource.X, logger }) })`, both from `@forestadmin/forestadmin-client`. A page passes `forestServer` instead (see Browser entry). Approval requests are filed with that logger's Forest server connection; without a logger an action that needs an approval cannot request one.
-- Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list`, `get` or `target` logs `listRelatedData` on the parent record, `get` one entry for both of its reads, `create` / `update` / `delete` / `associate` / `dissociate` and `action.execute()` log a write. An action's entry is opened only once its values pass the check, just before the execute is sent: loading or filling the form, an unknown action and refused values log nothing. `exportCsv` logs `export`, every page of an audit trail `openRecordHistory` or `openProjectHistory`. `count` logs nothing.
+- Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list`, `get` or `target` logs `listRelatedData` on the parent record, `get` one entry for both of its reads, `create` / `update` / `delete` / `associate` / `dissociate` and `action.execute()` log a write. An action's entry is opened only once its values pass the check, just before the execute is sent: loading or filling the form, an unknown action and refused values log nothing. `exportCsv` logs `export`, every page of an audit trail `openRecordHistory` or `openProjectHistory`. `count` and the charts log nothing.
 - A caller only turns logging on or off: what an entry says is decided here. A relation is named by its field's `displayName` in the client's schema, else its name: a list is labelled `list relation "<name>"` plus its search and filter, a `get` or `target` read `list relation "<name>"`. `activityLogLabel` is deprecated.
 - A method's last argument runs a `beforeCall` once the entry exists, right before the agent is called, even with logging off: the workflow executor writes its idempotency marker there. `onLogged` is its deprecated name.
 - On the server entry, entries go to the Forest server by collection name, or by collection id and workflow run when `collectionIdOf` is set. An entry naming no collection, such as `openProjectHistory`, goes by rendering, since the by-name route requires a collection. The browser entry always sends the collection id, null for such an entry.
