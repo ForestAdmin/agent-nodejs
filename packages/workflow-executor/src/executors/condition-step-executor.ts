@@ -309,10 +309,7 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
         return this.resolveSubWorkflowEndValue(option, condition);
 
       case 'record':
-        return ConditionStepExecutor.toConditionValue(
-          await readRecordSource(condition),
-          condition.fieldName,
-        );
+        return ConditionStepExecutor.toConditionValue(await readRecordSource(condition), condition);
 
       /* istanbul ignore next — the schema only lets a known source type through */
       default: {
@@ -383,14 +380,34 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
 
   private static toConditionValue(
     read: RecordSourceRead,
-    fieldName: string,
+    { fieldName, quantifier }: DeterministicCondition,
   ): ResolvedConditionValue {
+    if (read.kind === 'not-reached') return { found: false, reason: 'source-step-not-reached' };
+
+    if (quantifier === 'count') {
+      const records = read.kind === 'single' ? [read] : read.records;
+
+      return { found: true, value: records.filter(({ values }) => values !== null).length };
+    }
+
+    // No field: the condition reads the record itself, so a record not found is a value, not a miss.
+    if (fieldName === undefined) {
+      if (read.kind === 'single') return { found: true, value: read.values };
+
+      return {
+        found: 'per-record',
+        values: read.records.map(({ recordId, values }) => ({
+          recordId,
+          found: true,
+          value: values,
+        })),
+      };
+    }
+
     const valueOf = (values: Record<string, unknown> | null) =>
       values && fieldName in values ? { found: true, value: values[fieldName] } : { found: false };
     const recordValueOf = (values: Record<string, unknown> | null) =>
       values === null ? { found: false, recordMissing: true as const } : valueOf(values);
-
-    if (read.kind === 'not-reached') return { found: false, reason: 'source-step-not-reached' };
 
     if (read.kind === 'per-record') {
       return {

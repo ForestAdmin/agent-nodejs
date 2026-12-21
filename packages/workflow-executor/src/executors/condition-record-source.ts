@@ -158,7 +158,7 @@ export default function createRecordSourceReader(
     collectRecordConditions(conditions).forEach(condition => {
       const key = recordSourceKey(condition);
       const fields = fieldsBySource.get(key) ?? new Set<string>();
-      fields.add(condition.fieldName);
+      if (condition.fieldName) fields.add(condition.fieldName);
       fieldsBySource.set(key, fields);
     }),
   );
@@ -169,7 +169,7 @@ export default function createRecordSourceReader(
     const key = recordSourceKey(condition);
 
     if (!reads.has(key)) {
-      const fields = [...(fieldsBySource.get(key) ?? [condition.fieldName])];
+      const fields = [...(fieldsBySource.get(key) ?? [])];
       reads.set(key, readRecordSource(context, condition, fields, stepExecutions));
     }
 

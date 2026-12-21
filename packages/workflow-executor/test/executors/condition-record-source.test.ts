@@ -806,3 +806,217 @@ describe('a decision on a record reached through to-one relations', () => {
     });
   });
 });
+
+describe('a decision on whether a Load Related Record step loaded records', () => {
+  const loadedRecord = (overrides: ConditionInput = {}): ConditionInput => ({
+    sourceType: 'record',
+    sourceStepId: 'load-1',
+    operator: 'present',
+    ...overrides,
+  });
+  const recordCount = (overrides: ConditionInput = {}): ConditionInput =>
+    loadedRecord({ quantifier: 'count', operator: 'greater_than', value: 0, ...overrides });
+
+  const decide = async (condition: ConditionInput, runStore: jest.Mocked<RunStore>, agentPort?) => {
+    const context = makeContext(makeStep([option('A', condition)]), {
+      ...(agentPort && { agentPort }),
+      previousSteps: [loadStep()],
+      runStore,
+    });
+
+    return (await run(context)).selectedOption;
+  };
+
+  describe('was found / was not found', () => {
+    it.each([
+      ['present', 'A'],
+      ['blank', 'Other'],
+    ])('answers "%s" on a step that loaded a record', async (operator, expected) => {
+      const runStore = makeRunStore([loadExecution({ relation, record: customer('12') })]);
+
+      expect(await decide(loadedRecord({ operator }), runStore)).toBe(expected);
+    });
+
+    it.each([
+      ['present', 'Other'],
+      ['blank', 'A'],
+    ])('answers "%s" on a step that loaded no record', async (operator, expected) => {
+      const runStore = makeRunStore([loadExecution({ skipped: true })]);
+
+      expect(await decide(loadedRecord({ operator }), runStore)).toBe(expected);
+    });
+
+    it('reads the loaded record by its primary key only', async () => {
+      const agentPort = makeAgentPort();
+      const runStore = makeRunStore([loadExecution({ relation, record: customer('12') })]);
+
+      await decide(loadedRecord(), runStore, agentPort);
+
+      expect(agentPort.getRecord).toHaveBeenCalledWith(
+        { collection: 'customers', id: ['12'], fields: ['id'] },
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('finds no record when the relation path leads nowhere', async () => {
+      const agentPort = makeAgentPort({ 'customers/12/address': null });
+      const runStore = makeRunStore([loadExecution({ relation, record: customer('12') })]);
+
+      const selected = await decide(
+        loadedRecord({ operator: 'blank', relationPath: ['address'] }),
+        runStore,
+        agentPort,
+      );
+
+      expect(selected).toBe('A');
+    });
+
+    it.each(['present', 'blank'])(
+      'counts "%s" as not met when the step was not reached',
+      async operator => {
+        const runStore = makeRunStore();
+        const context = makeContext(makeStep([option('A', loadedRecord({ operator }))]), {
+          runStore,
+        });
+
+        const outcome = await run(context);
+
+        expect(outcome.selectedOption).toBe('Other');
+        expect(savedEvaluations(runStore)).toEqual([
+          expect.objectContaining({
+            conditions: [{ index: 0, met: null, reason: 'source-step-not-reached' }],
+          }),
+        ]);
+      },
+    );
+  });
+
+  it('refuses "was found" on a step that loaded several records', async () => {
+    const runStore = makeRunStore([
+      loadExecution({ relation, records: [customer('12'), customer('13')] }),
+    ]);
+    const context = makeContext(makeStep([option('A', loadedRecord())]), {
+      previousSteps: [loadStep()],
+      runStore,
+    });
+
+    const outcome = await run(context);
+
+    expect(outcome).toMatchObject({
+      status: 'error',
+      error: expect.stringContaining('reads "record" from a step that runs once per record'),
+    });
+  });
+
+  describe('number of records', () => {
+    const twoLoaded = () =>
+      makeRunStore([loadExecution({ relation, records: [customer('12'), customer('13')] })]);
+
+    it.each([
+      ['equal', 2, 'A'],
+      ['equal', 1, 'Other'],
+      ['greater_than', 1, 'A'],
+      ['greater_than', 2, 'Other'],
+      ['less_than', 3, 'A'],
+      ['less_than', 2, 'Other'],
+    ])('compares the 2 records loaded with "%s" %d', async (operator, value, expected) => {
+      expect(await decide(recordCount({ operator, value }), twoLoaded())).toBe(expected);
+    });
+
+    it('counts 0 on a step that loaded no record', async () => {
+      const runStore = makeRunStore([loadExecution({ relation, records: [] })]);
+
+      expect(await decide(recordCount({ operator: 'equal', value: 0 }), runStore)).toBe('A');
+    });
+
+    it('leaves out a loaded record the agent no longer finds', async () => {
+      const agentPort = makeAgentPort(DEFAULT_LINKS, {
+        'customers/13': new RecordNotFoundError('customers', ['13']),
+      });
+
+      const selected = await decide(
+        recordCount({ operator: 'equal', value: 1 }),
+        twoLoaded(),
+        agentPort,
+      );
+
+      expect(selected).toBe('A');
+    });
+
+    it('counts the record each run of a step running once per record loaded', async () => {
+      const runStore = makeRunStore([
+        {
+          type: 'load-related-record',
+          stepIndex: 1,
+          iterations: [
+            {
+              sourceRecordRef: { collectionName: 'claims', recordId: [3], stepIndex: 0 },
+              executionResult: { relation, record: customer('12') },
+            },
+            {
+              sourceRecordRef: { collectionName: 'claims', recordId: [4], stepIndex: 0 },
+              executionResult: { skipped: true },
+            },
+          ],
+        } as unknown as StepExecutionData,
+      ]);
+
+      expect(await decide(recordCount({ operator: 'equal', value: 1 }), runStore)).toBe('A');
+    });
+
+    it('counts the condition as not met when the step was not reached', async () => {
+      const runStore = makeRunStore();
+      const context = makeContext(
+        makeStep([option('A', recordCount({ operator: 'equal', value: 0 }))]),
+        {
+          runStore,
+        },
+      );
+
+      const outcome = await run(context);
+
+      expect(outcome.selectedOption).toBe('Other');
+      expect(savedEvaluations(runStore)).toEqual([
+        expect.objectContaining({
+          conditions: [{ index: 0, met: null, reason: 'source-step-not-reached' }],
+        }),
+      ]);
+    });
+  });
+
+  describe('step definition', () => {
+    const parse = (condition: ConditionInput) =>
+      ConditionStepDefinitionSchema.safeParse({
+        type: StepType.Condition,
+        executionType: StepExecutionMode.Manual,
+        options: ['A', 'Other'],
+        preRecordedArgs: { optionConditions: [option('A', condition)], fallbackOption: 'Other' },
+      });
+
+    it.each([
+      ['was found', loadedRecord()],
+      ['was not found', loadedRecord({ operator: 'blank' })],
+      ['was found through a relation path', loadedRecord({ relationPath: ['address'] })],
+      ['a number of records', recordCount()],
+      ['a number of records equal to 0', recordCount({ operator: 'equal', value: 0 })],
+    ])('accepts %s', (_, condition) => {
+      expect(parse(condition).success).toBe(true);
+    });
+
+    it.each([
+      ['a source other than a record', loadedRecord({ sourceType: 'get-data' })],
+      ['an operator other than present / blank', loadedRecord({ operator: 'equal', value: 1 })],
+      ['any / every / none', loadedRecord({ quantifier: 'any' })],
+      ['a count with a field', recordCount({ fieldName: 'name' })],
+      ['a count through a relation path', recordCount({ relationPath: ['address'] })],
+      ['a count with a text operator', recordCount({ operator: 'contains', value: '1' })],
+      ['a negative count', recordCount({ value: -1 })],
+      ['a decimal count', recordCount({ value: 1.5 })],
+      ['a count as text', recordCount({ value: '1' })],
+      ['a count with no value', recordCount({ value: undefined })],
+    ])('refuses %s', (_, condition) => {
+      expect(parse(condition).success).toBe(false);
+    });
+  });
+});

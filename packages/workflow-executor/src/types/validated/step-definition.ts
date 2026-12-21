@@ -80,7 +80,7 @@ export const CONDITION_OPERATORS = [
 ] as const;
 export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
 
-export const CONDITION_QUANTIFIERS = ['any', 'every', 'none'] as const;
+export const CONDITION_QUANTIFIERS = ['any', 'every', 'none', 'count'] as const;
 export type ConditionQuantifier = (typeof CONDITION_QUANTIFIERS)[number];
 
 const VALUE_LESS_OPERATORS: readonly ConditionOperator[] = [
@@ -124,7 +124,7 @@ const isEndId = (value: unknown): boolean => typeof value === 'string' && value.
 
 function checkSubWorkflowEndCondition(
   condition: {
-    fieldName: string;
+    fieldName?: string;
     operator: ConditionOperator;
     value?: unknown;
     quantifier?: ConditionQuantifier;
@@ -176,6 +176,67 @@ function checkSubWorkflowEndCondition(
   }
 }
 
+const LOADED_RECORD_OPERATORS: readonly ConditionOperator[] = ['present', 'blank'];
+const RECORD_COUNT_OPERATORS: readonly ConditionOperator[] = ['equal', 'greater_than', 'less_than'];
+
+// A record condition without a field reads the record itself: whether the step loaded one, or with
+// the "count" quantifier how many it loaded.
+function checkLoadedRecordCondition(
+  condition: {
+    sourceType?: ConditionSourceType | null;
+    fieldName?: string;
+    relationPath?: string[];
+    operator: ConditionOperator;
+    value?: unknown;
+    quantifier?: ConditionQuantifier;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const addIssue = (path: string, message: string) =>
+    ctx.addIssue({ code: 'custom', path: [path], message });
+
+  if (condition.sourceType !== 'record') {
+    addIssue('fieldName', 'only a record source is read without a field');
+
+    return;
+  }
+
+  if (condition.quantifier !== 'count') {
+    if (condition.quantifier !== undefined) {
+      addIssue('quantifier', `a loaded record takes no "${condition.quantifier}" quantifier`);
+    }
+
+    if (!LOADED_RECORD_OPERATORS.includes(condition.operator)) {
+      addIssue(
+        'operator',
+        `the "${condition.operator}" operator does not apply to a loaded record`,
+      );
+    }
+
+    return;
+  }
+
+  if (condition.fieldName !== undefined) {
+    addIssue('fieldName', 'a record count reads no field');
+  }
+
+  if (condition.relationPath !== undefined) {
+    addIssue('relationPath', 'a record count follows no relation path');
+  }
+
+  if (!RECORD_COUNT_OPERATORS.includes(condition.operator)) {
+    addIssue('operator', `the "${condition.operator}" operator does not apply to a record count`);
+
+    return;
+  }
+
+  const { value } = condition;
+
+  if (value !== undefined && !(Number.isInteger(value) && (value as number) >= 0)) {
+    addIssue('value', 'a record count compares to a whole number from 0');
+  }
+}
+
 const DeterministicConditionSchema = z
   .object({
     sourceType: z
@@ -186,7 +247,8 @@ const DeterministicConditionSchema = z
     sourceStepId: z.string().min(1),
     /** A record source only: the to-one relations followed from the record its step names. */
     relationPath: RelationPathSchema,
-    fieldName: z.string().min(1),
+    /** Absent on a record source: the condition reads the record itself. */
+    fieldName: z.string().min(1).optional(),
     operator: z.enum(CONDITION_OPERATORS),
     value: z.unknown().optional(),
     /** Over which records a per-record source must match: required when it runs once per record. */
@@ -203,7 +265,11 @@ const DeterministicConditionSchema = z
       });
     }
 
-    if (condition.sourceType === 'sub-workflow') checkSubWorkflowEndCondition(condition, ctx);
+    if (condition.sourceType === 'sub-workflow') {
+      checkSubWorkflowEndCondition(condition, ctx);
+    } else if (condition.fieldName === undefined || condition.quantifier === 'count') {
+      checkLoadedRecordCondition(condition, ctx);
+    }
 
     if (condition.relationPath !== undefined && condition.sourceType !== 'record') {
       ctx.addIssue({

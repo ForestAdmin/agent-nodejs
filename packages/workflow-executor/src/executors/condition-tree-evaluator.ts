@@ -84,7 +84,10 @@ function evaluateOverRecords(
   });
 
   const records = { matched, evaluated, ...(unchecked.length > 0 && { unchecked }) };
-  const quantifier = condition.quantifier as NonNullable<DeterministicCondition['quantifier']>;
+  const quantifier = condition.quantifier as Exclude<
+    DeterministicCondition['quantifier'],
+    'count' | undefined
+  >;
   // The records read can settle it whatever the others hold: one match answers any and none, one
   // record that does not match answers every.
   const settled = {
@@ -110,7 +113,7 @@ async function evaluateCondition(
 
   if (resolved.found === 'per-record') {
     if (!condition.quantifier) {
-      throw new MissingConditionQuantifierError(option, condition.fieldName);
+      throw new MissingConditionQuantifierError(option, condition.fieldName ?? 'record');
     }
 
     return evaluateOverRecords(condition, resolved.values, clock);
@@ -126,7 +129,7 @@ async function evaluateCondition(
   }
 
   const met = evaluateOperator(condition.operator, resolved.value, condition.value, clock);
-  if (!condition.quantifier) return { met };
+  if (!condition.quantifier || condition.quantifier === 'count') return { met };
 
   const records = { matched: met === true ? 1 : 0, evaluated: met === null ? 0 : 1 };
 
