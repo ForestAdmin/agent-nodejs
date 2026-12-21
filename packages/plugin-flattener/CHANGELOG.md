@@ -1,3 +1,13 @@
+## @forestadmin/plugin-flattener [1.5.15](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.14...@forestadmin/plugin-flattener@1.5.15) (2026-12-21)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.78.0
+
 ## @forestadmin/plugin-flattener [1.5.14](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/plugin-flattener@1.5.13...@forestadmin/plugin-flattener@1.5.14) (2026-12-18)
 
 
