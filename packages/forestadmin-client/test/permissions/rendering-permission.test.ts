@@ -270,7 +270,12 @@ describe('RenderingPermissionService', () => {
       lastName: 'Doe',
       email: 'janedoe@forestadmin.com',
       permissionLevel: 'User',
-      tags: { region: 'eu', 'endUser.id': 'from-the-record' },
+      tags: {
+        region: 'eu',
+        regions: 'eu,us',
+        endUserId: 'near-miss',
+        'endUser.id': 'from-the-record',
+      },
       roleId: 33,
     };
 
@@ -333,14 +338,14 @@ describe('RenderingPermissionService', () => {
       expect(await getScope(renderingPermission)).toEqual(MATCH_NONE);
     });
 
-    it('matches no record when the token tag is empty', async () => {
+    it.each(['', '   '])('matches no record when the token tag is %p', async tagValue => {
       const { renderingPermission } = setupScope({
         field: 'customerId',
-        operator: 'equal',
+        operator: 'in',
         value: '{{currentUser.tags.endUser.id}}',
       });
 
-      expect(await getScope(renderingPermission, { 'endUser.id': '' })).toEqual(MATCH_NONE);
+      expect(await getScope(renderingPermission, { 'endUser.id': tagValue })).toEqual(MATCH_NONE);
     });
 
     it('matches no record when the missing tag sits in a nested branch beside other conditions', async () => {
@@ -464,6 +469,54 @@ describe('RenderingPermissionService', () => {
         await getScope(renderingPermission, { 'endUser.id': '42,43', 'endUser.alt': 'x,y' }),
       ).toEqual({ field: 'customerId', operator: 'in', value: ['42,43', '5', '7', 'x,y'] });
     });
+
+    it('splits a user-record value holding commas in a list that names an endUser tag', async () => {
+      const { renderingPermission } = setupScope({
+        field: 'region',
+        operator: 'not_in',
+        value: '{{currentUser.tags.regions}},{{currentUser.tags.endUser.region}}',
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.region': 'fr,de' })).toEqual({
+        field: 'region',
+        operator: 'not_in',
+        value: ['eu', 'us', 'fr,de'],
+      });
+    });
+
+    it('keeps the leaves that are not text as they are while it resolves an endUser scope', async () => {
+      const { renderingPermission } = setupScope({
+        aggregator: 'or',
+        conditions: [
+          { field: 'isPublic', operator: 'equal', value: true },
+          { field: 'rank', operator: 'greater_than', value: 3 },
+          { field: 'customerId', operator: 'equal', value: '{{currentUser.tags.endUser.id}}' },
+        ],
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual({
+        aggregator: 'or',
+        conditions: [
+          { field: 'isPublic', operator: 'equal', value: true },
+          { field: 'rank', operator: 'greater_than', value: 3 },
+          { field: 'customerId', operator: 'equal', value: '42' },
+        ],
+      });
+    });
+
+    it.each(['{{currentUser.tags.endUserId}}', '{{currentUser.tags.endUser}}'])(
+      'reads %s from the user record, since it is not an endUser tag',
+      async value => {
+        const scope = { field: 'customerId', operator: 'equal', value };
+        const { renderingPermission } = setupScope(scope);
+        const expected = value.includes('endUserId') ? 'near-miss' : 'undefined';
+
+        expect(await getScope(renderingPermission, { endUserId: 'from-the-token' })).toEqual({
+          ...scope,
+          value: expected,
+        });
+      },
+    );
 
     it('keeps a list naming no endUser variable a text the agent splits, as today', async () => {
       const scope = { field: 'region', operator: 'in', value: '{{currentUser.tags.region}},us' };

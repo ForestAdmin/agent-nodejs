@@ -1,9 +1,10 @@
 import type { RawTree, RawTreeBranch, RawTreeLeaf } from './types';
 import type ContextVariables from '../utils/context-variables';
 
+import ContextVariablesInjector, { CONTEXT_VARIABLE } from '../utils/context-variables-injector';
+
 export type TokenTags = Record<string, unknown>;
 
-const VARIABLE = /{{([^}]+)}}/g;
 const USER_TAG_PREFIX = 'currentUser.tags.';
 const END_USER_TAG_PREFIX = 'endUser.';
 const LIST_SEPARATOR = ',';
@@ -22,7 +23,9 @@ function leaves(tree: RawTree): RawTreeLeaf[] {
 }
 
 function variablesOf(value: unknown): string[] {
-  return typeof value === 'string' ? [...value.matchAll(VARIABLE)].map(([, key]) => key) : [];
+  return typeof value === 'string'
+    ? [...value.matchAll(CONTEXT_VARIABLE)].map(([, key]) => key)
+    : [];
 }
 
 function endUserTagName(variable: string): string | null {
@@ -39,7 +42,7 @@ function tokenTagValue(tokenTags: TokenTags | undefined, name: string): string |
 
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
 
-  return typeof value === 'string' && value !== '' ? value : null;
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
 function hasEndUserTag(text: string): boolean {
@@ -57,23 +60,12 @@ export function firstMissingEndUserTag(
   return endUserTagsNamedBy(scope).find(name => tokenTagValue(tokenTags, name) === null) ?? null;
 }
 
-// One pass with a replacer function: an endUser value, which the end user may influence, is
-// never read as a replacement pattern nor scanned for further variables.
-export function injectEndUserScope(
-  scope: RawTree,
+function injectEndUserLeaf(
+  leaf: RawTreeLeaf,
   contextVariables: ContextVariables,
   tokenTags: TokenTags,
-): RawTree {
-  if (isBranch(scope)) {
-    return {
-      ...scope,
-      conditions: scope.conditions.map(condition =>
-        injectEndUserScope(condition, contextVariables, tokenTags),
-      ),
-    };
-  }
-
-  if (typeof scope.value !== 'string') return scope;
+): RawTreeLeaf {
+  if (typeof leaf.value !== 'string') return leaf;
 
   const resolve = (variable: string) => {
     const name = endUserTagName(variable);
@@ -81,16 +73,19 @@ export function injectEndUserScope(
     return name ? tokenTagValue(tokenTags, name) : String(contextVariables.getValue(variable));
   };
 
-  const injectInto = (text: string) => text.replace(VARIABLE, (_, variable) => resolve(variable));
-  const isListOperator = LIST_OPERATORS.includes(scope.operator.replace(/_/g, '').toLowerCase());
+  // One pass with a replacer function: an endUser value, which the end user may influence, is
+  // never read as a replacement pattern nor scanned for further variables.
+  const injectInto = (text: string) =>
+    text.replace(CONTEXT_VARIABLE, (_, variable) => resolve(variable));
+  const isListOperator = LIST_OPERATORS.includes(leaf.operator.replace(/_/g, '').toLowerCase());
 
-  if (!isListOperator || !hasEndUserTag(scope.value)) {
-    return { ...scope, value: injectInto(scope.value) };
+  if (!isListOperator || !hasEndUserTag(leaf.value)) {
+    return { ...leaf, value: injectInto(leaf.value) };
   }
 
   // Split the list before injecting, so a comma inside an endUser value stays inside its element:
   // the agents split a string list on commas, which would let that value add elements.
-  const value = scope.value.split(LIST_SEPARATOR).flatMap(element => {
+  const value = leaf.value.split(LIST_SEPARATOR).flatMap(element => {
     const injected = injectInto(element).trim();
 
     return hasEndUserTag(element)
@@ -98,5 +93,15 @@ export function injectEndUserScope(
       : injected.split(LIST_SEPARATOR).map(item => item.trim());
   });
 
-  return { ...scope, value };
+  return { ...leaf, value };
+}
+
+export function injectEndUserScope(
+  scope: RawTree,
+  contextVariables: ContextVariables,
+  tokenTags: TokenTags,
+): RawTree {
+  return ContextVariablesInjector.mapFilterLeaves(scope, leaf =>
+    injectEndUserLeaf(leaf, contextVariables, tokenTags),
+  );
 }

@@ -1,9 +1,22 @@
 import type ContextVariables from './context-variables';
-import type { RawTree, RawTreeBranch } from '../permissions/types';
+import type { RawTree, RawTreeBranch, RawTreeLeaf } from '../permissions/types';
+
+export const CONTEXT_VARIABLE = /{{([^}]+)}}/g;
 
 export default class ContextVariablesInjector {
   private static isTreeBranch(filter: RawTree): filter is RawTreeBranch {
     return 'aggregator' in filter;
+  }
+
+  public static mapFilterLeaves(filter: RawTree, mapLeaf: (leaf: RawTreeLeaf) => RawTree): RawTree {
+    if (ContextVariablesInjector.isTreeBranch(filter)) {
+      return {
+        ...filter,
+        conditions: filter.conditions.map(condition => this.mapFilterLeaves(condition, mapLeaf)),
+      };
+    }
+
+    return mapLeaf(filter);
   }
 
   public static injectContextInValueCustom<ValueType>(
@@ -15,7 +28,7 @@ export default class ContextVariablesInjector {
     }
 
     let valueWithContextVariablesInjected: string = value;
-    const regex = /{{([^}]+)}}/g;
+    const regex = new RegExp(CONTEXT_VARIABLE);
     let match = regex.exec(value);
     const encounteredVariables = [];
 
@@ -53,18 +66,9 @@ export default class ContextVariablesInjector {
       return null;
     }
 
-    if (ContextVariablesInjector.isTreeBranch(filter)) {
-      return {
-        ...filter,
-        conditions: filter.conditions.map(condition => {
-          return this.injectContextInFilter(condition, contextVariables);
-        }),
-      };
-    }
-
-    return {
-      ...filter,
-      value: this.injectContextInValue(filter.value, contextVariables),
-    };
+    return this.mapFilterLeaves(filter, leaf => ({
+      ...leaf,
+      value: this.injectContextInValue(leaf.value, contextVariables),
+    }));
   }
 }
