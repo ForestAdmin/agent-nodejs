@@ -25,7 +25,6 @@ const toKey = (value: unknown): unknown =>
 /** Records the changes a smart action declares, since no hook can see a write made outside Forest. */
 export default function buildChangeRecorder(
   auditTrail: AuditTrailRuntime | null,
-  /** The schema of a collection under the names the hooks read, without its removed fields. */
   schemaOf: (collection: string) => CollectionSchema | undefined,
   logger: Logger,
 ): AuditRecorder {

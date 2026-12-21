@@ -34,7 +34,12 @@ describe('DataSourceCustomizer > getExposedCollection', () => {
 
     const exposed = customizer.getCollection('books').getExposedCollection();
 
-    expect(exposed.exposedNames).toEqual({ id: 'id', title: 'name' });
+    expect(exposed.exposedNames).toEqual(
+      new Map([
+        ['id', 'id'],
+        ['title', 'name'],
+      ]),
+    );
     expect(Object.keys(exposed.schema.fields)).toEqual(['id', 'title']);
     expect(
       exposed.exposeValues({ id: Buffer.from('abcd', 'hex'), title: 'Dune', secret: 'x' }),

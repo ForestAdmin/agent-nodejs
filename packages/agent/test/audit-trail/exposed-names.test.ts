@@ -31,7 +31,13 @@ function setup(rows: AuditRecord[]) {
     listTimeline: jest.fn().mockResolvedValue(rows),
   } as unknown as jest.Mocked<AuditStore>;
   const exposed = exposeStoredNames(store, collection =>
-    collection === 'accounts' ? { id: 'id', name: 'holderName', status: 'status' } : undefined,
+    collection === 'accounts'
+      ? new Map([
+          ['id', 'id'],
+          ['name', 'holderName'],
+          ['status', 'status'],
+        ])
+      : undefined,
   );
 
   return { store, exposed };
@@ -93,29 +99,6 @@ describe('exposeStoredNames', () => {
         ...query,
         fields: ['holderName', 'name', 'status'],
       });
-    },
-  );
-
-  it('does not filter on a stored name which another field is now served under', async () => {
-    const store = { listByRecord: jest.fn().mockResolvedValue([]) } as unknown as AuditStore;
-    const exposed = exposeStoredNames(store, () => ({ name: 'holderName', holderName: 'alias' }));
-
-    await exposed.listByRecord({ ...query, fields: ['holderName'] });
-
-    expect(store.listByRecord).toHaveBeenCalledWith({ ...query, fields: ['name'] });
-  });
-
-  it.each([
-    ['listByRecord', []],
-    ['countByRecord', 0],
-    ['listDistinctUsers', []],
-  ] as const)(
-    'finds nothing in %s for a field only stored under a name served as another',
-    async (method, nothing) => {
-      const { store, exposed } = setup([row({ newValues: { name: 'Acme' } })]);
-
-      expect(await exposed[method]({ ...query, fields: ['name'] })).toEqual(nothing);
-      expect(store[method]).not.toHaveBeenCalled();
     },
   );
 

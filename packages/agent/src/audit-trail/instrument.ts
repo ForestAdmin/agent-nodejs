@@ -554,41 +554,24 @@ function instrumentCollection(
   });
 }
 
-// A name which matches nothing would otherwise leave the values in clear silently.
+// A name which matches nothing would leave the values in clear silently.
 function warnUnknownRedactedFields(
   collections: CollectionCustomizer[],
   redact: Record<string, string[]>,
   logger: Logger | undefined,
 ): void {
-  const warn = (message: string) =>
-    logger?.('Warn', `[ForestAdmin] Audit trail: "redact" ${message}`);
-
   for (const [collectionName, fieldNames] of Object.entries(redact)) {
-    const collection = collections.find(({ name }) => name === collectionName);
-    const exposed = collection?.getExposedCollection();
+    const names = collections
+      .find(({ name }) => name === collectionName)
+      ?.getExposedCollection()?.exposedNames;
 
-    if (!collection) {
-      warn(`names the collection "${collectionName}", which does not exist.`);
-    } else if (exposed) {
-      for (const fieldName of fieldNames.filter(
-        name => !Object.prototype.hasOwnProperty.call(exposed.exposedNames, name),
-      )) {
-        const originalName = Object.keys(exposed.exposedNames).find(
-          name => exposed.exposedNames[name] === fieldName,
-        );
-
-        if (originalName) {
-          warn(
-            `names "${fieldName}" of "${collectionName}", which is renamed: use its original name "${originalName}".`,
-          );
-        } else if (collection.schema.fields[fieldName]?.type !== 'Column') {
-          // Not an unknown name when it is a removed field, which is never stored.
-          warn(
-            `names "${fieldName}" of "${collectionName}", which is not one of its columns. ` +
-              'Ignore this if it is a field of a smart action form.',
-          );
-        }
-      }
+    for (const fieldName of fieldNames.filter(name => !names?.has(name))) {
+      logger?.(
+        'Warn',
+        `[ForestAdmin] Audit trail: "redact" names "${fieldName}" of "${collectionName}", which is ` +
+          'not one of its columns under their names before renameField. Ignore this if it is a ' +
+          'field of a smart action form.',
+      );
     }
   }
 }

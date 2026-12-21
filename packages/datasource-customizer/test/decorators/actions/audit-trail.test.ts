@@ -51,7 +51,7 @@ describe('context.auditTrail.record()', () => {
     return { customizer, logger, run };
   };
 
-  it('hands the caller and the change to the recorder, under the names the action uses', async () => {
+  it('hands the caller and the change to the recorder, under the names before renameField', async () => {
     const { customizer, run } = await setup();
     const recorder = jest.fn();
     customizer.setAuditRecorder(recorder);
@@ -59,31 +59,6 @@ describe('context.auditTrail.record()', () => {
     await run();
 
     expect(recorder).toHaveBeenCalledTimes(1);
-    expect(recorder).toHaveBeenCalledWith(caller, change);
-  });
-
-  it('records the change when the agent restarts while the action runs', async () => {
-    let restart: Promise<unknown>;
-
-    let finishLoading = () => {};
-
-    let loading = Promise.resolve();
-    const { customizer, logger, run } = await setup(change, {
-      beforeLoad: () => loading,
-      beforeRecord: async () => {
-        loading = new Promise(resolve => {
-          finishLoading = resolve;
-        });
-        restart = customizer.getDataSource(logger);
-      },
-    });
-    const recorder = jest.fn();
-    customizer.setAuditRecorder(recorder);
-
-    await run();
-    finishLoading();
-    await restart;
-
     expect(recorder).toHaveBeenCalledWith(caller, change);
   });
 

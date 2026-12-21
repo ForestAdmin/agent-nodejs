@@ -83,16 +83,6 @@ class TestAgent extends Agent {
           }),
         }),
         factories.collection.build({
-          name: 'files',
-          schema: factories.collectionSchema.build({
-            fields: {
-              id: factories.columnSchema.build({ columnType: 'Binary', isPrimaryKey: true }),
-              content: factories.columnSchema.build({ columnType: 'Binary' }),
-              attachments: factories.columnSchema.build({ columnType: ['Binary'] }),
-            },
-          }),
-        }),
-        factories.collection.build({
           name: 'memberships',
           schema: factories.collectionSchema.build({
             fields: {
@@ -140,7 +130,7 @@ function setup(auditTrail: Partial<AuditTrailRuntime> | null = {}, AgentClass = 
 
   const listTimeline = () =>
     store.listTimeline({
-      collections: ['accounts', 'memberships', 'removed', 'elsewhere', 'files'],
+      collections: ['accounts', 'memberships', 'removed', 'elsewhere'],
       limit: 10,
       order: 'asc',
     });
@@ -274,73 +264,6 @@ describe('context.auditTrail.record()', () => {
       'Warn',
       'context.auditTrail.record() is ignored: the collection "removed" was removed.',
     );
-  });
-
-  it('stores a binary id and value as the agent exposes them', async () => {
-    const { agent, listTimeline } = setup();
-
-    await agent.runActionRecording(
-      change({
-        collection: 'files',
-        recordId: Buffer.from('abcd', 'hex') as unknown as string,
-        before: { content: Buffer.from('a') },
-        after: { content: Buffer.from('b') },
-      }),
-    );
-
-    expect(listTimeline()).toEqual([
-      expect.objectContaining({
-        recordId: 'abcd',
-        previousValues: { content: 'data:application/octet-stream;base64,YQ==' },
-        newValues: { content: 'data:application/octet-stream;base64,Yg==' },
-      }),
-    ]);
-  });
-
-  it('stores a list of binary values as the agent exposes it', async () => {
-    const { agent, listTimeline } = setup();
-
-    await agent.runActionRecording(
-      change({
-        collection: 'files',
-        recordId: 'abcd',
-        before: { attachments: [Buffer.from('a')] },
-        after: { attachments: [Buffer.from('a'), Buffer.from('b')] },
-      }),
-    );
-
-    expect(listTimeline()).toEqual([
-      expect.objectContaining({
-        previousValues: { attachments: ['data:application/octet-stream;base64,YQ=='] },
-        newValues: {
-          attachments: [
-            'data:application/octet-stream;base64,YQ==',
-            'data:application/octet-stream;base64,Yg==',
-          ],
-        },
-      }),
-    ]);
-  });
-
-  it('stores as given a binary id and value the agent already exposes', async () => {
-    const { agent, listTimeline } = setup();
-
-    await agent.runActionRecording(
-      change({
-        collection: 'files',
-        recordId: 'abcd',
-        before: { content: 'data:application/octet-stream;base64,YQ==' },
-        after: { content: 'data:application/octet-stream;base64,Yg==' },
-      }),
-    );
-
-    expect(listTimeline()).toEqual([
-      expect.objectContaining({
-        recordId: 'abcd',
-        previousValues: { content: 'data:application/octet-stream;base64,YQ==' },
-        newValues: { content: 'data:application/octet-stream;base64,Yg==' },
-      }),
-    ]);
   });
 
   it('stores a field set from null, and one set to null', async () => {

@@ -425,13 +425,9 @@ describe('Agent', () => {
 
         await agent.generateSchemaOnly();
 
-        // `customizationService.addCustomizations` and the hooks, but not the store's init, which
+        // Only `customizationService.addCustomizations` — not the audit-trail plugin, which
         // would otherwise connect to and migrate the (here, real in-memory) audit database.
-        expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledTimes(2);
-        expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledWith(
-          installAuditTrailHooks,
-          expect.anything(),
-        );
+        expect(DataSourceCustomizer.prototype.use).toHaveBeenCalledTimes(1);
       });
     });
   });

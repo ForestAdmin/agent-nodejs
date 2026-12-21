@@ -53,7 +53,6 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
   protected options: AgentOptionsWithDefaults;
   protected customizer: DataSourceCustomizer<S>;
   protected nocodeCustomizer: DataSourceCustomizer<S>;
-  private auditTrailInstalled = false;
   protected customizationService: CustomizationService;
   protected schemaGenerator: SchemaGenerator;
 
@@ -116,6 +115,13 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     let mounted = false;
     this.startupBegun = true;
     this.isStopped = false;
+
+    // Queued once, after the customizations made so far: a restart applies the queue again.
+    if (this.options.auditTrail) {
+      const { store } = this.options.auditTrail;
+      this.customizer.use(async () => store.init?.());
+      this.installAuditTrail();
+    }
 
     try {
       // First, before anything is mounted or subscribed: everything it validates is what the caller
@@ -266,7 +272,6 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
    */
   async updateTypesOnFileSystem(typingsPath: string, typingsMaxDepth: number): Promise<void> {
     const { logger } = this.options;
-    this.installAuditTrailOnce();
     await this.customizer.getDataSource(logger);
     await this.customizer.updateTypesOnFileSystem(typingsPath, typingsMaxDepth);
   }
@@ -454,27 +459,15 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     return this;
   }
 
-  private getExposedCollection(name: string) {
-    return this.customizer.collections
-      .find(collection => collection.name === name)
-      ?.getExposedCollection();
-  }
-
   protected getRoutes(dataSource: DataSource, services: ForestAdminHttpDriverServices) {
     const { auditTrail } = this.options;
+    const store =
+      auditTrail &&
+      exposeStoredNames(auditTrail.store, name => this.getExposedCollection(name)?.exposedNames);
 
     return makeRoutes(
       dataSource,
-      {
-        ...this.options,
-        auditTrail: auditTrail && {
-          ...auditTrail,
-          store: exposeStoredNames(
-            auditTrail.store,
-            name => this.getExposedCollection(name)?.exposedNames,
-          ),
-        },
-      },
+      { ...this.options, auditTrail: auditTrail && { ...auditTrail, store } },
       services,
     );
   }
@@ -525,9 +518,11 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     return { router, mcp };
   }
 
-  // `initAuditStore: false` leaves the audit database alone: `generateSchemaOnly()` only needs the
-  // collection structure and must not depend on that database being reachable.
-  private async buildNoCodeDataSource({ initAuditStore = true } = {}): Promise<DataSource> {
+  private getExposedCollection(name: string) {
+    return this.customizer.collections.find(c => c.name === name)?.getExposedCollection();
+  }
+
+  private async buildNoCodeDataSource(): Promise<DataSource> {
     // It allows to rebuild the full customization stack with no code customizations
     this.nocodeCustomizer = new DataSourceCustomizer<S>({
       ignoreMissingSchemaElementErrors: this.options.ignoreMissingSchemaElementErrors || false,
@@ -535,12 +530,6 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     });
     this.nocodeCustomizer.addDataSource(this.customizer.getFactory());
     this.nocodeCustomizer.use(this.customizationService.addCustomizations);
-    this.installAuditTrailOnce();
-
-    if (initAuditStore && this.options.auditTrail) {
-      const { store } = this.options.auditTrail;
-      this.nocodeCustomizer.use(async () => store.init?.());
-    }
 
     const dataSource = await this.nocodeCustomizer.getDataSource(this.options.logger);
     this.customizer.setAuditRecorder(
@@ -554,18 +543,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     return dataSource;
   }
 
-  // The customer customizer replays its whole queue on every build: queued once, before its first
-  // build, the hooks run on each build after the customizations made before start(), and a stack
-  // kept after a failed restart has them too.
-  private installAuditTrailOnce(): void {
-    if (this.auditTrailInstalled || !this.options.auditTrail) return;
-
-    this.auditTrailInstalled = true;
-    this.installAuditTrail();
-  }
-
   // Overridden by the RPC agent, whose writes are already audited by the agent calling it.
-  // Not on the no-code customizer, which the writes made by smart actions never go through.
   protected installAuditTrail(): void {
     const { store, redact, critical } = this.options.auditTrail;
     this.customizer.use(installAuditTrailHooks, {
@@ -667,7 +645,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     const { logger, schemaPath, typingsPath, typingsMaxDepth } = this.options;
 
     try {
-      const dataSource = await this.buildNoCodeDataSource({ initAuditStore: false });
+      const dataSource = await this.buildNoCodeDataSource();
       const schema = await this.schemaGenerator.buildSchema(dataSource);
       const meta = this.buildSchemaMeta();
 

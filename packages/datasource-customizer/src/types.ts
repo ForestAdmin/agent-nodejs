@@ -25,7 +25,7 @@ export type ExposedCollection = {
   /** Schema without the removed fields, under the names the internal hooks read. */
   schema: CollectionSchema;
   /** Name each column is exposed under, keyed by the name the internal hooks read. */
-  exposedNames: Record<string, string>;
+  exposedNames: Map<string, string>;
   /** Keeps the columns which are not removed, with their values as the agent exposes them. */
   exposeValues(record: RecordData): RecordData;
 };

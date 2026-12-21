@@ -273,9 +273,6 @@ export default class CollectionCustomizer<
   /**
    * Like {@link addHook} but also fires for writes initiated from inside a smart action
    * (`context.collection.update`/`create`/`delete`). Used by the audit-trail plugin.
-   *
-   * The handler runs below the renames, the removals and the binary conversion: see
-   * {@link getExposedCollection}.
    */
   addInternalHook<P extends HookPosition, T extends HookType>(
     position: P,
@@ -306,9 +303,7 @@ export default class CollectionCustomizer<
 
     return {
       schema,
-      exposedNames: Object.fromEntries(
-        columns.map(name => [name, renamedCollection.getExposedName(name)]),
-      ),
+      exposedNames: new Map(columns.map(name => [name, renamedCollection.getExposedName(name)])),
       exposeValues: record => {
         const converted = binaryCollection.convertRecord(false, record);
 
