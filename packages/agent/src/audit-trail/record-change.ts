@@ -1,7 +1,7 @@
 import type { PendingAuditRecord } from './types';
 import type { AuditTrailRuntime } from '../types';
 import type { AuditRecorder, AuditedChange } from '@forestadmin/datasource-customizer';
-import type { DataSource, Logger } from '@forestadmin/datasource-toolkit';
+import type { CollectionSchema, Logger } from '@forestadmin/datasource-toolkit';
 
 import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 import { inspect } from 'node:util';
@@ -25,7 +25,7 @@ const toKey = (value: unknown): unknown =>
 /** Records the changes a smart action declares, since no hook can see a write made outside Forest. */
 export default function buildChangeRecorder(
   auditTrail: AuditTrailRuntime | null,
-  dataSource: DataSource,
+  schemaOf: (collection: string) => CollectionSchema | undefined,
   logger: Logger,
 ): AuditRecorder {
   const alreadyWarned = new Set<string>();
@@ -44,7 +44,7 @@ export default function buildChangeRecorder(
   const { store, redact } = auditTrail;
 
   const getSchema = (name: string) => {
-    const schema = dataSource.collections.find(collection => collection.name === name)?.schema;
+    const schema = schemaOf(name);
     if (!schema) warnOnce(`received the collection "${name}", which this agent does not expose.`);
 
     return schema;

@@ -68,6 +68,13 @@ function fakeCollection(
     addInternalHook: (position: string, type: string, handler: Handler) => {
       handlers.set(`${position}:${type}`, handler);
     },
+    getExposedCollection: () => ({
+      schema,
+      exposedNames: new Map(
+        Object.keys((schema as typeof baseSchema).fields).map(field => [field, field]),
+      ),
+      exposeValues: (record: Record<string, unknown>) => record,
+    }),
   };
 
   const fire = (key: string, context: Record<string, unknown>) => handlers.get(key)!(context);
@@ -176,30 +183,6 @@ describe('auditTrail plugin', () => {
       expect(store.listByRecord({ collection: 'accounts', recordId: '1' })).toEqual([
         expect.objectContaining({ operation: 'create', newValues: expect.anything() }),
       ]);
-    });
-
-    it('returns the store bootstrap promise so failures surface during agent start', async () => {
-      const init = jest.fn().mockRejectedValue(new Error('migration failed'));
-      const store = {
-        init,
-        insertPending: jest.fn(),
-        insertPendingBatch: jest.fn(),
-        confirm: jest.fn(),
-        listByRecord: jest.fn().mockResolvedValue([]),
-        countByRecord: jest.fn().mockResolvedValue(0),
-        listByCorrelation: jest.fn().mockResolvedValue([]),
-        listByCorrelations: jest.fn().mockResolvedValue([]),
-        listDistinctUsers: jest.fn().mockResolvedValue([]),
-      };
-      const accounts = fakeCollection('accounts');
-
-      // The plugin installs hooks synchronously and returns the init promise, so a broken
-      // migration must reject the returned promise (which the customizer awaits at start).
-      const result = auditTrail({ collections: [accounts.collection] } as never, null, { store });
-
-      expect(accounts.handlers.size).toBe(6);
-      await expect(result).rejects.toThrow('migration failed');
-      expect(init).toHaveBeenCalledTimes(1);
     });
 
     it('falls back to a console sink when no sink is provided', async () => {

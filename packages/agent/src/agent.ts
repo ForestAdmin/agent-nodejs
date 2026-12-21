@@ -28,6 +28,7 @@ import { readFile, writeFile } from 'fs/promises';
 import stringify from 'json-stringify-pretty-compact';
 
 import { buildChangeRecorder, installAuditTrailHooks } from './audit-trail';
+import exposeStoredNames from './audit-trail/exposed-names';
 import EmbeddedServices from './embedded-services';
 import EmbeddedWorkflowExecutor from './embedded-workflow-executor';
 import FrameworkMounter from './framework-mounter';
@@ -114,6 +115,13 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     let mounted = false;
     this.startupBegun = true;
     this.isStopped = false;
+
+    // Queued once, after the customizations made so far: a restart applies the queue again.
+    if (this.options.auditTrail) {
+      const { store } = this.options.auditTrail;
+      this.customizer.use(async () => store.init?.());
+      this.installAuditTrail();
+    }
 
     try {
       // First, before anything is mounted or subscribed: everything it validates is what the caller
@@ -452,7 +460,16 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
   }
 
   protected getRoutes(dataSource: DataSource, services: ForestAdminHttpDriverServices) {
-    return makeRoutes(dataSource, this.options, services);
+    const { auditTrail } = this.options;
+    const store =
+      auditTrail &&
+      exposeStoredNames(auditTrail.store, name => this.getExposedCollection(name)?.exposedNames);
+
+    return makeRoutes(
+      dataSource,
+      { ...this.options, auditTrail: auditTrail && { ...auditTrail, store } },
+      services,
+    );
   }
 
   /**
@@ -501,10 +518,11 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     return { router, mcp };
   }
 
-  // `installAuditTrail: false` skips wiring the audit hooks (and, with them, the store's DB
-  // connection/migration) — used by `generateSchemaOnly()`, which only needs the collection
-  // structure and must not depend on the audit database being reachable.
-  private async buildNoCodeDataSource({ installAuditTrail = true } = {}): Promise<DataSource> {
+  private getExposedCollection(name: string) {
+    return this.customizer.collections.find(c => c.name === name)?.getExposedCollection();
+  }
+
+  private async buildNoCodeDataSource(): Promise<DataSource> {
     // It allows to rebuild the full customization stack with no code customizations
     this.nocodeCustomizer = new DataSourceCustomizer<S>({
       ignoreMissingSchemaElementErrors: this.options.ignoreMissingSchemaElementErrors || false,
@@ -513,11 +531,13 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     this.nocodeCustomizer.addDataSource(this.customizer.getFactory());
     this.nocodeCustomizer.use(this.customizationService.addCustomizations);
 
-    if (installAuditTrail && this.options.auditTrail) this.installAuditTrail();
-
     const dataSource = await this.nocodeCustomizer.getDataSource(this.options.logger);
     this.customizer.setAuditRecorder(
-      buildChangeRecorder(this.options.auditTrail, dataSource, this.options.logger),
+      buildChangeRecorder(
+        this.options.auditTrail,
+        name => this.getExposedCollection(name)?.schema,
+        this.options.logger,
+      ),
     );
 
     return dataSource;
@@ -526,7 +546,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
   // Overridden by the RPC agent, whose writes are already audited by the agent calling it.
   protected installAuditTrail(): void {
     const { store, redact, critical } = this.options.auditTrail;
-    this.nocodeCustomizer.use(installAuditTrailHooks, {
+    this.customizer.use(installAuditTrailHooks, {
       store,
       redact,
       critical,
@@ -625,7 +645,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     const { logger, schemaPath, typingsPath, typingsMaxDepth } = this.options;
 
     try {
-      const dataSource = await this.buildNoCodeDataSource({ installAuditTrail: false });
+      const dataSource = await this.buildNoCodeDataSource();
       const schema = await this.schemaGenerator.buildSchema(dataSource);
       const meta = this.buildSchemaMeta();
 

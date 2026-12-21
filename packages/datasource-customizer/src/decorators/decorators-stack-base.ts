@@ -20,7 +20,6 @@ import type {
   DataSource,
   DataSourceDecorator,
   Logger,
-  RecordData,
 } from '@forestadmin/datasource-toolkit';
 
 import { MissingSchemaElementError } from '@forestadmin/datasource-toolkit';
@@ -65,12 +64,10 @@ export default abstract class DecoratorsStackBase {
     };
   }
 
-  // Actions run below `renameField`, while the audit trail and its `redact` option use the names the
-  // agent exposes: without the translation, a renamed field would escape redaction.
-  // The layers are those of the stack running the action: a restart replaces the ones of `this`
+  // The layer is the one of the stack running the action: a restart replaces the one of `this`
   // before the customizations are applied again.
   protected async recordChange(
-    { publication, renameField }: Pick<DecoratorsStackBase, 'publication' | 'renameField'>,
+    publication: PublicationDataSourceDecorator,
     caller: Caller,
     change: AuditedChange,
   ): Promise<void> {
@@ -92,26 +89,7 @@ export default abstract class DecoratorsStackBase {
       return;
     }
 
-    const collection = renameField.collections.find(({ name }) => name === change?.collection);
-
-    const rename = (record: RecordData | null) => {
-      if (!record) return record;
-
-      const renamed = new Map<string, unknown>();
-
-      for (const [name, value] of Object.entries(record)) {
-        const exposedName = collection?.getExposedName(name) ?? name;
-        // An unknown field can bear the name another one is exposed under: the real field wins.
-        if (exposedName !== name || !renamed.has(name)) renamed.set(exposedName, value);
-      }
-
-      return Object.fromEntries(renamed);
-    };
-
-    await this.auditRecorder(
-      caller,
-      change && { ...change, before: rename(change.before), after: rename(change.after) },
-    );
+    await this.auditRecorder(caller, change);
   }
 
   abstract buildStack(dataSource: DataSource): void;

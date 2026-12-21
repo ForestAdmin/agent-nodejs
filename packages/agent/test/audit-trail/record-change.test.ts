@@ -225,17 +225,31 @@ describe('context.auditTrail.record()', () => {
     expect(listTimeline()).toEqual([]);
   });
 
-  it('redacts a renamed field the action passes under its original name', async () => {
-    const { agent, listTimeline } = setup({ redact: { accounts: ['bankAccount'] } });
+  it('stores and redacts a renamed field under its original name', async () => {
+    const { agent, listTimeline } = setup({ redact: { accounts: ['iban'] } });
 
     await agent.runActionRecording(change({ before: { iban: 'FR76' }, after: { iban: 'DE89' } }));
 
     expect(listTimeline()).toEqual([
       expect.objectContaining({
-        previousValues: { bankAccount: '[redacted]' },
-        newValues: { bankAccount: '[redacted]' },
+        previousValues: { iban: '[redacted]' },
+        newValues: { iban: '[redacted]' },
       }),
     ]);
+  });
+
+  it('ignores a renamed field given under its exposed name, and warns about it', async () => {
+    const { agent, logger, listTimeline } = setup();
+
+    await agent.runActionRecording(
+      change({ before: { bankAccount: 'FR76' }, after: { bankAccount: 'DE89' } }),
+    );
+
+    expect(listTimeline()).toEqual([]);
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      expect.stringContaining('not columns of "accounts": bankAccount.'),
+    );
   });
 
   it('stores nothing for a collection the agent removed, and warns about it', async () => {
