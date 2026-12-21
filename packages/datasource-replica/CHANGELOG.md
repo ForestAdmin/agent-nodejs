@@ -1,3 +1,13 @@
+## @forestadmin/datasource-replica [1.9.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.9.4...@forestadmin/datasource-replica@1.9.5) (2026-12-21)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/datasource-customizer:** upgraded to 1.78.0
+
 ## @forestadmin/datasource-replica [1.9.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-replica@1.9.3...@forestadmin/datasource-replica@1.9.4) (2026-12-18)
 
 
