@@ -9,6 +9,7 @@ export type AllowedValue = { value: string | number | null; label: string };
 
 export type ActionFormFieldDescription = {
   name: string;
+  label?: string;
   type: PlainField['type'];
   effectiveType: string;
   value: unknown;
@@ -61,6 +62,7 @@ function describeField(
   const widget = plainField?.widgetEdit?.name;
   const description: ActionFormFieldDescription = {
     name: field.getName(),
+    ...(plainField?.label ? { label: plainField.label } : {}),
     type: field.getType(),
     effectiveType: field.getEffectiveTypeName(),
     value,

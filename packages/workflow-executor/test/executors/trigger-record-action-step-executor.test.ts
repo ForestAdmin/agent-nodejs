@@ -1062,6 +1062,97 @@ describe('TriggerRecordActionStepExecutor', () => {
       );
     });
 
+    describe('field labels', () => {
+      function mockLabelledForm(agentPort: AgentPort) {
+        (agentPort.getActionForm as jest.Mock)
+          .mockResolvedValueOnce({
+            fields: [{ name: 'amount', label: 'Refund amount', type: 'Number', isRequired: true }],
+            canExecute: false,
+            requiredFields: ['amount'],
+            invalidValues: [],
+            skippedFields: [],
+          })
+          .mockResolvedValueOnce({
+            fields: [
+              {
+                name: 'amount',
+                label: 'Refund amount',
+                type: 'Number',
+                isRequired: true,
+                value: 50,
+              },
+              { name: 'note', label: 'Internal note', type: 'String', isRequired: false },
+            ],
+            canExecute: true,
+            requiredFields: [],
+            invalidValues: [],
+            skippedFields: [],
+          });
+      }
+
+      it('stores the label of each submitted field beside the result of the action', async () => {
+        const agentPort = makeMockAgentPort();
+        mockLabelledForm(agentPort);
+        (agentPort.executeAction as jest.Mock).mockResolvedValue({
+          result: { success: 'Refunded', html: '<p>ok</p>' },
+        });
+        const runStore = makeMockRunStore();
+
+        await new TriggerRecordActionStepExecutor(fullAiContext(agentPort, runStore)).execute();
+
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+          'run-1',
+          expect.objectContaining({
+            executionResult: expect.objectContaining({
+              actionResult: {
+                success: 'Refunded',
+                html: '<p>ok</p>',
+                fieldLabels: { amount: 'Refund amount' },
+              },
+            }),
+          }),
+        );
+      });
+
+      it('stores the label of each submitted field when the action only filed an approval request', async () => {
+        const agentPort = makeMockAgentPort();
+        mockLabelledForm(agentPort);
+        (agentPort.executeAction as jest.Mock).mockResolvedValue({
+          approvalRequested: true,
+          approvalRequest: { id: 'apr-1' },
+        });
+        const runStore = makeMockRunStore();
+
+        await new TriggerRecordActionStepExecutor(fullAiContext(agentPort, runStore)).execute();
+
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+          'run-1',
+          expect.objectContaining({
+            executionResult: expect.objectContaining({
+              submissionOutcome: 'pending-approval',
+              actionResult: { fieldLabels: { amount: 'Refund amount' } },
+            }),
+          }),
+        );
+      });
+
+      it('keeps the result of the action as is when the agent gave no label', async () => {
+        const agentPort = makeMockAgentPort();
+        mockFillThenComplete(agentPort);
+        (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
+        const runStore = makeMockRunStore();
+
+        await new TriggerRecordActionStepExecutor(fullAiContext(agentPort, runStore)).execute();
+
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+          'run-1',
+          expect.objectContaining({
+            executionResult: expect.objectContaining({ actionResult: { success: 'ok' } }),
+          }),
+        );
+      });
+    });
+
     it('renders field descriptions and choice options in the AI fill prompt', async () => {
       const agentPort = makeMockAgentPort();
       (agentPort.getActionForm as jest.Mock)
@@ -3618,6 +3709,36 @@ describe('TriggerRecordActionStepExecutor', () => {
             submittedValues: { amount: 50 },
             aiFilledValues: [{ field: 'amount', value: 50 }],
           },
+        }),
+      );
+    });
+
+    it('keeps the field labels the front reported with a pending-approval submission', async () => {
+      const execution: TriggerRecordActionStepExecutionData = {
+        type: 'trigger-action',
+        stepIndex: 0,
+        pendingData: { displayName: 'Process Refund', name: 'process-refund' },
+        userConfirmation: {
+          userConfirmed: true,
+          submissionOutcome: 'pending-approval',
+          submittedValues: { amount: 50 },
+          actionResult: { fieldLabels: { amount: 'Refund amount' } },
+        },
+        selectedRecordRef: makeRecordRef(),
+      };
+      const runStore = makeMockRunStore({
+        getStepExecutions: jest.fn().mockResolvedValue([execution]),
+      });
+
+      await new TriggerRecordActionStepExecutor(makeContext({ runStore })).execute();
+
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+        'run-1',
+        expect.objectContaining({
+          executionResult: expect.objectContaining({
+            submissionOutcome: 'pending-approval',
+            actionResult: { fieldLabels: { amount: 'Refund amount' } },
+          }),
         }),
       );
     });

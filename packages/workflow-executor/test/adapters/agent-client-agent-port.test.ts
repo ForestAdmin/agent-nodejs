@@ -1436,6 +1436,7 @@ describe('AgentClientAgentPort', () => {
       description?: string;
       options?: unknown[];
       widget?: string;
+      label?: string;
     }) {
       return {
         getName: () => over.name,
@@ -1445,6 +1446,7 @@ describe('AgentClientAgentPort', () => {
         isRequired: () => over.required ?? false,
         getPlainField: () => ({
           description: over.description,
+          ...(over.label && { label: over.label }),
           ...(over.widget && { widgetEdit: { name: over.widget, parameters: {} } }),
         }),
         getMultipleChoiceField: () => ({ getOptions: () => over.options }),
@@ -1610,6 +1612,23 @@ describe('AgentClientAgentPort', () => {
       expect(form.fields).toEqual([
         { name: 'body', type: 'String', value: undefined, isRequired: false, isRichText: true },
         { name: 'subject', type: 'String', value: undefined, isRequired: false },
+      ]);
+    });
+
+    it('keeps the label the agent gave each field', async () => {
+      mockAction.getFields.mockReturnValue([
+        makeField({ name: 'amount_id', label: 'Refund amount' }),
+        makeField({ name: 'reason' }),
+      ]);
+
+      const form = await port.getActionForm(
+        { collection: 'users', action: 'refund', id: [1] },
+        user,
+      );
+
+      expect(form.fields).toEqual([
+        { name: 'amount_id', label: 'Refund amount', type: 'String', isRequired: false },
+        { name: 'reason', type: 'String', isRequired: false },
       ]);
     });
 
