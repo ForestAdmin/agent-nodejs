@@ -4,6 +4,7 @@ import type { WorkflowPort } from '../../src/ports/workflow-port';
 import type RemoteToolFetcher from '../../src/remote-tool-fetcher';
 import type Runner from '../../src/runner';
 
+import http from 'http';
 import jsonwebtoken from 'jsonwebtoken';
 import request from 'supertest';
 
@@ -733,6 +734,137 @@ describe('ExecutorHttpServer', () => {
       expect(response.body).toEqual({
         error: 'The workflow step configuration is invalid. Please check the workflow designer.',
       });
+    });
+  });
+
+  describe('request body', () => {
+    const MB = 1024 * 1024;
+
+    function jsonBodyOfSize(bytes: number): string {
+      const envelope = JSON.stringify({ pendingData: { file: '' } });
+
+      return JSON.stringify({ pendingData: { file: 'a'.repeat(bytes - envelope.length) } });
+    }
+
+    it('accepts a step report of several megabytes', async () => {
+      const runner = createMockRunner();
+      const server = createServer({ runner });
+      const body = jsonBodyOfSize(5 * MB);
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .send(body);
+
+      expect(response.status).toBe(200);
+      expect(runner.triggerPoll).toHaveBeenCalledWith('run-1', {
+        pendingData: JSON.parse(body).pendingData,
+        bearerUserId: 1,
+      });
+    });
+
+    // Announces the body's length without sending it, so a response proves it was never read.
+    async function postAnnouncingBody(
+      server: ExecutorHttpServer,
+      headers: Record<string, string>,
+      contentLength: number,
+    ): Promise<{ status: number; body: unknown }> {
+      const listener = http.createServer(server.callback);
+      await new Promise<void>(resolve => {
+        listener.listen(0, resolve);
+      });
+      const { port } = listener.address() as { port: number };
+
+      try {
+        return await new Promise((resolve, reject) => {
+          const req = http.request(
+            {
+              port,
+              method: 'POST',
+              path: '/runs/run-1/trigger',
+              headers: {
+                ...headers,
+                'Content-Type': 'application/json',
+                'Content-Length': contentLength,
+              },
+            },
+            res => {
+              let raw = '';
+              res.on('data', chunk => {
+                raw += chunk;
+              });
+              res.on('end', () => {
+                req.destroy();
+                resolve({ status: res.statusCode ?? 0, body: JSON.parse(raw) });
+              });
+            },
+          );
+          req.on('error', reject);
+          req.flushHeaders();
+        });
+      } finally {
+        listener.closeAllConnections();
+        await new Promise(resolve => {
+          listener.close(resolve);
+        });
+      }
+    }
+
+    it('rejects a body above 50 MB with a 413', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const server = createServer({ runner, logger });
+
+      const response = await postAnnouncingBody(
+        server,
+        { Authorization: `Bearer ${signToken({ id: 1 })}` },
+        50 * MB + 1,
+      );
+
+      expect(response).toEqual({ status: 413, body: { error: 'Request body too large' } });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        'HTTP request failed',
+        expect.objectContaining({ path: '/runs/run-1/trigger', error: 'request entity too large' }),
+      );
+    });
+
+    it('returns 401 without reading the body when the token is missing', async () => {
+      const runner = createMockRunner();
+      const server = createServer({ runner });
+
+      const response = await postAnnouncingBody(server, {}, 50 * MB + 1);
+
+      expect(response).toEqual({ status: 401, body: { error: 'Unauthorized' } });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+    });
+
+    it('returns 401 without parsing the body when the token is invalid', async () => {
+      const server = createServer();
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 }, 'wrong-secret')}`)
+        .set('Content-Type', 'application/json')
+        .send('{not json');
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ error: 'Unauthorized' });
+    });
+
+    it('returns 401 without parsing the body when the token claims are invalid', async () => {
+      const server = createServer();
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ email: 'no-id@example.com' })}`)
+        .set('Content-Type', 'application/json')
+        .send('{not json');
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ error: 'Unauthorized' });
     });
   });
 

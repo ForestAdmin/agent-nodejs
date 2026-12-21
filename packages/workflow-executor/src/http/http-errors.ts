@@ -58,6 +58,12 @@ export class NotFoundHttpError extends BaseHttpError {
   }
 }
 
+export class PayloadTooLargeHttpError extends BaseHttpError {
+  constructor(options?: { log?: boolean; cause?: unknown }) {
+    super(413, 'Request body too large', options);
+  }
+}
+
 export class ServiceUnavailableHttpError extends BaseHttpError {
   constructor(userMessage: string, options?: { log?: boolean; cause?: unknown }) {
     super(503, userMessage, options);
@@ -73,6 +79,10 @@ export function toHttpError(err: unknown): BaseHttpError | null {
 
   // koa-jwt rejects with an error object carrying status 401.
   if ((err as { status?: number })?.status === 401) return new UnauthorizedHttpError();
+
+  if ((err as { status?: number })?.status === 413) {
+    return new PayloadTooLargeHttpError({ log: true, cause: err });
+  }
 
   // Category branches MUST precede the WorkflowExecutorError catch-all: every category extends it.
   if (err instanceof NotFoundError) return new NotFoundHttpError(err.userMessage, { cause: err });

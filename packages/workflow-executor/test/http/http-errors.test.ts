@@ -11,6 +11,7 @@ import {
   BaseHttpError,
   ForbiddenHttpError,
   NotFoundHttpError,
+  PayloadTooLargeHttpError,
   ServiceUnavailableHttpError,
   UnauthorizedHttpError,
   toHttpError,
@@ -59,6 +60,18 @@ describe('toHttpError', () => {
     expect(result).toBeInstanceOf(UnauthorizedHttpError);
     expect(result?.status).toBe(401);
     expect(result?.userMessage).toBe('Unauthorized');
+  });
+
+  it('maps body-parser 413 errors (status property) to a logged 413 keeping the cause', () => {
+    const cause = Object.assign(new Error('request entity too large'), { status: 413 });
+
+    const result = toHttpError(cause);
+
+    expect(result).toBeInstanceOf(PayloadTooLargeHttpError);
+    expect(result?.status).toBe(413);
+    expect(result?.userMessage).toBe('Request body too large');
+    expect(result?.log).toBe(true);
+    expect(result?.cause).toBe(cause);
   });
 
   it('maps a NotFoundError category to 404 with its userMessage (not logged)', () => {

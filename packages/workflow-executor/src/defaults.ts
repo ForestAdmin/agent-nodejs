@@ -20,3 +20,5 @@ export const DEFAULT_LOGGER_LEVEL: LoggerLevel = 'Info';
 // Refresh an OAuth access token this many seconds before it actually expires, so a token never
 // goes stale mid-request between the skew check and the downstream MCP call.
 export const DEFAULT_OAUTH_EXPIRY_SKEW_S = 60;
+// The agent relays the front's step reports verbatim under its own default body limit.
+export const MAX_REQUEST_BODY_SIZE = '50mb';
