@@ -80,6 +80,10 @@ export function toHttpError(err: unknown): BaseHttpError | null {
   // koa-jwt rejects with an error object carrying status 401.
   if ((err as { status?: number })?.status === 401) return new UnauthorizedHttpError();
 
+  if ((err as { status?: number })?.status === 400) {
+    return new BadRequestHttpError('Invalid request body', { cause: err });
+  }
+
   if ((err as { status?: number })?.status === 413) {
     return new PayloadTooLargeHttpError({ log: true, cause: err });
   }

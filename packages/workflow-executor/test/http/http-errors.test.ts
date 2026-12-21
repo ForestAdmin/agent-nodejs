@@ -74,6 +74,18 @@ describe('toHttpError', () => {
     expect(result?.cause).toBe(cause);
   });
 
+  it('maps body-parser 400 errors (status property) to an unlogged 400 keeping the cause', () => {
+    const cause = Object.assign(new SyntaxError('Unexpected token n in JSON'), { status: 400 });
+
+    const result = toHttpError(cause);
+
+    expect(result).toBeInstanceOf(BadRequestHttpError);
+    expect(result?.status).toBe(400);
+    expect(result?.userMessage).toBe('Invalid request body');
+    expect(result?.log).toBe(false);
+    expect(result?.cause).toBe(cause);
+  });
+
   it('maps a NotFoundError category to 404 with its userMessage (not logged)', () => {
     const domainError = new RunNotFoundError('run-1');
     const result = toHttpError(domainError);

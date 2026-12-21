@@ -746,10 +746,10 @@ describe('ExecutorHttpServer', () => {
       return JSON.stringify({ pendingData: { file: 'a'.repeat(bytes - envelope.length) } });
     }
 
-    it('accepts a step report of several megabytes', async () => {
+    it('accepts a step report of exactly 50 MB', async () => {
       const runner = createMockRunner();
       const server = createServer({ runner });
-      const body = jsonBodyOfSize(5 * MB);
+      const body = jsonBodyOfSize(50 * MB);
 
       const response = await request(server.callback)
         .post('/runs/run-1/trigger')
@@ -865,6 +865,21 @@ describe('ExecutorHttpServer', () => {
 
       expect(response.status).toBe(401);
       expect(response.body).toEqual({ error: 'Unauthorized' });
+    });
+
+    it('returns 400 when an authenticated body is not valid JSON', async () => {
+      const runner = createMockRunner();
+      const server = createServer({ runner });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .send('{not json');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Invalid request body' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
     });
   });
 
