@@ -403,6 +403,68 @@ describe('EndUserScopeWarner', () => {
     });
   });
 
+  describe('the to-one relations an update answers with', () => {
+    const updateOrder = (args: Record<string, unknown> = {}) =>
+      warner.warnForToolCall(1, {
+        name: 'update',
+        arguments: { collectionName: 'orders', recordId: '1', attributes: { id: 1 }, ...args },
+      });
+
+    it('warns about a to-one target without an end-user scope', async () => {
+      await updateOrder();
+
+      expect(unscopedWarnings()).toEqual([
+        expect.stringContaining('Collection "countries" is read through a relation'),
+      ]);
+    });
+
+    it('does not warn about a to-one target scoped on the end user for related records', async () => {
+      getRenderingPermissions.mockResolvedValue({
+        collections: {
+          orders: { scope: END_USER_SCOPE },
+          countries: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+          customers: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+        },
+      });
+
+      await updateOrder();
+
+      expect(unscopedWarnings()).toEqual([]);
+    });
+
+    it('reads no list argument of an update, since it takes none', async () => {
+      getRenderingPermissions.mockResolvedValue({
+        collections: {
+          orders: { scope: END_USER_SCOPE },
+          countries: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+          customers: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+          cities: { scope: null },
+        },
+      });
+
+      await updateOrder({
+        fields: ['country@@@capital:name'],
+        filters: { field: 'country:capital:name', operator: 'Present' },
+        sort: { field: 'country:capital:name' },
+        attributes: { 'country:capital:name': 'x' },
+      });
+
+      expect(unscopedWarnings()).toEqual([]);
+    });
+  });
+
+  it.each([['create'], ['delete']])(
+    'adds no related collection for %s, whose answer carries no related record',
+    async name => {
+      await warner.warnForToolCall(1, {
+        name,
+        arguments: { collectionName: 'orders', attributes: { country: 1 }, recordIds: ['1'] },
+      });
+
+      expect(unscopedWarnings()).toEqual([]);
+    },
+  );
+
   it('warns once when two calls reach the same collection at the same time', async () => {
     const call = { name: 'list', arguments: { collectionName: 'countries' } };
 

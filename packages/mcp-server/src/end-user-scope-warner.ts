@@ -14,6 +14,8 @@ const END_USER_SCOPE_MARKER = /\{\{\s*currentUser\.tags\.endUser\.id\s*\}\}/;
 const RELATION_TOOLS = new Set(['listRelated', 'associate', 'dissociate']);
 // The tools taking list arguments: fields, filters, sort and search.
 const LISTING_TOOLS = new Set(['list', 'listRelated']);
+// The agent answers an update with the record and the columns of every to-one relation.
+const RETURNS_TO_ONE_TOOLS = new Set(['update']);
 // With no fields asked, or with an extended search, the agent reaches every to-one relation.
 const TO_ONE_RELATIONSHIPS = new Set(['BelongsTo', 'HasOne']);
 
@@ -210,9 +212,10 @@ export default class EndUserScopeWarner {
   /**
    * The collection a call names, the target of a relation tool's `relationName`, and every
    * collection a list reaches through a relation: the ones it projects (`relation@@@field`), its
-   * filters and its sort name (`relation:field`, at any depth), and an extended search searches.
-   * All are read on the listed collection: the target for `listRelated`. Only collections the
-   * schema knows: tool arguments are the caller's, never trusted as names.
+   * filters and its sort name (`relation:field`, at any depth), and an extended search searches,
+   * all read on the listed collection: the target for `listRelated`. An update reaches every
+   * to-one relation of its collection, which its answer carries. Only collections the schema
+   * knows: tool arguments are the caller's, never trusted as names.
    */
   private async reachesOf({ name, arguments: args }: ToolCall): Promise<Reach[]> {
     const { collectionName, relationName, fields, filters, sort } = args;
@@ -240,24 +243,29 @@ export default class EndUserScopeWarner {
       if (listed) reaches.push({ collection: listed, related: false });
     }
 
-    if (listed && LISTING_TOOLS.has(name)) {
-      const collection = byName.get(listed);
+    const collection = byName.get(listed);
+    let paths: string[][] = [];
 
-      [
+    if (listed && LISTING_TOOLS.has(name)) {
+      paths = [
         ...projectedRelations(collection, fields),
         ...filteredRelations(filters),
         ...sortedRelations(sort),
         ...searchedRelations(collection, args),
-      ].forEach(path => {
-        let from = listed;
-
-        for (const relation of path) {
-          from = targetOf(from, relation);
-          if (!from) break;
-          reaches.push({ collection: from, related: true });
-        }
-      });
+      ];
+    } else if (RETURNS_TO_ONE_TOOLS.has(name)) {
+      paths = toOneRelations(collection);
     }
+
+    paths.forEach(path => {
+      let from = listed;
+
+      for (const relation of path) {
+        from = targetOf(from, relation);
+        if (!from) break;
+        reaches.push({ collection: from, related: true });
+      }
+    });
 
     return reaches.filter(
       (reach, index) =>
