@@ -1,3 +1,10 @@
+# @forestadmin/workflow-executor [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.50.1...@forestadmin/workflow-executor@1.51.0) (2026-12-22)
+
+
+### Features
+
+* **workflow-executor:** run single and multiple choice input on guidance steps ([#2161](https://github.com/ForestAdmin/agent-nodejs/issues/2161)) ([f45d35f](https://github.com/ForestAdmin/agent-nodejs/commit/f45d35fbc2633459ed071bb699ad98a989329355)), closes [#2158](https://github.com/ForestAdmin/agent-nodejs/issues/2158) [#2165](https://github.com/ForestAdmin/agent-nodejs/issues/2165)
+
 ## @forestadmin/workflow-executor [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.50.0...@forestadmin/workflow-executor@1.50.1) (2026-12-22)
 
 
