@@ -533,7 +533,7 @@ export default class AuthorizationService {
     const hidden = new Set<string>();
 
     await Promise.all(
-      sent.map(async ({ name, path, relations }) => {
+      sent.map(async ({ path, relations }) => {
         const through = relations.map(relation => relation.name).join(':');
 
         if (!lookups.has(through)) {
@@ -547,21 +547,40 @@ export default class AuthorizationService {
           lookups.get(through),
           this.isUnidentified(context, collection, path),
         ]);
-        if (isHidden.some(Boolean)) hidden.add(name);
+        if (isHidden.some(Boolean)) hidden.add(path);
       }),
     );
 
     const isEmpty = (value: unknown) =>
       value === null || value === undefined || (Array.isArray(value) && !value.length);
-    const refused = Object.keys(patch).find(name => hidden.has(name) && !isEmpty(patch[name]));
+    const refused = sent.find(({ path, value }) => hidden.has(path) && !isEmpty(value));
 
     if (refused) {
       throw new ForbiddenError(
-        `You cannot edit '${refused}': your scope hides the record it belongs to.`,
+        `You cannot edit '${refused.name}': your scope hides the record it belongs to.`,
       );
     }
 
-    return Object.fromEntries(Object.entries(patch).filter(([name]) => !hidden.has(name)));
+    return AuthorizationService.withoutPaths(patch, [...hidden]);
+  }
+
+  /** The related records a patch holds are crossed, and left out once nothing remains in them. */
+  private static withoutPaths(patch: RecordData, paths: string[]): RecordData {
+    return Object.fromEntries(
+      Object.entries(patch).flatMap(([name, value]) => {
+        if (paths.includes(name)) return [];
+
+        const prefix = `${name}:`;
+        const inside = paths
+          .filter(path => path.startsWith(prefix))
+          .map(path => path.slice(prefix.length));
+        if (!inside.length) return [[name, value]];
+
+        const kept = AuthorizationService.withoutPaths(value as RecordData, inside);
+
+        return Object.keys(kept).length ? [[name, kept]] : [];
+      }),
+    );
   }
 
   /**

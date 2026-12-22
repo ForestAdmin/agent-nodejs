@@ -815,6 +815,24 @@ describe('scopes on the collections a field is imported from', () => {
       expect(companies.rows.map(({ title }) => title)).toEqual(['Acme', 'Umbrella']);
     });
 
+    it('should save what is sent beside one sent back empty inside its record', async () => {
+      const { update, customers, companies } = await setup({
+        scoped: ['companies'],
+        customize: customizer =>
+          customizer.customizeCollection('customers', collection =>
+            collection.importField('firm', { path: 'company:title' }),
+          ),
+      });
+      await update(20, { note: 'new', customer: { name: 'Anna', firm: null } });
+      await update(20, { customer: { firm: null } });
+
+      await expect(update(20, { customer: { name: 'Zed', firm: 'Zed' } })).rejects.toThrow(
+        ForbiddenError,
+      );
+      expect(customers.rows[1].name).toBe('Anna');
+      expect(companies.rows[1].title).toBe('Umbrella');
+    });
+
     it('should look the record up once for all the fields it holds', async () => {
       const { create, customers } = await setup();
       const list = jest.spyOn(customers, 'list');
