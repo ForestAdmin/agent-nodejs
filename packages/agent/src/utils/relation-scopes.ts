@@ -165,8 +165,8 @@ export default class RelationScopes {
     return reprojected;
   }
 
-  /** One query per collection referred to and per page. */
-  private async redactHeldKeys(records: RecordData[], caller: Caller): Promise<void> {
+  /** Changes the records given. One query per collection referred to and per page. */
+  async redactHeldKeys(records: RecordData[], caller: Caller): Promise<void> {
     const lookups = new Map<
       string,
       ReferenceScope['targets'][number] & { keys: Map<string, unknown>; shown: Set<string> }

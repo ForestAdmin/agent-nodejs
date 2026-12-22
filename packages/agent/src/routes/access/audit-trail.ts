@@ -18,6 +18,7 @@ import {
 
 import { matchesServedValues, revertRecord } from '../../audit-trail';
 import { lifeBoundaryOf, withholdEarlierLives } from '../../audit-trail/earlier-life';
+import withholdHiddenKeys, { withoutHiddenKeys } from '../../audit-trail/hidden-keys';
 import {
   parseDateBoundary,
   parseFields,
@@ -73,6 +74,9 @@ export default class AuditTrailRoute extends CollectionRoute {
       return;
     }
 
+    const keyScopes = await this.services.authorization.getHistoryScopes(context, this.collection);
+    const caller = QueryStringParser.parseCaller(context, { defaultTimezone: 'UTC' });
+
     const { store } = this.options.auditTrail;
     const { skip, limit } = AuditTrailRoute.parsePagination(context);
     const order = AuditTrailRoute.parseSort(context);
@@ -97,14 +101,15 @@ export default class AuditTrailRoute extends CollectionRoute {
 
     const filtersOnValues = Boolean(fields || search);
 
-    const serveMatchedValues = async (withholdServed: (rows: AuditRecord[]) => AuditRecord[]) => {
-      const matched = await this.scanServedValues(context, withholdServed, rowFilters, {
-        fields,
-        search,
-        order,
-        skip,
-        limit,
-      });
+    const serveMatchedValues = async (
+      withholdServed: (rows: AuditRecord[]) => AuditRecord[],
+      storeFilters: typeof rowFilters = rowFilters,
+    ) => {
+      const matched = await this.scanServedValues(
+        rows => withholdHiddenKeys(withholdServed(rows), keyScopes, caller),
+        storeFilters,
+        { fields, search, order, skip, limit },
+      );
 
       context.response.body = {
         data: matched.page,
@@ -182,6 +187,14 @@ export default class AuditTrailRoute extends CollectionRoute {
       return;
     }
 
+    // The rows matched above are kept only where what is served still matches. The store filters
+    // them first: leaving a key out never makes a row match the text of that key.
+    if (search && keyScopes.fieldsHoldingHiddenKeys.length) {
+      await serveMatchedValues(rows => rows, filters);
+
+      return;
+    }
+
     // A genuinely deleted record bypasses the permission-scope check above — there's nothing left to check
     // existence against — but create/update/delete rows still carry captured column values from
     // when the record existed. If those values themselves would have failed the caller's permission scope,
@@ -190,7 +203,7 @@ export default class AuditTrailRoute extends CollectionRoute {
     const data = permissionScope && (gone || boundary) ? withholdServed(rawData) : rawData;
 
     context.response.body = {
-      data,
+      data: await withholdHiddenKeys(data, keyScopes, caller),
       meta: { count, ...(availableUsers && { availableUsers }) },
     };
   }
@@ -202,9 +215,8 @@ export default class AuditTrailRoute extends CollectionRoute {
   // the last row read rather than at an offset that entries written in between would shift, and
   // bounded at the instant the scan starts so an id taken since cannot keep it chasing new rows.
   private async scanServedValues(
-    context: Context,
-    withholdServed: (rows: AuditRecord[]) => AuditRecord[],
-    rowFilters: Omit<AuditHistoryQuery, 'fields' | 'search' | 'skip' | 'limit' | 'order' | 'after'>,
+    withholdServed: (rows: AuditRecord[]) => Promise<AuditRecord[]>,
+    rowFilters: Omit<AuditHistoryQuery, 'skip' | 'limit' | 'order' | 'after'>,
     {
       fields,
       search,
@@ -233,7 +245,8 @@ export default class AuditTrailRoute extends CollectionRoute {
         ...(after && { after: { timestamp: after.timestamp, id: after.id } }),
       });
 
-      const matched = withholdServed(rows).filter(entry =>
+      // eslint-disable-next-line no-await-in-loop
+      const matched = (await withholdServed(rows)).filter(entry =>
         matchesServedValues(entry, { fields, search }),
       );
 
@@ -395,7 +408,13 @@ export default class AuditTrailRoute extends CollectionRoute {
       return;
     }
 
-    context.response.body = { data: state };
+    const [data] = await withoutHiddenKeys(
+      [state],
+      await this.services.authorization.getHistoryScopes(context, this.collection),
+      QueryStringParser.parseCaller(context, { defaultTimezone: 'UTC' }),
+    );
+
+    context.response.body = { data };
   }
 
   private async fetchCurrentRecord(

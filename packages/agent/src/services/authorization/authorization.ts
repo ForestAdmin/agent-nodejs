@@ -5,6 +5,7 @@ import type {
   Collection,
   CollectionDecorator,
   ColumnImport,
+  ColumnReference,
   ConditionTree,
   ManyToOneSchema,
   OneToOneSchema,
@@ -433,6 +434,37 @@ export default class AuthorizationService {
     }
   }
 
+  /**
+   * The scopes the values captured in the history of a collection are read through. A captured
+   * foreign key comes without its related record, so it is looked up as an embedded key is. Nothing
+   * tells which record an imported value came from: it is hidden wherever a scope is on the way.
+   */
+  public async getHistoryScopes(context: Context, collection: Collection): Promise<RelationScopes> {
+    const { schema } = collection;
+    const primaryKeys = SchemaUtils.getPrimaryKeys(schema);
+    const held = Object.keys(schema.fields)
+      .filter(field => !primaryKeys.includes(field))
+      .flatMap(field => {
+        const column = FieldPathUtils.getColumn(collection, field);
+        const imported = (column?.importedFrom?.relations ?? []).map(({ foreignCollection }) => ({
+          path: [],
+          foreignCollection,
+          foreignKeyTarget: '',
+        }));
+
+        return [...SchemaUtils.getReferences(schema, field), ...imported].map(reference => ({
+          field,
+          ...reference,
+        }));
+      });
+
+    return new RelationScopes(
+      [],
+      undefined,
+      await this.resolveReferenceScopes(context, collection, held),
+    );
+  }
+
   /** The keys held inside the projected columns, where the caller has a scope on their records. */
   private async collectReferenceScopes(
     context: Context,
@@ -447,6 +479,15 @@ export default class AuthorizationService {
         ? []
         : (column?.references ?? []).map(reference => ({ field, ...reference }));
     });
+
+    return this.resolveReferenceScopes(context, collection, held);
+  }
+
+  private async resolveReferenceScopes(
+    context: Context,
+    collection: Collection,
+    held: Array<ColumnReference & { field: string }>,
+  ): Promise<ReferenceScope[]> {
     const names = [...new Set(held.map(({ foreignCollection }) => foreignCollection))];
     const scopes = new Map(
       await Promise.all(
