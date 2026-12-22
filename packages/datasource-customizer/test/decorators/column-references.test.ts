@@ -1,0 +1,143 @@
+import type { ColumnSchema, DataSource, Operator } from '@forestadmin/datasource-toolkit';
+
+import { PaginatedFilter, Projection } from '@forestadmin/datasource-toolkit';
+import * as factories from '@forestadmin/datasource-toolkit/dist/test/__factories__';
+
+import { DataSourceCustomizer } from '../../src';
+
+const logger = () => {};
+const caller = factories.caller.build();
+
+describe('column references across the decorator stack', () => {
+  const operators = new Set<Operator>(['Equal', 'In', 'IncludesAll', 'IContains', 'Present']);
+  const toPeople = { path: [], foreignCollection: 'people', foreignKeyTarget: 'id' };
+
+  const setup = () => {
+    const dataSource: DataSource = factories.dataSource.buildWithCollections([
+      factories.collection.build({
+        name: 'people',
+        schema: factories.collectionSchema.build({
+          fields: {
+            id: factories.columnSchema.build({ isPrimaryKey: true, filterOperators: operators }),
+            name: factories.columnSchema.build({ filterOperators: operators }),
+          },
+        }),
+      }),
+      factories.collection.build({
+        name: 'orders',
+        schema: factories.collectionSchema.build({
+          searchable: false,
+          fields: {
+            id: factories.columnSchema.numericPrimaryKey().build(),
+            title: factories.columnSchema.build({ filterOperators: operators }),
+            ownerId: factories.columnSchema.build({ filterOperators: operators }),
+            owner: factories.manyToOneSchema.build({
+              foreignCollection: 'people',
+              foreignKey: 'ownerId',
+            }),
+            friends: factories.columnSchema.build({
+              columnType: ['String'],
+              filterOperators: operators,
+              references: [toPeople],
+            }),
+          },
+        }),
+      }),
+    ]);
+    const customizer = new DataSourceCustomizer();
+    customizer.addDataSource(async () => dataSource);
+
+    const referencesOf = async (name: string, collection = 'orders') =>
+      (
+        (await customizer.getDataSource(logger)).getCollection(collection).schema.fields[
+          name
+        ] as ColumnSchema
+      ).references;
+
+    return { customizer, dataSource, referencesOf };
+  };
+
+  it('should expose the references the datasource declares', async () => {
+    expect(await setup().referencesOf('friends')).toEqual([toPeople]);
+  });
+
+  it('should follow a collection renamed when its datasource is added', async () => {
+    const { dataSource } = setup();
+    const customizer = new DataSourceCustomizer();
+    customizer.addDataSource(async () => dataSource, { rename: { people: 'members' } });
+
+    const { fields } = (await customizer.getDataSource(logger)).getCollection('orders').schema;
+
+    expect((fields.friends as ColumnSchema).references).toEqual([
+      { ...toPeople, foreignCollection: 'members' },
+    ]);
+  });
+
+  it('should follow a renamed key and a renamed column', async () => {
+    const { customizer, referencesOf } = setup();
+    customizer.customizeCollection('people', people => people.renameField('id', 'code'));
+    customizer.customizeCollection('orders', orders => orders.renameField('friends', 'pals'));
+
+    expect(await referencesOf('pals')).toEqual([{ ...toPeople, foreignKeyTarget: 'code' }]);
+  });
+
+  it('should drop the references to a collection that is not published', async () => {
+    const { customizer, referencesOf } = setup();
+    customizer.removeCollection('people');
+
+    expect(await referencesOf('friends')).toEqual([]);
+  });
+
+  it('should expose the references a computed field declares', async () => {
+    const { customizer, referencesOf } = setup();
+    customizer.customizeCollection('orders', orders =>
+      orders.addField('firstFriend', {
+        columnType: 'String',
+        dependencies: ['friends'],
+        references: [toPeople],
+        getValues: records => records.map(record => record.friends[0]),
+      }),
+    );
+
+    expect(await referencesOf('firstFriend')).toEqual([toPeople]);
+  });
+
+  it.each([
+    ['a column holding references', 'friends'],
+    ['a foreign key', 'ownerId'],
+    ['the key of a related record', 'owner:id'],
+  ])('should declare what an imported field copies from %s', async (_name, path) => {
+    const { customizer, referencesOf } = setup();
+    customizer.customizeCollection('orders', orders => orders.importField('copy', { path }));
+
+    expect(await referencesOf('copy')).toEqual([toPeople]);
+  });
+
+  it('should declare nothing on an imported field that holds no key', async () => {
+    const { customizer, referencesOf } = setup();
+    customizer.customizeCollection('orders', orders =>
+      orders.importField('ownerName', { path: 'owner:name' }),
+    );
+
+    expect(await referencesOf('ownerName')).toBeUndefined();
+  });
+
+  it('should leave the column out of a search excluding the collection it refers to', async () => {
+    const { customizer, dataSource } = setup();
+    const list = jest.spyOn(dataSource.getCollection('orders'), 'list').mockResolvedValue([]);
+    const orders = (await customizer.getDataSource(logger)).getCollection('orders');
+    const searched = async (searchExcludedCollections?: string[]) => {
+      list.mockClear();
+      await orders.list(
+        caller,
+        new PaginatedFilter({ search: 'abc', searchExcludedCollections }),
+        new Projection('id'),
+      );
+
+      return list.mock.calls[0][1].conditionTree.projection;
+    };
+
+    expect(await searched()).toContain('friends');
+    expect(await searched(['people'])).toEqual(['title']);
+  });
+});

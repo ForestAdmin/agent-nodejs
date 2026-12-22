@@ -75,6 +75,18 @@ describe('FilterGenerator', () => {
         expect(pipeline).toStrictEqual([{ $match: { title: { $nin: ['Foundation', 'Dune'] } } }]);
       });
 
+      it('filter should cast the ObjectIds of an In holding other values', () => {
+        const id = '5a934e000102030405000000';
+        const filter = new PaginatedFilter({
+          conditionTree: new ConditionTreeLeaf('author:identifier', 'In', [id, 'other']),
+        });
+
+        const pipeline = FilterGenerator.filter(model, stack, filter);
+        expect(pipeline).toStrictEqual([
+          { $match: { 'author.identifier': { $in: [new mongoose.Types.ObjectId(id), 'other'] } } },
+        ]);
+      });
+
       it('filter should cast the ObjectIds of a NotIn', () => {
         const id = '5a934e000102030405000000';
         const filter = new PaginatedFilter({

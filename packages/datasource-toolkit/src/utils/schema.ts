@@ -1,5 +1,6 @@
 import type {
   CollectionSchema,
+  ColumnReference,
   ColumnSchema,
   FieldSchema,
   ManyToManySchema,
@@ -144,5 +145,24 @@ export default class SchemaUtils {
     if (fieldName.includes(':')) {
       throw new RelationFieldAccessDeniedError({ fieldName, collectionName });
     }
+  }
+
+  /** The keys of other collections a column holds: those it declares, and itself as a foreign key. */
+  static getReferences(schema: CollectionSchema, fieldName: string): ColumnReference[] {
+    const field = schema.fields[fieldName];
+    const declared = field?.type === 'Column' ? field.references ?? [] : [];
+    const asForeignKey = Object.values(schema.fields).flatMap(relation =>
+      relation.type === 'ManyToOne' && relation.foreignKey === fieldName
+        ? [
+            {
+              path: [],
+              foreignCollection: relation.foreignCollection,
+              foreignKeyTarget: relation.foreignKeyTarget,
+            },
+          ]
+        : [],
+    );
+
+    return [...declared, ...asForeignKey];
   }
 }

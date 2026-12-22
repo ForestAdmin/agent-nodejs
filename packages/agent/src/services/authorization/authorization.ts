@@ -1,11 +1,12 @@
 import type { RequestedProjection } from '../../utils/query-string';
-import type { RelationScope } from '../../utils/relation-scopes';
+import type { ReferenceScope, RelationScope } from '../../utils/relation-scopes';
 import type {
   Collection,
   CollectionDecorator,
   ConditionTree,
   ManyToOneSchema,
   OneToOneSchema,
+  Operator,
 } from '@forestadmin/datasource-toolkit';
 import type { ForestAdminClient } from '@forestadmin/forestadmin-client';
 import type { Context } from 'koa';
@@ -34,6 +35,9 @@ import RelationScopes, { readsThrough } from '../../utils/relation-scopes';
 type FieldUsage = { action: string; path: string; collectionName: string };
 
 export type QueryComponent = 'filter' | 'sort' | 'search';
+
+/** What they answer is the same whichever keys a column holds. */
+const PRESENCE_OPERATORS: Operator[] = ['Present', 'Blank', 'Missing'];
 
 const ALL_QUERY_COMPONENTS: QueryComponent[] = ['filter', 'sort', 'search'];
 
@@ -342,13 +346,19 @@ export default class AuthorizationService {
     collection: Collection,
     projection: Projection,
   ): Promise<RelationScopes> {
-    return new RelationScopes(await this.collectRelationScopes(context, collection, projection));
+    const [scopes, referenceScopes] = await Promise.all([
+      this.collectRelationScopes(context, collection, projection),
+      this.collectReferenceScopes(context, collection, projection),
+    ]);
+
+    return new RelationScopes(scopes, undefined, referenceScopes);
   }
 
   /**
    * The relation scopes a list query reads through: its filter is restricted to them, a sort
    * through one is refused since a `Sort` cannot treat a hidden record as empty, and a search
-   * leaves out every collection whose scope applies to related records.
+   * leaves out every collection whose scope applies to related records. Comparing or sorting on a
+   * column that can hold hidden keys is refused too.
    */
   public async getQueryRelationScopes(
     context: Context,
@@ -373,6 +383,12 @@ export default class AuthorizationService {
       );
     }
 
+    const usages = sort.map(({ field }) => ({ action: 'sort on', path: field }));
+    tree?.forEachLeaf(({ field, operator }) => {
+      if (!PRESENCE_OPERATORS.includes(operator)) usages.push({ action: 'filter on', path: field });
+    });
+    await this.assertHoldNoHiddenKeys(context, collection, usages);
+
     const search = consumes.includes('search')
       ? QueryStringParser.parseSearch(collection, context)
       : null;
@@ -381,6 +397,73 @@ export default class AuthorizationService {
       scopes,
       search ? await this.getCollectionsScopedForRelatedRecords(context, collection) : undefined,
     );
+  }
+
+  /**
+   * Refuses to read a column whose value cannot be redacted once queried: what a comparison, an
+   * order or an aggregation answers depends on the keys it holds. A chart may name something that
+   * is no column, such as a path inside one: nothing tells what that holds.
+   */
+  public async assertHoldNoHiddenKeys(
+    context: Context,
+    collection: Collection,
+    usages: Array<Pick<FieldUsage, 'action' | 'path'>>,
+  ): Promise<void> {
+    const paths = usages.map(({ path }) => path);
+    const unknown = paths.filter(path => !FieldPathUtils.getColumn(collection, path));
+    const [referenceScopes, scoped] = await Promise.all([
+      this.collectReferenceScopes(context, collection, new Projection(...paths)),
+      unknown.length ? this.getCollectionsScopedForRelatedRecords(context, collection) : undefined,
+    ]);
+    const hidden = new Set([
+      ...referenceScopes.map(({ field }) => field),
+      ...(scoped ? unknown : []),
+    ]);
+    const refused = usages.find(({ path }) => hidden.has(path));
+
+    if (refused) {
+      throw new ForbiddenError(
+        `You cannot ${refused.action} '${refused.path}': your scope hides some of the records ` +
+          'it refers to.',
+      );
+    }
+  }
+
+  /** The keys held inside the projected columns, where the caller has a scope on their records. */
+  private async collectReferenceScopes(
+    context: Context,
+    collection: Collection,
+    projection: Projection,
+  ): Promise<ReferenceScope[]> {
+    const held = projection.flatMap(field =>
+      (FieldPathUtils.getColumn(collection, field)?.references ?? []).map(reference => ({
+        field,
+        ...reference,
+      })),
+    );
+    const names = [...new Set(held.map(({ foreignCollection }) => foreignCollection))];
+    const scopes = new Map(
+      await Promise.all(
+        names.map(async (name): Promise<[string, ConditionTree]> => {
+          const foreignCollection = collection.dataSource.getCollection(name);
+
+          return [name, await this.getScopeForRelatedRecords(foreignCollection, context)];
+        }),
+      ),
+    );
+    const places = new Map<string, ReferenceScope>();
+
+    held.forEach(({ field, path, foreignCollection, foreignKeyTarget }) => {
+      const place = JSON.stringify([field, path]);
+      if (!places.has(place)) places.set(place, { field, path, targets: [] });
+      places.get(place).targets.push({
+        collection: collection.dataSource.getCollection(foreignCollection),
+        key: foreignKeyTarget,
+        scope: scopes.get(foreignCollection) ?? null,
+      });
+    });
+
+    return [...places.values()].filter(({ targets }) => targets.some(({ scope }) => scope));
   }
 
   /**

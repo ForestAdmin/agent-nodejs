@@ -80,6 +80,13 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
           this.fromChildCollection[schema.originKeyTarget] ?? schema.originKeyTarget;
         schema.foreignKeyTarget =
           relation.fromChildCollection[schema.foreignKeyTarget] ?? schema.foreignKeyTarget;
+      } else if (schema.references) {
+        schema.references = schema.references.map(reference => ({
+          ...reference,
+          foreignKeyTarget: this.dataSource
+            .getCollection(reference.foreignCollection)
+            .getExposedName(reference.foreignKeyTarget),
+        }));
       }
 
       fields[this.fromChildCollection[oldName] ?? oldName] = schema;

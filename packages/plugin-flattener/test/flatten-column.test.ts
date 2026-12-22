@@ -1,4 +1,4 @@
-import type { DataSource } from '@forestadmin/datasource-toolkit';
+import type { ColumnSchema, DataSource } from '@forestadmin/datasource-toolkit';
 
 import { DataSourceCustomizer } from '@forestadmin/datasource-customizer';
 import { MissingColumnError, Projection } from '@forestadmin/datasource-toolkit';
@@ -379,6 +379,33 @@ describe('flattenColumn', () => {
       const { fields } = decoratedDataSource.getCollection('book').schema;
       expect(fields).not.toHaveProperty('author@@@name');
       expect(fields).toHaveProperty('author@@@address@@@city');
+    });
+  });
+
+  describe('when the column holds keys of other collections', () => {
+    it.each([
+      ['a key', 'owner', [{ path: [], foreignCollection: 'book', foreignKeyTarget: 'id' }]],
+      ['an object', 'deep', [{ path: ['key'], foreignCollection: 'book', foreignKeyTarget: 'id' }]],
+      ['a value with no key', 'note', undefined],
+    ])('should declare the ones held by %s flattened out of it', async (_name, name, expected) => {
+      const toBook = { foreignCollection: 'book', foreignKeyTarget: 'id' };
+      Object.assign(dataSource.getCollection('book').schema.fields, {
+        holder: factories.columnSchema.build({
+          columnType: { note: 'String', owner: 'String', deep: { key: 'String' } },
+          references: [
+            { path: ['owner'], ...toBook },
+            { path: ['deep', 'key'], ...toBook },
+          ],
+        }),
+      });
+
+      const { fields } = (
+        await customizer
+          .customizeCollection('book', book => book.use(flattenColumn, { columnName: 'holder' }))
+          .getDataSource(logger)
+      ).getCollection('book').schema;
+
+      expect((fields[`holder@@@${name}`] as ColumnSchema).references).toEqual(expected);
     });
   });
 });

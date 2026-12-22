@@ -45,11 +45,22 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
 
     for (const [name, field] of Object.entries(childSchema.fields)) {
       if (this.isPublished(name)) {
-        fields[name] = field;
+        fields[name] = this.withPublishedReferences(field);
       }
     }
 
     return { ...childSchema, fields };
+  }
+
+  private withPublishedReferences(field: FieldSchema): FieldSchema {
+    if (field.type !== 'Column' || !field.references) return field;
+
+    return {
+      ...field,
+      references: field.references.filter(({ foreignCollection }) =>
+        this.dataSource.isPublished(foreignCollection),
+      ),
+    };
   }
 
   private isPublished(name: string): boolean {

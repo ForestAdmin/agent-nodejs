@@ -311,6 +311,11 @@ export default class ChartRoute extends CollectionRoute {
     pathCollection: Collection,
     fields: Array<[action: string, path: string]>,
   ): Promise<void> {
+    await this.services.authorization.assertHoldNoHiddenKeys(
+      context,
+      pathCollection,
+      fields.filter(([, path]) => path).map(([action, path]) => ({ action, path })),
+    );
     await this.services.authorization.assertCanReadUsages(
       context,
       this.collection.name,

@@ -2,17 +2,19 @@ import type {
   Caller,
   Collection,
   ConditionTree,
-  ConditionTreeLeaf,
   Operator,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
 import {
   ConditionTreeFactory,
+  ConditionTreeLeaf,
   Filter,
   Projection,
   RecordUtils,
 } from '@forestadmin/datasource-toolkit';
+
+import { asQueried, keysAt, textOf, withoutKeys } from './held-keys';
 
 /**
  * The operators no missing value meets, in a database or in memory, so a condition using one never
@@ -47,6 +49,17 @@ export type RelationScope = {
   absent: ConditionTree;
 };
 
+/**
+ * The keys held at a path inside the column `field`. Several collections may be referred to there,
+ * one by kind of embedded object: a key is served when any of them shows its record, a collection
+ * with no scope showing all of its own.
+ */
+export type ReferenceScope = {
+  field: string;
+  path: string[];
+  targets: Array<{ collection: Collection; key: string; scope: ConditionTree | null }>;
+};
+
 /** Whether a field reads the related record at the scope's path: a field of it, or its key. */
 export function readsThrough({ path, foreignKey }: RelationScope, field: string): boolean {
   return field === foreignKey || field.startsWith(`${path}:`);
@@ -66,7 +79,13 @@ export default class RelationScopes {
   constructor(
     private readonly scopes: RelationScope[] = [],
     readonly searchExcludedCollections?: string[],
+    private readonly referenceScopes: ReferenceScope[] = [],
   ) {}
+
+  /** The columns that may hold keys their reader is not served. */
+  get fieldsHoldingHiddenKeys(): string[] {
+    return [...new Set(this.referenceScopes.map(({ field }) => field))];
+  }
 
   /**
    * A condition on a field of a related record holds only where that record is in scope or
@@ -115,7 +134,7 @@ export default class RelationScopes {
     projection: Projection,
     caller: Caller,
   ): Promise<RecordData[]> {
-    if (!this.scopes.length) return records;
+    if (!this.scopes.length && !this.referenceScopes.length) return records;
 
     const outOfScope = await Promise.all(
       this.scopes.map(scope => this.getOutOfScopeRecords(records, scope, caller)),
@@ -132,7 +151,59 @@ export default class RelationScopes {
       });
     });
 
+    await this.redactHeldKeys(reprojected, caller);
+
     return reprojected;
+  }
+
+  /** One query per collection referred to and per page. */
+  private async redactHeldKeys(records: RecordData[], caller: Caller): Promise<void> {
+    const lookups = new Map<
+      string,
+      ReferenceScope['targets'][number] & { keys: Map<string, unknown>; shown: Set<string> }
+    >();
+    const nameOf = ({ collection, key }: ReferenceScope['targets'][number]) =>
+      JSON.stringify([collection.name, key]);
+
+    this.referenceScopes.forEach(({ field, path, targets }) => {
+      const keys = records.flatMap(record =>
+        keysAt(RecordUtils.getFieldValue(record, field), path),
+      );
+
+      targets.forEach(target => {
+        const name = nameOf(target);
+        if (!lookups.has(name)) lookups.set(name, { ...target, keys: new Map(), shown: null });
+        keys.forEach(key => lookups.get(name).keys.set(textOf(key), asQueried(key)));
+      });
+    });
+
+    await Promise.all(
+      [...lookups.values()].map(async lookup => {
+        const { collection, key, scope, keys } = lookup;
+        const shown = keys.size
+          ? await collection.list(
+              caller,
+              new Filter({
+                conditionTree: ConditionTreeFactory.intersect(
+                  new ConditionTreeLeaf(key, 'In', [...keys.values()]),
+                  scope,
+                ),
+              }),
+              new Projection(key),
+            )
+          : [];
+        lookup.shown = new Set(shown.map(record => textOf(record[key])));
+      }),
+    );
+
+    this.referenceScopes.forEach(({ field, path, targets }) => {
+      const isHidden = (key: unknown) =>
+        !targets.some(target => lookups.get(nameOf(target)).shown.has(textOf(key)));
+
+      records.forEach(record =>
+        RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden)),
+      );
+    });
   }
 
   /** Indexes of the records whose related record at `path` is outside `scope`. */
@@ -168,16 +239,24 @@ export default class RelationScopes {
   }
 
   private static clear(record: RecordData, path: string): void {
+    RelationScopes.replace(record, path, () => null);
+  }
+
+  private static replace(
+    record: RecordData,
+    path: string,
+    replaceValue: (value: unknown) => unknown,
+  ): void {
     const index = path.indexOf(':');
 
     if (index === -1) {
       // Only what the projection served: an unprojected field stays absent.
-      if (path in record) record[path] = null;
+      if (path in record) record[path] = replaceValue(record[path]);
 
       return;
     }
 
     const related = record[path.substring(0, index)] as RecordData;
-    if (related) RelationScopes.clear(related, path.substring(index + 1));
+    if (related) RelationScopes.replace(related, path.substring(index + 1), replaceValue);
   }
 }

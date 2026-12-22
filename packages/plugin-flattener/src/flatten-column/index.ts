@@ -77,7 +77,12 @@ export default async function flattenColumn(
   for (const path of paths) {
     collection.addField(
       path,
-      makeField(options.columnName, path, options.columnType || schema.columnType),
+      makeField(
+        options.columnName,
+        path,
+        options.columnType || schema.columnType,
+        schema.references,
+      ),
     );
   }
 

@@ -39,6 +39,17 @@ export type FieldSchema = ColumnSchema | RelationSchema;
 
 export type ColumnSchemaValidation = Array<{ operator: Operator; value?: unknown }>;
 
+/**
+ * Where, inside the value of a column, keys of the records of another collection sit. `path` lists
+ * the property names leading to them, `*` standing for every entry of a map. Lists are crossed
+ * without being named, and an empty path is the value itself.
+ */
+export type ColumnReference = {
+  path: string[];
+  foreignCollection: string;
+  foreignKeyTarget: string;
+};
+
 export type ColumnSchema = {
   columnType: ColumnType;
   filterOperators?: Set<Operator>;
@@ -49,6 +60,7 @@ export type ColumnSchema = {
   isReadOnly?: boolean;
   isSortable?: boolean;
   allowNull?: boolean;
+  references?: ColumnReference[];
   type: 'Column';
   validation?: ColumnSchemaValidation;
 };

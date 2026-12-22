@@ -1,4 +1,4 @@
-import type { ColumnType, RecordData } from '@forestadmin/datasource-toolkit';
+import type { ColumnReference, ColumnType, RecordData } from '@forestadmin/datasource-toolkit';
 
 import { TypeGetter } from '@forestadmin/datasource-toolkit';
 
@@ -66,6 +66,21 @@ export function getValue(object: unknown, path: string): unknown {
   return parts.length === 1
     ? object?.[parts[0]] ?? null
     : getValue(object?.[parts[0]], parts.slice(1).join('@@@'));
+}
+
+/**
+ * Among the references of a column, those held by the value flattened at a path.
+ *
+ * @example
+ * referencesBeneath('address@@@owner', [{ path: ['owner'], foreignCollection: 'users', ... }])
+ * // => [{ path: [], foreignCollection: 'users', ... }]
+ */
+export function referencesBeneath(path: string, references: ColumnReference[]): ColumnReference[] {
+  const names = path.split('@@@').slice(1);
+
+  return references
+    .filter(({ path: held }) => names.every((name, index) => ['*', name].includes(held[index])))
+    .map(reference => ({ ...reference, path: reference.path.slice(names.length) }));
 }
 
 /**
