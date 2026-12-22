@@ -9,6 +9,7 @@ import AgentHttpError, {
   AgentTimeoutError,
   AgentUnreachableError,
   BROWSER_NETWORK_ERROR_CODE,
+  UnexpectedAgentAnswerError,
 } from './errors';
 
 function isSuperagentTimeout(error: unknown): error is Error & { timeout: number } {
@@ -81,6 +82,17 @@ async function decodedText(chunks: BlobPart[], encoding?: string): Promise<strin
   } catch {
     return undefined;
   }
+}
+
+function isNotCsv({ status, headers }: AnswerStream): boolean {
+  return status >= 300 || Boolean(headers?.['content-type']?.startsWith('text/html'));
+}
+
+function closedDestinationError(stream: WriteStream): Error {
+  return (
+    stream.errored ??
+    new Error('The destination of the export was closed before the whole CSV was written')
+  );
 }
 
 function toTransportError(error: unknown): unknown {
@@ -208,8 +220,16 @@ export default class HttpRequester {
   }): Promise<void> {
     const url = this.buildUrl(reqPath);
 
+    if (stream.destroyed) throw closedDestinationError(stream);
+
     return new Promise<void>((resolve, reject) => {
       let refusedStatus: number | undefined;
+
+      const rejectTransport = (error: unknown) => {
+        const failure = toTransportError(error);
+        const isRefusalCut = refusedStatus !== undefined && !(failure instanceof AgentTimeoutError);
+        reject(isRefusalCut ? this.buildError(refusedStatus, undefined) : failure);
+      };
 
       // Like the admin UI, an export has no default deadline: a large CSV streams for minutes.
       const request = superagent
@@ -218,11 +238,23 @@ export default class HttpRequester {
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
-        .on('error', error => reject(toTransportError(error)))
+        .on('error', rejectTransport)
         // A piped request writes an error answer into the stream like a CSV, so its status decides.
         .on('response', (response: AnswerStream) => {
-          response.on?.('error', error => reject(toTransportError(error)));
-          if (response.status < 400) return;
+          response.on?.('error', rejectTransport);
+
+          if (response.status < 400) {
+            if (!isNotCsv(response)) return;
+
+            reject(
+              new UnexpectedAgentAnswerError(
+                'The agent answered the export with no CSV: check its URL and any proxy in front of it.',
+              ),
+            );
+            request.abort();
+
+            return;
+          }
 
           refusedStatus = response.status;
           this.rejectRefusedStream(response, reject);
@@ -232,6 +264,16 @@ export default class HttpRequester {
         .pipe(stream)
         .on('finish', () => {
           if (refusedStatus === undefined) resolve();
+        })
+        .on('close', () => {
+          if (stream.writableFinished) return;
+
+          request.abort();
+          reject(
+            refusedStatus === undefined
+              ? closedDestinationError(stream)
+              : this.buildError(refusedStatus, undefined),
+          );
         })
         // superagent signals a compressed answer cut short by emitting `end` on the file stream.
         .on('end', () => {

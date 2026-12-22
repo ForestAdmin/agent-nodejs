@@ -8,6 +8,7 @@ import {
   createActivityLogger,
   drainActivityLogs,
 } from '@forestadmin/forestadmin-client';
+import { PassThrough } from 'stream';
 
 import Collection from '../../src/domains/collection';
 import RemoteAgentClient from '../../src/domains/remote-agent-client';
@@ -237,11 +238,11 @@ describe('activity logging inside agent-client calls', () => {
       await client
         .collection('users')
         .segment('vip')
-        .exportCsv({} as never);
+        .exportCsv(new PassThrough() as never);
       await client
         .collection('users')
         .liveQuerySegment({ query: 'SELECT 1', connectionName: 'main' })
-        .exportCsv({} as never);
+        .exportCsv(new PassThrough() as never);
 
       expect(stream).toHaveBeenCalledTimes(2);
       expect(entries().map(({ action, collectionName }) => `${action} ${collectionName}`)).toEqual([
@@ -254,7 +255,7 @@ describe('activity logging inside agent-client calls', () => {
       const { service, entries } = setup();
       const { client, stream } = clientOf(service);
 
-      await client.collection('users').exportCsv({} as never);
+      await client.collection('users').exportCsv(new PassThrough() as never);
 
       expect(stream).toHaveBeenCalledTimes(1);
       expect(entries()).toEqual([

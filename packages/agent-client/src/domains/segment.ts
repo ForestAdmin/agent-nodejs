@@ -3,7 +3,7 @@ import type HttpRequester from '../http-requester';
 import type { ExportOptions, LiveQueryOptions, SelectOptions } from '../types';
 import type { WriteStream } from 'node:fs';
 
-import runLogged from '../activity-log';
+import { runLoggedExport } from '../activity-log';
 import QuerySerializer from '../query-serializer';
 
 export default class Segment {
@@ -36,10 +36,8 @@ export default class Segment {
   }
 
   async exportCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
-    return runLogged(
-      this.activityLogger,
-      { action: 'export', collectionName: this.collectionName },
-      () => this.streamCsv(stream, options),
+    return runLoggedExport(this.activityLogger, this.collectionName, stream, () =>
+      this.streamCsv(stream, options),
     );
   }
 

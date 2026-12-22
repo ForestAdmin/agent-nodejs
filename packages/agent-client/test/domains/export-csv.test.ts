@@ -12,6 +12,7 @@ import {
   AgentHttpError,
   AgentTimeoutError,
   AgentUnreachableError,
+  UnexpectedAgentAnswerError,
   createRemoteAgentClient,
 } from '../../src/index';
 
@@ -262,6 +263,117 @@ describe('exportCsv', () => {
       await stopped;
     } finally {
       agent.closeAllConnections();
+      agent.close();
+    }
+  });
+
+  it.each([
+    ['a collection', (logged: typeof client) => logged.collection('customers')],
+    ['a segment', (logged: typeof client) => logged.collection('customers').segment('active')],
+  ])(
+    'rejects %s export whose file cannot be opened while its log entry is created',
+    async (_, exporter) => {
+      const slowLogger = {
+        run: async (__: unknown, operation: () => Promise<unknown>) => {
+          await new Promise(resolve => {
+            setTimeout(resolve, 50);
+          });
+
+          return operation();
+        },
+        record: jest.fn(),
+      };
+      const logged = createRemoteAgentClient({
+        agent: { url: AGENT_URL },
+        token: 'token',
+        activityLogger: slowLogger as never,
+      });
+      const missing = createWriteStream(
+        join(mkdtempSync(join(tmpdir(), 'export-')), 'no', 'x.csv'),
+      );
+
+      await expect(exporter(logged).exportCsv(missing)).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
+
+  it('rejects an export into a destination already closed, calling no agent', async () => {
+    const agent = nock(AGENT_URL).get('/forest/customers.csv').query(true).reply(200, 'id\n');
+    const closed = new PassThrough();
+    closed.destroy();
+
+    await expect(
+      client.collection('customers').exportCsv(closed as unknown as WriteStream),
+    ).rejects.toThrow('closed before the whole CSV was written');
+    expect(agent.isDone()).toBe(false);
+  });
+
+  it('rejects and stops an export whose destination is closed while the CSV streams', async () => {
+    let downloadStopped: () => void;
+    const stopped = new Promise<void>(resolve => {
+      downloadStopped = resolve;
+    });
+    const agent = createServer((_, response) => {
+      response.on('close', () => downloadStopped());
+      response.writeHead(200, { 'Content-Type': 'text/csv' });
+      response.write('id,name\n');
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+    const destination = new PassThrough();
+    destination.once('data', () => destination.destroy());
+
+    try {
+      await expect(
+        local.collection('customers').exportCsv(destination as unknown as WriteStream),
+      ).rejects.toThrow('closed before the whole CSV was written');
+      await stopped;
+    } finally {
+      agent.closeAllConnections();
+      agent.close();
+    }
+  });
+
+  it.each([
+    ['a redirect to an HTML login page', '/login'],
+    ['a redirect loop', '/forest/customers.csv'],
+  ])('rejects an export answered by %s, writing none of it', async (_, location) => {
+    const agent = createServer((request, response) => {
+      if (request.url?.startsWith('/login')) {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        response.end('<html>Sign in</html>');
+      } else {
+        response.writeHead(302, { Location: location });
+        response.end('Found');
+      }
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+    const stream = file();
+
+    try {
+      await expect(local.collection('customers').exportCsv(stream)).rejects.toBeInstanceOf(
+        UnexpectedAgentAnswerError,
+      );
+      expect(stream.bytesWritten).toBe(0);
+    } finally {
+      stream.destroy();
+      agent.closeAllConnections();
+      agent.close();
+    }
+  });
+
+  it('rejects with its status a refusal whose connection is cut before its reason ends', async () => {
+    const agent = createServer((_, response) => {
+      response.writeHead(403, { 'Content-Type': 'application/json' });
+      response.write('{"errors":');
+      setTimeout(() => response.socket.destroy(), 50);
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+
+    try {
+      await expect(local.collection('customers').exportCsv(file())).rejects.toMatchObject({
+        constructor: AgentHttpError,
+        status: 403,
+      });
+    } finally {
       agent.close();
     }
   });

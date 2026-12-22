@@ -14,7 +14,7 @@ import RecordAuditTrail from './record-audit-trail';
 import Relation from './relation';
 import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
-import runLogged from '../activity-log';
+import runLogged, { runLoggedExport } from '../activity-log';
 import toCount from '../count-response';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
@@ -194,7 +194,7 @@ export default class Collection extends CollectionChart {
   }
 
   async exportCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
-    return runLogged(this.activityLogger, { action: 'export', collectionName: this.name }, () =>
+    return runLoggedExport(this.activityLogger, this.name, stream, () =>
       this.streamCsv(stream, options),
     );
   }

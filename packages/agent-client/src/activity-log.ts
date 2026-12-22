@@ -3,6 +3,7 @@ import type {
   ActivityLogRunOptions,
   ActivityLogger,
 } from '@forestadmin/forestadmin-client';
+import type { WriteStream } from 'fs';
 
 export type CallLogger = Pick<ActivityLogger, 'run' | 'record'>;
 
@@ -31,4 +32,17 @@ export default async function runLogged<T>(
   if (beforeCall) await beforeCall();
 
   return operation();
+}
+
+export function runLoggedExport(
+  activityLogger: CallLogger | undefined,
+  collectionName: string,
+  stream: WriteStream,
+  operation: () => Promise<void>,
+): Promise<void> {
+  // A file that cannot be opened fails while the entry is created, before the export listens to it:
+  // unheard, that error would crash the process.
+  stream.on('error', () => {});
+
+  return runLogged(activityLogger, { action: 'export', collectionName }, operation);
 }

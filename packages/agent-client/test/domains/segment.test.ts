@@ -1,5 +1,7 @@
 import type HttpRequester from '../../src/http-requester';
 
+import { PassThrough } from 'stream';
+
 import Segment from '../../src/domains/segment';
 
 jest.mock('../../src/http-requester');
@@ -57,7 +59,7 @@ describe('Segment', () => {
 
     describe('exportCsv', () => {
       it('should call httpRequester.stream with segment filter', async () => {
-        const mockStream = {} as any;
+        const mockStream = new PassThrough() as any;
         httpRequester.stream.mockResolvedValue(undefined);
 
         await segment.exportCsv(mockStream);
@@ -73,7 +75,7 @@ describe('Segment', () => {
       });
 
       it('should include fields in header', async () => {
-        const mockStream = {} as any;
+        const mockStream = new PassThrough() as any;
         httpRequester.stream.mockResolvedValue(undefined);
 
         await segment.exportCsv(mockStream, { fields: ['id', 'name'] });
@@ -136,7 +138,7 @@ describe('Segment', () => {
 
     describe('exportCsv', () => {
       it('should call httpRequester.stream with live query parameters', async () => {
-        const mockStream = {} as any;
+        const mockStream = new PassThrough() as any;
         httpRequester.stream.mockResolvedValue(undefined);
 
         await segment.exportCsv(mockStream);

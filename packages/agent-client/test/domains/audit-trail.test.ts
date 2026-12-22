@@ -182,15 +182,27 @@ describe('audit trail', () => {
       );
     });
 
-    it('asks no more than the 100 entries the agent serves a page, so the walk reaches the end', async () => {
-      nock(AGENT_URL)
-        .get('/forest/_audit-trail/customers/42')
-        .query({ timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '100' })
-        .reply(200, { data: Array(100).fill(entry), meta: { count: 500 } });
+    it('asks no more than the 100 entries the agent serves a page, and walks to the last one', async () => {
+      const capped = { timezone: 'Europe/Paris', sort: '-timestamp', 'page[size]': '100' };
+      const answer = { data: Array(100).fill(entry), meta: { count: 500 } };
+      [{}, ...['2', '3', '4', '5'].map(number => ({ 'page[number]': number }))].forEach(page =>
+        nock(AGENT_URL)
+          .get('/forest/_audit-trail/customers/42')
+          .query({ ...capped, ...page })
+          .reply(200, answer),
+      );
+      const trail = client.collection('customers').auditTrail(42);
 
-      const page = await client.collection('customers').auditTrail(42).list({ pageSize: 200 });
+      let page = await trail.list({ pageSize: 200 });
+      let pagesRead = 1;
 
-      expect(page.cursor).not.toBeNull();
+      while (page.cursor) {
+        // eslint-disable-next-line no-await-in-loop
+        page = await trail.list({ cursor: page.cursor });
+        pagesRead += 1;
+      }
+
+      expect(pagesRead).toBe(5);
     });
 
     it.each([0, -1, 2.5])(
