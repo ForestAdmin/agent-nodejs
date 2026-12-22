@@ -1,3 +1,20 @@
+## @forestadmin/agent [1.123.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.123.2...@forestadmin/agent@1.123.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agent:** read related records only of a parent within the scope ([#2171](https://github.com/ForestAdmin/agent-nodejs/issues/2171)) ([9ef937c](https://github.com/ForestAdmin/agent-nodejs/commit/9ef937c644462a4adfbaf40df30d9cba6582d755))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.32.4
+* **@forestadmin/agent-bff:** upgraded to 1.50.2
+* **@forestadmin/workflow-executor:** upgraded to 1.51.1
+
 ## @forestadmin/agent [1.123.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.123.1...@forestadmin/agent@1.123.2) (2026-12-22)
 
 
