@@ -405,6 +405,9 @@ from the record itself. `search` is then matched against the values as served: t
 the rows, and each is matched again once its keys are left out, in the same batches of 500. What an
 action recorded is served as it is. A field made with `importField` reads `null` wherever such a scope
 covers a collection it is imported through, as an entry does not tell which record its value came from.
+So does a name that is no longer a column of the collection, removed or renamed since: nothing tells
+what it referred to. A foreign key serving several relations reads `null` once one of them leads
+outside the scope.
 
 Matching the *serialized* text rather than a structural walk of the parsed value is cheap and still
 correct for "keys and scalar values". The term is escaped the way JSON escaped the values, so `5"`

@@ -7,7 +7,7 @@ import type Router from '@koa/router';
 import type { Context } from 'koa';
 
 import { matchesServedValues } from '../../audit-trail';
-import withholdHiddenKeys from '../../audit-trail/hidden-keys';
+import withholdHiddenKeys, { searchedInStore } from '../../audit-trail/hidden-keys';
 import {
   parseDateBoundary,
   parseOperations,
@@ -115,9 +115,7 @@ export default class AuditTrailTimelineRoute extends BaseRoute {
       ),
     );
 
-    return new Map(
-      scopes.filter(([, { fieldsHoldingHiddenKeys }]) => fieldsHoldingHiddenKeys.length),
-    );
+    return new Map(scopes.filter(([, { hidesCapturedValues }]) => hidesCapturedValues));
   }
 
   // The store matches a search on the values as captured. A row matching only by a key left out of
@@ -154,6 +152,9 @@ export default class AuditTrailTimelineRoute extends BaseRoute {
     if (!scansServedValues) return withhold(await store.listTimeline(query));
 
     const matched: AuditRecord[] = [];
+    // So that rows written meanwhile cannot keep an oldest-first walk going.
+    const now = new Date().toISOString();
+    const endTimestamp = query.endTimestamp && query.endTimestamp < now ? query.endTimestamp : now;
     let cursor: Cursor | null = {
       before: query.before,
       after: query.after,
@@ -162,7 +163,13 @@ export default class AuditTrailTimelineRoute extends BaseRoute {
 
     while (cursor && matched.length < query.limit) {
       // eslint-disable-next-line no-await-in-loop
-      const rows = await store.listTimeline({ ...query, ...cursor, limit: SCAN_BATCH_SIZE });
+      const rows = await store.listTimeline({
+        ...query,
+        ...cursor,
+        endTimestamp,
+        search: searchedInStore(query.search),
+        limit: SCAN_BATCH_SIZE,
+      });
       // eslint-disable-next-line no-await-in-loop
       const served = await withhold(rows);
       matched.push(...served.filter(row => matchesServedValues(row, { search: query.search })));

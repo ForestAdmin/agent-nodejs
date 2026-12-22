@@ -12,6 +12,8 @@ import * as factories from '../__factories__';
 
 // Ann is in the scope on people, Bob and Eve are not. Tags have no scope.
 const [ANN, BOB, EVE] = ['ann', 'bob', 'eve'];
+const DEVICE = '2d162303-78bf-599e-b197-93590ac3d315';
+const START = Date.UTC(2026, 0, 1);
 
 type Change = {
   previous?: RecordData;
@@ -19,6 +21,7 @@ type Change = {
   operation?: AuditOperation;
   userId?: number;
   collection?: string;
+  timestamp?: string;
 };
 
 describe('record history and the scopes on the collections a record refers to', () => {
@@ -32,7 +35,15 @@ describe('record history and the scopes on the collections a record refers to', 
 
   afterEach(() => close());
 
-  const setup = async (changes: Change[], { scoped = true, current = {} as RecordData } = {}) => {
+  const setup = async (
+    changes: Change[],
+    {
+      scoped = true,
+      current = {} as RecordData,
+      // The field each collection is scoped on.
+      scopes = { people: 'country' } as Record<string, string>,
+    } = {},
+  ) => {
     const column = factories.columnSchema;
     const operators = new Set<Operator>(['Equal', 'In']);
     const person = (...path: string[]) => ({
@@ -67,6 +78,31 @@ describe('record history and the scopes on the collections a record refers to', 
                 column: 'name',
               },
             }),
+            cityName: column.build({
+              columnType: 'String',
+              importedFrom: {
+                relations: ['tags', 'people'].map(foreignCollection => ({
+                  name: foreignCollection,
+                  type: 'ManyToOne' as const,
+                  foreignCollection,
+                  foreignKey: 'ownerId',
+                  foreignKeyTarget: 'id',
+                })),
+                column: 'name',
+              },
+            }),
+            sharedId: column.build({ columnType: 'String' }),
+            ...Object.fromEntries(
+              ['people', 'tags'].map(foreignCollection => [
+                `shared ${foreignCollection}`,
+                factories.manyToOneSchema.build({ foreignCollection, foreignKey: 'sharedId' }),
+              ]),
+            ),
+            deviceId: column.build({ columnType: 'Uuid' }),
+            device: factories.manyToOneSchema.build({
+              foreignCollection: 'devices',
+              foreignKey: 'deviceId',
+            }),
             friends: column.build({ columnType: ['String'], references: [person()] }),
             lines: column.build({
               columnType: [{ label: 'String', owner: 'String' }],
@@ -80,13 +116,25 @@ describe('record history and the scopes on the collections a record refers to', 
           },
         }),
       }),
-      ...['people', 'tags'].map(name =>
+      factories.collection.build({
+        name: 'profiles',
+        schema: factories.collectionSchema.build({
+          fields: {
+            id: column.build({ columnType: 'String', isPrimaryKey: true }),
+            person: factories.manyToOneSchema.build({
+              foreignCollection: 'people',
+              foreignKey: 'id',
+            }),
+          },
+        }),
+      }),
+      ...['people', 'tags', 'devices'].map(name =>
         factories.collection.build({
           name,
           schema: factories.collectionSchema.build({
             fields: {
               id: column.build({
-                columnType: 'String',
+                columnType: name === 'devices' ? 'Uuid' : 'String',
                 isPrimaryKey: true,
                 filterOperators: operators,
               }),
@@ -96,14 +144,27 @@ describe('record history and the scopes on the collections a record refers to', 
         }),
       ),
     ]);
-    const people = dataSource.getCollection('people');
-    jest.spyOn(people, 'list').mockImplementation(async (caller, filter) =>
-      [
-        { id: ANN, country: 'FR' },
-        { id: BOB, country: 'DE' },
-        { id: EVE, country: 'DE' },
-      ].filter(record => filter.conditionTree.match(record, people, caller.timezone)),
-    );
+    ['people', 'tags'].forEach(name => {
+      const collection = dataSource.getCollection(name);
+      jest.spyOn(collection, 'list').mockImplementation(async (caller, filter) =>
+        [
+          { id: ANN, country: 'FR' },
+          { id: BOB, country: 'DE' },
+          { id: EVE, country: 'DE' },
+        ].filter(record => filter.conditionTree.match(record, collection, caller.timezone)),
+      );
+    });
+    // As a database does, given a text its column cannot hold.
+    const devices = dataSource.getCollection('devices');
+    jest.spyOn(devices, 'list').mockImplementation(async (caller, filter) => {
+      filter.conditionTree.forEachLeaf(({ field, value }) => {
+        if (field === 'id' && (value as unknown[]).some(id => !/-/.test(String(id)))) {
+          throw new Error('invalid input syntax for type uuid');
+        }
+      });
+
+      return [{ id: DEVICE, country: 'FR' }];
+    });
     jest
       .spyOn(dataSource.getCollection('orders'), 'list')
       .mockResolvedValue([{ id: 1, ...current }]);
@@ -121,7 +182,7 @@ describe('record history and the scopes on the collections a record refers to', 
       const [id] = await store.insertPendingBatch([
         {
           ...row,
-          timestamp: `2026-01-01T00:00:${String(index).padStart(2, '0')}.000Z`,
+          timestamp: change.timestamp ?? new Date(START + index * 1000).toISOString(),
           collection: change.collection ?? 'orders',
           userId,
           userFirstName: `User ${userId}`,
@@ -138,10 +199,13 @@ describe('record history and the scopes on the collections a record refers to', 
     const client = factories.forestAdminClient.build();
     (client.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
     (client.getScope as jest.Mock).mockImplementation(async ({ collectionName }) =>
-      collectionName === 'people' ? { field: 'country', operator: 'equal', value: 'FR' } : null,
+      scopes[collectionName]
+        ? { field: scopes[collectionName], operator: 'equal', value: 'FR' }
+        : null,
     );
     (client.scopeAppliesToRelatedRecords as jest.Mock).mockImplementation(
-      async ({ collectionName }) => scoped && collectionName === 'people',
+      async ({ collectionName }) =>
+        scoped && collectionName !== 'orders' && collectionName in scopes,
     );
     const services = factories.forestAdminHttpDriverServices.build();
     services.authorization = new AuthorizationService(client);
@@ -165,11 +229,14 @@ describe('record history and the scopes on the collections a record refers to', 
   const history = async (
     changes: Change[],
     query: Record<string, unknown> = {},
-    { scoped = true } = {},
+    {
+      collection = 'orders',
+      ...setting
+    }: Parameters<typeof setup>[1] & { collection?: string } = {},
   ) => {
-    const { services, options, dataSource, context } = await setup(changes, { scoped });
+    const { services, options, dataSource, context } = await setup(changes, setting);
     const ctx = context(query, { id: '1' });
-    await new AuditTrailRoute(services, options, dataSource, 'orders').handleHistory(ctx);
+    await new AuditTrailRoute(services, options, dataSource, collection).handleHistory(ctx);
 
     return ctx.response.body as Answer;
   };
@@ -198,6 +265,13 @@ describe('record history and the scopes on the collections a record refers to', 
         { lines: { 0: { owner: ANN } } },
         { lines: { 0: { owner: null }, 2: { label: 'c', owner: ANN } } },
         { lines: { 0: { owner: ANN } } },
+      ],
+      [
+        'the changed elements of a list of maps',
+        { roles: { 0: { boss: ANN }, 1: { boss: EVE } } },
+        { roles: { 12: ANN, 13: EVE, 14: [ANN, EVE] } },
+        { roles: { 0: { boss: ANN }, 1: { boss: null } } },
+        { roles: { 12: ANN, 13: null, 14: [ANN] } },
       ],
       [
         'the changed places of a list of keys',
@@ -253,11 +327,104 @@ describe('record history and the scopes on the collections a record refers to', 
       ]);
     });
 
-    it('should serve what an action recorded as it is', async () => {
-      const changes = [{ operation: 'action' as const, previous: { ownerId: EVE }, next: {} }];
+    it.each(['people', 'tags'])(
+      'should hide a field imported through two collections when %s is scoped',
+      async name => {
+        const change = { previous: { cityName: 'Lyon' }, next: { cityName: 'Bonn' } };
 
-      expect(valuesOf(await history(changes))).toEqual([[{ ownerId: EVE }, {}]]);
+        expect(valuesOf(await history([change], {}, { scopes: { [name]: 'country' } }))).toEqual([
+          [{ cityName: null }, { cityName: null }],
+        ]);
+      },
+    );
+
+    it('should hide a key as soon as one of the relations it serves is out of scope', async () => {
+      const changes = [{ previous: { sharedId: EVE }, next: { sharedId: ANN } }];
+
+      expect(valuesOf(await history(changes))).toEqual([[{ sharedId: null }, { sharedId: ANN }]]);
+      expect((await history(changes, { search: EVE })).meta.count).toBe(0);
     });
+
+    it('should serve a key that is part of the primary key', async () => {
+      const changes = [{ collection: 'profiles', previous: { id: EVE }, next: { id: ANN } }];
+
+      expect(valuesOf(await history(changes, {}, { collection: 'profiles' }))).toEqual([
+        [{ id: EVE }, { id: ANN }],
+      ]);
+    });
+
+    it('should hide what was captured under a name that is no longer a column', async () => {
+      const changes = [{ previous: { formerOwnerId: EVE }, next: { formerOwnerId: ANN } }];
+
+      expect(valuesOf(await history(changes))).toEqual([
+        [{ formerOwnerId: null }, { formerOwnerId: null }],
+      ]);
+      expect((await history(changes, { search: EVE })).meta.count).toBe(0);
+    });
+
+    it('should serve it when the scope does not apply to related records either', async () => {
+      const change = { previous: { formerOwnerId: EVE }, next: { formerOwnerId: ANN } };
+
+      expect(valuesOf(await history([change], {}, { scoped: false }))).toEqual([
+        [change.previous, change.next],
+      ]);
+    });
+
+    it('should hide a key its collection could not hold, and serve the others', async () => {
+      const changes = [{ previous: { deviceId: '12' }, next: { deviceId: DEVICE } }];
+
+      expect(valuesOf(await history(changes, {}, { scopes: { devices: 'country' } }))).toEqual([
+        [{ deviceId: null }, { deviceId: DEVICE }],
+      ]);
+    });
+
+    it.each([
+      ['l', EVE],
+      ['l', 'lou'],
+      ['NUL', EVE],
+      ['NUL', 'nul'],
+    ])('should answer a search for %s alike when the hidden key is %s', async (search, ownerId) => {
+      const answer = await history([{ previous: { ownerId }, next: {} }], { search });
+
+      expect(valuesOf(answer)).toEqual([[{ ownerId: null }, {}]]);
+      expect((await timeline([], { search })).data).toHaveLength(1);
+    });
+
+    it('should not serve a search on a record that leaves the scope in between', async () => {
+      const { services, options, dataSource, context } = await setup(
+        [{ previous: {}, next: { note: 'sesame' } }],
+        { scopes: { people: 'country', orders: 'note' } },
+      );
+      let left = false;
+      jest
+        .spyOn(dataSource.getCollection('orders'), 'list')
+        .mockImplementation(async (_, filter) => {
+          const isScoped = filter.conditionTree.projection.includes('note');
+
+          return left && isScoped ? [] : [{ id: 1 }];
+        });
+      const { store: served } = options.auditTrail as { store: AuditStore };
+      const listByRecord = served.listByRecord.bind(served);
+      jest.spyOn(served, 'listByRecord').mockImplementation(async query => {
+        left = true;
+
+        return listByRecord(query);
+      });
+      const ctx = context({ search: 'sesame' }, { id: '1' });
+
+      await new AuditTrailRoute(services, options, dataSource, 'orders').handleHistory(ctx);
+
+      expect(ctx.throw).toHaveBeenCalledWith(404, 'Record does not exists');
+    });
+
+    it.each(['action' as const, 'action_failed' as const])(
+      'should serve what an %s recorded as it is',
+      async operation => {
+        const changes = [{ operation, previous: { ownerId: EVE }, next: {} }];
+
+        expect(valuesOf(await history(changes))).toEqual([[{ ownerId: EVE }, {}]]);
+      },
+    );
 
     it('should serve every key when the scope does not apply to related records', async () => {
       const change = { previous: { ownerId: EVE, friends: [EVE] }, next: { ownerId: ANN } };
@@ -304,29 +471,35 @@ describe('record history and the scopes on the collections a record refers to', 
     it.each([
       ['handleHistory' as const, {}, { correlationKey: 'request-1' }],
       ['handleBatch' as const, { correlationKeys: 'request-1' }, {}],
-    ])('should serve only the keys in scope through %s', async (handler, query, params) => {
-      const { services, options, dataSource, context } = await setup([
-        { previous: { ownerId: EVE }, next: { friends: [ANN, BOB] } },
-      ]);
-      const ctx = context({ collection: 'orders', recordId: '1', ...query }, params);
+      ['handleHistory' as const, {}, { correlationKey: 'request-1' }, 'note'],
+      ['handleBatch' as const, { correlationKeys: 'request-1' }, {}, 'note'],
+    ])(
+      'should serve only the keys in scope through %s',
+      async (handler, query, params, orders = '') => {
+        const { services, options, dataSource, context } = await setup(
+          [{ previous: { ownerId: EVE }, next: { friends: [ANN, BOB] } }],
+          { scopes: { people: 'country', ...(orders && { orders }) } },
+        );
+        const ctx = context({ collection: 'orders', recordId: '1', ...query }, params);
 
-      await new AuditTrailCorrelationRoute(services, options, dataSource)[handler](ctx);
+        await new AuditTrailCorrelationRoute(services, options, dataSource)[handler](ctx);
 
-      expect(valuesOf(ctx.response.body as Answer)).toEqual([
-        [{ ownerId: null }, { friends: [ANN] }],
-      ]);
-    });
+        expect(valuesOf(ctx.response.body as Answer)).toEqual([
+          [{ ownerId: null }, { friends: [ANN] }],
+        ]);
+      },
+    );
   });
 
   describe('every collection', () => {
     it('should serve only the keys in scope, each row read with its own collection', async () => {
       const changes = [
         { previous: { ownerId: EVE }, next: { ownerId: ANN } },
-        { collection: 'tags', previous: { ownerId: EVE }, next: {} },
+        { collection: 'tags', previous: { country: EVE }, next: {} },
       ];
 
       expect(valuesOf(await timeline(changes))).toEqual([
-        [{ ownerId: EVE }, {}],
+        [{ country: EVE }, {}],
         [{ ownerId: null }, { ownerId: ANN }],
       ]);
     });
@@ -340,6 +513,60 @@ describe('record history and the scopes on the collections a record refers to', 
 
       expect(first.data.map(({ id }) => id)).toEqual([6, 2]);
       expect(first.meta.cursor).toEqual({ before: '2026-01-01T00:00:01.000Z', excludeIds: [2] });
+    });
+
+    it.each([
+      ['newest', '-timestamp', [605, 604, 603, 2, 1]],
+      ['oldest', 'timestamp', [1, 2, 603, 604, 605]],
+    ])('should serve each match once, %s first, past a batch', async (_name, sort, expected) => {
+      const shown = { previous: {}, next: { note: 'eve' } };
+      const hidden = { previous: { ownerId: EVE }, next: {} };
+      // The rows from the 50th on share their timestamp, more of them than a batch holds.
+      const changes = [shown, shown, ...Array(600).fill(hidden), shown, shown, shown].map(
+        (change, index) => ({
+          ...change,
+          timestamp: new Date(START + Math.min(index, 50) * 1000).toISOString(),
+        }),
+      );
+      const { services, options, dataSource, context } = await setup(changes);
+      const ids: number[] = [];
+      let cursor: RecordData = {};
+
+      while (cursor) {
+        const { excludeIds = [], ...bound } = cursor;
+        const ctx = context({
+          search: EVE,
+          sort,
+          'page[size]': '1',
+          ...bound,
+          excludeIds: excludeIds.join(','),
+        });
+        // eslint-disable-next-line no-await-in-loop
+        await new AuditTrailTimelineRoute(services, options, dataSource).handleTimeline(ctx);
+        const { data, meta } = ctx.response.body as Answer;
+        ids.push(...data.map(({ id }) => id));
+        cursor = meta.cursor;
+        if (ids.length > 10) break;
+      }
+
+      expect(ids).toEqual(expected);
+    });
+
+    it('should leave out what is written once a search has started', async () => {
+      const later = new Date(Date.now() + 60_000).toISOString();
+      const shown = { previous: {}, next: { note: 'eve' } };
+
+      const answer = await timeline([shown, { ...shown, timestamp: later }], { search: EVE });
+
+      expect(answer.data.map(({ id }) => id)).toEqual([1]);
+    });
+
+    it('should list the authors matching the other filters of a search', async () => {
+      const changes = [1, 2].map(userId => ({ previous: { ownerId: EVE }, next: {}, userId }));
+
+      const { meta } = await timeline(changes, { search: EVE, userIds: '2' });
+
+      expect((meta.availableUsers as RecordData[]).map(({ id }) => id)).toEqual([2]);
     });
 
     it('should end the walk when no other row matches', async () => {

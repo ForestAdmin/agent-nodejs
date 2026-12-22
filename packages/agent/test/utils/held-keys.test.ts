@@ -47,6 +47,18 @@ describe('held keys', () => {
     });
   });
 
+  it('should cross the changes captured in nested lists once by level', () => {
+    const isListChange = jest.fn(value => typeof value === 'object' && '0' in value);
+    let value: unknown = { owner: 'eve' };
+    for (let depth = 0; depth < 14; depth += 1) value = { 0: value };
+
+    expect([...new Set(keysAt(value, ['**', 'owner'], isListChange))]).toEqual(['eve']);
+    expect(JSON.stringify(withoutKeys(value, ['**', 'owner'], () => true, isListChange))).toContain(
+      '"owner":null',
+    );
+    expect(isListChange.mock.calls.length).toBeLessThan(2000);
+  });
+
   it('should leave the dates and the binaries it crosses as they are', () => {
     const value = { owner: 'eve', at: new Date(0), file: Buffer.from('0aff', 'hex') };
 

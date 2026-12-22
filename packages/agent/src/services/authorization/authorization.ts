@@ -47,6 +47,8 @@ const PRESENCE_OPERATORS: Operator[] = ['Present', 'Blank', 'Missing'];
 const ALL_QUERY_COMPONENTS: QueryComponent[] = ['filter', 'sort', 'search'];
 
 export default class AuthorizationService {
+  private readonly relatedScopes = new WeakMap<Context, Promise<boolean>>();
+
   constructor(
     private readonly forestAdminClient: ForestAdminClient,
     private readonly skipRelationReadPermissions = false,
@@ -438,6 +440,7 @@ export default class AuthorizationService {
    * The scopes the values captured in the history of a collection are read through. A captured
    * foreign key comes without its related record, so it is looked up as an embedded key is. Nothing
    * tells which record an imported value came from: it is hidden wherever a scope is on the way.
+   * Nor what a name that is no longer a column referred to.
    */
   public async getHistoryScopes(context: Context, collection: Collection): Promise<RelationScopes> {
     const { schema } = collection;
@@ -452,16 +455,26 @@ export default class AuthorizationService {
           foreignKeyTarget: '',
         }));
 
-        return [...SchemaUtils.getReferences(schema, field), ...imported].map(reference => ({
+        return [...(column?.references ?? []), ...imported].map(reference => ({
           field,
           ...reference,
         }));
       });
+    // As on the record, a foreign key is hidden once any of the relations it serves is.
+    const foreignKeys = Object.values(schema.fields).flatMap(relation =>
+      relation.type === 'ManyToOne' && !primaryKeys.includes(relation.foreignKey)
+        ? [{ ...relation, field: relation.foreignKey, path: [], isForeignKey: true }]
+        : [],
+    );
+    const hasRelatedScope = await this.hasScopeForRelatedRecords(context, collection);
 
     return new RelationScopes(
       [],
       undefined,
-      await this.resolveReferenceScopes(context, collection, held),
+      hasRelatedScope
+        ? await this.resolveReferenceScopes(context, collection, [...held, ...foreignKeys])
+        : [],
+      hasRelatedScope ? Object.keys(schema.fields) : undefined,
     );
   }
 
@@ -486,7 +499,7 @@ export default class AuthorizationService {
   private async resolveReferenceScopes(
     context: Context,
     collection: Collection,
-    held: Array<ColumnReference & { field: string }>,
+    held: Array<ColumnReference & { field: string; isForeignKey?: boolean }>,
   ): Promise<ReferenceScope[]> {
     const names = [...new Set(held.map(({ foreignCollection }) => foreignCollection))];
     const scopes = new Map(
@@ -501,11 +514,7 @@ export default class AuthorizationService {
     const places = new Map<string, ReferenceScope>();
 
     held.forEach(({ field, path, foreignCollection, foreignKeyTarget, isForeignKey }) => {
-      // A foreign key is hidden once any of the records it leads to is: each one is a place.
-      const place = JSON.stringify([
-        ...[field, path],
-        ...(isForeignKey ? [foreignCollection, foreignKeyTarget] : []),
-      ]);
+      const place = JSON.stringify([field, path, isForeignKey && foreignCollection]);
       if (!places.has(place)) places.set(place, { field, path, targets: [] });
       places.get(place).targets.push({
         collection: collection.dataSource.getCollection(foreignCollection),
@@ -525,6 +534,18 @@ export default class AuthorizationService {
         };
       })
       .filter(({ targets }) => targets.some(({ scope }) => scope));
+  }
+
+  /** Asked for each collection of a timeline, and the same for all of them. */
+  private hasScopeForRelatedRecords(context: Context, collection: Collection): Promise<boolean> {
+    if (!this.relatedScopes.has(context)) {
+      this.relatedScopes.set(
+        context,
+        this.getCollectionsScopedForRelatedRecords(context, collection).then(Boolean),
+      );
+    }
+
+    return this.relatedScopes.get(context);
   }
 
   /**

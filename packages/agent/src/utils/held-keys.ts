@@ -1,7 +1,7 @@
 /**
  * The keys of other records a value holds, at the path of a `ColumnReference`: lists are crossed
- * without being named, `*` stands for every entry of a map, and `**` for any number of names. A
- * change captured in a list is an object of the places that changed, crossed as the list is.
+ * without being named, `*` stands for every entry of a map, and `**` for any number of names. An
+ * object `isList` recognises holds the elements of a list by place, and is crossed as the list is.
  */
 
 type Holder = Record<string, unknown>;
@@ -13,15 +13,21 @@ export const isHolder = (value: unknown): value is Holder =>
   !(value instanceof Date) &&
   !Buffer.isBuffer(value);
 
-const namesIn = (holder: Holder, name: string) =>
-  name === '*'
-    ? Object.keys(holder)
-    : [name].filter(own => Object.prototype.hasOwnProperty.call(holder, own));
+type IsList = (value: unknown) => boolean;
 
-const isListChange = (value: unknown): value is Holder =>
-  isHolder(value) &&
-  Object.keys(value).length > 0 &&
-  Object.keys(value).every(name => /^\d+$/.test(name));
+function namesIn(holder: Holder, [name, ...rest]: string[], isList: IsList): string[] {
+  if (name !== '*') {
+    return [name].filter(own => Object.prototype.hasOwnProperty.call(holder, own));
+  }
+
+  // An object is no key: in what may be a list, it is an element, crossed as one.
+  const isElement = (own: string) =>
+    !rest.length && isList(holder) && isHolder(holder[own]) && !Array.isArray(holder[own]);
+
+  return Object.keys(holder).filter(own => !isElement(own));
+}
+
+const never: IsList = () => false;
 
 /** Binary keys are served as data URIs inside a value, or raw. Every binary column takes a buffer. */
 export function asQueried(key: unknown): unknown {
@@ -42,14 +48,11 @@ export function textOf(key: unknown): string {
     : String(queried);
 }
 
-export function keysAt(value: unknown, path: string[]): unknown[] {
+export function keysAt(value: unknown, path: string[], isList: IsList = never): unknown[] {
+  const within = (held: unknown, from: string[]) => keysAt(held, from, isList);
+
   if (value === null || value === undefined) return [];
-  if (Array.isArray(value)) return value.flatMap(element => keysAt(element, path));
-
-  // Also read as a map below: nothing tells the places of a list from entries named with numbers.
-  const inPlaces = isListChange(value) ? keysAt(Object.values(value), path) : [];
-
-  if (!path.length) return isListChange(value) ? inPlaces : [value];
+  if (Array.isArray(value)) return value.flatMap(element => within(element, path));
 
   const [name, ...rest] = path;
 
@@ -58,14 +61,18 @@ export function keysAt(value: unknown, path: string[]): unknown[] {
 
     // What is held is itself a key when any depth leads to one.
     return [
-      ...(rest.length || !isHolder(value) ? keysAt(value, rest) : []),
-      ...beneath.flatMap(own => keysAt(own, path)),
+      ...(rest.length || !isHolder(value) ? within(value, rest) : []),
+      ...beneath.flatMap(own => within(own, path)),
     ];
   }
 
+  // Also read as a map below: nothing tells the places of a list from entries named with numbers.
+  const inPlaces = isList(value) ? Object.values(value).flatMap(own => within(own, path)) : [];
+
+  if (!path.length) return isList(value) ? inPlaces : [value];
   if (!isHolder(value)) return [];
 
-  return [...inPlaces, ...namesIn(value, name).flatMap(own => keysAt(value[own], rest))];
+  return [...inPlaces, ...namesIn(value, path, isList).flatMap(own => within(value[own], rest))];
 }
 
 /** A copy of the value where a hidden key is null, or missing from the list of keys it was in. */
@@ -73,47 +80,49 @@ export function withoutKeys(
   value: unknown,
   path: string[],
   isHidden: (key: unknown) => boolean,
+  isList: IsList = never,
 ): unknown {
+  const within = (held: unknown, from: string[]) => withoutKeys(held, from, isHidden, isList);
+
   if (value === null || value === undefined) return value;
 
   const isHiddenKey = (element: unknown) =>
-    !path.length && !Array.isArray(element) && keysAt(element, path).some(isHidden);
+    !path.length && !Array.isArray(element) && keysAt(element, path, isList).some(isHidden);
 
   if (Array.isArray(value)) {
-    return value
-      .filter(element => !isHiddenKey(element))
-      .map(element => withoutKeys(element, path, isHidden));
+    return value.filter(element => !isHiddenKey(element)).map(element => within(element, path));
   }
-
-  const places = isListChange(value)
-    ? Object.fromEntries(
-        Object.entries(value)
-          .filter(([, element]) => !isHiddenKey(element))
-          .map(([place, element]) => [place, withoutKeys(element, path, isHidden)]),
-      )
-    : value;
-
-  if (!path.length) return !isListChange(value) && isHidden(value) ? null : places;
 
   const [name, ...rest] = path;
 
-  if (!isHolder(places)) return name === '**' ? withoutKeys(places, rest, isHidden) : places;
-
   if (name === '**') {
+    if (!isHolder(value)) return within(value, rest);
     // Most of what any depth leads to holds no key: it is served as it is, whatever its class.
-    if (!keysAt(value, path).some(isHidden)) return value;
+    if (!keysAt(value, path, isList).some(isHidden)) return value;
 
     return Object.fromEntries(
-      Object.entries(rest.length ? withoutKeys(places, rest, isHidden) : places).map(
-        ([own, held]) => [own, withoutKeys(held, path, isHidden)],
-      ),
+      Object.entries(rest.length ? within(value, rest) : value).map(([own, held]) => [
+        own,
+        within(held, path),
+      ]),
     );
   }
+
+  const places = isList(value)
+    ? Object.fromEntries(
+        Object.entries(value)
+          .filter(([, element]) => !isHiddenKey(element))
+          .map(([place, element]) => [place, within(element, path)]),
+      )
+    : value;
+
+  if (!path.length) return !isList(value) && isHidden(value) ? null : places;
+  if (!isHolder(places)) return places;
 
   return {
     ...places,
     ...Object.fromEntries(
-      namesIn(places, name).map(own => [own, withoutKeys(places[own], rest, isHidden)]),
+      namesIn(places, path, isList).map(own => [own, within(places[own], rest)]),
     ),
   };
 }

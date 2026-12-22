@@ -13,6 +13,7 @@ import {
   Projection,
   RecordUtils,
   SchemaUtils,
+  TypeGetter,
 } from '@forestadmin/datasource-toolkit';
 
 import { asQueried, keysAt, textOf, withoutKeys } from './held-keys';
@@ -87,7 +88,20 @@ export default class RelationScopes {
     private readonly scopes: RelationScope[] = [],
     readonly searchExcludedCollections?: string[],
     private readonly referenceScopes: ReferenceScope[] = [],
+    private readonly knownFields?: string[],
   ) {}
+
+  /**
+   * Whether values captured under this name may hold anything. The column was removed or renamed
+   * since, so nothing tells what it referred to. Set only where the caller has a related scope.
+   */
+  isUnknown(field: string): boolean {
+    return Boolean(this.knownFields && !this.knownFields.includes(field));
+  }
+
+  get hidesCapturedValues(): boolean {
+    return Boolean(this.knownFields || this.referenceScopes.length);
+  }
 
   /** The columns that may hold keys their reader is not served. */
   get fieldsHoldingHiddenKeys(): string[] {
@@ -166,7 +180,11 @@ export default class RelationScopes {
   }
 
   /** Changes the records given. One query per collection referred to and per page. */
-  async redactHeldKeys(records: RecordData[], caller: Caller): Promise<void> {
+  async redactHeldKeys(
+    records: RecordData[],
+    caller: Caller,
+    isList?: (value: unknown) => boolean,
+  ): Promise<void> {
     const lookups = new Map<
       string,
       ReferenceScope['targets'][number] & { keys: Map<string, unknown>; shown: Set<string> }
@@ -176,13 +194,16 @@ export default class RelationScopes {
 
     this.referenceScopes.forEach(({ field, path, targets }) => {
       const keys = records.flatMap(record =>
-        keysAt(RecordUtils.getFieldValue(record, field), path),
+        keysAt(RecordUtils.getFieldValue(record, field), path, isList),
       );
 
       targets.forEach(target => {
         const name = nameOf(target);
         if (!lookups.has(name)) lookups.set(name, { ...target, keys: new Map(), shown: null });
-        keys.forEach(key => lookups.get(name).keys.set(textOf(key), asQueried(key)));
+        // One the column cannot hold would fail the query for all the others.
+        keys
+          .filter(key => RelationScopes.canHold(target, key))
+          .forEach(key => lookups.get(name).keys.set(textOf(key), asQueried(key)));
       });
     });
 
@@ -196,7 +217,7 @@ export default class RelationScopes {
                 caller,
                 new Filter({
                   conditionTree: ConditionTreeFactory.intersect(
-                    new ConditionTreeLeaf(key, 'In', RelationScopes.withNumbers(lookup)),
+                    new ConditionTreeLeaf(key, 'In', [...keys.values()]),
                     scope,
                   ),
                 }),
@@ -212,25 +233,21 @@ export default class RelationScopes {
         !targets.some(target => lookups.get(nameOf(target)).shown.has(textOf(key)));
 
       records.forEach(record =>
-        RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden)),
+        RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden, isList)),
       );
     });
   }
 
-  /** A key held as a text may be a number where it leads, and not every database converts it. */
-  private static withNumbers({
-    collection,
-    key: name,
-    keys,
-  }: ReferenceScope['targets'][number] & { keys: Map<string, unknown> }): unknown[] {
+  private static canHold(
+    { collection, key: name }: ReferenceScope['targets'][number],
+    key: unknown,
+  ): boolean {
     const field = collection.schema.fields[name];
-    if (field?.type !== 'Column' || field.columnType !== 'Number') return [...keys.values()];
+    const type = field?.type === 'Column' && field.columnType;
 
-    return [...keys.values()].flatMap(key =>
-      typeof key === 'string' && Number.isFinite(Number(key)) && String(Number(key)) === key
-        ? [key, Number(key)]
-        : [key],
-    );
+    if (type === 'Uuid') return TypeGetter.get(key, type) === type;
+
+    return type !== 'Number' || (String(key).trim() !== '' && Number.isFinite(Number(key)));
   }
 
   /** Whether any of the records reads one its reader is not served. */

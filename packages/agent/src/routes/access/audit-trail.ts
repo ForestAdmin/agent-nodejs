@@ -16,9 +16,12 @@ import {
   ValidationError,
 } from '@forestadmin/datasource-toolkit';
 
-import { matchesServedValues, revertRecord } from '../../audit-trail';
+import { isActionRow, matchesServedValues, revertRecord } from '../../audit-trail';
 import { lifeBoundaryOf, withholdEarlierLives } from '../../audit-trail/earlier-life';
-import withholdHiddenKeys, { withoutHiddenKeys } from '../../audit-trail/hidden-keys';
+import withholdHiddenKeys, {
+  searchedInStore,
+  withoutHiddenKeys,
+} from '../../audit-trail/hidden-keys';
 import {
   parseDateBoundary,
   parseFields,
@@ -103,7 +106,7 @@ export default class AuditTrailRoute extends CollectionRoute {
 
     const serveMatchedValues = async (
       withholdServed: (rows: AuditRecord[]) => AuditRecord[],
-      storeFilters: typeof rowFilters = rowFilters,
+      storeFilters: typeof rowFilters & AuditHistoryFilters = rowFilters,
     ) => {
       const matched = await this.scanServedValues(
         rows => withholdHiddenKeys(withholdServed(rows), keyScopes, caller),
@@ -141,12 +144,22 @@ export default class AuditTrailRoute extends CollectionRoute {
       return;
     }
 
+    // The rows matched in SQL are kept only where what is served still matches. The store filters
+    // them first: leaving a key out never makes a row match the text of that key.
+    const searchesHiddenKeys = Boolean(search && keyScopes.hidesCapturedValues);
+
+    if (searchesHiddenKeys) {
+      await serveMatchedValues(rows => rows, { ...filters, search: searchedInStore(search) });
+    }
+
     // `count` reflects the active filters and is independent of the page.
-    const [rawData, count, availableUsers] = await Promise.all([
-      store.listByRecord({ ...filters, skip, limit, order }),
-      store.countByRecord(filters),
-      isFirstFetch ? store.listDistinctUsers(filters) : undefined,
-    ]);
+    const [rawData, count, availableUsers] = searchesHiddenKeys
+      ? [[], 0]
+      : await Promise.all([
+          store.listByRecord({ ...filters, skip, limit, order }),
+          store.countByRecord(filters),
+          isFirstFetch ? store.listDistinctUsers(filters) : undefined,
+        ]);
 
     // The record can be deleted — or moved out of the caller's permission scope — between the check above and
     // the audit read: the audit trail lives in its own database, often its own engine, so no single
@@ -187,13 +200,7 @@ export default class AuditTrailRoute extends CollectionRoute {
       return;
     }
 
-    // The rows matched above are kept only where what is served still matches. The store filters
-    // them first: leaving a key out never makes a row match the text of that key.
-    if (search && keyScopes.fieldsHoldingHiddenKeys.length) {
-      await serveMatchedValues(rows => rows, filters);
-
-      return;
-    }
+    if (searchesHiddenKeys) return;
 
     // A genuinely deleted record bypasses the permission-scope check above — there's nothing left to check
     // existence against — but create/update/delete rows still carry captured column values from
@@ -363,11 +370,7 @@ export default class AuditTrailRoute extends CollectionRoute {
     // or a row left permanently `pending` (e.g. the process crashed between write and confirm)
     // would permanently corrupt every state-at-a-past-timestamp reconstruction for this record.
     const entries = fetched.filter(
-      entry =>
-        entry.timestamp !== at &&
-        entry.operation !== 'action' &&
-        entry.operation !== 'action_failed' &&
-        entry.status !== 'pending',
+      entry => entry.timestamp !== at && !isActionRow(entry) && entry.status !== 'pending',
     );
 
     const state = revertRecord(current, entries as Parameters<typeof revertRecord>[1]);
