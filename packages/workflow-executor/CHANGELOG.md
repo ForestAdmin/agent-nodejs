@@ -1,3 +1,10 @@
+## @forestadmin/workflow-executor [1.51.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.2...@forestadmin/workflow-executor@1.51.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **workflow-executor:** bound and align the Trigger Action context given to later AI steps [PRD-763] ([#2176](https://github.com/ForestAdmin/agent-nodejs/issues/2176)) ([7721617](https://github.com/ForestAdmin/agent-nodejs/commit/77216176d852fe998fedf5d8117a5e3322f99ea9))
+
 ## @forestadmin/workflow-executor [1.51.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.1...@forestadmin/workflow-executor@1.51.2) (2026-12-22)
 
 
