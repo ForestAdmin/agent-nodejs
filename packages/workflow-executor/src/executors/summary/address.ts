@@ -4,7 +4,9 @@ export function addressOf(url: string): string {
   const [beforeHash, hash = ''] = url.split('#', 2);
   const route = /^!?\//.test(hash) ? `#${hash.split('?')[0]}` : '';
 
-  return beforeHash.split('?')[0].replace(/^([a-z][a-z\d+.-]*:\/\/)[^/]*@/i, '$1') + route;
+  return (
+    beforeHash.split('?')[0].replace(/^((?:[a-z][a-z\d+.-]*:)?[\\/]{2,})[^\\/]*@/i, '$1') + route
+  );
 }
 
 export function originOf(url: string): string {

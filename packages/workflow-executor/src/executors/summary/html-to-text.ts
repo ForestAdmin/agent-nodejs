@@ -146,7 +146,7 @@ export default function htmlToText(html: string): string {
         const text = parts.slice(start).join('').trim();
         innermostLinkStart = undefined;
 
-        if (/^[a-z][a-z\d+.-]*:\/\/\S+$/i.test(text)) {
+        if (/^(?:[a-z][a-z\d+.-]*:)?[\\/]{2}\S+$/i.test(text)) {
           parts.fill('', start);
           parts[start] = addressOf(text);
         }

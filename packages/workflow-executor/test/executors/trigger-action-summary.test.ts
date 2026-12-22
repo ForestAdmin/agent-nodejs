@@ -570,6 +570,8 @@ describe('Trigger Action summary', () => {
         { redirectTo: 'https://a.com/?t=1#/orders/5?token=1' },
         '{"redirectTo":"https://a.com/#/orders/5"}',
       ],
+      [{ redirectTo: '//u:p@a.com/orders/5' }, '{"redirectTo":"//a.com/orders/5"}'],
+      [{ redirectTo: '/orders/me@a.com' }, '{"redirectTo":"/orders/me@a.com"}'],
       [{ redirectTo: ['/a'] }, '{"redirectTo":["/a"]}'],
     ])('gives the address of %j', (actionResult, expected) => {
       expect(summarizeOne(executed({ actionResult })).split('Result:\n')[1]).toBe(
@@ -686,6 +688,9 @@ describe('Trigger Action summary', () => {
         '<a href="https://a.com/r?k=1&amp;s=2">https://a.com/r?k=1&amp;s=2</a> paid',
         'https://a.com/r (https://a.com/r) paid',
       ],
+      ['<a href="//u:p@a.com/r/12">Receipt</a>', 'Receipt (//a.com/r/12)'],
+      ['<a href="\\\\u:p@a.com/r/12">Receipt</a>', String.raw`Receipt (\\a.com/r/12)`],
+      ['<a href="//u:p@a.com/r">//u:p@a.com/r?k=1</a>', '//a.com/r (//a.com/r)'],
       ['<a>No target</a>', 'No target'],
     ])('gives the address of the link in %s', (html, expected) => {
       expect(resultOf(html)).toBe(`  | ${expected}`);
