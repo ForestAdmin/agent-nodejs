@@ -13,7 +13,6 @@ import {
   Projection,
   RecordUtils,
   SchemaUtils,
-  TypeGetter,
 } from '@forestadmin/datasource-toolkit';
 
 import { asQueried, keysAt, textOf, withoutKeys } from './held-keys';
@@ -180,11 +179,7 @@ export default class RelationScopes {
   }
 
   /** Changes the records given. One query per collection referred to and per page. */
-  async redactHeldKeys(
-    records: RecordData[],
-    caller: Caller,
-    isList?: (value: unknown) => boolean,
-  ): Promise<void> {
+  async redactHeldKeys(records: RecordData[], caller: Caller): Promise<void> {
     const lookups = new Map<
       string,
       ReferenceScope['targets'][number] & { keys: Map<string, unknown>; shown: Set<string> }
@@ -194,7 +189,7 @@ export default class RelationScopes {
 
     this.referenceScopes.forEach(({ field, path, targets }) => {
       const keys = records.flatMap(record =>
-        keysAt(RecordUtils.getFieldValue(record, field), path, isList),
+        keysAt(RecordUtils.getFieldValue(record, field), path),
       );
 
       targets.forEach(target => {
@@ -233,7 +228,7 @@ export default class RelationScopes {
         !targets.some(target => lookups.get(nameOf(target)).shown.has(textOf(key)));
 
       records.forEach(record =>
-        RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden, isList)),
+        RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden)),
       );
     });
   }
@@ -245,9 +240,10 @@ export default class RelationScopes {
     const field = collection.schema.fields[name];
     const type = field?.type === 'Column' && field.columnType;
 
-    if (type === 'Uuid') return TypeGetter.get(key, type) === type;
+    // Whatever its version, which databases do not check.
+    if (type === 'Uuid') return /^[\da-f]{8}(-?[\da-f]{4}){3}-?[\da-f]{12}$/i.test(String(key));
 
-    return type !== 'Number' || (String(key).trim() !== '' && Number.isFinite(Number(key)));
+    return type !== 'Number' || /^-?\d{1,19}$/.test(String(key));
   }
 
   /** Whether any of the records reads one its reader is not served. */

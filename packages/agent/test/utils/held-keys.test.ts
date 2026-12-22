@@ -47,16 +47,31 @@ describe('held keys', () => {
     });
   });
 
-  it('should cross the changes captured in nested lists once by level', () => {
-    const isListChange = jest.fn(value => typeof value === 'object' && '0' in value);
+  it('should cross each level of nested places once', () => {
     let value: unknown = { owner: 'eve' };
-    for (let depth = 0; depth < 14; depth += 1) value = { 0: value };
+    // Crossed twice by level, it would not end.
+    for (let depth = 0; depth < 40; depth += 1) value = { 0: value };
 
-    expect([...new Set(keysAt(value, ['**', 'owner'], isListChange))]).toEqual(['eve']);
-    expect(JSON.stringify(withoutKeys(value, ['**', 'owner'], () => true, isListChange))).toContain(
+    expect([...new Set(keysAt(value, ['**', 'owner']))]).toEqual(['eve']);
+    expect(JSON.stringify(withoutKeys(value, ['**', 'owner'], () => true))).toContain(
       '"owner":null',
     );
-    expect(isListChange.mock.calls.length).toBeLessThan(2000);
+  });
+
+  it('should cross the places of a list stored as an object', () => {
+    const isHidden = (key: unknown) => key === 'eve';
+
+    expect(withoutKeys({ 0: { owner: 'eve' } }, ['owner'], isHidden)).toEqual({
+      0: { owner: null },
+    });
+    expect(withoutKeys({ 0: 'eve', 1: 'ann' }, [], isHidden)).toEqual({ 1: 'ann' });
+  });
+
+  it('should serve a binary key whole', () => {
+    const value = { boss: Buffer.from('ann'), other: Buffer.from('eve') };
+    const isHidden = (key: unknown) => textOf(key) === textOf(Buffer.from('eve'));
+
+    expect(withoutKeys(value, ['*'], isHidden)).toEqual({ boss: value.boss, other: null });
   });
 
   it('should leave the dates and the binaries it crosses as they are', () => {

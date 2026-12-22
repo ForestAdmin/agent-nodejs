@@ -152,9 +152,9 @@ export default class AuditTrailTimelineRoute extends BaseRoute {
     if (!scansServedValues) return withhold(await store.listTimeline(query));
 
     const matched: AuditRecord[] = [];
-    // So that rows written meanwhile cannot keep an oldest-first walk going.
     const now = new Date().toISOString();
-    const endTimestamp = query.endTimestamp && query.endTimestamp < now ? query.endTimestamp : now;
+    // So that rows written meanwhile cannot keep an oldest-first walk going.
+    const endTimestamp = order === 'asc' && !(query.endTimestamp < now) ? now : query.endTimestamp;
     let cursor: Cursor | null = {
       before: query.before,
       after: query.after,

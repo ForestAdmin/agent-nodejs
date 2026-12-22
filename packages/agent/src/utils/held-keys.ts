@@ -1,7 +1,8 @@
 /**
  * The keys of other records a value holds, at the path of a `ColumnReference`: lists are crossed
  * without being named, `*` stands for every entry of a map, and `**` for any number of names. An
- * object `isList` recognises holds the elements of a list by place, and is crossed as the list is.
+ * object named with numbers may be a list by place, as a change in the audit trail or as MongoDB
+ * creates one, and is crossed as a list too.
  */
 
 type Holder = Record<string, unknown>;
@@ -13,9 +14,13 @@ export const isHolder = (value: unknown): value is Holder =>
   !(value instanceof Date) &&
   !Buffer.isBuffer(value);
 
-type IsList = (value: unknown) => boolean;
+const isList = (value: unknown): value is Holder => {
+  const names = isHolder(value) ? Object.keys(value) : [];
 
-function namesIn(holder: Holder, [name, ...rest]: string[], isList: IsList): string[] {
+  return names.length > 0 && names.every(name => /^\d+$/.test(name));
+};
+
+function namesIn(holder: Holder, [name, ...rest]: string[]): string[] {
   if (name !== '*') {
     return [name].filter(own => Object.prototype.hasOwnProperty.call(holder, own));
   }
@@ -26,8 +31,6 @@ function namesIn(holder: Holder, [name, ...rest]: string[], isList: IsList): str
 
   return Object.keys(holder).filter(own => !isElement(own));
 }
-
-const never: IsList = () => false;
 
 /** Binary keys are served as data URIs inside a value, or raw. Every binary column takes a buffer. */
 export function asQueried(key: unknown): unknown {
@@ -48,8 +51,8 @@ export function textOf(key: unknown): string {
     : String(queried);
 }
 
-export function keysAt(value: unknown, path: string[], isList: IsList = never): unknown[] {
-  const within = (held: unknown, from: string[]) => keysAt(held, from, isList);
+export function keysAt(value: unknown, path: string[]): unknown[] {
+  const within = (held: unknown, from: string[]) => keysAt(held, from);
 
   if (value === null || value === undefined) return [];
   if (Array.isArray(value)) return value.flatMap(element => within(element, path));
@@ -72,7 +75,7 @@ export function keysAt(value: unknown, path: string[], isList: IsList = never): 
   if (!path.length) return isList(value) ? inPlaces : [value];
   if (!isHolder(value)) return [];
 
-  return [...inPlaces, ...namesIn(value, path, isList).flatMap(own => within(value[own], rest))];
+  return [...inPlaces, ...namesIn(value, path).flatMap(own => within(value[own], rest))];
 }
 
 /** A copy of the value where a hidden key is null, or missing from the list of keys it was in. */
@@ -80,14 +83,13 @@ export function withoutKeys(
   value: unknown,
   path: string[],
   isHidden: (key: unknown) => boolean,
-  isList: IsList = never,
 ): unknown {
-  const within = (held: unknown, from: string[]) => withoutKeys(held, from, isHidden, isList);
+  const within = (held: unknown, from: string[]) => withoutKeys(held, from, isHidden);
 
   if (value === null || value === undefined) return value;
 
   const isHiddenKey = (element: unknown) =>
-    !path.length && !Array.isArray(element) && keysAt(element, path, isList).some(isHidden);
+    !path.length && !Array.isArray(element) && keysAt(element, path).some(isHidden);
 
   if (Array.isArray(value)) {
     return value.filter(element => !isHiddenKey(element)).map(element => within(element, path));
@@ -98,7 +100,7 @@ export function withoutKeys(
   if (name === '**') {
     if (!isHolder(value)) return within(value, rest);
     // Most of what any depth leads to holds no key: it is served as it is, whatever its class.
-    if (!keysAt(value, path, isList).some(isHidden)) return value;
+    if (!keysAt(value, path).some(isHidden)) return value;
 
     return Object.fromEntries(
       Object.entries(rest.length ? within(value, rest) : value).map(([own, held]) => [
@@ -121,8 +123,6 @@ export function withoutKeys(
 
   return {
     ...places,
-    ...Object.fromEntries(
-      namesIn(places, path, isList).map(own => [own, within(places[own], rest)]),
-    ),
+    ...Object.fromEntries(namesIn(places, path).map(own => [own, within(places[own], rest)])),
   };
 }

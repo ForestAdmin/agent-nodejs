@@ -141,12 +141,6 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 const isObjectArray = (value: unknown): value is Record<string, unknown>[] =>
   Array.isArray(value) && value.length > 0 && value.every(isPlainObject);
 
-/** Whether a captured value is a change in a list, as `diff` writes one: the places that changed. */
-export const isListChange = (value: unknown): value is Record<string, unknown> =>
-  isPlainObject(value) &&
-  Object.keys(value).length > 0 &&
-  Object.keys(value).every(name => /^\d+$/.test(name));
-
 type Delta = { previous: unknown; next: unknown; previousAbsent: boolean; nextAbsent: boolean };
 
 // Returns only the leaves that changed. Plain objects and object-arrays recurse; everything else

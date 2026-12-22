@@ -145,7 +145,7 @@ export default class AuditTrailRoute extends CollectionRoute {
     }
 
     // The rows matched in SQL are kept only where what is served still matches. The store filters
-    // them first: leaving a key out never makes a row match the text of that key.
+    // them first, but for a search that hiding a key could make them match.
     const searchesHiddenKeys = Boolean(search && keyScopes.hidesCapturedValues);
 
     if (searchesHiddenKeys) {

@@ -2,15 +2,23 @@ import type { AuditRecord } from './types';
 import type RelationScopes from '../utils/relation-scopes';
 import type { Caller, RecordData } from '@forestadmin/datasource-toolkit';
 
-import { REDACTED, isListChange } from './instrument';
+import { REDACTED } from './instrument';
 import { isActionRow } from './types';
 
 /**
- * The search the store can narrow the rows with. Not a part of `null`, which is what a hidden key
- * reads: the store would match it on the key instead.
+ * The search the store can narrow the rows with. Hiding a key writes `null`, or closes the gap it
+ * leaves in a list: what could match there is left to the values as served. It holds no quote, as
+ * those of a search are escaped, so nothing but numbers, constants and punctuation.
  */
-export const searchedInStore = (search: string | undefined): string | undefined =>
-  search && 'null'.includes(search.toLowerCase()) ? undefined : search;
+export const searchedInStore = (search: string | undefined): string | undefined => {
+  if (!search) return undefined;
+
+  const isRewritten =
+    'null'.includes(search.toLowerCase()) ||
+    (/^[\s\d.+\-[\]{},:aeflnrstu]*$/i.test(search) && /[[\]{},:]/.test(search));
+
+  return isRewritten ? undefined : search;
+};
 
 /** Captured values without the keys of records outside the caller's scopes. A masked one stays. */
 export async function withoutHiddenKeys(
@@ -30,7 +38,6 @@ export async function withoutHiddenKeys(
   await scopes.redactHeldKeys(
     split.map(({ captured }) => captured),
     caller,
-    isListChange,
   );
 
   return split.map(({ masked, captured }) => ({

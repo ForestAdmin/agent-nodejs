@@ -98,6 +98,17 @@ describe('record history and the scopes on the collections a record refers to', 
                 factories.manyToOneSchema.build({ foreignCollection, foreignKey: 'sharedId' }),
               ]),
             ),
+            aliasId: column.build({ columnType: 'String' }),
+            ...Object.fromEntries(
+              ['id', 'nick'].map(foreignKeyTarget => [
+                `alias ${foreignKeyTarget}`,
+                factories.manyToOneSchema.build({
+                  foreignCollection: 'people',
+                  foreignKey: 'aliasId',
+                  foreignKeyTarget,
+                }),
+              ]),
+            ),
             deviceId: column.build({ columnType: 'Uuid' }),
             device: factories.manyToOneSchema.build({
               foreignCollection: 'devices',
@@ -139,6 +150,7 @@ describe('record history and the scopes on the collections a record refers to', 
                 filterOperators: operators,
               }),
               country: column.build({ columnType: 'String', filterOperators: operators }),
+              nick: column.build({ columnType: 'String', filterOperators: operators }),
             },
           }),
         }),
@@ -148,8 +160,8 @@ describe('record history and the scopes on the collections a record refers to', 
       const collection = dataSource.getCollection(name);
       jest.spyOn(collection, 'list').mockImplementation(async (caller, filter) =>
         [
-          { id: ANN, country: 'FR' },
-          { id: BOB, country: 'DE' },
+          { id: ANN, country: 'FR', nick: 'lou' },
+          { id: BOB, country: 'DE', nick: ANN },
           { id: EVE, country: 'DE' },
         ].filter(record => filter.conditionTree.match(record, collection, caller.timezone)),
       );
@@ -345,6 +357,18 @@ describe('record history and the scopes on the collections a record refers to', 
       expect((await history(changes, { search: EVE })).meta.count).toBe(0);
     });
 
+    it('should hide a key as soon as one of the columns it is matched with is out of scope', async () => {
+      const change = { previous: { aliasId: ANN }, next: {} };
+
+      expect(valuesOf(await history([change]))).toEqual([[{ aliasId: null }, {}]]);
+    });
+
+    it('should hide what was captured under a name now given to a relation', async () => {
+      const change = { previous: { owner: EVE }, next: { owner: ANN } };
+
+      expect(valuesOf(await history([change]))).toEqual([[{ owner: null }, { owner: null }]]);
+    });
+
     it('should serve a key that is part of the primary key', async () => {
       const changes = [{ collection: 'profiles', previous: { id: EVE }, next: { id: ANN } }];
 
@@ -378,6 +402,19 @@ describe('record history and the scopes on the collections a record refers to', 
       ]);
     });
 
+    it('should look up a uuid of any version', async () => {
+      const deviceId = '11111111-1111-1111-1111-111111111111';
+      const { services, options, dataSource, context } = await setup(
+        [{ previous: { deviceId }, next: {} }],
+        { scopes: { devices: 'country' } },
+      );
+      jest.spyOn(dataSource.getCollection('devices'), 'list').mockResolvedValue([{ id: deviceId }]);
+      const ctx = context({}, { id: '1' });
+      await new AuditTrailRoute(services, options, dataSource, 'orders').handleHistory(ctx);
+
+      expect(valuesOf(ctx.response.body as Answer)).toEqual([[{ deviceId }, {}]]);
+    });
+
     it.each([
       ['l', EVE],
       ['l', 'lou'],
@@ -388,6 +425,26 @@ describe('record history and the scopes on the collections a record refers to', 
 
       expect(valuesOf(answer)).toEqual([[{ ownerId: null }, {}]]);
       expect((await timeline([], { search })).data).toHaveLength(1);
+    });
+
+    it.each([
+      [':null', { ownerId: EVE }, { ownerId: null }],
+      ['null}', { ownerId: EVE }, { ownerId: null }],
+      ['[]', { friends: [EVE] }, { friends: [] }],
+      ['1,3', { friends: [1, EVE, 3] }, { friends: [1, 3] }],
+    ])('should match %s on what is served, as nothing else is', async (search, stored, served) => {
+      const shown = [1, 3].map(id => ({ id, country: 'FR' }));
+      const { services, options, dataSource, context } = await setup([
+        { previous: stored, next: {} },
+      ]);
+      jest.spyOn(dataSource.getCollection('people'), 'list').mockResolvedValue(shown);
+      const ctx = context({ search }, { id: '1' });
+      await new AuditTrailRoute(services, options, dataSource, 'orders').handleHistory(ctx);
+      const timelineCtx = context({ search });
+      await new AuditTrailTimelineRoute(services, options, dataSource).handleTimeline(timelineCtx);
+
+      expect(valuesOf(ctx.response.body as Answer)).toEqual([[served, {}]]);
+      expect(valuesOf(timelineCtx.response.body as Answer)).toEqual([[served, {}]]);
     });
 
     it('should not serve a search on a record that leaves the scope in between', async () => {
@@ -552,13 +609,14 @@ describe('record history and the scopes on the collections a record refers to', 
       expect(ids).toEqual(expected);
     });
 
-    it('should leave out what is written once a search has started', async () => {
+    it('should end an oldest first search at the time it started', async () => {
       const later = new Date(Date.now() + 60_000).toISOString();
       const shown = { previous: {}, next: { note: 'eve' } };
 
-      const answer = await timeline([shown, { ...shown, timestamp: later }], { search: EVE });
+      const changes = [shown, { ...shown, timestamp: later }];
 
-      expect(answer.data.map(({ id }) => id)).toEqual([1]);
+      const oldest = await timeline(changes, { search: EVE, sort: 'timestamp' });
+      expect(oldest.data.map(({ id }) => id)).toEqual([1]);
     });
 
     it('should list the authors matching the other filters of a search', async () => {
