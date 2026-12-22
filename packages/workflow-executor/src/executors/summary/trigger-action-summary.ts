@@ -6,8 +6,10 @@ import type {
 } from '../../types/step-execution-data';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
-import describeFiles from './describe-files';
+import cutText from './cut-text';
+import describeFiles, { describeFile, describeFileValue } from './describe-files';
 import htmlToText from './html-to-text';
+import { describeEmptyLoad, isHandledManually } from './step-outcome-rules';
 import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-execution-data';
 
 // Shared by every record of the step, whatever their number.
@@ -44,11 +46,28 @@ function onOneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+// A file an action returns is a Buffer, which the database store reads back as its JSON form.
+function isBinary(value: unknown): boolean {
+  const { type, data } = asObject(value);
+
+  return Buffer.isBuffer(value) || (type === 'Buffer' && Array.isArray(data));
+}
+
+function describeItem(_: string, item: unknown): unknown {
+  if (typeof item === 'string') return describeFileValue(item);
+
+  return isBinary(item) ? describeFile() : item;
+}
+
 function toJson(value: unknown): string {
-  return (
-    JSON.stringify(value, (_, item) => (typeof item === 'string' ? describeFiles(item) : item)) ??
-    'null'
-  );
+  return JSON.stringify(isBinary(value) ? describeFile() : value, describeItem) ?? 'null';
+}
+
+// Only where the call went: a query string is noise to a later step, and rarely meant to be read.
+function addressOf(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+
+  return url.split(/[?#]/)[0].replace(/^([a-z][a-z\d+.-]*:\/\/)[^/]*@/i, '$1');
 }
 
 function submissionOf({ executionResult }: ActionRun) {
@@ -71,15 +90,18 @@ function statusOf(run: ActionRun, stepStatus: StepStatus): string {
   const { executionResult, error, pendingData, idempotencyPhase } = run;
   const displayName = run.executionParams?.displayName ?? pendingData?.displayName;
   const action = displayName
-    ? `action "${onOneLine(displayName).slice(0, MAX_ACTION_NAME_LENGTH)}"`
+    ? `action "${cutText(onOneLine(displayName), MAX_ACTION_NAME_LENGTH)}"`
     : 'the action';
+  const actionAsSubject = `${action[0].toUpperCase()}${action.slice(1)}`;
   const emptyLoadIndex = emptySourceStepIndexOf(executionResult);
 
-  if (error !== undefined) return `${action[0].toUpperCase()}${action.slice(1)} FAILED.`;
-
-  if (emptyLoadIndex !== undefined) {
-    return `Skipped: the load at index ${emptyLoadIndex} loaded no record, so this step did nothing.`;
+  if (error !== undefined) {
+    return idempotencyPhase === 'executing'
+      ? `${actionAsSubject} ended in an error after it was started: it may have been executed.`
+      : `${actionAsSubject} FAILED.`;
   }
+
+  if (emptyLoadIndex !== undefined) return describeEmptyLoad(emptyLoadIndex);
 
   if (executionResult && 'skipped' in executionResult) {
     const branch = executionResult.selectedOption
@@ -116,14 +138,11 @@ function statusOf(run: ActionRun, stepStatus: StepStatus): string {
 
   if (!pendingData) return 'not run';
 
-  // The user completed the step in the front without going through the executor.
-  if (stepStatus === 'success') {
+  if (isHandledManually(run, stepStatus)) {
     return `Proposed ${action}. Note: the user handled this step manually — the actual outcome may differ from the proposal.`;
   }
 
-  return `${action[0].toUpperCase()}${action.slice(
-    1,
-  )} is AWAITING THE USER and has NOT been executed.`;
+  return `${actionAsSubject} is AWAITING THE USER and has NOT been executed.`;
 }
 
 function formatValues(values: [string, unknown][], fieldLabels: Record<string, unknown> = {}) {
@@ -159,11 +178,21 @@ function formatAiFill(
 
 function formatResult(actionResult: unknown): string {
   if (actionResult === undefined || actionResult === null) return '';
-  if (typeof actionResult !== 'object' || Array.isArray(actionResult)) return toJson(actionResult);
+
+  if (typeof actionResult !== 'object' || Array.isArray(actionResult) || isBinary(actionResult)) {
+    return toJson(actionResult);
+  }
 
   // The front repeats the values in the result; the status already says a bare success.
-  const { html, submittedValues, fieldLabels, success, ...others } = asObject(actionResult);
-  const details = { ...(success !== undefined && success !== true && { success }), ...others };
+  const { html, submittedValues, fieldLabels, refresh, success, webhook, redirectTo, ...others } =
+    asObject(actionResult);
+  const { method, url } = asObject(webhook);
+  const details = {
+    ...(success !== undefined && success !== true && { success }),
+    ...(webhook !== undefined && { webhook: { method, url: addressOf(url) } }),
+    ...(redirectTo !== undefined && { redirectTo: addressOf(redirectTo) }),
+    ...others,
+  };
 
   return [
     Object.keys(details).length ? toJson(details) : '',
@@ -179,7 +208,7 @@ function sectionsOf(run: ActionRun): Section[] {
   const submittedValues =
     submission?.submittedValues ??
     (result.submittedValues ? asObject(result.submittedValues) : undefined);
-  const proposed = run.executionResult ? [] : run.pendingData?.form?.aiFilledValues ?? [];
+  const proposed = submission ? [] : run.pendingData?.form?.aiFilledValues ?? [];
 
   return [
     { title: 'Error', text: describeFiles(run.error ?? '') },
@@ -218,17 +247,6 @@ function shareBudget(sizes: number[], budget: number): number[] {
   return shares;
 }
 
-function cut(block: string, share: number, notice: string): string {
-  if (block.length <= share) return block;
-
-  const kept = block
-    .slice(0, Math.max(0, share - notice.length - 1))
-    // Half of a surrogate pair is not valid text for the AI provider.
-    .replace(/[\uD800-\uDBFF]$/, '');
-
-  return kept ? `${kept}\n${notice}` : notice;
-}
-
 function render(intro: string[], runs: RunSummary[]): string[] {
   const hasData = runs.some(({ sections }) => sections.length > 0);
   const opening = [
@@ -242,20 +260,28 @@ function render(intro: string[], runs: RunSummary[]): string[] {
       notice: `${indent}[truncated: ${section.text.length} characters in total]`,
     })),
   );
+  const leftOutNotice = (count: number) => `  [${count} values or results left out: no room]`;
   const fixedLines = [
     ...opening,
     ...runs.map(({ prefix, status }) => prefix + status),
     ...blocks.map(({ heading }) => heading ?? ''),
     ...blocks.map(() => ''),
+    leftOutNotice(blocks.length),
   ];
   const shares = shareBudget(
     blocks.map(({ body }) => body.length),
     MAX_STEP_SUMMARY_CHARS - fixedLines.join('\n').length,
   );
-  const rendered = blocks.map(({ heading, body, notice }, index) => [
-    ...(heading ? [heading] : []),
-    cut(body, shares[index], notice),
-  ]);
+  const rendered = blocks.map(({ heading, body, notice }, index) => {
+    const kept = cutText(body, shares[index] - notice.length - 1);
+    const headingLines = heading ? [heading] : [];
+
+    if (body.length <= shares[index]) return [...headingLines, body];
+    if (notice.length > shares[index]) return [];
+
+    return [...headingLines, ...(kept ? [kept] : []), notice];
+  });
+  const leftOut = rendered.filter(lines => lines.length === 0).length;
 
   return [
     ...opening,
@@ -263,6 +289,7 @@ function render(intro: string[], runs: RunSummary[]): string[] {
       prefix + status,
       ...rendered.splice(0, sections.length).flat(),
     ]),
+    ...(leftOut ? [leftOutNotice(leftOut)] : []),
   ];
 }
 
@@ -272,7 +299,7 @@ function summarizeIteration(iteration: StepIteration, stepStatus: StepStatus): R
 
   return {
     indent: '    ',
-    prefix: `  - ${collectionName} #${recordId.join(', ')}: `,
+    prefix: `  - ${collectionName} #${onOneLine(recordId.join(', '))}: `,
     status: statusOf(run, stepStatus),
     sections: sectionsOf(run),
   };

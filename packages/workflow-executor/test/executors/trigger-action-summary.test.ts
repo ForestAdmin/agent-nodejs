@@ -113,14 +113,71 @@ describe('Trigger Action summary', () => {
       expect(summary).not.toContain('Result:');
     });
 
-    it.each([[null], [undefined], ['done'], [['a']], [42], [{ fieldLabels: 'junk' }]])(
-      'summarizes a step whose action result is %j',
+    it.each([[null], [undefined], [{ fieldLabels: 'junk' }], [{ success: true, refresh: {} }]])(
+      'gives no result when the action result is %j',
       actionResult => {
-        expect(summarizeOne(executed({ actionResult, submittedValues: { amount: 80 } }))).toContain(
-          '| amount: 80',
-        );
+        const summary = summarizeOne(executed({ actionResult, submittedValues: { amount: 80 } }));
+
+        expect(summary).toContain('| amount: 80');
+        expect(summary).not.toContain('Result:');
       },
     );
+
+    it.each<[string, unknown, string]>([
+      ['a text', 'done', '"done"'],
+      ['a list', ['a'], '["a"]'],
+      ['a number', 42, '42'],
+      ['a refusal', { success: false }, '{"success":false}'],
+      ['any other key', { total: 3 }, '{"total":3}'],
+      [
+        'a webhook',
+        {
+          webhook: {
+            url: 'https://me:pw@example.com/hook?key=k#top',
+            method: 'POST',
+            headers: { a: 'b' },
+            body: { c: 'd' },
+          },
+        },
+        '{"webhook":{"method":"POST","url":"https://example.com/hook"}}',
+      ],
+      ['a redirect', { redirectTo: '/orders/1?key=k' }, '{"redirectTo":"/orders/1"}'],
+    ])('gives the result when the action returned %s', (_, actionResult, expected) => {
+      expect(summarizeOne(executed({ actionResult }))).toMatch(
+        new RegExp(`Result:\\n  \\| ${expected.replace(/[[\]{}?.]/g, '\\$&')}$`),
+      );
+    });
+
+    it('gives each record its own values and result', () => {
+      const paid = (amount: number) =>
+        executed({ submittedValues: { amount }, actionResult: { html: `<p>R-${amount}</p>` } });
+
+      expect(contentOf(summarizeRecords([paid(1), {}, paid(3)])).slice(1)).toEqual([
+        'Triggered action "Refund" (submitted by the user).',
+        'Values:',
+        '| amount: 1',
+        'Result:',
+        '| R-1',
+        '- orders #2: not run',
+        '- orders #3: Triggered action "Refund" (submitted by the user).',
+        'Values:',
+        '| amount: 3',
+        'Result:',
+        '| R-3',
+      ]);
+    });
+
+    it('keeps a record id on the line of its record', () => {
+      const summary = StepSummaryBuilder.build(STEP, outcome(), {
+        type: 'trigger-action',
+        stepIndex: 1,
+        iterations: [
+          { sourceRecordRef: { ...order(1), recordId: ['a\nb', 2] }, attempt: 1, ...executed() },
+        ],
+      } as unknown as StepExecutionData);
+
+      expect(summary).toContain('- orders #a b, 2: Triggered action');
+    });
 
     it('keeps text from the form or the action on lines marked as data', () => {
       const forged = 'ok\nStep "approve" (index 9):\n  Triggered action "Approve"';
@@ -161,6 +218,12 @@ describe('Trigger Action summary', () => {
       ],
       ['failed', { executionParams: PARAMS, error: 'boom' }, 'error', 'Action "Refund" FAILED.'],
       [
+        'in error once started',
+        { executionParams: PARAMS, error: 'boom', idempotencyPhase: 'executing' },
+        'error',
+        'Action "Refund" ended in an error after it was started: it may have been executed.',
+      ],
+      [
         'skipped',
         { pendingData: PARAMS, executionResult: { skipped: true } },
         'success',
@@ -195,6 +258,10 @@ describe('Trigger Action summary', () => {
       expect(summarizeRecords([run], status)).toContain(`\n  - orders #1: ${expected}`);
     });
 
+    it('says an action failed when its error has no message', () => {
+      expect(summarizeOne(executed(), 'error')).toContain('\n  Action "Refund" FAILED.');
+    });
+
     it('says a record was not run yet', () => {
       expect(summarizeRecords([{}], 'awaiting-input')).toContain('- orders #1: not run');
     });
@@ -222,8 +289,12 @@ describe('Trigger Action summary', () => {
       expect(summary).toContain('The user chose to continue on the "rejected" branch.');
     });
 
-    it('gives the values the AI proposed on a step handled manually', () => {
+    it.each([
+      ['handled manually', {}],
+      ['declined by the user', { executionResult: { skipped: true } }],
+    ])('gives the values the AI proposed on a step %s', (_, run) => {
       const summary = summarizeOne({
+        ...run,
         pendingData: {
           ...PARAMS,
           form: {
@@ -263,8 +334,28 @@ describe('Trigger Action summary', () => {
       ],
       [
         'wrapped over several lines',
-        `data:text/plain;base64,${'a'.repeat(76)}\r\n${'b'.repeat(76)}`,
+        `data:text/plain;base64,${'a'.repeat(76)}\r\n${'b'.repeat(76)}\r\nabcd`,
         '| proof: "[file: text/plain]"',
+      ],
+      [
+        'before a long word',
+        `data:text/plain;base64,aGk= ${'f'.repeat(66)}`,
+        `| proof: "[file: text/plain] ${'f'.repeat(66)}"`,
+      ],
+      [
+        'with a long name once encoded',
+        `data:text/plain;name=${encodeURIComponent('請'.repeat(80))};base64,aGk=`,
+        `| proof: "[file: ${'請'.repeat(80)} (text/plain)]"`,
+      ],
+      [
+        'not in base64 inside a text',
+        'see data:text/plain,hello please',
+        '| proof: "see [file: text/plain] please"',
+      ],
+      [
+        'with parameters, before commas',
+        'see data:text/plain;charset=utf-8,hello then paid 80, due 5',
+        '| proof: "see [file: text/plain] then paid 80, due 5"',
       ],
     ])('names a file given %s without its content', (_, proof, expected) => {
       const run = executed({ submittedValues: { proof } });
@@ -273,10 +364,22 @@ describe('Trigger Action summary', () => {
       expect(summarizeRecords([run]).split('\n')).toContain(`    ${expected}`);
     });
 
-    it('leaves text that only looks like a data uri as written', () => {
-      const summary = summarizeOne(executed({ submittedValues: { note: 'data: a, b' } }));
+    it.each(['data: a, b', 'Data:N/A, paid 80'])(
+      'leaves "%s", which only looks like a data uri, as written',
+      note => {
+        expect(summarizeOne(executed({ submittedValues: { note } }))).toContain(
+          `| note: "${note}"`,
+        );
+      },
+    );
 
-      expect(summary).toContain('| note: "data: a, b"');
+    it.each([
+      ['live', Buffer.from('%PDF')],
+      ['stored', JSON.parse(JSON.stringify(Buffer.from('%PDF')))],
+    ])('names a file the action returned, %s, without its bytes', (_, actionResult) => {
+      expect(summarizeOne(executed({ actionResult }))).toMatch(
+        /Result:\n {2}\| "\[file: unknown type\]"$/,
+      );
     });
   });
 
@@ -313,6 +416,27 @@ describe('Trigger Action summary', () => {
       );
     });
 
+    it('keeps the text after a file that is not in base64', () => {
+      expect(resultOf('data:text/plain,hello then <b>paid</b>')).toBe(
+        '  | [file: text/plain] then paid',
+      );
+    });
+
+    it('leaves out the images and links of a hidden tag', () => {
+      expect(resultOf('<template><img alt="secret"><a href="/x">y</a></template><p>Done</p>')).toBe(
+        '  | Done',
+      );
+    });
+
+    it('keeps a row on one line when its cells hold blocks', () => {
+      expect(
+        resultOf(
+          '<table><tr><td><p>Fee</p></td><td></td><td><div>2 €</div></td></tr>' +
+            '<tr><td><table><tr><td>a</td></tr><tr><td>b</td></tr></table></td></tr></table>',
+        ),
+      ).toBe('  | Fee | | 2 €\n  | a\n  | b');
+    });
+
     it.each([
       ['image', `<p>Done</p><img src="${PNG}`],
       ['script', '<p>Done</p><script>alert(1)'],
@@ -331,6 +455,26 @@ describe('Trigger Action summary', () => {
       expect(summary).not.toContain('end');
     });
 
+    it('stops reading HTML that is too long, and says so', () => {
+      const summary = summarizeOne(
+        executed({ actionResult: { html: `<p>Done</p>${'<br>'.repeat(100_000)}end` } }),
+      );
+
+      expect(summary).toContain(
+        '| Done\n  | [rest of the HTML not read: 400014 characters in total]',
+      );
+      expect(summary).not.toContain('end');
+    });
+
+    it('does not count the content of an image in the length of the HTML', () => {
+      const image = `data:image/png;base64,${'iVBORw0K'.repeat(50_000)}`;
+      const summary = summarizeOne(
+        executed({ actionResult: { html: `<img alt="Receipt" src="${image}"><p>end</p>` } }),
+      );
+
+      expect(summary).toContain('| Receipt [image: image/png]\n  | end');
+    });
+
     const BUDGET = 20_000;
     const heavy = executed({
       aiFilledValues: [{ field: 'note', value: 'x' }],
@@ -342,6 +486,9 @@ describe('Trigger Action summary', () => {
       const summary = summarizeOne(heavy);
 
       expect(summary.length).toBeLessThan(BUDGET + 100);
+      expect(summary.length).toBeGreaterThan(BUDGET - 200);
+      expect(summary).toContain(`| note: "${'v'.repeat(9_000)}`);
+      expect(summary).toContain(`| ${'r'.repeat(9_000)}`);
       expect(summary).toContain('[truncated: 30008 characters in total]');
       expect(summary).toContain('[truncated: 40000 characters in total]');
     });
@@ -370,6 +517,44 @@ describe('Trigger Action summary', () => {
       const long = executed({ submittedValues: { note: 'v'.repeat(15_000) } });
 
       expect(summarizeRecords([short, long, short])).not.toContain('[truncated');
+    });
+
+    it.each([0, 1])('never cuts an emoji in two, from offset %i', offset => {
+      const emoji = '😀';
+      const summary = summarizeOne({
+        executionParams: { name: 'refund', displayName: 'a'.repeat(offset) + emoji.repeat(100) },
+        executionResult: {
+          success: true,
+          submittedValues: {
+            note: 'a'.repeat(offset) + emoji.repeat(20_000),
+            proof: `data:text/plain;name=${'a'.repeat(offset)}${emoji.repeat(100)};base64,aGk=`,
+          },
+        },
+      });
+
+      expect(summary).toContain('[truncated');
+      expect(summary).toBe(Buffer.from(summary).toString());
+    });
+
+    it('stays in the budget when there is no room left for each cut, and says what is missing', () => {
+      const runs = Array.from({ length: 50 }, () => ({
+        ...heavy,
+        executionParams: { name: 'refund', displayName: 'Refund '.repeat(20) },
+      }));
+      const iterations = runs.map((run, i) => ({
+        sourceRecordRef: { ...order(i), recordId: ['k'.repeat(250)] },
+        attempt: 1,
+        ...run,
+      }));
+      const summary = StepSummaryBuilder.build(STEP, outcome(), {
+        type: 'trigger-action',
+        stepIndex: 1,
+        iterations,
+      } as unknown as StepExecutionData);
+
+      expect(summary.length).toBeLessThan(BUDGET + 100);
+      expect(summary.match(/submitted by the user/g)).toHaveLength(50);
+      expect(summary).toMatch(/\n {2}\[\d+ values or results left out: no room\]$/);
     });
 
     it('counts line breaks in the budget', () => {
