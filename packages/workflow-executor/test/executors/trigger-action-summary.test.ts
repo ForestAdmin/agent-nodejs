@@ -154,7 +154,7 @@ describe('Trigger Action summary', () => {
             body: { c: 'd' },
           },
         },
-        '{"webhook":{"method":"POST","url":"https://example.com/hook"}}',
+        '{"webhook":{"method":"POST","url":"https://example.com"}}',
       ],
       ['a redirect', { redirectTo: '/orders/1?key=k' }, '{"redirectTo":"/orders/1"}'],
     ])('gives the result when the action returned %s', (_, actionResult, expected) => {
@@ -556,8 +556,14 @@ describe('Trigger Action summary', () => {
     it.each([
       [
         { webhook: { method: 'POST', url: 'https://u:p@a.com/hook?k=1', headers: { a: 'b' } } },
-        '{"webhook":{"method":"POST","url":"https://a.com/hook"}}',
+        '{"webhook":{"method":"POST","url":"https://a.com"}}',
       ],
+      [
+        { webhook: { method: 'POST', url: 'https://a.com:8080/a/b#/c' } },
+        '{"webhook":{"method":"POST","url":"https://a.com:8080"}}',
+      ],
+      [{ webhook: 'https://a.com/a/b' }, '{"webhook":"https://a.com"}'],
+      [{ webhook: { url: ['/a'] } }, '{"webhook":{"url":["/a"]}}'],
       [{ webhook: 'sent' }, '{"webhook":"sent"}'],
       [{ redirectTo: '/orders/5?token=1#top' }, '{"redirectTo":"/orders/5"}'],
       [
@@ -665,6 +671,24 @@ describe('Trigger Action summary', () => {
       ],
     ])('gives the text after %s', (_, html) => {
       expect(resultOf(html).split('\n').pop()).toBe('  | Paid');
+    });
+
+    it.each([
+      [
+        '<a href=" https://u:p@a.com/r/12?k=1&amp;s=2#top ">Receipt</a>',
+        'Receipt (https://a.com/r/12)',
+      ],
+      ['<a href="/orders/12?k=1">Order</a>', 'Order (/orders/12)'],
+      ['<a href="https://a.com/#/orders/5?k=1">Order</a>', 'Order (https://a.com/#/orders/5)'],
+      ['<a href="?page=2">Next</a>', 'Next'],
+      ['<a href="#top">Top</a>', 'Top'],
+      [
+        '<a href="https://a.com/r?k=1&amp;s=2">https://a.com/r?k=1&amp;s=2</a> paid',
+        'https://a.com/r (https://a.com/r) paid',
+      ],
+      ['<a>No target</a>', 'No target'],
+    ])('gives the address of the link in %s', (html, expected) => {
+      expect(resultOf(html)).toBe(`  | ${expected}`);
     });
 
     it.each([

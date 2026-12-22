@@ -1,5 +1,6 @@
 import { Parser } from 'htmlparser2';
 
+import { addressOf } from './address';
 import describeFiles, { describeFileValue } from './describe-files';
 
 // Browsers stop nesting there too, and the parser's time grows with the square of the depth.
@@ -49,6 +50,13 @@ function describeImage(alt = '', src = ''): string {
   return [alt, isFile ? describeFileValue(src.trim()) : ''].filter(Boolean).join(' ');
 }
 
+function describeTarget(href: string): string {
+  const target = href.trim();
+  if (target.startsWith('#')) return '';
+
+  return /^data:/i.test(target) ? describeFileValue(target) : addressOf(target);
+}
+
 function openTable(): OpenTable {
   return { isInCell: false, hasTextInCell: false, filledCells: 0, lineBreaks: [] };
 }
@@ -63,6 +71,7 @@ export default function htmlToText(html: string): string {
   let foreignTags = 0;
   let hiddenDepth = 0;
   let preformattedDepth = 0;
+  let innermostLinkStart: number | undefined;
   let notice = '';
 
   const write = (text: string) => {
@@ -107,7 +116,12 @@ export default function htmlToText(html: string): string {
 
       if (HIDDEN_TAGS.has(name)) hiddenDepth += 1;
       if (name === 'pre') preformattedDepth += 1;
-      if (name === 'a') linkTargets.push(href);
+
+      if (name === 'a') {
+        linkTargets.push(href);
+        innermostLinkStart = parts.length;
+      }
+
       breakLine(name);
       if (name === 'table') tables.push(openTable());
 
@@ -127,8 +141,17 @@ export default function htmlToText(html: string): string {
       if (name === 'pre') preformattedDepth -= 1;
 
       if (name === 'a') {
-        const target = linkTargets.pop();
-        if (target && !target.startsWith('#')) write(` (${describeFileValue(target.trim())})`);
+        const target = describeTarget(linkTargets.pop() ?? '');
+        const start = innermostLinkStart ?? parts.length;
+        const text = parts.slice(start).join('').trim();
+        innermostLinkStart = undefined;
+
+        if (/^[a-z][a-z\d+.-]*:\/\/\S+$/i.test(text)) {
+          parts.fill('', start);
+          parts[start] = addressOf(text);
+        }
+
+        if (target) write(` (${target})`);
       }
 
       if (CELL_TAGS.has(name)) {

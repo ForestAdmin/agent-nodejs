@@ -7,6 +7,7 @@ import type {
 import type { StepDefinition } from '../../types/validated/step-definition';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
+import { addressOf, originOf } from './address';
 import cutText from './cut-text';
 import describeFiles, { describeFile, describeFileValue } from './describe-files';
 import htmlToText from './html-to-text';
@@ -67,22 +68,12 @@ function toJson(value: unknown): string {
   return JSON.stringify(isBinary(value) ? describeFile() : value, describeItem) ?? 'null';
 }
 
-// Only where the call went: a query string is noise to a later step, and rarely meant to be read.
-// A hash holding a path is where a front end routed by hash went.
-function addressOf(url: unknown): unknown {
-  if (typeof url !== 'string') return url;
-
-  const [beforeHash, hash = ''] = url.split('#', 2);
-  const route = /^!?\//.test(hash) ? `#${hash.split('?')[0]}` : '';
-
-  return beforeHash.split('?')[0].replace(/^([a-z][a-z\d+.-]*:\/\/)[^/]*@/i, '$1') + route;
-}
-
 function webhookOf(webhook: unknown): unknown {
-  if (typeof webhook !== 'object' || webhook === null) return addressOf(webhook);
+  if (typeof webhook === 'string') return originOf(webhook);
+  if (typeof webhook !== 'object' || webhook === null) return webhook;
   const { method, url } = asObject(webhook);
 
-  return { method, url: addressOf(url) };
+  return { method, url: typeof url === 'string' ? originOf(url) : url };
 }
 
 function submissionOf({ executionResult }: ActionRun) {
@@ -224,7 +215,9 @@ function formatResult(actionResult: unknown): string {
   const details = {
     ...(success !== undefined && success !== true && { success }),
     ...(webhook !== undefined && { webhook: webhookOf(webhook) }),
-    ...(redirectTo !== undefined && { redirectTo: addressOf(redirectTo) }),
+    ...(redirectTo !== undefined && {
+      redirectTo: typeof redirectTo === 'string' ? addressOf(redirectTo) : redirectTo,
+    }),
     ...others,
   };
 
