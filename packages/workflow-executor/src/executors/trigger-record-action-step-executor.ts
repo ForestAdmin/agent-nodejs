@@ -507,6 +507,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
             this.saveRow({
               type: 'trigger-action',
               stepIndex: this.context.stepIndex,
+              executionParams: { displayName, name },
               selectedRecordRef,
               idempotencyPhase: 'executing',
             }),
