@@ -225,10 +225,16 @@ export default class HttpRequester {
     return new Promise<void>((resolve, reject) => {
       let refusedStatus: number | undefined;
 
-      const rejectTransport = (error: unknown) => {
+      // superagent leaves the destination open when an answer fails.
+      const fail = (error: unknown) => {
+        reject(error);
+        stream.destroy();
+      };
+
+      const failTransport = (error: unknown) => {
         const failure = toTransportError(error);
         const isRefusalCut = refusedStatus !== undefined && !(failure instanceof AgentTimeoutError);
-        reject(isRefusalCut ? this.buildError(refusedStatus, undefined) : failure);
+        fail(isRefusalCut ? this.buildError(refusedStatus, undefined) : failure);
       };
 
       // Like the admin UI, an export has no default deadline: a large CSV streams for minutes.
@@ -238,15 +244,15 @@ export default class HttpRequester {
         .set('Authorization', `Bearer ${this.bearerToken}`)
         .set('Accept', contentType)
         .query({ timezone: this.timezone, ...query })
-        .on('error', rejectTransport)
+        .on('error', failTransport)
         // A piped request writes an error answer into the stream like a CSV, so its status decides.
         .on('response', (response: AnswerStream) => {
-          response.on?.('error', rejectTransport);
+          response.on?.('error', failTransport);
 
           if (response.status < 400) {
             if (!isNotCsv(response)) return;
 
-            reject(
+            fail(
               new UnexpectedAgentAnswerError(
                 'The agent answered the export with no CSV: check its URL and any proxy in front of it.',
               ),
@@ -282,7 +288,7 @@ export default class HttpRequester {
           const truncated = Object.assign(new Error('The agent answer ended before its end'), {
             code: 'Z_BUF_ERROR',
           });
-          reject(new AgentUnreachableError(truncated));
+          fail(new AgentUnreachableError(truncated));
         })
         .on('error', err => {
           request.abort();

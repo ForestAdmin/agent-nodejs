@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'net';
 
 import { type WriteStream, createWriteStream, mkdtempSync, readFileSync } from 'fs';
-import { type Server, createServer } from 'http';
+import { type Server, type ServerResponse, createServer } from 'http';
 import nock from 'nock';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -353,6 +353,51 @@ describe('exportCsv', () => {
         UnexpectedAgentAnswerError,
       );
       expect(stream.bytesWritten).toBe(0);
+    } finally {
+      stream.destroy();
+      agent.closeAllConnections();
+      agent.close();
+    }
+  });
+
+  it.each([
+    [
+      'an HTML page',
+      (response: ServerResponse) => {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end('<html>Sign in</html>');
+      },
+    ],
+    ['a connection cut before any answer', (response: ServerResponse) => response.socket.destroy()],
+    [
+      'a CSV cut halfway',
+      (response: ServerResponse) => {
+        response.writeHead(200, { 'Content-Type': 'text/csv' });
+        response.write('id,name\n');
+        setImmediate(() => response.socket.destroy());
+      },
+    ],
+    [
+      'a compressed CSV cut short',
+      (response: ServerResponse) => {
+        const gzipped = gzipSync(`id,name\n${'1,Ada\n'.repeat(5000)}`);
+        response.writeHead(200, { 'Content-Type': 'text/csv', 'Content-Encoding': 'gzip' });
+        response.end(gzipped.subarray(0, gzipped.length / 2));
+      },
+    ],
+    ['nothing until the deadline', () => undefined],
+  ])('closes the file of an export answered by %s', async (_, answer) => {
+    const agent = createServer((__, response) => {
+      answer(response);
+    });
+    const local = createRemoteAgentClient({ agent: { url: await listening(agent) } });
+    const stream = file();
+
+    try {
+      await expect(
+        local.collection('customers').exportCsv(stream, { maxTimeAllowed: 300 }),
+      ).rejects.toThrow();
+      expect(stream.destroyed).toBe(true);
     } finally {
       stream.destroy();
       agent.closeAllConnections();
