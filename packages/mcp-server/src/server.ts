@@ -118,10 +118,6 @@ function bearerTokenOf(req: express.Request): string | undefined {
 }
 
 /**
- * An invalid end user is the caller's to fix, never a reason to log in again: the 401
- * carries no `resource_metadata`, which would send an MCP client into OAuth.
- */
-/**
  * The `X-Forest-End-User` values of a request as received (`headersDistinct`, built from
  * `rawHeaders`), and whether `req.headers` still names the same: a host app's middleware that
  * sets, replaces or deletes the header changes only `req.headers`, so the two disagree.
@@ -146,6 +142,10 @@ function endUserHeaderOf(req: express.Request): {
   return { values: [...(received ?? []), ...(parsedValues ?? [])], agrees: false };
 }
 
+/**
+ * An invalid end user is the caller's to fix, never a reason to log in again: the 401
+ * carries no `resource_metadata`, which would send an MCP client into OAuth.
+ */
 function sendEndUserRefusal(res: express.Response, error: EndUserRefusedError): void {
   const description = error.message.replace(/"/g, "'");
 

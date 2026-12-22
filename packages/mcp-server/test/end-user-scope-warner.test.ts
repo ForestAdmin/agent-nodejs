@@ -281,6 +281,128 @@ describe('EndUserScopeWarner', () => {
     ]);
   });
 
+  describe('the collections a filter, a sort or a search reaches', () => {
+    const throughRelation = (collection: string) =>
+      expect.stringContaining(`Collection "${collection}" is read through a relation`);
+    const listOrders = (args: Record<string, unknown>) =>
+      warner.warnForToolCall(1, {
+        name: 'list',
+        arguments: { collectionName: 'orders', fields: ['id'], ...args },
+      });
+
+    it('warns about the collection a filter reaches through a relation', async () => {
+      await listOrders({ filters: { field: 'country:name', operator: 'Equal', value: 'x' } });
+
+      expect(unscopedWarnings()).toEqual([throughRelation('countries')]);
+    });
+
+    it('warns about a relation filtered in a nested and/or tree', async () => {
+      await listOrders({
+        filters: {
+          aggregator: 'And',
+          conditions: [
+            { field: 'id', operator: 'Equal', value: 1 },
+            {
+              aggregator: 'Or',
+              conditions: [{ field: 'country:name', operator: 'Equal', value: 'x' }],
+            },
+          ],
+        },
+      });
+
+      expect(unscopedWarnings()).toEqual([throughRelation('countries')]);
+    });
+
+    it('reads a filter sent as a JSON string', async () => {
+      await listOrders({
+        filters: JSON.stringify({ field: 'country:name', operator: 'Equal', value: 'x' }),
+      });
+
+      expect(unscopedWarnings()).toEqual([throughRelation('countries')]);
+    });
+
+    it('walks a two-level filter path to every collection along it', async () => {
+      getRenderingPermissions.mockResolvedValue({
+        collections: {
+          orders: { scope: END_USER_SCOPE },
+          countries: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+          cities: { scope: null },
+        },
+      });
+
+      await listOrders({ filters: { field: 'country:capital:name', operator: 'Present' } });
+
+      expect(unscopedWarnings()).toEqual([throughRelation('cities')]);
+    });
+
+    it('warns about the collection a sort reaches through a relation', async () => {
+      await listOrders({ sort: { field: 'country:name', ascending: true } });
+
+      expect(unscopedWarnings()).toEqual([throughRelation('countries')]);
+    });
+
+    it('reads the filter and the sort of listRelated on the relation target', async () => {
+      getRenderingPermissions.mockResolvedValue({
+        collections: {
+          orders: { scope: END_USER_SCOPE },
+          countries: { scope: END_USER_SCOPE },
+          cities: { scope: null },
+        },
+      });
+
+      await warner.warnForToolCall(1, {
+        name: 'listRelated',
+        arguments: {
+          collectionName: 'orders',
+          relationName: 'country',
+          parentRecordId: '1',
+          fields: ['id'],
+          filters: { field: 'capital:name', operator: 'Equal', value: 'x' },
+          sort: { field: 'capital:name' },
+        },
+      });
+
+      expect(unscopedWarnings()).toEqual([throughRelation('cities')]);
+    });
+
+    it.each([
+      ['an unparsable JSON string', { filters: '{"field": "country:' }],
+      ['a leaf whose field is not a string', { filters: { field: 42, operator: 'Equal' } }],
+      ['conditions that are not a list', { filters: { aggregator: 'And', conditions: 'x' } }],
+      ['a sort that is not an object', { sort: 'country:name' }],
+      ['a path naming an unknown relation', { filters: { field: 'nope:name' } }],
+      ['a path through a field that is no relation', { filters: { field: 'id:name' } }],
+    ])('adds nothing, and logs nothing, for %s', async (_, args) => {
+      await expect(listOrders(args)).resolves.toBeUndefined();
+
+      expect(warnings()).toEqual([]);
+    });
+
+    it('does not warn about a relation whose scope names the end user for related records', async () => {
+      await listOrders({
+        filters: { field: 'customer:name', operator: 'Equal', value: 'x' },
+        sort: { field: 'customer:name' },
+      });
+
+      expect(unscopedWarnings()).toEqual([]);
+    });
+
+    it('warns about the to-one relations an extended search reaches', async () => {
+      await listOrders({ search: 'x', shouldSearchInRelation: true });
+
+      expect(unscopedWarnings()).toEqual([throughRelation('countries')]);
+    });
+
+    it.each([
+      ['a search not extended to relations', { search: 'x' }],
+      ['an extended search with no search text', { shouldSearchInRelation: true }],
+    ])('adds no relation for %s', async (_, args) => {
+      await listOrders(args);
+
+      expect(unscopedWarnings()).toEqual([]);
+    });
+  });
+
   it('warns once when two calls reach the same collection at the same time', async () => {
     const call = { name: 'list', arguments: { collectionName: 'countries' } };
 

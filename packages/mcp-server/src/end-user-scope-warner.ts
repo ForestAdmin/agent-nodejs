@@ -12,8 +12,9 @@ const PERMISSIONS_RETRY_MS = 30 * 1000;
 // The Gateway names the end user in this tag alone; spaces inside the braces are allowed.
 const END_USER_SCOPE_MARKER = /\{\{\s*currentUser\.tags\.endUser\.id\s*\}\}/;
 const RELATION_TOOLS = new Set(['listRelated', 'associate', 'dissociate']);
-const PROJECTING_TOOLS = new Set(['list', 'listRelated']);
-// With no fields asked, the agent projects the columns of every to-one relation.
+// The tools taking list arguments: fields, filters, sort and search.
+const LISTING_TOOLS = new Set(['list', 'listRelated']);
+// With no fields asked, or with an extended search, the agent reaches every to-one relation.
 const TO_ONE_RELATIONSHIPS = new Set(['BelongsTo', 'HasOne']);
 
 /** A collection a call reads, and whether it reaches it through a relation. */
@@ -47,6 +48,75 @@ function unscopedWarning({ collection, related }: Reach): string {
   );
 }
 
+function toOneRelations(collection: ForestSchemaCollection | undefined): string[][] {
+  return (collection?.fields ?? [])
+    .filter(field => field.reference && TO_ONE_RELATIONSHIPS.has(field.relationship))
+    .map(field => [field.field]);
+}
+
+/** The relations `a:b:field` walks: `a`, then `b`. A path naming no relation walks none. */
+function relationsOfPath(path: unknown): string[] {
+  if (typeof path !== 'string') return [];
+
+  return path
+    .split(':')
+    .slice(0, -1)
+    .map(segment => segment.trim());
+}
+
+/**
+ * The relation paths a filter names, in a condition tree of any depth or its JSON string, as the
+ * list tools accept it. Anything malformed names none.
+ */
+function filteredRelations(filters: unknown): string[][] {
+  let tree = filters;
+
+  if (typeof tree === 'string') {
+    try {
+      tree = JSON.parse(tree);
+    } catch {
+      return [];
+    }
+  }
+
+  const paths: string[][] = [];
+  const pending: unknown[] = [tree];
+
+  while (pending.length) {
+    const node = pending.pop();
+
+    if (node && typeof node === 'object') {
+      const { field, conditions } = node as { field?: unknown; conditions?: unknown };
+      const path = relationsOfPath(field);
+
+      if (path.length) paths.push(path);
+      if (Array.isArray(conditions)) pending.push(...conditions);
+    }
+  }
+
+  return paths;
+}
+
+/** The relation paths a sort names, one clause or a list of them. */
+function sortedRelations(sort: unknown): string[][] {
+  return (Array.isArray(sort) ? sort : [sort])
+    .map(clause => relationsOfPath((clause as { field?: unknown } | undefined)?.field))
+    .filter(path => path.length);
+}
+
+/**
+ * The relations an extended search reaches: agent-client asks for one only with a search text,
+ * and the agent then searches the columns of every to-one relation, one level deep.
+ */
+function searchedRelations(
+  collection: ForestSchemaCollection | undefined,
+  { search, shouldSearchInRelation }: Record<string, unknown>,
+): string[][] {
+  if (typeof search !== 'string' || !search || shouldSearchInRelation !== true) return [];
+
+  return toOneRelations(collection);
+}
+
 /**
  * The relation paths a list projects: those its fields name, `relation@@@a:b:field` walking
  * `relation`, then `a`, then `b`, else every to-one relation.
@@ -68,11 +138,7 @@ function projectedRelations(
       })
     : [];
 
-  if (!asked.length) {
-    return (collection?.fields ?? [])
-      .filter(field => field.reference && TO_ONE_RELATIONSHIPS.has(field.relationship))
-      .map(field => [field.field]);
-  }
+  if (!asked.length) return toOneRelations(collection);
 
   return asked
     .filter(field => field.includes('@@@'))
@@ -142,13 +208,14 @@ export default class EndUserScopeWarner {
   }
 
   /**
-   * The collection a call names, the target of a relation tool's `relationName`, and the
-   * collection of every `relation@@@field` a list projects, read on the listed collection: the
-   * target for `listRelated`. Only collections the schema knows: tool arguments are the
-   * caller's, never trusted as names.
+   * The collection a call names, the target of a relation tool's `relationName`, and every
+   * collection a list reaches through a relation: the ones it projects (`relation@@@field`), its
+   * filters and its sort name (`relation:field`, at any depth), and an extended search searches.
+   * All are read on the listed collection: the target for `listRelated`. Only collections the
+   * schema knows: tool arguments are the caller's, never trusted as names.
    */
   private async reachesOf({ name, arguments: args }: ToolCall): Promise<Reach[]> {
-    const { collectionName, relationName, fields } = args;
+    const { collectionName, relationName, fields, filters, sort } = args;
 
     if (typeof collectionName !== 'string') return [];
 
@@ -173,8 +240,15 @@ export default class EndUserScopeWarner {
       if (listed) reaches.push({ collection: listed, related: false });
     }
 
-    if (listed && PROJECTING_TOOLS.has(name)) {
-      projectedRelations(byName.get(listed), fields).forEach(path => {
+    if (listed && LISTING_TOOLS.has(name)) {
+      const collection = byName.get(listed);
+
+      [
+        ...projectedRelations(collection, fields),
+        ...filteredRelations(filters),
+        ...sortedRelations(sort),
+        ...searchedRelations(collection, args),
+      ].forEach(path => {
         let from = listed;
 
         for (const relation of path) {
