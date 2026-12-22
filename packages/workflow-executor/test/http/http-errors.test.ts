@@ -147,6 +147,21 @@ describe('bodyParserHttpError', () => {
     expect(result?.cause).toBe(cause);
   });
 
+  it('maps an upload cut off by the client to a logged 400 keeping the cause', () => {
+    const cause = Object.assign(new Error('request aborted'), {
+      status: 400,
+      type: 'request.aborted',
+    });
+
+    const result = bodyParserHttpError(cause);
+
+    expect(result).toBeInstanceOf(BadRequestHttpError);
+    expect(result?.status).toBe(400);
+    expect(result?.userMessage).toBe('Invalid request body');
+    expect(result?.log).toBe(true);
+    expect(result?.cause).toBe(cause);
+  });
+
   it.each([
     ['malformed JSON', Object.assign(new SyntaxError('Unexpected token'), { status: 400 })],
     [

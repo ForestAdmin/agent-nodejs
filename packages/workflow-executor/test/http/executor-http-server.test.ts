@@ -907,11 +907,63 @@ describe('ExecutorHttpServer', () => {
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ error: 'Internal server error' });
       expect(runner.triggerPoll).not.toHaveBeenCalled();
-      expect(logger).toHaveBeenCalledWith(
-        'Error',
-        'Unhandled HTTP error',
-        expect.objectContaining({ path: '/runs/run-1/trigger' }),
-      );
+      expect(logger).toHaveBeenCalledWith('Error', 'Unhandled HTTP error', {
+        method: 'POST',
+        path: '/runs/run-1/trigger',
+        error: expect.stringContaining('incorrect header check'),
+      });
+    });
+
+    it('logs an authenticated body cut off mid-upload', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const logged = new Promise<void>(resolve => {
+        logger.mockImplementation(() => resolve());
+      });
+      const server = createServer({ runner, logger });
+      const listener = http.createServer(server.callback);
+      await new Promise<void>(resolve => {
+        listener.listen(0, resolve);
+      });
+      const { port } = listener.address() as { port: number };
+
+      try {
+        const req = http.request({
+          port,
+          method: 'POST',
+          path: '/runs/run-1/trigger',
+          headers: {
+            Authorization: `Bearer ${signToken({ id: 1 })}`,
+            'Content-Type': 'application/json',
+            'Content-Length': 1000,
+          },
+        });
+        req.on('error', () => {});
+        // Cutting the connection before the parser listens for 'aborted' would go unnoticed.
+        listener.once('request', incoming => {
+          incoming.on('newListener', event => {
+            if (event === 'aborted') setImmediate(() => req.destroy());
+          });
+        });
+        req.write('{"pend');
+
+        await logged;
+      } finally {
+        listener.closeAllConnections();
+        await new Promise(resolve => {
+          listener.close(resolve);
+        });
+      }
+
+      expect(logger).toHaveBeenCalledTimes(1);
+      expect(logger).toHaveBeenCalledWith('Error', 'HTTP request failed', {
+        method: 'POST',
+        path: '/runs/run-1/trigger',
+        httpStatus: 400,
+        error: 'request aborted',
+        stack: expect.any(String),
+      });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
     });
   });
 
