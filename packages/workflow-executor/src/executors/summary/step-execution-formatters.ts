@@ -143,7 +143,19 @@ export default class StepExecutionFormatters {
   }
 
   private static formatGuidance(execution: GuidanceStepExecutionData): string | null {
-    const { userInput, generatedByAi } = execution.executionResult ?? {};
+    const { userInput, generatedByAi, selectedOptions, reasoning } =
+      execution.executionResult ?? {};
+
+    if (selectedOptions?.length) {
+      const labels = selectedOptions.map(option => JSON.stringify(option.label)).join(', ');
+      if (!generatedByAi) return `  The user selected the following options: ${labels}`;
+
+      const lines = [`  The AI selected the following options: ${labels}`];
+      if (reasoning) lines.push(`  AI reasoning: ${JSON.stringify(reasoning)}`);
+
+      return lines.join('\n');
+    }
+
     if (!userInput) return null;
 
     // Don't attribute a Full AI response to the operator — a later AI step reads this summary.

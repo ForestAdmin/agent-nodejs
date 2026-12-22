@@ -114,11 +114,17 @@ export const McpStepOutcomeSchema = z
   .strict();
 export type McpStepOutcome = z.infer<typeof McpStepOutcomeSchema>;
 
+export const GuidanceSelectedOptionSchema = z
+  .object({ id: z.string().min(1), label: z.string() })
+  .strict();
+
 export const GuidanceStepOutcomeSchema = z
   .object({
     ...baseOutcomeFields,
     type: z.literal('guidance'),
     status: RecordStepStatusSchema,
+    selectedOptions: z.array(GuidanceSelectedOptionSchema).min(1).optional(),
+    generatedByAi: z.boolean().optional(),
   })
   .strict();
 export type GuidanceStepOutcome = z.infer<typeof GuidanceStepOutcomeSchema>;

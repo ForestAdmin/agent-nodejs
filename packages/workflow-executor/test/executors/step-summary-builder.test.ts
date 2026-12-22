@@ -125,6 +125,28 @@ describe('StepSummaryBuilder', () => {
       expect(result).toContain('"error":"AI could not match an option"');
     });
 
+    it('shows a reported guidance choice in History when no execution data is provided', () => {
+      const step: StepDefinition = {
+        type: StepType.Guidance,
+        executionType: StepExecutionMode.FullyAutomated,
+        prompt: 'Which documents are missing?',
+      };
+      const outcome: StepOutcome = {
+        type: 'guidance',
+        stepId: 'guidance-1',
+        stepIndex: 0,
+        status: 'success',
+        selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+        generatedByAi: true,
+      };
+
+      const result = StepSummaryBuilder.build(step, outcome, undefined);
+
+      expect(result).toContain(
+        'History: {"status":"success","selectedOptions":[{"id":"opt-rib","label":"RIB"}],"generatedByAi":true}',
+      );
+    });
+
     it('omits History type field and includes status for record steps', () => {
       const step: StepDefinition = {
         type: StepType.ReadRecord,

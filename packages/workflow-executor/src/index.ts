@@ -8,6 +8,8 @@ export type {
   RecordStepDefinition,
   McpStepDefinition,
   GuidanceStepDefinition,
+  GuidanceInputType,
+  GuidanceOption,
   StepDefinition,
 } from './types/validated/step-definition';
 
@@ -40,6 +42,8 @@ export type {
   McpToolCall,
   McpStepExecutionData,
   GuidanceStepExecutionData,
+  GuidanceSelectedOption,
+  GuidanceAiFallback,
   ExecutedStepExecutionData,
   StepExecutionData,
 } from './types/step-execution-data';

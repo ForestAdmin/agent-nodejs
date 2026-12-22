@@ -7,6 +7,7 @@ import {
   ActionNotFoundError,
   ActionRequiresApprovalError,
   AgentPortError,
+  AiChoiceOutsideOptionsError,
   AiModelPortError,
   ApprovalBranchesMissingError,
   CallRecordNotLoadedError,
@@ -385,5 +386,16 @@ describe.each([
 ])('%s without a source step title', (_name, build, named) => {
   it('names "a step" in its message', () => {
     expect(build().userMessage).toContain(named);
+  });
+});
+
+describe('AiChoiceOutsideOptionsError', () => {
+  it('keeps the reason in the technical message and tells the operator to choose', () => {
+    const err = new AiChoiceOutsideOptionsError('no option selected');
+
+    expect(err.message).toBe('AI choice not usable: no option selected');
+    expect(err.userMessage).toBe(
+      "The AI's choice did not match the step's options. Choose the options yourself.",
+    );
   });
 });

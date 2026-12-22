@@ -4,6 +4,8 @@ import type {
   ServerStepHistory,
   ServerUserProfile,
 } from './server-types';
+import type { Logger } from '../ports/logger-port';
+import type { StepDefinition } from '../types/validated/step-definition';
 import type {
   ConditionStepOutcome,
   GuidanceStepOutcome,
@@ -39,8 +41,23 @@ import {
   ApprovalOutcomeSchema,
   ErrorKindSchema,
   ErrorSourceStepIndexSchema,
+  GuidanceSelectedOptionSchema,
   stepTypeToOutcomeType,
 } from '../types/validated/step-outcome';
+
+const ReportedOptionsSchema = z.array(GuidanceSelectedOptionSchema.strip()).min(1);
+
+function toReportedSelection(
+  ctx: Record<string, unknown>,
+): Pick<GuidanceStepOutcome, 'selectedOptions' | 'generatedByAi'> {
+  const selectedOptions = ReportedOptionsSchema.safeParse(ctx.selectedOptions);
+  if (!selectedOptions.success) return {};
+
+  return {
+    selectedOptions: selectedOptions.data,
+    ...(typeof ctx.generatedByAi === 'boolean' && { generatedByAi: ctx.generatedByAi }),
+  };
+}
 
 function toRecordStatus(ctxStatus: unknown): RecordStepOutcome['status'] {
   if (ctxStatus === 'error') return 'error';
@@ -52,8 +69,7 @@ function toRecordStatus(ctxStatus: unknown): RecordStepOutcome['status'] {
 // `context` may come from the executor (our StepOutcome, stored verbatim) or the legacy frontend
 // (free-form). We whitelist known fields per type to avoid leaking legacy ones back to the
 // orchestrator and to enforce the discriminated-union shape.
-function toStepOutcome(s: ServerStepHistory): StepOutcome {
-  const stepDef = toStepDefinition(s.stepDefinition);
+function toStepOutcome(s: ServerStepHistory, stepDef: StepDefinition): StepOutcome {
   const outcomeType = stepTypeToOutcomeType(stepDef.type);
   const ctx = (s.context ?? {}) as Record<string, unknown>;
 
@@ -85,7 +101,12 @@ function toStepOutcome(s: ServerStepHistory): StepOutcome {
   if (outcomeType === 'guidance') {
     const status: GuidanceStepOutcome['status'] = ctx.status === 'error' ? 'error' : 'success';
 
-    return { type: 'guidance', ...baseFromCtx, status };
+    return {
+      type: 'guidance',
+      ...baseFromCtx,
+      status,
+      ...(status === 'success' && toReportedSelection(ctx)),
+    };
   }
 
   const status = toRecordStatus(ctx.status);
@@ -129,9 +150,11 @@ function toApprovalRequestReviews(context: unknown): ApprovalRequestReview[] | u
 
 function tryMapStep(s: ServerStepHistory): Step | null {
   try {
+    const stepDefinition = toStepDefinition(s.stepDefinition, { fromHistory: true });
+
     return {
-      stepDefinition: toStepDefinition(s.stepDefinition),
-      stepOutcome: toStepOutcome(s),
+      stepDefinition,
+      stepOutcome: toStepOutcome(s, stepDefinition),
       ...(s.originalStepIndex !== undefined && { originalStepIndex: s.originalStepIndex }),
       // A load that reported records before a person completed it is not empty: the orchestrator
       // reads it the same way, so both sides run the steps using it.
@@ -428,6 +451,7 @@ function carriesError(pending: ServerStepHistory): boolean {
 // userProfile) or an unmappable step definition.
 export default function toAvailableStepExecution(
   run: ServerHydratedWorkflowRun,
+  logger?: Logger,
 ): AvailableStepExecution | null {
   if (!run.collectionName) {
     throw new InvalidStepDefinitionError(
@@ -467,7 +491,17 @@ export default function toAvailableStepExecution(
       recordId: deserializeRecordId(run.selectedRecordId),
       stepIndex: 0,
     },
-    stepDefinition: toStepDefinition(pending.stepDefinition),
+    stepDefinition: toStepDefinition(pending.stepDefinition, {
+      logger:
+        logger &&
+        ((level, message, context) =>
+          logger(level, message, {
+            runId: String(run.id),
+            stepId: pending.stepName,
+            stepIndex: pending.stepIndex,
+            ...context,
+          })),
+    }),
     previousSteps: toPreviousSteps(run.workflowHistory, pending.stepIndex, excludedStepIndexes),
     user: toStepUser(run.id, run.userProfile),
     // UTC when the project has none set, when the orchestrator is too old to send one, and when
