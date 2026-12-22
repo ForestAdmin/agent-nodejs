@@ -14,6 +14,7 @@ import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
   ForbiddenError,
+  NotFoundError,
   Projection,
   SchemaUtils,
   UnprocessableError,
@@ -25,6 +26,7 @@ import {
   NonSelectSQLQueryError,
 } from '@forestadmin/forestadmin-client';
 
+import { recordExists } from '../../audit-trail/record-visibility';
 import { HttpCode } from '../../types';
 import ConditionTreeParser from '../../utils/condition-tree-parser';
 import FieldPathUtils from '../../utils/field-path';
@@ -303,6 +305,19 @@ export default class AuthorizationService {
       return ConditionTreeParser.fromPlainObject(collection, scope);
     } catch (error) {
       throw new UnprocessableError(`Invalid scope (${error.message})`);
+    }
+  }
+
+  /** Answers as the record route does when the caller's scope leaves the record out. */
+  public async assertRecordInScope(
+    context: Context,
+    collection: Collection,
+    packedId: string,
+  ): Promise<void> {
+    const scope = await this.getScope(collection, context);
+
+    if (scope && !(await recordExists(collection, packedId, context, scope))) {
+      throw new NotFoundError('Record does not exists');
     }
   }
 
