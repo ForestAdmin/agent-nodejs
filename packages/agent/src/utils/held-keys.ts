@@ -5,7 +5,12 @@
 
 type Holder = Record<string, unknown>;
 
-const isHolder = (value: unknown): value is Holder => typeof value === 'object' && value !== null;
+/** Dates and binaries are values of their own. An instance of any other class may hold keys. */
+const isHolder = (value: unknown): value is Holder =>
+  typeof value === 'object' &&
+  value !== null &&
+  !(value instanceof Date) &&
+  !Buffer.isBuffer(value);
 
 const namesIn = (holder: Holder, name: string) =>
   name === '*'
@@ -26,20 +31,29 @@ export function textOf(key: unknown): string {
   // The key it is compared with is served in hexadecimal, or as a data URI too.
   if (Buffer.isBuffer(queried)) return queried.toString('hex');
 
-  return isHolder(queried) ? JSON.stringify(queried) : String(queried);
+  return typeof queried === 'object' && queried !== null
+    ? JSON.stringify(queried)
+    : String(queried);
 }
 
 export function keysAt(value: unknown, path: string[]): unknown[] {
   if (value === null || value === undefined) return [];
   if (Array.isArray(value)) return value.flatMap(element => keysAt(element, path));
   if (!path.length) return [value];
-  if (!isHolder(value)) return [];
 
   const [name, ...rest] = path;
 
   if (name === '**') {
-    return [...keysAt(value, rest), ...Object.values(value).flatMap(own => keysAt(own, path))];
+    const beneath = isHolder(value) ? Object.values(value) : [];
+
+    // What is held is itself a key when any depth leads to one.
+    return [
+      ...(rest.length || !isHolder(value) ? keysAt(value, rest) : []),
+      ...beneath.flatMap(own => keysAt(own, path)),
+    ];
   }
+
+  if (!isHolder(value)) return [];
 
   return namesIn(value, name).flatMap(own => keysAt(value[own], rest));
 }
@@ -62,16 +76,19 @@ export function withoutKeys(
   }
 
   if (!path.length) return isHidden(value) ? null : value;
-  if (!isHolder(value)) return value;
 
   const [name, ...rest] = path;
 
+  if (!isHolder(value)) return name === '**' ? withoutKeys(value, rest, isHidden) : value;
+
   if (name === '**') {
+    // Most of what any depth leads to holds no key: it is served as it is, whatever its class.
+    if (!keysAt(value, path).some(isHidden)) return value;
+
     return Object.fromEntries(
-      Object.entries(withoutKeys(value, rest, isHidden)).map(([own, held]) => [
-        own,
-        withoutKeys(held, path, isHidden),
-      ]),
+      Object.entries(rest.length ? withoutKeys(value, rest, isHidden) : value).map(
+        ([own, held]) => [own, withoutKeys(held, path, isHidden)],
+      ),
     );
   }
 

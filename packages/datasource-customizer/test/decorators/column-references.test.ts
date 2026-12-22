@@ -6,6 +6,7 @@ import * as factories from '@forestadmin/datasource-toolkit/dist/test/__factorie
 import { DataSourceCustomizer } from '../../src';
 
 const logger = () => {};
+
 const caller = factories.caller.build();
 
 describe('column references across the decorator stack', () => {
@@ -88,7 +89,7 @@ describe('column references across the decorator stack', () => {
     expect(await referencesOf('friends')).toEqual([]);
   });
 
-  it('should drop the references to a key that is not published', async () => {
+  it('should keep the references to a key that is not published, whose scope still applies', async () => {
     const { customizer, dataSource, referencesOf } = setup();
     const byName = { ...toPeople, foreignKeyTarget: 'name' };
     (dataSource.getCollection('orders').schema.fields.friends as ColumnSchema).references = [
@@ -98,7 +99,7 @@ describe('column references across the decorator stack', () => {
 
     customizer.customizeCollection('people', people => people.removeField('name'));
 
-    expect(await referencesOf('friends')).toEqual([]);
+    expect(await referencesOf('friends')).toEqual([byName]);
   });
 
   it('should expose the references a computed field declares', async () => {

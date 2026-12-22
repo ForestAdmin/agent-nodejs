@@ -72,7 +72,10 @@ describe('scopes on the collections a column holds keys of', () => {
             }),
             tree: column.build({
               columnType: 'Json',
-              references: [to('people', 'children', '**', 'owner')],
+              references: [
+                to('people', 'children', '**', 'owner'),
+                to('people', 'children', '_id'),
+              ],
             }),
             products: column.build({
               columnType: [{ _id: 'String', quantity: 'Number' }],
@@ -267,6 +270,18 @@ describe('scopes on the collections a column holds keys of', () => {
       await new List(services, options, dataSource, 'orders').handleList(ctx);
 
       expect(ctx.response.body).toMatchObject({ data: [{ id: '1' }] });
+    });
+
+    it('should hide every key when the collection does not serve what they are compared with', async () => {
+      const { services, dataSource, context } = setup({ order: { friends: [ANN, EVE] } });
+      const people = dataSource.getCollection('people');
+      delete people.schema.fields.id;
+      const ctx = context({ query: { 'fields[orders]': 'id,friends' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { friends: [] } }] });
+      expect(people.list).not.toHaveBeenCalled();
     });
 
     it('should serve every key when the scope does not apply to related records', async () => {
@@ -573,6 +588,12 @@ describe('scopes on the collections a column holds keys of', () => {
         { products: [{ _id: EVE, quantity: 2 }] },
       ],
       [
+        'an edited element whose id is hidden and left out',
+        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 1 }] } },
+        { tree: { children: [{ owner: null, quantity: 2 }] } },
+        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 2 }] } },
+      ],
+      [
         'a map',
         { roles: { boss: EVE, peer: ANN } },
         { roles: { boss: null, peer: CARL } },
@@ -625,6 +646,12 @@ describe('scopes on the collections a column holds keys of', () => {
         { tree: { children: { one: { note: 'n', owner: EVE }, two: { note: 'm' } } } },
         { tree: { children: { two: { note: 'm' } } } },
         { tree: { children: { two: { note: 'm' } } } },
+      ],
+      [
+        'an object whose list is removed',
+        { tree: { children: [{ children: [{ owner: EVE, note: 'n' }], note: 'm' }] } },
+        { tree: { children: [{ note: 'm' }] } },
+        { tree: { children: [{ note: 'm' }] } },
       ],
       [
         'a new element without an id in place of one whose id is hidden',
@@ -899,17 +926,29 @@ describe('scopes on the collections a column holds keys of', () => {
       it.each([
         ['message', new ValidationError(`Cast failed for value "[ '${EVE}', 'zz' ]"`)],
         ['data', new BusinessError('Refused', { friends: [EVE] })],
+        ['property names', new BusinessError('Refused', { [EVE]: 'refused' })],
+        ['status', new ForbiddenError(`Not allowed on ${EVE}`)],
       ])('should not name in its %s a key put back', async (_part, error) => {
         const thrown = await refuse(error);
 
-        expect(thrown).toStrictEqual(
-          new ValidationError('The value of "friends" could not be saved.'),
-        );
+        expect(thrown).toBeInstanceOf(error.constructor);
+        expect(thrown.message).toBe('The value of "friends" could not be saved.');
+        expect(thrown.data).toBeUndefined();
         expect(thrown.cause).toBe(error);
+        // Written in the logs only.
+        expect(thrown.stack).toBe(error.stack);
       });
 
       it('should keep an error that names no key put back', async () => {
         const error = new ValidationError('Locked by accounting');
+
+        expect(await refuse(error)).toBe(error);
+      });
+
+      it('should not fail on the data of an error that holds itself', async () => {
+        const data: RecordData = {};
+        data.self = data;
+        const error = Object.assign(new Error('Refused'), { data });
 
         expect(await refuse(error)).toBe(error);
       });

@@ -18,4 +18,38 @@ describe('held keys', () => {
       items: [{ owner: 'ann', sub: { owner: null } }],
     });
   });
+
+  it('should find and hide a key that is itself what any depth leads to', () => {
+    const value = ['eve', { one: 'eve', two: ['ann'] }];
+
+    expect(keysAt(value, ['**'])).toEqual(expect.arrayContaining(['eve', 'ann']));
+    expect(withoutKeys(value, ['**'], key => key === 'eve')).toEqual([
+      null,
+      { one: null, two: ['ann'] },
+    ]);
+  });
+
+  it('should hide a key held by an instance of a class', () => {
+    class Item {
+      constructor(readonly owner: string) {}
+    }
+
+    const value = { item: new Item('eve'), other: new Item('ann') };
+
+    expect(keysAt(value, ['**', 'owner'])).toEqual(['eve', 'ann']);
+    expect(withoutKeys(value, ['item', 'owner'], () => true)).toEqual({
+      item: { owner: null },
+      other: value.other,
+    });
+    expect(withoutKeys(value, ['**', 'owner'], key => key === 'eve')).toEqual({
+      item: { owner: null },
+      other: value.other,
+    });
+  });
+
+  it('should leave the dates and the binaries it crosses as they are', () => {
+    const value = { owner: 'eve', at: new Date(0), file: Buffer.from('0aff', 'hex') };
+
+    expect(withoutKeys(value, ['**', 'owner'], () => true)).toEqual({ ...value, owner: null });
+  });
 });

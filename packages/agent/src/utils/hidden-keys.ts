@@ -1,6 +1,6 @@
-import type { RecordData } from '@forestadmin/datasource-toolkit';
+import type { BusinessError, RecordData } from '@forestadmin/datasource-toolkit';
 
-import { BusinessError, ValidationError, escapeRegExp } from '@forestadmin/datasource-toolkit';
+import { escapeRegExp } from '@forestadmin/datasource-toolkit';
 import { isDeepStrictEqual } from 'util';
 
 import { textOf } from './held-keys';
@@ -187,11 +187,14 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
   const left = new Set(from.keys());
   const free = new Set(to.keys());
   // An edited element comes back with the fields emptied when it was served; a new one may not.
-  const emptied = served.map((element, index) =>
-    Object.entries(isObject(element) ? element : {})
+  // An id may be left out, as long as another field tells.
+  const emptied = served.map((element, index) => {
+    const names = Object.entries(isObject(element) ? element : {})
       .filter(([name, value]) => isNil(value) && !isNil(stored[index]?.[name]))
-      .map(([name]) => name),
-  );
+      .map(([name]) => name);
+
+    return names.length > 1 ? names.filter(name => name !== ID) : names;
+  });
 
   const pair = (index: number, at: number) => {
     if (!left.has(index) || !free.has(at)) return;
@@ -331,7 +334,8 @@ function restoreInKeys(stored: unknown[], served: unknown[], sent: unknown[]): u
 export function restoreHiddenKeys(stored: unknown, served: unknown, sent: unknown): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
   if (isNil(served)) return isNil(sent) ? stored : sent;
-  // What was served with a value and is left out was removed, the keys it held with it.
+  // What was served with a value and is left out was removed, the keys it held with it, but those
+  // a list was served without: nothing tells the user they are there.
   if (sent === undefined && !Array.isArray(served)) return sent;
 
   if (Array.isArray(stored) && Array.isArray(served)) {
@@ -342,7 +346,6 @@ export function restoreHiddenKeys(stored: unknown, served: unknown, sent: unknow
         : sent;
     }
 
-    if (sent === undefined) return stored;
     if (!Array.isArray(sent)) return sent;
 
     const pairs = pairElements(stored, served, sent);
@@ -385,10 +388,17 @@ export function restoreHiddenKeysAt(
   return list;
 }
 
-function textsIn(value: unknown): string[] {
-  if (isNil(value)) return [];
+/** What a value writes out, the names in it included. One that holds itself is crossed once. */
+function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
+  if (isNil(value) || crossed.has(value)) return [];
+  if (!isObject(value) || Buffer.isBuffer(value)) return [textOf(value)];
 
-  return isObject(value) ? Object.values(value).flatMap(textsIn) : [String(value)];
+  crossed.add(value);
+
+  return Object.entries(value).flatMap(([name, held]) => [
+    ...(Array.isArray(value) ? [] : [name]),
+    ...textsIn(held, crossed),
+  ]);
 }
 
 /** Runs a save, without letting its refusal write out a key the user was not served. */
@@ -401,7 +411,7 @@ export async function saveWithoutNamingHiddenKeys(
     await save();
   } catch (error) {
     const shown = new Set(textsIn(served));
-    const { message, data, isBusinessError } = error as BusinessError;
+    const { message, data } = error as BusinessError;
     const written = [message, ...textsIn(data)].join('\n');
     const isNamed = (text: string) =>
       !shown.has(text) && new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test(written);
@@ -409,11 +419,10 @@ export async function saveWithoutNamingHiddenKeys(
 
     if (!names.length) throw error;
 
-    const withoutKey = `The value of "${names.join(', ')}" could not be saved.`;
-    const isRefusal = isBusinessError || error instanceof BusinessError;
-
-    // The cause is for the logs of the operator: it is not served.
-    throw Object.assign(isRefusal ? new ValidationError(withoutKey) : new Error(withoutKey), {
+    // Of the same type, so of the same status. The stack and the cause are for the logs only.
+    throw Object.assign(Object.create(error), {
+      message: `The value of "${names.join(', ')}" could not be saved.`,
+      data: undefined,
       cause: error,
     });
   }

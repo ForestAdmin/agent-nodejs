@@ -180,18 +180,20 @@ export default class RelationScopes {
     await Promise.all(
       [...lookups.values()].map(async lookup => {
         const { collection, key, scope, keys } = lookup;
-        const shown = keys.size
-          ? await collection.list(
-              caller,
-              new Filter({
-                conditionTree: ConditionTreeFactory.intersect(
-                  new ConditionTreeLeaf(key, 'In', [...keys.values()]),
-                  scope,
-                ),
-              }),
-              new Projection(key),
-            )
-          : [];
+        // Nothing tells which keys to show when the collection does not serve what they refer to.
+        const shown =
+          keys.size && collection.schema.fields[key]
+            ? await collection.list(
+                caller,
+                new Filter({
+                  conditionTree: ConditionTreeFactory.intersect(
+                    new ConditionTreeLeaf(key, 'In', [...keys.values()]),
+                    scope,
+                  ),
+                }),
+                new Projection(key),
+              )
+            : [];
         lookup.shown = new Set(shown.map(record => textOf(record[key])));
       }),
     );
