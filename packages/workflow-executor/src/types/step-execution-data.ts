@@ -294,13 +294,14 @@ export interface LoadRelatedRecordStepExecutionData
 
 export interface GuidanceStepExecutionData extends BaseStepExecutionData {
   type: 'guidance';
-  // aiGenerated → front shows the "AI" badge until first edit. Empty {} marks an AI degrade: field
+  // aiGenerated → front shows the "AI" badge until first edit. aiFallback marks an AI degrade: field
   // opens empty, no badge, AI not retried on re-dispatch.
   pendingData?: {
     userInput?: string;
     aiGenerated?: boolean;
     suggestedOptions?: GuidanceSelectedOption[];
     reasoning?: string;
+    aiFallback?: GuidanceAiFallback;
   };
   executionResult?: {
     userInput?: string;
@@ -308,6 +309,10 @@ export interface GuidanceStepExecutionData extends BaseStepExecutionData {
     selectedOptions?: GuidanceSelectedOption[];
     reasoning?: string;
   };
+}
+
+export interface GuidanceAiFallback {
+  reason: 'ai-unavailable' | 'no-usable-answer' | 'record-not-loaded';
 }
 
 export interface GuidanceSelectedOption {

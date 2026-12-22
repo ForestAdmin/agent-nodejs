@@ -43,6 +43,7 @@ export type {
   McpStepExecutionData,
   GuidanceStepExecutionData,
   GuidanceSelectedOption,
+  GuidanceAiFallback,
   ExecutedStepExecutionData,
   StepExecutionData,
 } from './types/step-execution-data';

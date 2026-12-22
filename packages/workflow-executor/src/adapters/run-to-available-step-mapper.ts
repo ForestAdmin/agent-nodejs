@@ -41,8 +41,23 @@ import {
   ApprovalOutcomeSchema,
   ErrorKindSchema,
   ErrorSourceStepIndexSchema,
+  GuidanceSelectedOptionSchema,
   stepTypeToOutcomeType,
 } from '../types/validated/step-outcome';
+
+const ReportedOptionsSchema = z.array(GuidanceSelectedOptionSchema.strip()).min(1);
+
+function toReportedSelection(
+  ctx: Record<string, unknown>,
+): Pick<GuidanceStepOutcome, 'selectedOptions' | 'generatedByAi'> {
+  const selectedOptions = ReportedOptionsSchema.safeParse(ctx.selectedOptions);
+  if (!selectedOptions.success) return {};
+
+  return {
+    selectedOptions: selectedOptions.data,
+    ...(typeof ctx.generatedByAi === 'boolean' && { generatedByAi: ctx.generatedByAi }),
+  };
+}
 
 function toRecordStatus(ctxStatus: unknown): RecordStepOutcome['status'] {
   if (ctxStatus === 'error') return 'error';
@@ -86,7 +101,12 @@ function toStepOutcome(s: ServerStepHistory, stepDef: StepDefinition): StepOutco
   if (outcomeType === 'guidance') {
     const status: GuidanceStepOutcome['status'] = ctx.status === 'error' ? 'error' : 'success';
 
-    return { type: 'guidance', ...baseFromCtx, status };
+    return {
+      type: 'guidance',
+      ...baseFromCtx,
+      status,
+      ...(status === 'success' && toReportedSelection(ctx)),
+    };
   }
 
   const status = toRecordStatus(ctx.status);

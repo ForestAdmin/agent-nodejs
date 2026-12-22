@@ -42,6 +42,24 @@ function makeStep(overrides: Partial<GuidanceStepDefinition> = {}): GuidanceStep
   return { type: StepType.Guidance, executionType: StepExecutionMode.Manual, ...overrides };
 }
 
+function makeRecordPorts() {
+  const workflowPort = {
+    getCollectionSchema: jest.fn().mockResolvedValue({
+      collectionName: 'customers',
+      collectionId: 'col-customers',
+      collectionDisplayName: 'Customers',
+      primaryKeyFields: ['id'],
+      fields: [{ fieldName: 'firstName', displayName: 'First name', isRelationship: false }],
+      actions: [],
+    }),
+  } as unknown as WorkflowPort;
+  const agentPort = {
+    getRecord: jest.fn().mockResolvedValue({ values: { firstName: 'Godfried' } }),
+  } as unknown as AgentPort;
+
+  return { workflowPort, agentPort };
+}
+
 function makeContext(
   overrides: Partial<ExecutionContext<GuidanceStepDefinition>> & {
     agentPort?: AgentPort;
@@ -50,7 +68,8 @@ function makeContext(
   } = {},
 ): ExecutionContext<GuidanceStepDefinition> {
   const runId = overrides.runId ?? 'run-1';
-  const workflowPort = overrides.workflowPort ?? ({} as WorkflowPort);
+  const recordPorts = makeRecordPorts();
+  const workflowPort = overrides.workflowPort ?? recordPorts.workflowPort;
   const schemaCache = new SchemaCache();
 
   const base: Omit<ExecutionContext<GuidanceStepDefinition>, 'agent' | 'activityLogger'> = {
@@ -92,7 +111,7 @@ function makeContext(
     agent:
       overrides.agent ??
       new AgentWithLog({
-        agentPort: overrides.agentPort ?? ({} as AgentPort),
+        agentPort: overrides.agentPort ?? recordPorts.agentPort,
         user: base.user,
         activityLogger,
       }),
@@ -407,7 +426,7 @@ describe('GuidanceStepExecutor', () => {
       expect(runStore.saveStepExecution).not.toHaveBeenCalled();
     });
 
-    it('degrades to manual (empty pendingData, awaiting-input) when the AI call fails', async () => {
+    it('degrades to manual with the ai-unavailable reason when the AI call fails', async () => {
       const runStore = makeMockRunStore();
       const invoke = jest.fn().mockRejectedValue(new Error('AI provider down'));
       const model = {
@@ -427,7 +446,7 @@ describe('GuidanceStepExecutor', () => {
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'guidance',
         stepIndex: 0,
-        pendingData: {},
+        pendingData: { aiFallback: { reason: 'ai-unavailable' } },
       });
     });
 
@@ -448,7 +467,7 @@ describe('GuidanceStepExecutor', () => {
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'guidance',
         stepIndex: 0,
-        pendingData: {},
+        pendingData: { aiFallback: { reason: 'no-usable-answer' } },
       });
     });
 
@@ -470,15 +489,19 @@ describe('GuidanceStepExecutor', () => {
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'guidance',
         stepIndex: 0,
-        pendingData: {},
+        pendingData: { aiFallback: { reason: 'no-usable-answer' } },
       });
     });
 
-    it('does not retry the AI on re-dispatch after a degrade (empty pendingData persisted)', async () => {
+    it('does not retry the AI on re-dispatch after a degrade', async () => {
       const runStore = makeMockRunStore({
-        getStepExecutions: jest
-          .fn()
-          .mockResolvedValue([{ type: 'guidance', stepIndex: 0, pendingData: {} }]),
+        getStepExecutions: jest.fn().mockResolvedValue([
+          {
+            type: 'guidance',
+            stepIndex: 0,
+            pendingData: { aiFallback: { reason: 'ai-unavailable' } },
+          },
+        ]),
       });
       const { model, bindTools } = makeMockModel({ response: 'new draft' });
 
@@ -569,6 +592,30 @@ describe('GuidanceStepExecutor', () => {
       expect(runStore.saveStepExecution).not.toHaveBeenCalled();
     });
 
+    it('still answers in free text when the trigger record fails to load', async () => {
+      const runStore = makeMockRunStore();
+      const agentPort = {
+        getRecord: jest.fn().mockRejectedValue(new Error('agent down')),
+      } as unknown as AgentPort;
+      const { model } = makeMockModel({ response: 'answer' });
+
+      const executor = new GuidanceStepExecutor(
+        makeContext({
+          runStore,
+          agentPort,
+          model,
+          stepDefinition: makeStep({ executionType: StepExecutionMode.FullyAutomated }),
+        }),
+      );
+      await executor.execute();
+
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'guidance',
+        stepIndex: 0,
+        executionResult: { userInput: 'answer', generatedByAi: true },
+      });
+    });
+
     it('degrades to manual awaiting-input on AI failure (run does not fail, step not skipped)', async () => {
       const runStore = makeMockRunStore();
       const invoke = jest.fn().mockRejectedValue(new Error('AI provider down'));
@@ -589,7 +636,7 @@ describe('GuidanceStepExecutor', () => {
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'guidance',
         stepIndex: 0,
-        pendingData: {},
+        pendingData: { aiFallback: { reason: 'ai-unavailable' } },
       });
     });
 
@@ -610,7 +657,7 @@ describe('GuidanceStepExecutor', () => {
       expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
         type: 'guidance',
         stepIndex: 0,
-        pendingData: {},
+        pendingData: { aiFallback: { reason: 'no-usable-answer' } },
       });
     });
   });
@@ -816,6 +863,35 @@ describe('GuidanceStepExecutor', () => {
             suggestedOptions: [{ id: 'opt-rib', label: 'RIB' }],
             aiGenerated: true,
             reasoning: 'Only the passport was uploaded.',
+          },
+        });
+      });
+
+      it('still suggests an option when the trigger record fails to load', async () => {
+        const runStore = makeMockRunStore();
+        const agentPort = {
+          getRecord: jest.fn().mockRejectedValue(new Error('agent down')),
+        } as unknown as AgentPort;
+        const { model } = makeChoiceModel({ optionIds: ['opt-rib'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            agentPort,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.AutomatedWithConfirmation,
+            }),
+          }),
+        );
+        await executor.execute();
+
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          pendingData: {
+            suggestedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            aiGenerated: true,
           },
         });
       });
@@ -1031,7 +1107,7 @@ describe('GuidanceStepExecutor', () => {
         expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
           type: 'guidance',
           stepIndex: 0,
-          pendingData: {},
+          pendingData: { aiFallback: { reason: 'no-usable-answer' } },
         });
         expect(logger).toHaveBeenCalledWith(
           'Warn',
@@ -1119,12 +1195,47 @@ describe('GuidanceStepExecutor', () => {
         expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
           type: 'guidance',
           stepIndex: 0,
-          pendingData: {},
+          pendingData: { aiFallback: { reason: 'ai-unavailable' } },
         });
         expect(logger).toHaveBeenCalledWith(
           'Warn',
           'guidance: AI unavailable, degrading to manual',
           expect.objectContaining({ error: 'AI provider down' }),
+        );
+      });
+
+      it('degrades to manual without calling the AI when the trigger record fails to load', async () => {
+        const runStore = makeMockRunStore();
+        const logger = jest.fn();
+        const agentPort = {
+          getRecord: jest.fn().mockRejectedValue(new Error('agent down')),
+        } as unknown as AgentPort;
+        const { model, bindTools } = makeChoiceModel({ optionIds: ['opt-rib'] });
+
+        const executor = new GuidanceStepExecutor(
+          makeContext({
+            runStore,
+            logger,
+            agentPort,
+            model,
+            stepDefinition: makeChoiceStep('single-choice', {
+              executionType: StepExecutionMode.FullyAutomated,
+            }),
+          }),
+        );
+        const result = await executor.execute();
+
+        expect((result.stepOutcome as GuidanceStepOutcome).status).toBe('awaiting-input');
+        expect(bindTools).not.toHaveBeenCalled();
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+          type: 'guidance',
+          stepIndex: 0,
+          pendingData: { aiFallback: { reason: 'record-not-loaded' } },
+        });
+        expect(logger).toHaveBeenCalledWith(
+          'Warn',
+          'guidance: trigger record not loaded, degrading to manual',
+          expect.objectContaining({ runId: 'run-1', stepIndex: 0 }),
         );
       });
 
@@ -1295,9 +1406,13 @@ describe('GuidanceStepExecutor report to the orchestrator', () => {
 
   it('reports the options a person chose when a Full AI step degraded to manual', async () => {
     const runStore = makeMockRunStore({
-      getStepExecutions: jest
-        .fn()
-        .mockResolvedValue([{ type: 'guidance', stepIndex: 0, pendingData: {} }]),
+      getStepExecutions: jest.fn().mockResolvedValue([
+        {
+          type: 'guidance',
+          stepIndex: 0,
+          pendingData: { aiFallback: { reason: 'ai-unavailable' } },
+        },
+      ]),
     });
 
     const executor = new GuidanceStepExecutor(
