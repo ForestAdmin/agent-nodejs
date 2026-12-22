@@ -15,6 +15,8 @@ import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-e
 // Shared by every record of the step, whatever their number.
 const MAX_STEP_SUMMARY_CHARS = 20_000;
 const MAX_ACTION_NAME_LENGTH = 80;
+const MAX_RECORD_NAME_LENGTH = 120;
+const LEFT_OUT = ' [values or results left out: no room]';
 
 type StepStatus = StepOutcome['status'];
 type ActionRun = Partial<
@@ -64,10 +66,21 @@ function toJson(value: unknown): string {
 }
 
 // Only where the call went: a query string is noise to a later step, and rarely meant to be read.
-function addressOf(url: unknown): string | undefined {
-  if (typeof url !== 'string') return undefined;
+// A hash holding a path is where a front end routed by hash went.
+function addressOf(url: unknown): unknown {
+  if (typeof url !== 'string') return url;
 
-  return url.split(/[?#]/)[0].replace(/^([a-z][a-z\d+.-]*:\/\/)[^/]*@/i, '$1');
+  const [beforeHash, hash = ''] = url.split('#', 2);
+  const route = /^!?\//.test(hash) ? `#${hash.split('?')[0]}` : '';
+
+  return beforeHash.split('?')[0].replace(/^([a-z][a-z\d+.-]*:\/\/)[^/]*@/i, '$1') + route;
+}
+
+function webhookOf(webhook: unknown): unknown {
+  if (typeof webhook !== 'object' || webhook === null) return addressOf(webhook);
+  const { method, url } = asObject(webhook);
+
+  return { method, url: addressOf(url) };
 }
 
 function submissionOf({ executionResult }: ActionRun) {
@@ -96,16 +109,21 @@ function statusOf(run: ActionRun, stepStatus: StepStatus): string {
   const emptyLoadIndex = emptySourceStepIndexOf(executionResult);
 
   if (error !== undefined) {
-    return idempotencyPhase === 'executing'
-      ? `${actionAsSubject} ended in an error after it was started: it may have been executed.`
-      : `${actionAsSubject} FAILED.`;
+    if (idempotencyPhase !== 'executing') return `${actionAsSubject} FAILED.`;
+
+    return `${actionAsSubject} FAILED after it was started${
+      error && ': only the error below tells whether it had an effect'
+    }.`;
   }
 
   if (emptyLoadIndex !== undefined) return describeEmptyLoad(emptyLoadIndex);
 
   if (executionResult && 'skipped' in executionResult) {
     const branch = executionResult.selectedOption
-      ? ` The user chose to continue on the "${executionResult.selectedOption}" branch.`
+      ? ` The user chose to continue on the "${cutText(
+          onOneLine(executionResult.selectedOption),
+          MAX_ACTION_NAME_LENGTH,
+        )}" branch.`
       : '';
 
     return `SKIPPED ${action}: the workflow moved on without a result from it.${branch}`;
@@ -186,10 +204,9 @@ function formatResult(actionResult: unknown): string {
   // The front repeats the values in the result; the status already says a bare success.
   const { html, submittedValues, fieldLabels, refresh, success, webhook, redirectTo, ...others } =
     asObject(actionResult);
-  const { method, url } = asObject(webhook);
   const details = {
     ...(success !== undefined && success !== true && { success }),
-    ...(webhook !== undefined && { webhook: { method, url: addressOf(url) } }),
+    ...(webhook !== undefined && { webhook: webhookOf(webhook) }),
     ...(redirectTo !== undefined && { redirectTo: addressOf(redirectTo) }),
     ...others,
   };
@@ -260,13 +277,13 @@ function render(intro: string[], runs: RunSummary[]): string[] {
       notice: `${indent}[truncated: ${section.text.length} characters in total]`,
     })),
   );
-  const leftOutNotice = (count: number) => `  [${count} values or results left out: no room]`;
   const fixedLines = [
     ...opening,
-    ...runs.map(({ prefix, status }) => prefix + status),
+    ...runs.map(
+      ({ prefix, status, sections }) => prefix + status + (sections.length ? LEFT_OUT : ''),
+    ),
     ...blocks.map(({ heading }) => heading ?? ''),
     ...blocks.map(() => ''),
-    leftOutNotice(blocks.length),
   ];
   const shares = shareBudget(
     blocks.map(({ body }) => body.length),
@@ -281,25 +298,27 @@ function render(intro: string[], runs: RunSummary[]): string[] {
 
     return [...headingLines, ...(kept ? [kept] : []), notice];
   });
-  const leftOut = rendered.filter(lines => lines.length === 0).length;
 
   return [
     ...opening,
-    ...runs.flatMap(({ prefix, status, sections }) => [
-      prefix + status,
-      ...rendered.splice(0, sections.length).flat(),
-    ]),
-    ...(leftOut ? [leftOutNotice(leftOut)] : []),
+    ...runs.flatMap(({ prefix, status, sections }) => {
+      const kept = rendered.splice(0, sections.length);
+      const isPartial = kept.some(lines => lines.length === 0);
+
+      return [prefix + status + (isPartial ? LEFT_OUT : ''), ...kept.flat()];
+    }),
   ];
 }
 
 function summarizeIteration(iteration: StepIteration, stepStatus: StepStatus): RunSummary {
   const { collectionName, recordId } = iteration.sourceRecordRef;
   const run = iteration as ActionRun;
+  const record = onOneLine(`${collectionName} #${recordId.join(', ')}`);
+  const name = cutText(record, MAX_RECORD_NAME_LENGTH);
 
   return {
     indent: '    ',
-    prefix: `  - ${collectionName} #${onOneLine(recordId.join(', '))}: `,
+    prefix: `  - ${name}${name === record ? '' : '…'}: `,
     status: statusOf(run, stepStatus),
     sections: sectionsOf(run),
   };

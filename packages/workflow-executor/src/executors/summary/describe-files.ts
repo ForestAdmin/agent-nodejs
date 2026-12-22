@@ -1,13 +1,15 @@
 import cutText from './cut-text';
 
 const MAX_FILE_NAME_LENGTH = 100;
-const WRAPPED_LINE_LENGTHS = [64, 76];
+// No word of a text is that long, and encoders wrap base64 between the two.
+const MIN_WRAPPED_LINE_LENGTH = 40;
+const MAX_WRAPPED_LINE_LENGTH = 76;
 
 // The name holds up to 255 characters, nine each once percent-encoded, and may hold a comma. Without
 // `;base64,` to close the header, the first comma does, and only a known type tells it from prose.
 const BASE64_HEADER =
   'data:([\\w.+-]{1,80}\\/[\\w.+-]{1,80})?' +
-  '((?:;name=[^;"<>\\r\\n]{0,2500}|;(?!name=)[^;,"<>\\r\\n]{0,300}){0,5}?);base64,';
+  '((?:;(?:file)?name=[^;"<>\\r\\n]{0,2500}|;(?!(?:file)?name=)[^;,"<>\\r\\n]{0,300}){0,5}?);base64,';
 const PLAIN_HEADER =
   'data:((?:application|audio|font|image|message|model|multipart|text|video)\\/[\\w.+-]{1,80})?' +
   '((?:;[^;,"<>\\r\\n]{0,300}){0,5}),';
@@ -27,27 +29,44 @@ function indexOfNext(pattern: RegExp, text: string, from: number): number {
   return matcher.exec(text)?.index ?? text.length;
 }
 
+// Wrapped base64 goes on over the next lines. Its last line can be as short as a word: it is told from
+// one by its padding, or by being alone on its line and completing the groups of four characters.
 function endOfBase64(text: string, start: number): number {
   const lineBreak = /\s{1,4}(?=[\w+/=%-])/y;
-  let lineStart = start;
   let end = indexOfNext(/[^\w+/=%-]/, text, start);
+  let lineLength = end - start;
+  let totalLength = lineLength;
 
-  while (WRAPPED_LINE_LENGTHS.includes(end - lineStart) && text[end - 1] !== '=') {
+  while (text[end - 1] !== '=') {
     lineBreak.lastIndex = end;
-    if (!lineBreak.test(text)) break;
+    const separator = lineBreak.exec(text)?.[0];
+    if (!separator) break;
 
-    const nextEnd = indexOfNext(/[^\w+/=%-]/, text, lineBreak.lastIndex);
-    if (nextEnd - lineBreak.lastIndex > end - lineStart) break;
+    const nextStart = end + separator.length;
+    const nextEnd = indexOfNext(/[^\w+/=%-]/, text, nextStart);
+    const nextLength = nextEnd - nextStart;
+    totalLength += nextLength;
 
-    lineStart = lineBreak.lastIndex;
+    if (nextLength < MIN_WRAPPED_LINE_LENGTH) {
+      const isPadded = text[nextEnd - 1] === '=';
+      const followsWrappedLine =
+        lineLength >= MIN_WRAPPED_LINE_LENGTH && lineLength <= MAX_WRAPPED_LINE_LENGTH;
+      const isAloneOnItsLine =
+        /[\r\n]/.test(separator) && /^[\r\n"'<]?$/.test(text.charAt(nextEnd));
+      const isLastLine = followsWrappedLine && isAloneOnItsLine && totalLength % 4 === 0;
+
+      return isPadded || isLastLine ? nextEnd : end;
+    }
+
     end = nextEnd;
+    lineLength = nextLength;
   }
 
   return end;
 }
 
 function fileNameOf(parameters: string): string | undefined {
-  const encoded = /;name=([^;]*)/i.exec(parameters)?.[1];
+  const encoded = /;(?:file)?name=([^;]*)/i.exec(parameters)?.[1];
   if (!encoded) return undefined;
 
   let name = encoded;

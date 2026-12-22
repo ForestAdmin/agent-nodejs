@@ -2,10 +2,13 @@ import { Parser } from 'htmlparser2';
 
 import describeFiles, { describeFileValue } from './describe-files';
 
-// Ten times what a step's summary holds: reading more HTML costs time and cannot show.
-const MAX_HTML_LENGTH = 200_000;
-// The parser's time grows with the square of the depth, far past what real HTML nests.
-const MAX_DEPTH = 5_000;
+// Browsers stop nesting there too, and the parser's time grows with the square of the depth.
+const MAX_DEPTH = 512;
+// The parser keeps one entry for each of these tags left unclosed, and moves them all at the next one.
+const MAX_FOREIGN_TAGS = 10_000;
+const FOREIGN_TAGS = new Set(
+  'svg math mi mo mn ms mtext annotation-xml foreignobject desc title'.split(' '),
+);
 const HIDDEN_TAGS = new Set(['script', 'style', 'template', 'title']);
 const INLINE_TAGS = new Set(
   (
@@ -15,6 +18,13 @@ const INLINE_TAGS = new Set(
 );
 const CELL_TAGS = new Set(['td', 'th']);
 const TABLE_TAGS = new Set(['table', 'thead', 'tbody', 'tfoot', 'tr', 'caption']);
+
+interface OpenTable {
+  isInCell: boolean;
+  hasTextInCell: boolean;
+  filledCells: number;
+  lineBreaks: number[];
+}
 
 function readableLine(line: string): string {
   const text = line.replace(/\s+/g, ' ').trim();
@@ -32,49 +42,61 @@ function readableText(text: string): string {
     .join('\n');
 }
 
-function cutHtml(html: string): string {
-  const kept = html.slice(0, MAX_HTML_LENGTH);
-  const lastTag = kept.lastIndexOf('<');
-
-  return lastTag > kept.lastIndexOf('>') ? kept.slice(0, lastTag) : kept;
-}
-
 function describeImage(alt = '', src = ''): string {
-  const isFile = /^\s*(?:data:|\[(?:image|file): )/i.test(src);
+  const isFile = /^\s*data:/i.test(src);
 
   return [alt, isFile ? describeFileValue(src.trim()) : ''].filter(Boolean).join(' ');
 }
 
+function openTable(): OpenTable {
+  return { isInCell: false, hasTextInCell: false, filledCells: 0, lineBreaks: [] };
+}
+
 // Unlike `htmlToPlainText`, which keeps HTML written on purpose, every tag is dropped here.
 export default function htmlToText(html: string): string {
-  const source = html.length > MAX_HTML_LENGTH ? describeFiles(html) : html;
   const parts: string[] = [];
   const linkTargets: (string | undefined)[] = [];
-  const openCells: boolean[] = [false];
+  const tables = [openTable()];
   let depth = 0;
+  let foreignTags = 0;
   let hiddenDepth = 0;
   let preformattedDepth = 0;
-  let notice =
-    source.length > MAX_HTML_LENGTH
-      ? `[rest of the HTML not read: ${html.length} characters in total]`
-      : '';
+  let notice = '';
 
   const write = (text: string) => {
-    if (hiddenDepth === 0) parts.push(text);
+    if (hiddenDepth > 0) return;
+    parts.push(text);
+    if (text.trim()) tables[tables.length - 1].hasTextInCell = true;
   };
 
-  // A block inside a cell must not take the cell out of its row.
   const breakLine = (name: string) => {
-    if (INLINE_TAGS.has(name) || CELL_TAGS.has(name)) return;
-    write(openCells[openCells.length - 1] && !TABLE_TAGS.has(name) ? ' ' : '\n');
+    if (hiddenDepth > 0 || INLINE_TAGS.has(name) || CELL_TAGS.has(name)) return;
+    const table = tables[tables.length - 1];
+    if (table.isInCell && !TABLE_TAGS.has(name)) table.lineBreaks.push(parts.length);
+    parts.push('\n');
+  };
+
+  // A block must not take its cell out of the row, unless it is a layout row, of one filled cell.
+  const endRow = () => {
+    const table = tables[tables.length - 1];
+
+    if (table.filledCells > 1) {
+      table.lineBreaks.forEach(index => {
+        parts[index] = ' ';
+      });
+    }
+
+    table.filledCells = 0;
+    table.lineBreaks = [];
   };
 
   const parser = new Parser({
     onopentag(name, { alt, href, src }) {
       depth += 1;
+      if (FOREIGN_TAGS.has(name)) foreignTags += 1;
 
-      if (depth > MAX_DEPTH) {
-        notice = '[rest of the HTML not read: too deeply nested]';
+      if (depth > MAX_DEPTH || foreignTags > MAX_FOREIGN_TAGS) {
+        notice = '[the end of the HTML was not read: too complex]';
         parser.pause();
 
         return;
@@ -83,10 +105,14 @@ export default function htmlToText(html: string): string {
       if (HIDDEN_TAGS.has(name)) hiddenDepth += 1;
       if (name === 'pre') preformattedDepth += 1;
       if (name === 'a') linkTargets.push(href);
-      if (name === 'table') openCells.push(false);
-      if (CELL_TAGS.has(name)) openCells[openCells.length - 1] = true;
       breakLine(name);
-      if (name === 'li') write('- ');
+      if (name === 'table') tables.push(openTable());
+
+      if (CELL_TAGS.has(name)) {
+        Object.assign(tables[tables.length - 1], { isInCell: true, hasTextInCell: false });
+      }
+
+      if (name === 'li') parts.push(hiddenDepth ? '' : '- ');
       if (name === 'img') write(describeImage(alt, src));
     },
     ontext(text) {
@@ -94,6 +120,8 @@ export default function htmlToText(html: string): string {
     },
     onclosetag(name) {
       depth -= 1;
+      if (HIDDEN_TAGS.has(name)) hiddenDepth -= 1;
+      if (name === 'pre') preformattedDepth -= 1;
 
       if (name === 'a') {
         const target = linkTargets.pop();
@@ -101,18 +129,24 @@ export default function htmlToText(html: string): string {
       }
 
       if (CELL_TAGS.has(name)) {
-        openCells[openCells.length - 1] = false;
-        write(' | ');
+        const table = tables[tables.length - 1];
+        if (table.hasTextInCell) table.filledCells += 1;
+        table.isInCell = false;
+        if (hiddenDepth === 0) parts.push(' | ');
+      }
+
+      if (name === 'tr' || name === 'table') endRow();
+
+      if (name === 'table') {
+        const { hasTextInCell } = tables.pop() as OpenTable;
+        if (hasTextInCell) tables[tables.length - 1].hasTextInCell = true;
       }
 
       breakLine(name);
-      if (name === 'table') openCells.pop();
-      if (HIDDEN_TAGS.has(name)) hiddenDepth -= 1;
-      if (name === 'pre') preformattedDepth -= 1;
     },
   });
 
-  parser.end(source.length > MAX_HTML_LENGTH ? cutHtml(source) : source);
+  parser.end(html);
 
-  return [readableText(parts.join('')), notice].filter(Boolean).join('\n');
+  return [notice, readableText(parts.join(''))].filter(Boolean).join('\n');
 }

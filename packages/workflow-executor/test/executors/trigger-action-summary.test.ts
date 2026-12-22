@@ -221,7 +221,7 @@ describe('Trigger Action summary', () => {
         'in error once started',
         { executionParams: PARAMS, error: 'boom', idempotencyPhase: 'executing' },
         'error',
-        'Action "Refund" ended in an error after it was started: it may have been executed.',
+        'Action "Refund" FAILED after it was started: only the error below tells whether it had an effect.',
       ],
       [
         'skipped',
@@ -256,6 +256,14 @@ describe('Trigger Action summary', () => {
     ])('says an action was %s, alone or per record', (_, run, status, expected) => {
       expect(summarizeOne(run, status)).toContain(`\n  ${expected}`);
       expect(summarizeRecords([run], status)).toContain(`\n  - orders #1: ${expected}`);
+    });
+
+    it('says an action failed once started when its error has no message', () => {
+      const run = { ...executed(), idempotencyPhase: 'executing' };
+
+      expect(summarizeOne(run, 'error')).toMatch(
+        /\n {2}Action "Refund" FAILED after it was started\.$/,
+      );
     });
 
     it('says an action failed when its error has no message', () => {
@@ -337,6 +345,41 @@ describe('Trigger Action summary', () => {
         `data:text/plain;base64,${'a'.repeat(76)}\r\n${'b'.repeat(76)}\r\nabcd`,
         '| proof: "[file: text/plain]"',
       ],
+      ...[57, 60, 70, 72].map((width): [string, string, string] => [
+        `wrapped every ${width} characters`,
+        `data:text/plain;base64,${`${'a'.repeat(width)}\n`.repeat(4)}YWJj\n`,
+        '| proof: "[file: text/plain]\\n"',
+      ]),
+      [
+        'starting on the next line',
+        `data:text/plain;base64,\n${'a'.repeat(76)}\naGk=`,
+        '| proof: "[file: text/plain]"',
+      ],
+      [
+        'with its header counted in the first line',
+        `data:text/plain;base64,${'a'.repeat(53)}\r\n${'a'.repeat(76)}\r\naGk=`,
+        '| proof: "[file: text/plain]"',
+      ],
+      [
+        'before the words of the next line',
+        `data:text/plain;base64,${'YWJj'.repeat(16)}\nRefused by Bob`,
+        '| proof: "[file: text/plain]\\nRefused by Bob"',
+      ],
+      [
+        'before a word alone on the next line',
+        `data:text/plain;base64,${'YWJj'.repeat(16)}\nRefund`,
+        '| proof: "[file: text/plain]\\nRefund"',
+      ],
+      [
+        'before a word',
+        `data:text/plain;base64,${'YWJj'.repeat(16)} paid`,
+        '| proof: "[file: text/plain] paid"',
+      ],
+      [
+        'under a filename with a comma',
+        `see data:text/plain;filename=a,b.txt;base64,${`${'a'.repeat(76)}\n`.repeat(2)}aGk=`,
+        '| proof: "see [file: a,b.txt (text/plain)]"',
+      ],
       [
         'before a long word',
         `data:text/plain;base64,aGk= ${'f'.repeat(66)}`,
@@ -379,6 +422,26 @@ describe('Trigger Action summary', () => {
     ])('names a file the action returned, %s, without its bytes', (_, actionResult) => {
       expect(summarizeOne(executed({ actionResult }))).toMatch(
         /Result:\n {2}\| "\[file: unknown type\]"$/,
+      );
+    });
+  });
+
+  describe('webhook and redirect', () => {
+    it.each([
+      [
+        { webhook: { method: 'POST', url: 'https://u:p@a.com/hook?k=1', headers: { a: 'b' } } },
+        '{"webhook":{"method":"POST","url":"https://a.com/hook"}}',
+      ],
+      [{ webhook: 'sent' }, '{"webhook":"sent"}'],
+      [{ redirectTo: '/orders/5?token=1#top' }, '{"redirectTo":"/orders/5"}'],
+      [
+        { redirectTo: 'https://a.com/?t=1#/orders/5?token=1' },
+        '{"redirectTo":"https://a.com/#/orders/5"}',
+      ],
+      [{ redirectTo: ['/a'] }, '{"redirectTo":["/a"]}'],
+    ])('gives the address of %j', (actionResult, expected) => {
+      expect(summarizeOne(executed({ actionResult })).split('Result:\n')[1]).toBe(
+        `  | ${expected}`,
       );
     });
   });
@@ -437,6 +500,30 @@ describe('Trigger Action summary', () => {
       ).toBe('  | Fee | | 2 €\n  | a\n  | b');
     });
 
+    it('keeps the lines of a cell alone in its row', () => {
+      expect(
+        resultOf(
+          '<table><tr><td> </td><td><h1>Receipt</h1><p>Paid: 80</p><ul><li>Fee 2</li></ul>' +
+            '<table><tr><td><p>Tax</p></td><td><p>3</p></td></tr></table></td></tr></table>',
+        ),
+      ).toBe('  | Receipt\n  | Paid: 80\n  | - Fee 2\n  | Tax | 3');
+    });
+
+    it('keeps apart the texts around a hidden tag', () => {
+      expect(resultOf('paid<style>p {}</style>today')).toBe('  | paid\n  | today');
+    });
+
+    it.each([
+      ['a long stylesheet', `<style>${'p { color: red } '.repeat(20_000)}</style><p>Paid</p>`],
+      ['a long comment', `<!--${'x'.repeat(300_000)}--><p>Paid</p>`],
+      [
+        'a long svg image',
+        `<img src="data:image/svg+xml;utf8,<svg>${'x '.repeat(200_000)}"><p>Paid</p>`,
+      ],
+    ])('gives the text after %s', (_, html) => {
+      expect(resultOf(html).split('\n').pop()).toBe('  | Paid');
+    });
+
     it.each([
       ['image', `<p>Done</p><img src="${PNG}`],
       ['script', '<p>Done</p><script>alert(1)'],
@@ -446,24 +533,28 @@ describe('Trigger Action summary', () => {
   });
 
   describe('budget', () => {
-    it('stops reading HTML nested too deeply, and says so', () => {
-      const summary = summarizeOne(
-        executed({ actionResult: { html: `Done${'<div>'.repeat(200_000)}end` } }),
-      );
+    it.each([
+      ['nested too deeply', '<div>'.repeat(200_000)],
+      ['with too many drawings', '<div><svg></div>'.repeat(200_000)],
+    ])('stops reading HTML %s, and says so', (_, html) => {
+      const summary = summarizeOne(executed({ actionResult: { html: `Done${html}unread` } }));
 
-      expect(summary).toContain('| Done\n  | [rest of the HTML not read: too deeply nested]');
-      expect(summary).not.toContain('end');
+      expect(summary).toContain('| [the end of the HTML was not read: too complex]\n  | Done');
+      expect(summary).not.toContain('unread');
     });
 
-    it('stops reading HTML that is too long, and says so', () => {
-      const summary = summarizeOne(
-        executed({ actionResult: { html: `<p>Done</p>${'<br>'.repeat(100_000)}end` } }),
-      );
+    it('says first that HTML nested too deeply was not read to its end, even once cut', () => {
+      const html = `${'r'.repeat(40_000)}${'<div>'.repeat(1_000)}end`;
 
-      expect(summary).toContain(
-        '| Done\n  | [rest of the HTML not read: 400014 characters in total]',
+      expect(summarizeOne(executed({ actionResult: { html } }))).toContain(
+        'Result:\n  | [the end of the HTML was not read: too complex]\n  | rrr',
       );
-      expect(summary).not.toContain('end');
+    });
+
+    it('keeps the text around a lone bracket in long HTML', () => {
+      const html = `<p>a</p>5 < 6 ${'word '.repeat(60_000)}`;
+
+      expect(summarizeOne(executed({ actionResult: { html } }))).toContain('| 5 < 6 word word');
     });
 
     it('does not count the content of an image in the length of the HTML', () => {
@@ -552,9 +643,32 @@ describe('Trigger Action summary', () => {
         iterations,
       } as unknown as StepExecutionData);
 
+      const statuses = summary.split('\n').filter(line => line.startsWith('  - orders'));
+
       expect(summary.length).toBeLessThan(BUDGET + 100);
-      expect(summary.match(/submitted by the user/g)).toHaveLength(50);
-      expect(summary).toMatch(/\n {2}\[\d+ values or results left out: no room\]$/);
+      expect(statuses).toHaveLength(50);
+      expect(
+        statuses.filter(line =>
+          /\(submitted by the user\)\. \[values or results left out: no room\]$/.test(line),
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it('stays in the budget when the record ids alone would not', () => {
+      const iterations = Array.from({ length: 50 }, (_, i) => ({
+        sourceRecordRef: { ...order(i), recordId: [`${i}-${'k'.repeat(1_000)}`] },
+        attempt: 1,
+        ...heavy,
+      }));
+      const summary = StepSummaryBuilder.build(STEP, outcome(), {
+        type: 'trigger-action',
+        stepIndex: 1,
+        iterations,
+      } as unknown as StepExecutionData);
+
+      expect(summary.length).toBeLessThan(BUDGET + 100);
+      expect(summary).toContain('- orders #49-kkk');
+      expect(summary.match(/kkk…: Triggered/g)).toHaveLength(50);
     });
 
     it('counts line breaks in the budget', () => {
