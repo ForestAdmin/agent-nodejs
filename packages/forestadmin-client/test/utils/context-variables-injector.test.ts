@@ -128,6 +128,21 @@ describe('ContextVariablesInjector', () => {
   });
 
   describe('injectContextInFilter', () => {
+    test('it should keep a null condition for the agent to refuse', () => {
+      const filter = {
+        aggregator: 'and',
+        conditions: [
+          null,
+          { field: 'planet', operator: 'equal', value: '{{currentUser.tags.planet}}' },
+        ],
+      } as RawTree;
+
+      expect(ContextVariablesInjector.injectContextInFilter(filter, contextVariables)).toEqual({
+        aggregator: 'and',
+        conditions: [null, { field: 'planet', operator: 'equal', value: 'Death Star' }],
+      });
+    });
+
     describe('with a leaf', () => {
       it.each([42, [42, 43], ['foo', 'bar'], null, '42'])(
         'should not modify the value %s when not related to the user',
