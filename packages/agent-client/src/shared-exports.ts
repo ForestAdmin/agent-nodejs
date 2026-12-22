@@ -40,6 +40,8 @@ export type {
   RecordAuditTrailOptions,
   RecordAuditTrailPage,
 } from './domains/audit-trail';
+export type { default as RecordAuditTrail } from './domains/record-audit-trail';
+export type { default as ProjectAuditTrail } from './domains/project-audit-trail';
 export type { default as Action } from './domains/action';
 export type { ActionFormDescription } from './action-fields/form-description';
 export type { SelectOptions } from './types';

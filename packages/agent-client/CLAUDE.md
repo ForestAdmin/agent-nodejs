@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Entry point is `createRemoteAgentClient(...)` in `src/index.ts`, which wires an `HttpRequester` into a `RemoteAgentClient` through `src/client-factory.ts`, shared with the browser entry. The object model is a chain of thin wrappers, each holding the shared `HttpRequester`:
 
 - `RemoteAgentClient` (`domains/remote-agent-client.ts`) — root. `extends Chart` (so client-level dashboard charts hang off it). Exposes `.collection(name)` and the permission-override helpers. Generic over a `TypingsSchema` so collection names are type-checked against a generated schema.
-- `Collection` (`domains/collection.ts`) `extends CollectionChart` — the workhorse: `list`/`getOne`/`count`/`create`/`update`/`delete`/`search`/`exportCsv`/`capabilities`, plus factories for `.segment()`, `.relation()`, and `.action()`.
+- `Collection` (`domains/collection.ts`) `extends CollectionChart` — the workhorse: `list`/`getOne`/`count`/`create`/`update`/`delete`/`search`/`exportCsv`/`capabilities`, plus factories for `.segment()`, `.relation()`, `.auditTrail()`, and `.action()`.
 - **Two independent chart base classes, NOT a chain.** `Chart` (`domains/chart.ts`) and `CollectionChart` (`domains/collection-chart.ts`) each separately `implements ChartInterface`; `CollectionChart` does **not** extend `Chart`. They differ in behavior, so don't merge them: `Chart.loadChart` POSTs to `/forest/_charts/:name`, while `CollectionChart.loadChart` POSTs to `/forest/_charts/:collection/:name` with a `{ record_id }` body (its chart methods take a `{ recordId }` context). Only `Chart.loadChart` has the "HttpRequester is not initialized" guard.
 
 **Two things flow through everything:**
@@ -38,19 +38,22 @@ Every server-side package reaches an agent through this package only (see the ro
 
 ```ts
 const customers = client.collection('customers');
-let page = await customers.auditTrail(42, { pageSize: 20, operations: ['update'], search: 'Ada' });
-while (page.cursor) page = await customers.auditTrail(42, { cursor: page.cursor });
+const trail = customers.auditTrail(42);
+let page = await trail.list({ pageSize: 20, operations: ['update'], search: 'Ada' });
+while (page.cursor) page = await trail.list({ cursor: page.cursor });
+await trail.isRecordDeleted(); // never logged
 
-const timeline = await client.auditTrail({ pageSize: 50, sort: 'asc' });
-const later = timeline.cursor && (await client.auditTrail({ cursor: timeline.cursor }));
+const timeline = await client.auditTrail().list({ pageSize: 50, sort: 'asc' });
+const later = timeline.cursor && (await client.auditTrail().list({ cursor: timeline.cursor }));
 
 await customers.exportCsv(fs.createWriteStream('customers.csv'), { search: 'Ada' });
 ```
 
-- `collection.auditTrail(recordId, options)` reads `/forest/_audit-trail/:collection/:id`, `client.auditTrail(options)` the project timeline. The first page takes the filters and a `pageSize`, and hands back a `cursor`, `null` on the last page. The next page takes that `cursor` alone, which carries the record, the filters and the page size, so the caller never counts pages nor carries filters along. A cursor passed beside other options, a `null` one, or one handed back for another record throws before any call rather than read a page the caller did not mean. A record's page also carries the `count` of its entries. The client sends a record's page size, 20 by default and 100 at most like the agent, a size under 1 or not whole reading as 20, so it can tell the last page from the count. The timeline asked oldest first (`sort: 'asc'`) of an agent that does not announce `canSortAuditTrailTimeline` throws `AuditTrailUnavailableError` before any read.
+- `collection.auditTrail(recordId)` and `client.auditTrail()` return a domain object, like `relation`, and call nothing. The first one's `list(options)` reads `/forest/_audit-trail/:collection/:id`, the second one's the project timeline. The first page takes the filters and a `pageSize`, and hands back a `cursor`, `null` on the last page. The next page takes that `cursor` alone, which carries the record, the filters and the page size, so the caller never counts pages nor carries filters along. A cursor passed beside other options, a `null` one, or one handed back for another record throws before any call rather than read a page the caller did not mean. A record's page also carries the `count` of its entries. The client sends a record's page size, 20 by default and 100 at most like the agent, a size under 1 or not whole reading as 20, so it can tell the last page from the count. The timeline asked oldest first (`sort: 'asc'`) of an agent that does not announce `canSortAuditTrailTimeline` throws `AuditTrailUnavailableError` before any read.
 - Their entries are read raw: the values of a change keep the keys they were stored with. An answer holding no list of entries, such as a proxy's HTML page, throws `UnexpectedAgentAnswerError` rather than read as an empty trail.
 - A 404 is read against the agent's capabilities (`/forest/_internal/capabilities`, asked once per client): `AuditTrailUnavailableError` when the agent serves no audit trail (`canUseAuditTrail`) or, for the project, no timeline (`canUseAuditTrailTimeline`), else, on a record, `RecordNotFoundError`, a record outside the caller's scope included. A capabilities read that fails leaves the 404 as it came, an `AgentHttpError`.
 - Every page read of either audit trail logs it: `openRecordHistory` with the record, `openProjectHistory` with no collection, a page read with a cursor or with new filters included. The admin UI logs a history once when it opens it, which is a bug of the front: agent-client logs every fetch and does not copy it.
+- `collection.auditTrail(recordId).isRecordDeleted()` says whether no record holds the id any more. It reads the record, then, on a 404, one entry of its trail, which the agent serves for a deleted record and refuses for one that exists outside the caller's scope. It logs nothing: the caller opened neither the record nor its history.
 
 ## Browser entry
 
@@ -65,7 +68,7 @@ await customers.exportCsv(fs.createWriteStream('customers.csv'), { search: 'Ada'
 ## Activity log
 
 - Turn it on: `createRemoteAgentClient({ activityLogger: createActivityLogger({ serverUrl, serverToken, renderingId, source: ActivityLogSource.X, logger }) })`, both from `@forestadmin/forestadmin-client`. A page passes `forestServer` instead (see Browser entry). Approval requests are filed with that logger's Forest server connection; without a logger an action that needs an approval cannot request one.
-- Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list`, `get` or `target` logs `listRelatedData` on the parent record, `get` one entry for both of its reads, `create` / `update` / `delete` / `associate` / `dissociate` and `action.execute()` log a write. An action's entry is opened only once its values pass the check, just before the execute is sent: loading or filling the form, an unknown action and refused values log nothing. `exportCsv` logs `export`, every page of an audit trail `openRecordHistory` or `openProjectHistory`. `count` logs nothing.
+- Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list`, `get` or `target` logs `listRelatedData` on the parent record, `get` one entry for both of its reads, `create` / `update` / `delete` / `associate` / `dissociate` and `action.execute()` log a write. An action's entry is opened only once its values pass the check, just before the execute is sent: loading or filling the form, an unknown action and refused values log nothing. `exportCsv` logs `export`, every page of an audit trail `openRecordHistory` or `openProjectHistory`. `count` and an audit trail's `isRecordDeleted` log nothing.
 - A caller only turns logging on or off: what an entry says is decided here. A relation is named by its field's `displayName` in the client's schema, else its name: a list is labelled `list relation "<name>"` plus its search and filter, a `get` or `target` read `list relation "<name>"`. `activityLogLabel` is deprecated.
 - A method's last argument runs a `beforeCall` once the entry exists, right before the agent is called, even with logging off: the workflow executor writes its idempotency marker there. `onLogged` is its deprecated name.
 - On the server entry, entries go to the Forest server by collection name, or by collection id and workflow run when `collectionIdOf` is set. An entry naming no collection, such as `openProjectHistory`, goes by rendering, since the by-name route requires a collection. The browser entry always sends the collection id, null for such an entry.

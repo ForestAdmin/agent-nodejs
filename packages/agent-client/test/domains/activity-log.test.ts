@@ -126,10 +126,13 @@ describe('activity logging inside agent-client calls', () => {
       const { service, entries } = setup();
       const { client } = clientOf(service);
 
-      await client.collection('users').auditTrail(7);
-      await client.collection('users').auditTrail(7, {
-        cursor: { collection: 'users', recordId: '7', pageNumber: 2, pageSize: 20, filters: {} },
-      });
+      await client.collection('users').auditTrail(7).list();
+      await client
+        .collection('users')
+        .auditTrail(7)
+        .list({
+          cursor: { collection: 'users', recordId: '7', pageNumber: 2, pageSize: 20, filters: {} },
+        });
 
       const read = {
         action: 'openRecordHistory',
@@ -145,8 +148,8 @@ describe('activity logging inside agent-client calls', () => {
       const { service } = setup();
       const { client } = clientOf(service);
 
-      await client.auditTrail();
-      await client.auditTrail({ cursor: { position: { after: 'c1' }, filters: {} } });
+      await client.auditTrail().list();
+      await client.auditTrail().list({ cursor: { position: { after: 'c1' }, filters: {} } });
 
       expect(service.createMcpActivityLog).not.toHaveBeenCalled();
       expect(service.createActivityLog).toHaveBeenCalledTimes(2);
@@ -163,7 +166,7 @@ describe('activity logging inside agent-client calls', () => {
       const { service } = setup();
       const { client, query } = clientOf(service);
 
-      await client.auditTrail({
+      await client.auditTrail().list({
         cursor: { position: { before: 'c1', excludeIds: [3] }, filters: {} },
       });
 
@@ -174,14 +177,36 @@ describe('activity logging inside agent-client calls', () => {
       );
     });
 
+    it('should log nothing when checking whether a record is deleted', async () => {
+      const { service } = setup();
+      const { client, query } = clientOf(service);
+      query.mockResolvedValueOnce({ data: null } as never);
+      query.mockResolvedValueOnce({ data: [] } as never);
+
+      await expect(client.collection('users').auditTrail(7).isRecordDeleted()).resolves.toBe(true);
+
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(service.createActivityLog).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+
     it('should log nothing when a cursor for another record is refused', async () => {
       const { service } = setup();
       const { client, query } = clientOf(service);
 
       await expect(
-        client.collection('users').auditTrail(7, {
-          cursor: { collection: 'users', recordId: '8', pageNumber: 2, pageSize: 20, filters: {} },
-        }),
+        client
+          .collection('users')
+          .auditTrail(7)
+          .list({
+            cursor: {
+              collection: 'users',
+              recordId: '8',
+              pageNumber: 2,
+              pageSize: 20,
+              filters: {},
+            },
+          }),
       ).rejects.toThrow('This cursor belongs to another record');
 
       expect(query).not.toHaveBeenCalled();
@@ -197,7 +222,7 @@ describe('activity logging inside agent-client calls', () => {
         agentCapabilities: { canUseAuditTrailTimeline: true },
       } as never);
 
-      await expect(client.auditTrail({ sort: 'asc' })).rejects.toBeInstanceOf(
+      await expect(client.auditTrail().list({ sort: 'asc' })).rejects.toBeInstanceOf(
         AuditTrailUnavailableError,
       );
 

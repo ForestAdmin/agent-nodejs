@@ -301,7 +301,7 @@ describe('browser activity logger', () => {
 
     it('for a record history read', async () => {
       const open = (client: RemoteAgentClient) => async () => {
-        await client.collection('users').auditTrail(7);
+        await client.collection('users').auditTrail(7).list();
       };
 
       const fromServer = await requestsOf(open(serverClientOf()), 2);
@@ -322,7 +322,7 @@ describe('browser activity logger', () => {
 
     it('for the project history opened, with no collection', async () => {
       const open = (client: RemoteAgentClient) => async () => {
-        await client.auditTrail();
+        await client.auditTrail().list();
       };
 
       const fromServer = await requestsOf(open(serverClientOf()), 2);

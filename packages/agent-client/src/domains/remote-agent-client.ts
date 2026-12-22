@@ -1,27 +1,13 @@
 import type { ActionEndpointsByCollection } from './action';
-import type {
-  ProjectAuditTrailCursor,
-  ProjectAuditTrailOptions,
-  ProjectAuditTrailPage,
-} from './audit-trail';
 import type { CallLogger } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
 import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
-import {
-  assertTimelineSortable,
-  auditTrailQuery,
-  cursorAlone,
-  firstPageFilters,
-  isFirstPage,
-  readAuditTrail,
-  throwProjectAuditTrailFailure,
-} from './audit-trail';
 import Chart from './chart';
 import Collection from './collection';
-import runLogged from '../activity-log';
+import ProjectAuditTrail from './project-audit-trail';
 
 export type SmartActionPermissionsOverride = Partial<{
   triggerEnabled: boolean;
@@ -114,49 +100,12 @@ export default class RemoteAgentClient<
     await this.overridePermissions?.({});
   }
 
-  /**
-   * One page of the audit trail of every collection the caller may read whole. Every page read logs
-   * `openProjectHistory`.
-   */
-  async auditTrail(options: ProjectAuditTrailOptions = {}): Promise<ProjectAuditTrailPage> {
-    const firstPage = isFirstPage(options);
-    const cursor: ProjectAuditTrailCursor = firstPage
-      ? { position: {}, pageSize: options.pageSize, filters: firstPageFilters(options) }
-      : cursorAlone(options);
-
-    await assertTimelineSortable(this.httpRequester, cursor.filters.sort);
-
-    return runLogged(this.activityLogger, { action: 'openProjectHistory' }, () =>
-      this.readAuditTrailPage(cursor),
-    );
-  }
-
-  private async readAuditTrailPage({
-    position,
-    pageSize,
-    filters,
-  }: ProjectAuditTrailCursor): Promise<ProjectAuditTrailPage> {
-    const answer = await this.httpRequester
-      .query<unknown>({
-        method: 'get',
-        path: '/forest/_audit-trail',
-        query: {
-          ...auditTrailQuery(filters),
-          ...(pageSize && { 'page[size]': pageSize }),
-          ...(position.after && { after: position.after }),
-          ...(position.before && { before: position.before }),
-          ...(position.excludeIds?.length && { excludeIds: position.excludeIds.join(',') }),
-        },
-        skipDeserialization: true,
-      })
-      .catch(error => throwProjectAuditTrailFailure(this.httpRequester, error));
-    const { data, meta } = readAuditTrail(answer);
-
-    return {
-      entries: data,
-      cursor: meta?.cursor ? { position: meta.cursor, pageSize, filters } : null,
-      ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
-    };
+  /** The audit trail of every collection the caller may read whole. */
+  auditTrail(): ProjectAuditTrail {
+    return new ProjectAuditTrail({
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
+    });
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {

@@ -1,10 +1,5 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
-import type {
-  RecordAuditTrailCursor,
-  RecordAuditTrailOptions,
-  RecordAuditTrailPage,
-} from './audit-trail';
 import type { RelationOptions } from './relation';
 import type { CallLogger, CallOptions } from '../activity-log';
 import type { CreateApprovalRequest } from '../approval-request';
@@ -14,21 +9,13 @@ import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
-import {
-  auditTrailQuery,
-  cursorAlone,
-  firstPageFilters,
-  isFirstPage,
-  readAuditTrail,
-  throwRecordAuditTrailFailure,
-} from './audit-trail';
 import CollectionChart from './collection-chart';
+import RecordAuditTrail from './record-audit-trail';
 import Relation from './relation';
 import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
 import runLogged from '../activity-log';
 import toCount from '../count-response';
-import { RecordNotFoundError } from '../errors';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
 
@@ -55,17 +42,6 @@ function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
   if (hasFilters(options)) return 'filter';
 
   return 'index';
-}
-
-// The agent sends the authors only on a request that names no page.
-const FIRST_PAGE = 1;
-const AUDIT_TRAIL_PAGE_SIZE = 20;
-const AUDIT_TRAIL_MAX_PAGE_SIZE = 100;
-
-function auditTrailPageSize(asked = AUDIT_TRAIL_PAGE_SIZE): number {
-  return Number.isInteger(asked) && asked >= 1
-    ? Math.min(asked, AUDIT_TRAIL_MAX_PAGE_SIZE)
-    : AUDIT_TRAIL_PAGE_SIZE;
 }
 
 export default class Collection extends CollectionChart {
@@ -238,64 +214,14 @@ export default class Collection extends CollectionChart {
     });
   }
 
-  /** One page of a record's audit trail. Every page read logs `openRecordHistory` on the record. */
-  async auditTrail(
-    recordId: RecordId,
-    options: RecordAuditTrailOptions = {},
-  ): Promise<RecordAuditTrailPage> {
-    const serializedId = serializeRecordId(recordId);
-    const firstPage = isFirstPage(options);
-    const cursor: RecordAuditTrailCursor = firstPage
-      ? {
-          collection: this.name,
-          recordId: serializedId,
-          pageNumber: FIRST_PAGE,
-          pageSize: auditTrailPageSize(options.pageSize),
-          filters: firstPageFilters(options),
-        }
-      : cursorAlone(options);
-
-    if (cursor.collection !== this.name || cursor.recordId !== serializedId) {
-      throw new Error('This cursor belongs to another record: read that record with it');
-    }
-
-    return runLogged(
-      this.activityLogger,
-      { action: 'openRecordHistory', collectionName: this.name, recordIds: [serializedId] },
-      () => this.readAuditTrailPage(cursor),
-    );
-  }
-
-  private async readAuditTrailPage(cursor: RecordAuditTrailCursor): Promise<RecordAuditTrailPage> {
-    const { recordId: serializedId, pageNumber, pageSize, filters } = cursor;
-    const answer = await this.httpRequester
-      .query<unknown>({
-        method: 'get',
-        path: `/forest/_audit-trail/${this.name}/${encodeURIComponent(serializedId)}`,
-        query: {
-          ...auditTrailQuery(filters),
-          'page[size]': pageSize,
-          ...(pageNumber > FIRST_PAGE && { 'page[number]': pageNumber }),
-        },
-        skipDeserialization: true,
-      })
-      .catch(error =>
-        throwRecordAuditTrailFailure(
-          this.httpRequester,
-          error,
-          () => new RecordNotFoundError(this.name, serializedId),
-        ),
-      );
-    const { data, meta } = readAuditTrail(answer);
-    const read = (pageNumber - FIRST_PAGE) * pageSize + data.length;
-    const hasNextPage = meta?.count === undefined ? data.length === pageSize : read < meta.count;
-
-    return {
-      entries: data,
-      ...(meta?.count !== undefined && { count: meta.count }),
-      ...(meta?.availableUsers && { availableUsers: meta.availableUsers }),
-      cursor: hasNextPage ? { ...cursor, pageNumber: pageNumber + 1 } : null,
-    };
+  /** The audit trail of a record, deleted ones included. */
+  auditTrail(recordId: RecordId): RecordAuditTrail {
+    return new RecordAuditTrail({
+      collectionName: this.name,
+      recordId,
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
+    });
   }
 
   async count(options?: SelectOptions): Promise<number | null> {
