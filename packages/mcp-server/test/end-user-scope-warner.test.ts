@@ -453,6 +453,46 @@ describe('EndUserScopeWarner', () => {
     });
   });
 
+  describe('references an agent publishes with no relationship, as the mongoose v1 agent does', () => {
+    beforeEach(() => {
+      (forestServerClient.fetchSchema as jest.Mock).mockResolvedValue([
+        {
+          name: 'orders',
+          fields: [
+            { field: '_id', type: 'String', isPrimaryKey: true },
+            { field: 'country', type: 'String', reference: 'countries._id', relationship: null },
+            { field: 'cities', type: ['String'], reference: 'cities._id' },
+          ],
+        },
+        { name: 'countries', fields: [{ field: '_id', type: 'String', isPrimaryKey: true }] },
+        { name: 'cities', fields: [{ field: '_id', type: 'String', isPrimaryKey: true }] },
+      ]);
+      getRenderingPermissions.mockResolvedValue({
+        collections: {
+          orders: { scope: END_USER_SCOPE },
+          countries: { scope: null },
+          cities: { scope: null },
+        },
+      });
+    });
+
+    it.each([
+      ['a list asking for no fields', 'list', {}],
+      [
+        'an extended search',
+        'list',
+        { fields: ['_id'], search: 'x', shouldSearchInRelation: true },
+      ],
+      ['an update', 'update', { recordId: '1', attributes: {} }],
+    ])('warns about the single reference %s reaches, not the array one', async (_, name, args) => {
+      await warner.warnForToolCall(1, { name, arguments: { collectionName: 'orders', ...args } });
+
+      expect(unscopedWarnings()).toEqual([
+        expect.stringContaining('Collection "countries" is read through a relation'),
+      ]);
+    });
+  });
+
   it.each([['create'], ['delete']])(
     'adds no related collection for %s, whose answer carries no related record',
     async name => {

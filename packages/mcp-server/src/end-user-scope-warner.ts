@@ -1,4 +1,4 @@
-import type { ForestSchemaCollection, ForestServerClient } from './http-client';
+import type { ForestSchemaCollection, ForestSchemaField, ForestServerClient } from './http-client';
 import type { Logger } from './server';
 import type { RenderingPermissionV4 } from '@forestadmin/forestadmin-client';
 
@@ -51,10 +51,15 @@ function unscopedWarning({ collection, related }: Reach): string {
   );
 }
 
+/** The mongoose v1 agent publishes a reference with no relationship: an array holds many records. */
+function isToOne({ reference, relationship, type }: ForestSchemaField): boolean {
+  if (!reference) return false;
+
+  return relationship ? TO_ONE_RELATIONSHIPS.has(relationship) : !Array.isArray(type);
+}
+
 function toOneRelations(collection: ForestSchemaCollection | undefined): string[][] {
-  return (collection?.fields ?? [])
-    .filter(field => field.reference && TO_ONE_RELATIONSHIPS.has(field.relationship))
-    .map(field => [field.field]);
+  return (collection?.fields ?? []).filter(isToOne).map(field => [field.field]);
 }
 
 /** The relations `a:b:field` walks: `a`, then `b`. A path naming no relation walks none. */
