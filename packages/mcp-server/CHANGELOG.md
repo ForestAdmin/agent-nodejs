@@ -1,3 +1,14 @@
+## @forestadmin/mcp-server [1.32.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/mcp-server@1.32.4...@forestadmin/mcp-server@1.32.5) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.25.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.52.0
+
 ## @forestadmin/mcp-server [1.32.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/mcp-server@1.32.3...@forestadmin/mcp-server@1.32.4) (2026-12-22)
 
 
