@@ -51,6 +51,15 @@ export type ColumnReference = {
   foreignKeyTarget: string;
 };
 
+/**
+ * The column a value is imported from, and the to-one relations that lead to it, in order: none
+ * when it is a column of the same collection.
+ */
+export type ColumnImport = {
+  relations: Array<(ManyToOneSchema | OneToOneSchema) & { name: string }>;
+  column: string;
+};
+
 export type ColumnSchema = {
   columnType: ColumnType;
   filterOperators?: Set<Operator>;
@@ -62,6 +71,7 @@ export type ColumnSchema = {
   isSortable?: boolean;
   allowNull?: boolean;
   references?: ColumnReference[];
+  importedFrom?: ColumnImport;
   type: 'Column';
   validation?: ColumnSchemaValidation;
 };

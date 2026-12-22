@@ -2,7 +2,7 @@ import type CollectionCustomizer from '../collection-customizer';
 import type DataSourceCustomizer from '../datasource-customizer';
 import type { OperatorDefinition } from '../decorators/operators-emulate/types';
 import type { TCollectionName, TColumnName, TFieldName, TSchema } from '../templates';
-import type { ColumnReference, ColumnSchema } from '@forestadmin/datasource-toolkit';
+import type { ColumnImport, ColumnReference, ColumnSchema } from '@forestadmin/datasource-toolkit';
 
 import { RecordUtils, SchemaUtils } from '@forestadmin/datasource-toolkit';
 
@@ -15,10 +15,12 @@ export default async function importField<
   options: { name: string; path: TFieldName<S, N>; readonly?: boolean },
 ): Promise<void> {
   const name = options.name as TColumnName<S, N>;
-  const { schema, references } = options.path.split(':').reduce<{
+  const { schema, references, importedFrom } = options.path.split(':').reduce<{
     collection?: string;
     schema?: ColumnSchema;
     references?: ColumnReference[];
+    importedFrom?: ColumnImport;
+    relations: ColumnImport['relations'];
   }>(
     (memo, field) => {
       const collection = dataSourceCustomizer.getCollection(memo.collection as TCollectionName<S>);
@@ -32,16 +34,27 @@ export default async function importField<
           held.push({ path: [], foreignCollection: memo.collection, foreignKeyTarget: field });
         }
 
-        return { schema: fieldSchema, references: held };
+        // A field imported from an imported one comes from where that one does.
+        const { relations = [], column = field } = fieldSchema.importedFrom ?? {};
+
+        return {
+          schema: fieldSchema,
+          references: held,
+          importedFrom: { relations: [...memo.relations, ...relations], column },
+          relations: [],
+        };
       }
 
       if (fieldSchema.type === 'ManyToOne' || fieldSchema.type === 'OneToOne') {
-        return { collection: fieldSchema.foreignCollection };
+        return {
+          collection: fieldSchema.foreignCollection,
+          relations: [...memo.relations, { ...fieldSchema, name: field }],
+        };
       }
 
       throw new Error('Invalid options.path');
     },
-    { collection: collectionCustomizer.name },
+    { collection: collectionCustomizer.name, relations: [] },
   );
 
   collectionCustomizer.addField(name, {
@@ -51,6 +64,7 @@ export default async function importField<
     getValues: records => records.map(r => RecordUtils.getFieldValue(r, options.path)),
     enumValues: schema.enumValues,
     ...(references.length && { references }),
+    importedFrom,
   });
 
   if (!schema.isReadOnly && !options.readonly) {

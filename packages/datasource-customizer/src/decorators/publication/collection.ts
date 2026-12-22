@@ -45,11 +45,41 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
 
     for (const [name, field] of Object.entries(childSchema.fields)) {
       if (this.isPublished(name)) {
-        fields[name] = this.withPublishedReferences(field);
+        fields[name] = this.withPublishedReferences(this.withPublishedImport(field));
       }
     }
 
     return { ...childSchema, fields };
+  }
+
+  /** Hidden fields included: scopes are read through the relations a published one comes from. */
+  get unfilteredSchema(): CollectionSchema {
+    return this.childCollection.schema;
+  }
+
+  /**
+   * Nothing can be read through a collection that is removed. What comes from further on is then
+   * declared as the key of no record, so that it is hidden from whoever has a scope there.
+   */
+  private withPublishedImport(field: FieldSchema): FieldSchema {
+    if (field.type !== 'Column' || !field.importedFrom) return field;
+
+    const { relations, column } = field.importedFrom;
+    const removed = relations.findIndex(
+      ({ foreignCollection }) => !this.dataSource.isPublished(foreignCollection),
+    );
+    if (removed === -1) return field;
+
+    return {
+      ...field,
+      importedFrom: { relations: relations.slice(0, removed), column },
+      references: [
+        ...(field.references ?? []),
+        ...relations
+          .slice(removed + 1)
+          .map(({ foreignCollection }) => ({ path: [], foreignCollection, foreignKeyTarget: '' })),
+      ],
+    };
   }
 
   private withPublishedReferences(field: FieldSchema): FieldSchema {

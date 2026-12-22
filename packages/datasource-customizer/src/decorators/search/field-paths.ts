@@ -82,14 +82,17 @@ export function getLeafCollectionName(collection: Collection, path: string): str
 /**
  * Whether a path crosses a relation to one of the named collections on its way to its column, or
  * ends on a column holding keys of its records: the foreign key of a many-to-one, or a column
- * declaring that it refers to it.
+ * declaring that it refers to it or is imported through it.
  */
 export function crossesCollection(collection: Collection, path: string, names: string[]): boolean {
   const index = path.indexOf(':');
 
   if (index === -1) {
-    return SchemaUtils.getReferences(collection.schema, path).some(({ foreignCollection }) =>
-      names.includes(foreignCollection),
+    const field = collection.schema.fields[path];
+    const relations = field?.type === 'Column' ? field.importedFrom?.relations ?? [] : [];
+
+    return [...SchemaUtils.getReferences(collection.schema, path), ...relations].some(
+      ({ foreignCollection }) => names.includes(foreignCollection),
     );
   }
 

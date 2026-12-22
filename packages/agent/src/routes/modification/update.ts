@@ -35,10 +35,21 @@ export default class UpdateRoute extends CollectionRoute {
     );
 
     // Deserialize the record.
-    const record = this.deserializeForUpdate(context.request.body);
+    const filter = new Filter({ conditionTree });
+    const sent = this.deserializeForUpdate(context.request.body);
+    const record = await this.services.authorization.withoutHiddenImports(
+      context,
+      this.collection,
+      sent,
+      caller,
+      filter,
+    );
 
     // Perform the update and return the updated record.
-    await this.save(context, caller, new Filter({ conditionTree }), record);
+    if (Object.keys(record).length || !Object.keys(sent).length) {
+      await this.save(context, caller, filter, record);
+    }
+
     const projection = await this.services.authorization.redactProjection(
       context,
       this.collection,

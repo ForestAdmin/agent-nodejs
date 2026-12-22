@@ -1,0 +1,636 @@
+import type {
+  AggregateResult,
+  Aggregation,
+  Caller,
+  DataSource,
+  FieldSchema,
+  Filter,
+  Operator,
+  PaginatedFilter,
+  Projection,
+  RecordData,
+} from '@forestadmin/datasource-toolkit';
+
+import { DataSourceCustomizer } from '@forestadmin/datasource-customizer';
+import { BaseCollection, BaseDataSource, ForbiddenError } from '@forestadmin/datasource-toolkit';
+import { createMockContext } from '@shopify/jest-koa-mocks';
+
+import Chart from '../../src/routes/access/chart';
+import Csv from '../../src/routes/access/csv';
+import Get from '../../src/routes/access/get';
+import List from '../../src/routes/access/list';
+import Create from '../../src/routes/modification/create';
+import Update from '../../src/routes/modification/update';
+import UpdateField from '../../src/routes/modification/update-field';
+import AuthorizationService from '../../src/services/authorization/authorization';
+import Serializer from '../../src/services/serializer';
+import * as factories from '../__factories__';
+
+type Relations = Record<string, { collection: string; from: string; to: string }>;
+
+/** Reads and writes its rows as a database would, relations included. */
+class InMemoryCollection extends BaseCollection {
+  constructor(
+    dataSource: DataSource,
+    name: string,
+    fields: Record<string, FieldSchema>,
+    readonly rows: RecordData[],
+    private readonly relations: Relations = {},
+  ) {
+    super(name, dataSource);
+    this.addFields(fields);
+    this.enableCount();
+  }
+
+  private load(row: RecordData): RecordData {
+    return {
+      ...row,
+      ...Object.fromEntries(
+        Object.entries(this.relations).map(([name, { collection, from, to }]) => {
+          const related = this.dataSource.getCollection(collection) as InMemoryCollection;
+          const found = related.rows.find(other => other[to] === row[from]);
+
+          // Loaded with its columns only on the way back, which would never end otherwise.
+          return [name, (found && (from === 'id' ? found : related.load(found))) ?? null];
+        }),
+      ),
+    };
+  }
+
+  private matching(caller: Caller, filter: Filter): RecordData[] {
+    return this.rows.filter(
+      row => filter?.conditionTree?.match(this.load(row), this, caller.timezone) ?? true,
+    );
+  }
+
+  async list(caller: Caller, filter: PaginatedFilter, projection: Projection) {
+    const loaded = this.matching(caller, filter).map(row => this.load(row));
+
+    return projection.apply(filter?.sort?.apply(loaded) ?? loaded);
+  }
+
+  async create(_caller: Caller, records: RecordData[]) {
+    const created = records.map((record, index) => ({ id: 100 + index, ...record }));
+    this.rows.push(...created);
+
+    return created;
+  }
+
+  async update(caller: Caller, filter: Filter, patch: RecordData) {
+    this.matching(caller, filter).forEach(row => Object.assign(row, patch));
+  }
+
+  async delete() {
+    throw new Error('Not used');
+  }
+
+  async aggregate(caller: Caller, filter: Filter, aggregation: Aggregation, limit?: number) {
+    return aggregation.apply(
+      this.matching(caller, filter).map(row => this.load(row)),
+      caller.timezone,
+      limit,
+    ) as AggregateResult[];
+  }
+}
+
+// Ann, and her company, are in the scopes. Bob and his are not.
+describe('scopes on the collections a field is imported from', () => {
+  const options = factories.forestAdminHttpDriverOptions.build();
+
+  const setup = async ({
+    scoped = ['customers'],
+    customize = () => {},
+  }: { scoped?: string[]; customize?: (customizer: DataSourceCustomizer) => void } = {}) => {
+    const filterOperators = new Set<Operator>([
+      'Equal',
+      'NotEqual',
+      'In',
+      'Present',
+      'Missing',
+      'IContains',
+    ]);
+    const column = (columnType: 'String' | 'Number' | ['String'], isPrimaryKey = false) =>
+      factories.columnSchema.build({
+        columnType,
+        isPrimaryKey,
+        filterOperators,
+        isSortable: true,
+      });
+    const base = new BaseDataSource();
+
+    const add = (
+      ...args: ConstructorParameters<typeof InMemoryCollection> extends [unknown, ...infer Rest]
+        ? Rest
+        : never
+    ) => {
+      const collection = new InMemoryCollection(base, ...args);
+      base.addCollection(collection);
+
+      return collection;
+    };
+
+    const companies = add(
+      'companies',
+      {
+        id: column('Number', true),
+        title: column('String'),
+        country: column('String'),
+        contact: factories.oneToOneSchema.build({
+          foreignCollection: 'customers',
+          originKey: 'companyId',
+          originKeyTarget: 'id',
+        }),
+      },
+      [
+        { id: 1, title: 'Acme', country: 'FR' },
+        { id: 2, title: 'Umbrella', country: 'DE' },
+      ],
+      { contact: { collection: 'customers', from: 'id', to: 'companyId' } },
+    );
+    const customers = add(
+      'customers',
+      {
+        id: column('Number', true),
+        name: column('String'),
+        tags: column(['String']),
+        country: column('String'),
+        companyId: column('Number'),
+        company: factories.manyToOneSchema.build({
+          foreignCollection: 'companies',
+          foreignKey: 'companyId',
+        }),
+      },
+      [
+        { id: 1, name: 'Ann', tags: ['a'], country: 'FR', companyId: 1 },
+        { id: 2, name: 'Bob', tags: ['b'], country: 'DE', companyId: 2 },
+        { id: 3, name: 'Cid', tags: ['c'], country: 'FR', companyId: 2 },
+      ],
+      { company: { collection: 'companies', from: 'companyId', to: 'id' } },
+    );
+    const orders = add(
+      'orders',
+      {
+        id: column('Number', true),
+        note: column('String'),
+        customerId: column('Number'),
+        customer: factories.manyToOneSchema.build({
+          foreignCollection: 'customers',
+          foreignKey: 'customerId',
+        }),
+        lines: factories.oneToManySchema.build({
+          foreignCollection: 'lines',
+          originKey: 'orderId',
+          originKeyTarget: 'id',
+        }),
+      },
+      [
+        { id: 10, note: 'x', customerId: 1 },
+        { id: 20, note: 'y', customerId: 2 },
+        { id: 30, note: 'z', customerId: null },
+      ],
+      { customer: { collection: 'customers', from: 'customerId', to: 'id' } },
+    );
+    add(
+      'lines',
+      {
+        id: column('Number', true),
+        orderId: column('Number'),
+        order: factories.manyToOneSchema.build({
+          foreignCollection: 'orders',
+          foreignKey: 'orderId',
+        }),
+      },
+      [
+        { id: 1, orderId: 10 },
+        { id: 2, orderId: 20 },
+      ],
+      { order: { collection: 'orders', from: 'orderId', to: 'id' } },
+    );
+
+    const customizer = new DataSourceCustomizer();
+    customizer.addDataSource(async () => base);
+    customizer.customizeCollection('orders', collection =>
+      collection
+        .importField('customerName', { path: 'customer:name' })
+        .importField('customerTags', { path: 'customer:tags' })
+        .importField('customerCompanyId', { path: 'customer:companyId' })
+        .importField('companyTitle', { path: 'customer:company:title' }),
+    );
+    customize(customizer);
+    const dataSource = await customizer.getDataSource(() => {});
+
+    const client = factories.forestAdminClient.build();
+    (client.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
+    (client.permissionService.canExecuteChart as jest.Mock).mockResolvedValue(true);
+    (client.getScope as jest.Mock).mockImplementation(async ({ collectionName }) => {
+      const field = dataSource.getCollection(collectionName).schema.fields.land
+        ? 'land'
+        : 'country';
+
+      return scoped.includes(collectionName) ? { field, operator: 'equal', value: 'FR' } : null;
+    });
+    (client.scopeAppliesToRelatedRecords as jest.Mock).mockImplementation(
+      async ({ collectionName }) => scoped.includes(collectionName),
+    );
+    const services = factories.forestAdminHttpDriverServices.build();
+    services.authorization = new AuthorizationService(client);
+    services.serializer = new Serializer();
+    (services.chartHandler.getChartWithContextInjected as jest.Mock).mockImplementation(
+      async ({ chartRequest }) => chartRequest,
+    );
+
+    const context = ({ query = {}, params = {}, body = undefined as unknown }) =>
+      createMockContext({
+        requestBody: body,
+        state: { user: { id: 35, renderingId: 42, email: 'operator@domain.com' } },
+        customProperties: { params, query: { timezone: 'Europe/Paris', ...query } },
+      });
+
+    const read = async (names: string, query = {}, collection = 'orders') => {
+      const ctx = context({ query: { [`fields[${collection}]`]: `id,${names}`, ...query } });
+      await new List(services, options, dataSource, collection).handleList(ctx);
+
+      return (ctx.response.body as { data: { attributes: RecordData }[] }).data.map(
+        ({ attributes: { id, ...served } }) => served,
+      );
+    };
+
+    const filterOn = (field: string, operator: string, value: unknown = null) =>
+      read(field, { filters: JSON.stringify({ field, operator, value }) });
+
+    const chart = async (body: RecordData, collection = 'orders') => {
+      const ctx = context({ body });
+      await new Chart(services, options, dataSource, collection).handleChart(ctx);
+
+      return (ctx.response.body as { data: { attributes: RecordData } }).data.attributes.value;
+    };
+
+    const update = async (id: number, attributes: RecordData) => {
+      const ctx = context({
+        params: { id: String(id) },
+        body: { data: { id: String(id), type: 'orders', attributes } },
+      });
+      await new Update(services, options, dataSource, 'orders').handleUpdate(ctx);
+
+      return (ctx.response.body as { data: { attributes: RecordData } }).data.attributes;
+    };
+
+    const create = (attributes: RecordData, relationships = {}) =>
+      new Create(services, options, dataSource, 'orders').handleCreate(
+        context({ body: { data: { type: 'orders', attributes, relationships } } }),
+      );
+
+    return {
+      ...{ dataSource, services, context, read, filterOn, chart, update, create },
+      ...{ companies, customers, orders },
+    };
+  };
+
+  describe('reading', () => {
+    it('should serve the field empty where the record it comes from is out of scope', async () => {
+      const { read } = await setup();
+
+      expect(await read('customerName')).toEqual([
+        { customerName: 'Ann' },
+        { customerName: null },
+        { customerName: null },
+      ]);
+    });
+
+    it('should serve it as stored when no scope applies to related records', async () => {
+      const { read } = await setup({ scoped: [] });
+
+      expect(await read('customerName')).toEqual([
+        { customerName: 'Ann' },
+        { customerName: 'Bob' },
+        { customerName: null },
+      ]);
+    });
+
+    it.each([['customers'], ['companies']])(
+      'should apply the scope on %s to a field imported through both',
+      async scoped => {
+        const { read } = await setup({ scoped: [scoped] });
+
+        expect(await read('companyTitle')).toEqual([
+          { companyTitle: 'Acme' },
+          { companyTitle: null },
+          { companyTitle: null },
+        ]);
+      },
+    );
+
+    it('should serve it empty on a record read on its own', async () => {
+      const { dataSource, services, context } = await setup();
+      const ctx = context({ params: { id: '20' } });
+      await new Get(services, options, dataSource, 'orders').handleGet(ctx);
+
+      expect(ctx.response.body).toMatchObject({
+        data: { attributes: { note: 'y', customerName: null, companyTitle: null } },
+      });
+    });
+
+    it('should export it empty', async () => {
+      const { dataSource, services, context } = await setup();
+      const ctx = context({
+        query: {
+          'fields[orders]': 'id,customerName',
+          header: JSON.stringify(['id', 'name']),
+          filename: 'orders',
+        },
+      });
+      await new Csv(services, options, dataSource, 'orders').handleCsv(ctx);
+      let text = '';
+      for await (const chunk of ctx.response.body as AsyncIterable<string>) text += chunk;
+
+      expect(text).toContain('10,Ann');
+      expect(text).not.toContain('Bob');
+    });
+
+    it('should apply to a field of a related record', async () => {
+      const { dataSource, services, context } = await setup();
+      const ctx = context({
+        query: { 'fields[lines]': 'id,order', 'fields[order]': 'customerName' },
+      });
+      await new List(services, options, dataSource, 'lines').handleList(ctx);
+
+      expect(JSON.stringify(ctx.response.body)).toContain('Ann');
+      expect(JSON.stringify(ctx.response.body)).not.toContain('Bob');
+    });
+
+    it.each([
+      ['published', (customizer: DataSourceCustomizer) => customizer],
+      [
+        'renamed and removed',
+        (customizer: DataSourceCustomizer) =>
+          customizer
+            .customizeCollection('customers', customers =>
+              customers.renameField('companyId', 'firmId'),
+            )
+            .customizeCollection('companies', companies => companies.removeField('contact')),
+      ],
+    ])('should apply to a one-to-one relation that is %s', async (_name, customize) => {
+      const { read, dataSource, services, context, customers } = await setup({
+        customize: customizer => {
+          customizer.customizeCollection('companies', companies =>
+            companies.importField('contactName', { path: 'contact:name' }),
+          );
+          customize(customizer);
+        },
+      });
+
+      expect(await read('contactName', {}, 'companies')).toEqual([
+        { contactName: 'Ann' },
+        { contactName: null },
+      ]);
+      await expect(
+        new Update(services, options, dataSource, 'companies').handleUpdate(
+          context({
+            params: { id: '2' },
+            body: { data: { id: '2', type: 'companies', attributes: { contactName: 'Zed' } } },
+          }),
+        ),
+      ).rejects.toThrow(ForbiddenError);
+      expect(customers.rows[1].name).toBe('Bob');
+    });
+
+    it('should apply to a field imported from an imported one', async () => {
+      const { read } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders.importField('copy', { path: 'customerName' }),
+          ),
+      });
+
+      expect(await read('copy')).toEqual([{ copy: 'Ann' }, { copy: null }, { copy: null }]);
+    });
+
+    it.each<[string, (customizer: DataSourceCustomizer) => void]>([
+      [
+        'its relation is removed',
+        customizer =>
+          customizer.customizeCollection('orders', orders => orders.removeField('customer')),
+      ],
+      [
+        'the key of its relation is removed',
+        customizer =>
+          customizer.customizeCollection('orders', orders => orders.removeField('customerId')),
+      ],
+      [
+        'what it goes through is renamed',
+        customizer =>
+          customizer
+            .customizeCollection('orders', orders =>
+              orders.renameField('customer', 'buyer').renameField('customerId', 'buyerId'),
+            )
+            .customizeCollection('customers', customers =>
+              customers
+                .renameField('id', 'code')
+                .renameField('name', 'label')
+                .renameField('country', 'land'),
+            ),
+      ],
+      [
+        'what it goes through is renamed, then removed',
+        customizer =>
+          customizer
+            .customizeCollection('customers', customers =>
+              customers.renameField('id', 'code').renameField('country', 'land'),
+            )
+            .customizeCollection('orders', orders => orders.removeField('customer')),
+      ],
+    ])('should still apply once %s', async (_name, customize) => {
+      const { read, filterOn, update, customers } = await setup({ customize });
+
+      expect(await read('customerName')).toEqual([
+        { customerName: 'Ann' },
+        { customerName: null },
+        { customerName: null },
+      ]);
+      expect(await filterOn('customerName', 'equal', 'Bob')).toEqual([]);
+      await expect(update(20, { customerName: 'Zed' })).rejects.toThrow(ForbiddenError);
+      expect(customers.rows[1].name).toBe('Bob');
+    });
+
+    it('should hide every value once a collection it goes through is removed', async () => {
+      const { read, filterOn, update, companies } = await setup({
+        scoped: ['companies'],
+        customize: customizer =>
+          customizer.customizeCollection('orders', () => {}).removeCollection('customers'),
+      });
+
+      expect(await read('companyTitle,note')).toEqual([
+        { note: 'x', companyTitle: null },
+        { note: 'y', companyTitle: null },
+        { note: 'z', companyTitle: null },
+      ]);
+      await expect(filterOn('companyTitle', 'equal', 'Acme')).rejects.toThrow(ForbiddenError);
+      await expect(update(10, { companyTitle: 'Zed' })).rejects.toThrow(ForbiddenError);
+      expect(companies.rows[0].title).toBe('Acme');
+    });
+  });
+
+  describe('querying', () => {
+    it('should match a condition on what is served', async () => {
+      const { filterOn } = await setup();
+
+      expect(await filterOn('customerName', 'equal', 'Bob')).toEqual([]);
+      expect(await filterOn('customerName', 'equal', 'Ann')).toEqual([{ customerName: 'Ann' }]);
+    });
+
+    it('should refuse to sort on it', async () => {
+      const { read } = await setup();
+
+      await expect(read('customerName', { sort: '-customerName' })).rejects.toThrow(
+        "You cannot sort on 'customerName'",
+      );
+    });
+
+    it('should leave it out of a search', async () => {
+      const { read } = await setup();
+
+      expect(await read('customerName', { search: 'Bob' })).toEqual([]);
+      expect(await (await setup({ scoped: [] })).read('customerName', { search: 'Bob' })).toEqual([
+        { customerName: 'Bob' },
+      ]);
+    });
+
+    it('should leave the hidden ones out of a chart', async () => {
+      const { chart } = await setup();
+      const value = await chart({
+        type: 'Pie',
+        sourceCollectionName: 'orders',
+        groupByFieldName: 'customerName',
+        aggregator: 'Count',
+      });
+
+      expect(value).toEqual([
+        { key: 'Ann', value: 1 },
+        { key: null, value: 1 },
+      ]);
+    });
+
+    it.each([
+      ['customerName', 'Ann'],
+      ['customerId', 1],
+    ])('should leave the hidden ones out of a leaderboard labelled by %s', async (label, key) => {
+      const { chart } = await setup();
+      const value = await chart({
+        type: 'Leaderboard',
+        sourceCollectionName: 'orders',
+        relationshipFieldName: 'lines',
+        labelFieldName: label,
+        aggregator: 'Count',
+        limit: 5,
+      });
+
+      expect(value).toEqual([{ key, value: 1 }]);
+    });
+  });
+
+  describe('writing', () => {
+    it('should save it on a record in scope', async () => {
+      const { update, customers } = await setup();
+
+      expect(await update(10, { customerName: 'Anna' })).toMatchObject({ customerName: 'Anna' });
+      expect(customers.rows[0].name).toBe('Anna');
+    });
+
+    it('should refuse to change a record out of scope, and save nothing', async () => {
+      const { update, customers, orders } = await setup();
+
+      await expect(update(20, { note: 'new', customerName: 'Zed' })).rejects.toThrow(
+        new ForbiddenError(
+          "You cannot edit 'customerName': your scope hides the record it belongs to.",
+        ),
+      );
+      expect(customers.rows[1].name).toBe('Bob');
+      expect(orders.rows[1].note).toBe('y');
+    });
+
+    it('should leave the hidden value as it is when it is sent back empty', async () => {
+      const { update, customers, orders } = await setup();
+      await update(20, { note: 'new', customerName: null });
+      await update(20, { customerName: null });
+
+      expect(customers.rows[1].name).toBe('Bob');
+      expect(orders.rows[1].note).toBe('new');
+    });
+
+    it('should save it as before when no scope applies to related records', async () => {
+      const { update, customers } = await setup({ scoped: [] });
+      await update(20, { customerName: 'Zed' });
+
+      expect(customers.rows[1].name).toBe('Zed');
+    });
+
+    it('should refuse it on a record out of scope further on', async () => {
+      const { update, companies } = await setup({ scoped: ['companies'] });
+
+      await expect(update(20, { companyTitle: 'Zed' })).rejects.toThrow(ForbiddenError);
+      expect(companies.rows[1].title).toBe('Umbrella');
+    });
+
+    it('should refuse it on the record the same request links', async () => {
+      const { update, customers } = await setup();
+
+      await expect(update(10, { customerId: 2, customerName: 'Zed' })).rejects.toThrow(
+        ForbiddenError,
+      );
+      await update(20, { customerId: 1, customerName: 'Anna' });
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Anna', 'Bob', 'Cid']);
+    });
+
+    it('should refuse it on a record the same request links through another one', async () => {
+      const { update, companies } = await setup({ scoped: ['companies'] });
+
+      await expect(update(10, { customerCompanyId: 2, companyTitle: 'Zed' })).rejects.toThrow(
+        ForbiddenError,
+      );
+      expect(companies.rows[1].title).toBe('Umbrella');
+    });
+
+    it('should refuse to change an element of a list on a record out of scope', async () => {
+      const { dataSource, services, context, customers } = await setup();
+      const updateTag = (id: string) =>
+        new UpdateField(services, options, dataSource, 'orders').handleUpdate(
+          context({
+            params: { id, field: 'customerTags', index: '0' },
+            body: { data: { attributes: 'z' } },
+          }),
+        );
+
+      await expect(updateTag('20')).rejects.toThrow(ForbiddenError);
+      await updateTag('10');
+      expect(customers.rows.map(({ tags }) => tags)).toEqual([['z'], ['b'], ['c']]);
+    });
+
+    it.each<[string, RecordData, RecordData]>([
+      ['its key', { customerId: 2 }, {}],
+      ['its relation', {}, { customer: { data: { type: 'customers', id: '2' } } }],
+    ])('should refuse to create a record changing one linked by %s', async (_name, key, links) => {
+      const { create, customers, orders } = await setup();
+
+      await expect(create({ ...key, customerName: 'Zed' }, links)).rejects.toThrow(ForbiddenError);
+      expect(orders.rows).toHaveLength(3);
+      await create({ ...key, customerName: null }, links);
+      expect(orders.rows).toHaveLength(4);
+      expect(customers.rows[1].name).toBe('Bob');
+    });
+
+    it('should refuse to create a record changing one out of scope further on', async () => {
+      const { create, companies } = await setup({ scoped: ['companies'] });
+
+      await expect(create({ customerId: 3, companyTitle: 'Zed' })).rejects.toThrow(ForbiddenError);
+      expect(companies.rows[1].title).toBe('Umbrella');
+    });
+
+    it('should create a record with the one it links', async () => {
+      const { create, customers } = await setup();
+      await create({ note: 'n', customerName: 'New' });
+      await create({ note: 'n', customerId: 1, customerName: 'Anna' });
+
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Anna', 'Bob', 'Cid', 'New']);
+    });
+  });
+});

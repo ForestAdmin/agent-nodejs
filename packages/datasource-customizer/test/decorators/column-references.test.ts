@@ -136,6 +136,73 @@ describe('column references across the decorator stack', () => {
     expect(await referencesOf('ownerName')).toBeUndefined();
   });
 
+  describe('what an imported field comes from', () => {
+    const importOf = async (customizer: DataSourceCustomizer) =>
+      (
+        (await customizer.getDataSource(logger)).getCollection('orders').schema.fields
+          .copy as ColumnSchema
+      ).importedFrom;
+    const owner = {
+      name: 'owner',
+      type: 'ManyToOne',
+      foreignCollection: 'people',
+      foreignKey: 'ownerId',
+      foreignKeyTarget: 'id',
+    };
+
+    it.each([
+      ['a column', 'title', { relations: [], column: 'title' }],
+      ['a related one', 'owner:name', { relations: [owner], column: 'name' }],
+    ])('should be declared for %s', async (_name, path, expected) => {
+      const { customizer } = setup();
+      customizer.customizeCollection('orders', orders => orders.importField('copy', { path }));
+
+      expect(await importOf(customizer)).toEqual(expected);
+    });
+
+    it('should follow what is renamed', async () => {
+      const { customizer } = setup();
+      customizer.customizeCollection('orders', orders =>
+        orders
+          .importField('copy', { path: 'owner:name' })
+          .renameField('owner', 'seller')
+          .renameField('ownerId', 'sellerId'),
+      );
+      customizer.customizeCollection('people', people =>
+        people.renameField('id', 'code').renameField('name', 'label'),
+      );
+
+      expect(await importOf(customizer)).toEqual({
+        relations: [{ ...owner, name: 'seller', foreignKey: 'sellerId', foreignKeyTarget: 'code' }],
+        column: 'label',
+      });
+    });
+
+    it('should follow a collection renamed when its datasource is added', async () => {
+      const { customizer: first } = setup();
+      first.customizeCollection('orders', orders =>
+        orders.importField('copy', { path: 'owner:name' }),
+      );
+      const customizer = new DataSourceCustomizer();
+      customizer.addDataSource(first.getFactory(), { rename: { people: 'members' } });
+
+      expect(await importOf(customizer)).toEqual({
+        relations: [{ ...owner, foreignCollection: 'members' }],
+        column: 'name',
+      });
+    });
+
+    it('should leave out a collection that is removed', async () => {
+      const { customizer } = setup();
+      customizer.customizeCollection('orders', orders =>
+        orders.importField('copy', { path: 'owner:name' }),
+      );
+      customizer.removeCollection('people');
+
+      expect(await importOf(customizer)).toEqual({ relations: [], column: 'name' });
+    });
+  });
+
   it('should leave the column out of a search excluding the collection it refers to', async () => {
     const { customizer, dataSource } = setup();
     const list = jest.spyOn(dataSource.getCollection('orders'), 'list').mockResolvedValue([]);

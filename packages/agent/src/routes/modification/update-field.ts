@@ -45,6 +45,14 @@ export default class UpdateField extends CollectionRoute {
     const caller = QueryStringParser.parseCaller(context);
     const filter = new Filter({ conditionTree });
 
+    await this.services.authorization.withoutHiddenImports(
+      context,
+      this.collection,
+      { [field]: [subRecord] },
+      caller,
+      filter,
+    );
+
     // Load & check record
     const projection = new Projection(field);
     const scopes = await this.services.authorization.getRelationScopes(

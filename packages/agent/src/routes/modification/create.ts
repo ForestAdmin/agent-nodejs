@@ -34,7 +34,15 @@ export default class CreateRoute extends CollectionRoute {
 
     await this.assertCanEditLinkedOneToOneRelations(context, relations);
 
-    const newRecord = await this.createRecord(context, record);
+    const newRecord = await this.createRecord(
+      context,
+      await this.services.authorization.withoutHiddenImports(
+        context,
+        this.collection,
+        record,
+        QueryStringParser.parseCaller(context),
+      ),
+    );
 
     await this.linkOneToOneRelations(context, newRecord, relations);
 

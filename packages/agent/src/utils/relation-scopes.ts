@@ -39,7 +39,7 @@ const OPERATORS_NEVER_MATCHING_EMPTY: Operator[] = [
 /**
  * `absent` matches the rows that have no related record at `path`. `foreignKey` is the column
  * holding that record's key, on a many-to-one only, unless it is part of the primary key of the
- * record holding it.
+ * record holding it. `imported` are the fields whose value comes from the record.
  */
 export type RelationScope = {
   path: string;
@@ -47,6 +47,7 @@ export type RelationScope = {
   collection: Collection;
   scope: ConditionTree;
   absent: ConditionTree;
+  imported?: string[];
 };
 
 /**
@@ -60,9 +61,12 @@ export type ReferenceScope = {
   targets: Array<{ collection: Collection; key: string; scope: ConditionTree | null }>;
 };
 
-/** Whether a field reads the related record at the scope's path: a field of it, or its key. */
-export function readsThrough({ path, foreignKey }: RelationScope, field: string): boolean {
-  return field === foreignKey || field.startsWith(`${path}:`);
+/** Whether a field reads the related record at the scope's path: one of its own, or its key. */
+export function readsThrough(
+  { path, foreignKey, imported }: RelationScope,
+  field: string,
+): boolean {
+  return field === foreignKey || field.startsWith(`${path}:`) || Boolean(imported?.includes(field));
 }
 
 /**
@@ -142,12 +146,13 @@ export default class RelationScopes {
     const reprojected = projection.apply(records);
 
     reprojected.forEach((record, index) => {
-      this.scopes.forEach(({ path, foreignKey }, scopeIndex) => {
+      this.scopes.forEach(({ path, foreignKey, imported }, scopeIndex) => {
         if (!outOfScope[scopeIndex].has(index)) return;
 
         RelationScopes.clear(record, path);
         // The key goes with its record, unless it is part of an id, which must stay whole.
         if (foreignKey) RelationScopes.clear(record, foreignKey);
+        imported?.forEach(field => RelationScopes.clear(record, field));
       });
     });
 
@@ -206,6 +211,15 @@ export default class RelationScopes {
         RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden)),
       );
     });
+  }
+
+  /** Whether any of the records reads one its reader is not served. */
+  async hideSome(records: RecordData[], caller: Caller): Promise<boolean> {
+    const outOfScope = await Promise.all(
+      this.scopes.map(scope => this.getOutOfScopeRecords(records, scope, caller)),
+    );
+
+    return outOfScope.some(({ size }) => size > 0);
   }
 
   /** Indexes of the records whose related record at `path` is outside `scope`. */

@@ -269,9 +269,16 @@ export default class ChartRoute extends CollectionRoute {
         await this.services.authorization.assertCanBrowse(context, field.foreignCollection);
       }
 
+      const { rowRestriction } = await this.services.authorization.getRelationScopes(
+        context,
+        aggregatedCollection,
+        new Projection(...[aggregation.groups[0].field, aggregation.field].filter(Boolean)),
+      );
       const rows = await aggregatedCollection.aggregate(
         QueryStringParser.parseCaller(context),
-        filter,
+        filter.override({
+          conditionTree: ConditionTreeFactory.intersect(filter.conditionTree, rowRestriction),
+        }),
         aggregation,
         Number(body.limit),
       );
@@ -387,7 +394,7 @@ export default class ChartRoute extends CollectionRoute {
     }
 
     // Rows are grouped and totalled on related records in scope or absent, as lists serve them.
-    // A leaderboard names fields of another collection, scoped by `intersectScopes`.
+    // A leaderboard names fields of another collection, restricted once it is known.
     const chartFields = ChartRoute.getRowFields(context.request.body as Chart);
     const chartScopes = chartFields.length
       ? await this.services.authorization.getRelationScopes(

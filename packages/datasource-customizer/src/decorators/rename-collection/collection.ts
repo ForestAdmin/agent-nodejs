@@ -45,11 +45,23 @@ export default class RenameCollectionCollectionDecorator extends CollectionDecor
         if (schema.type === 'ManyToMany') {
           schema.throughCollection = this.dataSource.getCollectionName(schema.throughCollection);
         }
-      } else if (schema.references) {
-        schema.references = schema.references.map(reference => ({
-          ...reference,
-          foreignCollection: this.dataSource.getCollectionName(reference.foreignCollection),
-        }));
+      } else {
+        if (schema.references) {
+          schema.references = schema.references.map(reference => ({
+            ...reference,
+            foreignCollection: this.dataSource.getCollectionName(reference.foreignCollection),
+          }));
+        }
+
+        if (schema.importedFrom) {
+          schema.importedFrom = {
+            ...schema.importedFrom,
+            relations: schema.importedFrom.relations.map(relation => ({
+              ...relation,
+              foreignCollection: this.dataSource.getCollectionName(relation.foreignCollection),
+            })),
+          };
+        }
       }
 
       fields[name] = schema;
