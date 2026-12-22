@@ -435,12 +435,14 @@ export default class AuthorizationService {
     collection: Collection,
     projection: Projection,
   ): Promise<ReferenceScope[]> {
-    const held = projection.flatMap(field =>
-      (FieldPathUtils.getColumn(collection, field)?.references ?? []).map(reference => ({
-        field,
-        ...reference,
-      })),
-    );
+    const held = projection.flatMap(field => {
+      const column = FieldPathUtils.getColumn(collection, field);
+
+      // A key that is part of an id is served as stored: the id must stay whole.
+      return column?.isPrimaryKey
+        ? []
+        : (column?.references ?? []).map(reference => ({ field, ...reference }));
+    });
     const names = [...new Set(held.map(({ foreignCollection }) => foreignCollection))];
     const scopes = new Map(
       await Promise.all(

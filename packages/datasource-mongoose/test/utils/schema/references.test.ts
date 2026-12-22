@@ -8,6 +8,7 @@ import { buildModel } from '../../_helpers';
 
 describe('FieldsGenerator > references', () => {
   const ref = { type: Schema.Types.ObjectId, ref: 'person' };
+  const personModel = mongoose.createConnection().model('person', new Schema({ name: String }));
   const root: Stack = [{ prefix: null, asFields: [], asModels: [] }];
   const toPerson = (...path: string[]) => ({
     path,
@@ -33,6 +34,11 @@ describe('FieldsGenerator > references', () => {
   it.each([
     ['a list of keys', [ref], [toPerson()]],
     ['a list declaring the reference itself', { type: [String], ref: 'person' }, [toPerson()]],
+    [
+      'a list referring to a model rather than to its name',
+      [{ type: Schema.Types.ObjectId, ref: personModel }],
+      [toPerson()],
+    ],
     ['a list of lists of keys', [[ref]], [toPerson()]],
     ['a nested object', { note: String, owner: ref }, [toPerson('owner')]],
     ['a subdocument', new Schema({ deep: { owner: ref } }), [toPerson('deep', 'owner')]],
@@ -44,6 +50,12 @@ describe('FieldsGenerator > references', () => {
     ],
     ['a property the columns leave out', { my__owner: ref, note: String }, [toPerson('my__owner')]],
     ['a map of keys', { type: Map, of: ref }, [toPerson('*')]],
+    ['a list of maps of keys', [{ type: Map, of: ref }], [toPerson('*')]],
+    [
+      'a list of maps declaring the reference itself',
+      [{ type: Map, of: String, ref: 'person' }],
+      [toPerson('*')],
+    ],
     ['a map of objects', { type: Map, of: new Schema({ owner: ref }) }, [toPerson('*', 'owner')]],
     [
       'a model named with a dot',
@@ -67,19 +79,39 @@ describe('FieldsGenerator > references', () => {
     expect((fields.events as ColumnSchema).references).toEqual([toPerson('owner')]);
   });
 
+  it('should declare the keys held at any depth by an object holding others of its kind', () => {
+    const event = new Schema({ author: ref }, { discriminatorKey: 'kind' });
+    const schema = new Schema({ events: [event] });
+    (schema.path('events') as Schema.Types.DocumentArray).discriminator(
+      'Group',
+      new Schema({ children: [event] }),
+    );
+
+    const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+
+    expect((fields.events as ColumnSchema).references).toEqual([
+      toPerson('author'),
+      toPerson('children', '**', 'author'),
+    ]);
+  });
+
   it.each([
     ['a value with no reference', { note: String }],
     ['a reference to a model that does not exist', [{ type: String, ref: 'missing' }]],
     ['a key served with its own relation', ref],
+    ['a model that depends on the document', [{ type: String, ref: () => 'person' }]],
   ])('should declare nothing for %s', (_name, definition) => {
     expect(referencesOf({ value: definition }, 'value')).toBeUndefined();
   });
 
-  it('should declare the keys a column keeps once others are flattened out of it', () => {
+  it('should declare every key of a column others are flattened out of, as a relation reads it whole', () => {
     const definition = { address: { owner: ref, items: [{ product: ref }], note: String } };
     const stack = [{ prefix: null, asFields: ['address.owner'], asModels: [] }];
 
-    expect(referencesOf(definition, 'address', stack)).toEqual([toPerson('items', 'product')]);
+    expect(referencesOf(definition, 'address', stack)).toEqual([
+      toPerson('owner'),
+      toPerson('items', 'product'),
+    ]);
   });
 
   it('should declare the keys held by a flattened column', () => {

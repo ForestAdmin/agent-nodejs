@@ -387,21 +387,51 @@ describe('flattenColumn', () => {
       ['a key', 'owner', [{ path: [], foreignCollection: 'book', foreignKeyTarget: 'id' }]],
       ['an object', 'deep', [{ path: ['key'], foreignCollection: 'book', foreignKeyTarget: 'id' }]],
       ['a value with no key', 'note', undefined],
+      [
+        'the entry of a map',
+        'map@@@one',
+        [{ path: ['key'], foreignCollection: 'book', foreignKeyTarget: 'id' }],
+      ],
+      [
+        'a place of a list',
+        'list@@@0',
+        [{ path: [], foreignCollection: 'book', foreignKeyTarget: 'id' }],
+      ],
+      [
+        'an object holding others of its kind',
+        'tree@@@child',
+        [{ path: ['**', 'key'], foreignCollection: 'book', foreignKeyTarget: 'id' }],
+      ],
     ])('should declare the ones held by %s flattened out of it', async (_name, name, expected) => {
       const toBook = { foreignCollection: 'book', foreignKeyTarget: 'id' };
       Object.assign(dataSource.getCollection('book').schema.fields, {
         holder: factories.columnSchema.build({
-          columnType: { note: 'String', owner: 'String', deep: { key: 'String' } },
+          columnType: {
+            note: 'String',
+            owner: 'String',
+            deep: { key: 'String' },
+            list: ['String'],
+            map: { one: { key: 'String' } },
+            tree: { child: { key: 'String' } },
+          },
           references: [
             { path: ['owner'], ...toBook },
             { path: ['deep', 'key'], ...toBook },
+            { path: ['list'], ...toBook },
+            { path: ['map', '*', 'key'], ...toBook },
+            { path: ['tree', '**', 'key'], ...toBook },
           ],
         }),
       });
 
       const { fields } = (
         await customizer
-          .customizeCollection('book', book => book.use(flattenColumn, { columnName: 'holder' }))
+          .customizeCollection('book', book =>
+            book.use(flattenColumn, {
+              columnName: 'holder',
+              include: ['note', 'owner', 'deep', 'map:one', 'list:0', 'tree:child'],
+            }),
+          )
           .getDataSource(logger)
       ).getCollection('book').schema;
 

@@ -165,4 +165,33 @@ export default class SchemaUtils {
 
     return [...declared, ...asForeignKey];
   }
+
+  /**
+   * Among references, those held by what is found at `names`, their path starting from there. A
+   * place in a list is named by its number, which no path does.
+   */
+  static getReferencesBeneath(references: ColumnReference[], names: string[]): ColumnReference[] {
+    if (!names.length) return references;
+
+    const [first, ...others] = names;
+
+    const beneath = references.flatMap(reference => {
+      const { path, ...target } = reference;
+      const [name, ...rest] = path;
+
+      if (name === '**') {
+        return [
+          ...SchemaUtils.getReferencesBeneath([{ path: rest, ...target }], [first]),
+          { path: ['**', ...rest], ...target },
+        ];
+      }
+
+      return [
+        ...(name === '*' || name === first ? [{ path: rest, ...target }] : []),
+        ...(/^\d+$/.test(first) && name !== first ? [reference] : []),
+      ];
+    });
+
+    return SchemaUtils.getReferencesBeneath(beneath, others);
+  }
 }

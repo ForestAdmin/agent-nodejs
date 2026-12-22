@@ -1,6 +1,6 @@
 /**
  * The keys of other records a value holds, at the path of a `ColumnReference`: lists are crossed
- * without being named, and `*` stands for every entry of a map.
+ * without being named, `*` stands for every entry of a map, and `**` for any number of names.
  */
 
 type Holder = Record<string, unknown>;
@@ -12,16 +12,19 @@ const namesIn = (holder: Holder, name: string) =>
     ? Object.keys(holder)
     : [name].filter(own => Object.prototype.hasOwnProperty.call(holder, own));
 
-/** Binary keys are served as data URIs inside a value, and queried in hexadecimal. */
+/** Binary keys are served as data URIs inside a value, or raw. Every binary column takes a buffer. */
 export function asQueried(key: unknown): unknown {
   const [, data] = (typeof key === 'string' && key.match(/^data:[^,]*;base64,(.*)$/)) || [];
 
-  return data === undefined ? key : Buffer.from(data, 'base64').toString('hex');
+  return data === undefined ? key : Buffer.from(data, 'base64');
 }
 
 /** Keys compare once written out: a number is stored as a text by some of the records naming it. */
 export function textOf(key: unknown): string {
   const queried = asQueried(key);
+
+  // The key it is compared with is served in hexadecimal, or as a data URI too.
+  if (Buffer.isBuffer(queried)) return queried.toString('hex');
 
   return isHolder(queried) ? JSON.stringify(queried) : String(queried);
 }
@@ -33,6 +36,10 @@ export function keysAt(value: unknown, path: string[]): unknown[] {
   if (!isHolder(value)) return [];
 
   const [name, ...rest] = path;
+
+  if (name === '**') {
+    return [...keysAt(value, rest), ...Object.values(value).flatMap(own => keysAt(own, path))];
+  }
 
   return namesIn(value, name).flatMap(own => keysAt(value[own], rest));
 }
@@ -58,6 +65,15 @@ export function withoutKeys(
   if (!isHolder(value)) return value;
 
   const [name, ...rest] = path;
+
+  if (name === '**') {
+    return Object.fromEntries(
+      Object.entries(withoutKeys(value, rest, isHidden)).map(([own, held]) => [
+        own,
+        withoutKeys(held, path, isHidden),
+      ]),
+    );
+  }
 
   return {
     ...value,

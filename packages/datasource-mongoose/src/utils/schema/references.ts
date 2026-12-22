@@ -4,10 +4,9 @@ import type { Stack } from '../../types';
 import type { ColumnReference } from '@forestadmin/datasource-toolkit';
 import type { Model, Schema } from 'mongoose';
 
-import { escape } from '../helpers';
+import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
-const startsWith = (path: string[], prefix: string[]) =>
-  prefix.every((name, index) => path[index] === name);
+import { escape } from '../helpers';
 
 /**
  * The keys of other collections held inside the columns of a collection.
@@ -18,18 +17,12 @@ const startsWith = (path: string[], prefix: string[]) =>
 export default class ReferencesGenerator {
   private readonly held: ColumnReference[];
   private readonly prefix: string[];
-  private readonly flattened: string[][];
 
-  constructor(
-    model: Model<unknown>,
-    { prefix, asFields }: Stack[number],
-    private readonly isLeaf: boolean,
-  ) {
+  constructor(model: Model<unknown>, { prefix }: Stack[number], private readonly isLeaf: boolean) {
     this.held = ReferencesGenerator.inSchema(model.schema).filter(({ foreignCollection }) =>
       Object.keys(model.db.models).some(name => escape(name) === foreignCollection),
     );
     this.prefix = prefix ? prefix.split('.') : [];
-    this.flattened = asFields.map(field => [...this.prefix, ...field.split('.')]);
   }
 
   of(column: string): ColumnReference[] {
@@ -37,27 +30,28 @@ export default class ReferencesGenerator {
       this.isLeaf && column === 'content'
         ? this.prefix
         : [...this.prefix, ...column.split('@@@').flatMap(name => name.split('.'))];
-    const movedOut = this.flattened.filter(path => path.length > base.length);
 
-    return this.held
-      .filter(({ path }) => startsWith(path, base) && !movedOut.some(p => startsWith(path, p)))
-      .map(reference => ({ ...reference, path: reference.path.slice(base.length) }));
+    // Those of a path flattened out of the column too: a relation reads the column whole.
+    return SchemaUtils.getReferencesBeneath(this.held, base);
   }
 
   private static inSchema(
     schema: Schema,
     kinds: Schema[] = [],
     ancestors: Schema[] = [],
+    isRepeated = false,
   ): ColumnReference[] {
-    // A kind of embedded object may embed itself: deeper levels are not declared.
-    if (ancestors.includes(schema)) return [];
+    // A kind of embedded object may embed itself, at any depth.
+    if (ancestors.includes(schema)) {
+      return isRepeated ? [] : this.withPrefix(['**'], this.inSchema(schema, kinds, [], true));
+    }
 
     const found = [schema, ...kinds].flatMap(({ paths }) =>
       Object.entries(paths)
         // The entries of a map are read from the map.
         .filter(([name]) => !name.includes('$*'))
         .flatMap(([name, type]) =>
-          this.withPrefix(name.split('.'), this.inType(type, [...ancestors, schema])),
+          this.withPrefix(name.split('.'), this.inType(type, [...ancestors, schema], isRepeated)),
         ),
     );
 
@@ -65,9 +59,9 @@ export default class ReferencesGenerator {
     return [...new Map(found.map(one => [JSON.stringify(one), one])).values()];
   }
 
-  private static inType(type: any, ancestors: Schema[]): ColumnReference[] {
+  private static inType(type: any, ancestors: Schema[], isRepeated: boolean): ColumnReference[] {
     const isMap = type.instance === 'Map';
-    const name = this.getModelName(type.options?.ref ?? type.caster?.options?.ref);
+    const name = this.getModelName(type.options?.ref);
 
     if (name) {
       return [
@@ -75,13 +69,16 @@ export default class ReferencesGenerator {
       ];
     }
 
-    if (isMap) return this.withPrefix(['*'], this.inType(type.$__schemaType, ancestors));
+    if (isMap)
+      return this.withPrefix(['*'], this.inType(type.$__schemaType, ancestors, isRepeated));
 
     if (type.schema) {
-      return this.inSchema(type.schema, Object.values(type.schema.discriminators ?? {}), ancestors);
+      const kinds = Object.values<Schema>(type.schema.discriminators ?? {});
+
+      return this.inSchema(type.schema, kinds, ancestors, isRepeated);
     }
 
-    return type.caster ? this.inType(type.caster, ancestors) : [];
+    return type.caster ? this.inType(type.caster, ancestors, isRepeated) : [];
   }
 
   /** Undefined when the model depends on the document, as with a function. */

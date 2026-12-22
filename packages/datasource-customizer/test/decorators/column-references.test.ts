@@ -88,6 +88,19 @@ describe('column references across the decorator stack', () => {
     expect(await referencesOf('friends')).toEqual([]);
   });
 
+  it('should drop the references to a key that is not published', async () => {
+    const { customizer, dataSource, referencesOf } = setup();
+    const byName = { ...toPeople, foreignKeyTarget: 'name' };
+    (dataSource.getCollection('orders').schema.fields.friends as ColumnSchema).references = [
+      byName,
+    ];
+    expect(await referencesOf('friends')).toEqual([byName]);
+
+    customizer.customizeCollection('people', people => people.removeField('name'));
+
+    expect(await referencesOf('friends')).toEqual([]);
+  });
+
   it('should expose the references a computed field declares', async () => {
     const { customizer, referencesOf } = setup();
     customizer.customizeCollection('orders', orders =>
@@ -126,6 +139,7 @@ describe('column references across the decorator stack', () => {
     const { customizer, dataSource } = setup();
     const list = jest.spyOn(dataSource.getCollection('orders'), 'list').mockResolvedValue([]);
     const orders = (await customizer.getDataSource(logger)).getCollection('orders');
+
     const searched = async (searchExcludedCollections?: string[]) => {
       list.mockClear();
       await orders.list(
@@ -134,10 +148,16 @@ describe('column references across the decorator stack', () => {
         new Projection('id'),
       );
 
-      return list.mock.calls[0][1].conditionTree.projection;
+      expect(list).toHaveBeenCalledWith(caller, expect.anything(), ['id']);
+
+      return list.mock.calls[0][1].conditionTree;
     };
 
-    expect(await searched()).toContain('friends');
-    expect(await searched(['people'])).toEqual(['title']);
+    expect((await searched()).projection).toContain('friends');
+    expect((await searched(['people'])).toPlainObject()).toEqual({
+      field: 'title',
+      operator: 'IContains',
+      value: 'abc',
+    });
   });
 });

@@ -57,8 +57,10 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
 
     return {
       ...field,
-      references: field.references.filter(({ foreignCollection }) =>
-        this.dataSource.isPublished(foreignCollection),
+      references: field.references.filter(
+        ({ foreignCollection, foreignKeyTarget }) =>
+          this.dataSource.isPublished(foreignCollection) &&
+          this.dataSource.getCollection(foreignCollection).isPublished(foreignKeyTarget),
       ),
     };
   }

@@ -41,8 +41,9 @@ export type ColumnSchemaValidation = Array<{ operator: Operator; value?: unknown
 
 /**
  * Where, inside the value of a column, keys of the records of another collection sit. `path` lists
- * the property names leading to them, `*` standing for every entry of a map. Lists are crossed
- * without being named, and an empty path is the value itself.
+ * the property names leading to them, `*` standing for every entry of a map and `**` for any number
+ * of names, none included. Lists are crossed without being named, and an empty path is the value
+ * itself.
  */
 export type ColumnReference = {
   path: string[];

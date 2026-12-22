@@ -1,6 +1,6 @@
 import type { RecordData } from '@forestadmin/datasource-toolkit';
 
-import { ValidationError, escapeRegExp } from '@forestadmin/datasource-toolkit';
+import { BusinessError, ValidationError, escapeRegExp } from '@forestadmin/datasource-toolkit';
 import { isDeepStrictEqual } from 'util';
 
 import { textOf } from './held-keys';
@@ -9,6 +9,8 @@ import { textOf } from './held-keys';
  * An embedded object or a list is saved whole, as it was served. The keys it holds that the user
  * may not see came back empty or missing: they are put back before the save.
  */
+
+const ID = '_id';
 
 type Holder = Record<string, unknown>;
 type Description = { whole: string; filled: string[]; shape: string; names: Set<string> };
@@ -22,13 +24,23 @@ const MAX_COMPARISONS = 4e6;
 
 const isNil = (value: unknown) => value === null || value === undefined;
 const isObject = (value: unknown): value is Holder => typeof value === 'object' && value !== null;
+
 const isPlainObject = (value: unknown): value is Holder => {
   const prototype = isObject(value) ? Object.getPrototypeOf(value) : undefined;
 
   return prototype === null || (isObject(prototype) && !Object.getPrototypeOf(prototype));
 };
-const idOf = (element: unknown) => (isObject(element) ? element._id : undefined);
+
+const idOf = (element: unknown) => (isObject(element) ? element[ID] : undefined);
 const hasId = (element: unknown) => !isNil(idOf(element));
+
+// The database may store the properties of an object in another order than they come back in.
+const stringify = (value: unknown) =>
+  JSON.stringify(value, (_name, held) =>
+    isPlainObject(held)
+      ? Object.fromEntries(Object.entries(held).sort(([one], [other]) => (one < other ? -1 : 1)))
+      : held,
+  );
 
 function groupBy<Item, Key>(items: Item[], keyOf: (item: Item) => Key): Map<Key, Item[]> {
   const groups = new Map<Key, Item[]>();
@@ -44,9 +56,9 @@ function groupBy<Item, Key>(items: Item[], keyOf: (item: Item) => Key): Map<Key,
 
 function describe(element: unknown): Description {
   const entries = Object.entries(isObject(element) ? element : { value: element }).filter(
-    ([name, value]) => name !== '_id' && value !== undefined,
+    ([name, value]) => name !== ID && value !== undefined,
   );
-  const textOfEntry = ([name, value]: [string, unknown]) => `${name}:${JSON.stringify(value)}`;
+  const textOfEntry = ([name, value]: [string, unknown]) => `${name}:${stringify(value)}`;
 
   return {
     whole: entries.map(textOfEntry).sort().join(),
@@ -58,7 +70,7 @@ function describe(element: unknown): Description {
       .map(([name, value]) => `${name}:${isNil(value)}`)
       .sort()
       .join(),
-    names: new Set(entries.map(([name]) => name)),
+    names: new Set(isObject(element) ? Object.keys(element) : []),
   };
 }
 
@@ -177,7 +189,7 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
   // An edited element comes back with the fields emptied when it was served; a new one may not.
   const emptied = served.map((element, index) =>
     Object.entries(isObject(element) ? element : {})
-      .filter(([name, value]) => name !== '_id' && isNil(value) && !isNil(stored[index]?.[name]))
+      .filter(([name, value]) => isNil(value) && !isNil(stored[index]?.[name]))
       .map(([name]) => name),
   );
 
@@ -267,32 +279,34 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
 
 /** Which served element each element sent back is. One served that none matches was removed. */
 function pairElements(stored: unknown[], served: unknown[], sent: unknown[]): Map<number, number> {
-  const indexes = new Map(
-    served.flatMap((element, index) => (hasId(element) ? [[textOf(idOf(element)), index]] : [])),
-  );
   const pairs = new Map<number, number>();
+  const pairAmong = (from: number[], to: number[]) =>
+    pairByContent(
+      from.map(index => stored[index]),
+      from.map(index => served[index]),
+      to.map(at => sent[at]),
+    ).forEach((index, at) => pairs.set(to[at], from[index]));
 
-  if (sent.some(hasId)) {
-    sent.forEach((element, at) => {
-      const id = textOf(idOf(element));
-      if (!hasId(element) || !indexes.has(id)) return;
-      pairs.set(at, indexes.get(id));
-      // A copy of an element is another one.
-      indexes.delete(id);
-    });
-  }
+  const byId = (elements: unknown[]) =>
+    groupBy(
+      [...elements.keys()].filter(index => hasId(elements[index])),
+      index => textOf(idOf(elements[index])),
+    );
+  const sentById = byId(sent);
+  byId(served).forEach((from, id) => {
+    const to = sentById.get(id) ?? [];
+
+    // A copy of an element is another one, but several may have been stored with the same id.
+    if (from.length > 1) pairAmong(from, to);
+    else if (to.length) pairs.set(to[0], from[0]);
+  });
 
   // Those stored without an id come back without one, as new ones do. When none came back with
   // one, the sender dropped them all.
+  const isSentWithIds = sent.some(hasId);
   const withoutId = (elements: unknown[]) =>
-    [...elements.keys()].filter(index => !sent.some(hasId) || !hasId(elements[index]));
-  const from = withoutId(served);
-  const to = withoutId(sent);
-  pairByContent(
-    from.map(index => stored[index]),
-    from.map(index => served[index]),
-    to.map(at => sent[at]),
-  ).forEach((index, at) => pairs.set(to[at], from[index]));
+    [...elements.keys()].filter(index => !isSentWithIds || !hasId(elements[index]));
+  pairAmong(withoutId(served), withoutId(sent));
 
   return pairs;
 }
@@ -317,6 +331,8 @@ function restoreInKeys(stored: unknown[], served: unknown[], sent: unknown[]): u
 export function restoreHiddenKeys(stored: unknown, served: unknown, sent: unknown): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
   if (isNil(served)) return isNil(sent) ? stored : sent;
+  // What was served with a value and is left out was removed, the keys it held with it.
+  if (sent === undefined && !Array.isArray(served)) return sent;
 
   if (Array.isArray(stored) && Array.isArray(served)) {
     // Only a list of keys is served shorter than stored.
@@ -340,13 +356,13 @@ export function restoreHiddenKeys(stored: unknown, served: unknown, sent: unknow
     });
   }
 
-  if (!isPlainObject(stored) || !isPlainObject(sent ?? {}) || sent === null) return sent;
+  if (!isPlainObject(stored) || !isPlainObject(sent)) return sent;
 
   const restored = Object.entries(stored)
-    .map(([name, value]) => [name, restoreHiddenKeys(value, served[name], sent?.[name])])
+    .map(([name, value]) => [name, restoreHiddenKeys(value, served[name], sent[name])])
     .filter(([, value]) => value !== undefined);
 
-  return { ...(sent as Holder), ...Object.fromEntries(restored) };
+  return { ...sent, ...Object.fromEntries(restored) };
 }
 
 /** Likewise for a list of which the element at `index`, as served, is replaced. */
@@ -385,13 +401,20 @@ export async function saveWithoutNamingHiddenKeys(
     await save();
   } catch (error) {
     const shown = new Set(textsIn(served));
+    const { message, data, isBusinessError } = error as BusinessError;
+    const written = [message, ...textsIn(data)].join('\n');
     const isNamed = (text: string) =>
-      !shown.has(text) &&
-      new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test((error as Error).message);
+      !shown.has(text) && new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test(written);
     const names = Object.keys(stored).filter(name => textsIn(stored[name]).some(isNamed));
 
     if (!names.length) throw error;
 
-    throw new ValidationError(`The value of "${names.join(', ')}" could not be saved.`);
+    const withoutKey = `The value of "${names.join(', ')}" could not be saved.`;
+    const isRefusal = isBusinessError || error instanceof BusinessError;
+
+    // The cause is for the logs of the operator: it is not served.
+    throw Object.assign(isRefusal ? new ValidationError(withoutKey) : new Error(withoutKey), {
+      cause: error,
+    });
   }
 }
