@@ -1,3 +1,18 @@
+# @forestadmin/agent-client [1.24.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.23.0...@forestadmin/agent-client@1.24.0) (2026-12-22)
+
+
+### Features
+
+* **agent-client:** read the audit trail and log opening a history and exporting a CSV ([#2159](https://github.com/ForestAdmin/agent-nodejs/issues/2159)) ([8563e9e](https://github.com/ForestAdmin/agent-nodejs/commit/8563e9efb9e0db905c46d58a9787285b99facf7c))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+
 # @forestadmin/agent-client [1.23.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.22.1...@forestadmin/agent-client@1.23.0) (2026-12-17)
 
 
