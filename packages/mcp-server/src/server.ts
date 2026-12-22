@@ -121,6 +121,31 @@ function bearerTokenOf(req: express.Request): string | undefined {
  * An invalid end user is the caller's to fix, never a reason to log in again: the 401
  * carries no `resource_metadata`, which would send an MCP client into OAuth.
  */
+/**
+ * The `X-Forest-End-User` values of a request as received (`headersDistinct`, built from
+ * `rawHeaders`), and whether `req.headers` still names the same: a host app's middleware that
+ * sets, replaces or deletes the header changes only `req.headers`, so the two disagree.
+ */
+function endUserHeaderOf(req: express.Request): {
+  values: readonly string[] | undefined;
+  agrees: boolean;
+} {
+  const received = req.headersDistinct[END_USER_HEADER];
+  const parsed = req.headers[END_USER_HEADER];
+  const parsedValues = parsed === undefined ? undefined : ([] as string[]).concat(parsed);
+
+  if (received === undefined && parsedValues === undefined) {
+    return { values: undefined, agrees: true };
+  }
+
+  if (received !== undefined && parsedValues !== undefined) {
+    // Node joins repeated lines of an unknown header with ", " in `req.headers`.
+    if (parsedValues.join(', ') === received.join(', ')) return { values: received, agrees: true };
+  }
+
+  return { values: [...(received ?? []), ...(parsedValues ?? [])], agrees: false };
+}
+
 function sendEndUserRefusal(res: express.Response, error: EndUserRefusedError): void {
   const description = error.message.replace(/"/g, "'");
 
@@ -549,9 +574,14 @@ export default class ForestMCPServer {
       let outcome: Promise<AuthInfo>;
 
       try {
+        const endUserHeader = endUserHeaderOf(req);
+        // Verified first, so a credential that accepts no end user still answers 400.
         const authInfo = await oauthProvider.verifyAccessToken(token, {
-          endUserHeader: req.headersDistinct[END_USER_HEADER],
+          endUserHeader: endUserHeader.values,
         });
+
+        if (!endUserHeader.agrees) throw new EndUserRefusedError('invalid');
+
         outcome = Promise.resolve(authInfo);
       } catch (error) {
         if (error instanceof EndUserRefusedError) {

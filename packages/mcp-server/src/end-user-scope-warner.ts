@@ -9,7 +9,8 @@ import { fetchForestSchema } from './utils/schema-fetcher';
 const PERMISSIONS_TTL_MS = 10 * 60 * 1000;
 // A failed read is retried after this delay, never on every call while the Forest server fails.
 const PERMISSIONS_RETRY_MS = 30 * 1000;
-const END_USER_SCOPE_MARKER = 'currentUser.tags.endUser.';
+// The Gateway names the end user in this tag alone; spaces inside the braces are allowed.
+const END_USER_SCOPE_MARKER = /\{\{\s*currentUser\.tags\.endUser\.id\s*\}\}/;
 const RELATION_TOOLS = new Set(['listRelated', 'associate', 'dissociate']);
 const PROJECTING_TOOLS = new Set(['list', 'listRelated']);
 // With no fields asked, the agent projects the columns of every to-one relation.
@@ -37,8 +38,8 @@ interface ToolCall {
 function unscopedWarning({ collection, related }: Reach): string {
   const reached = related ? 'through a relation ' : '';
   const scope = related
-    ? 'a scope on $currentUser.tags.endUser that applies to related records'
-    : 'a scope on $currentUser.tags.endUser';
+    ? 'a scope on $currentUser.tags.endUser.id that applies to related records'
+    : 'a scope on $currentUser.tags.endUser.id';
 
   return (
     `Collection "${collection}" is read ${reached}for an end user without ${scope}: ` +
@@ -84,7 +85,7 @@ function projectedRelations(
 
 /**
  * Warns once per rendering and collection that a service account acting for end users reaches
- * without a scope naming `$currentUser.tags.endUser.*`: every end user of the key then reads all
+ * without a scope naming `$currentUser.tags.endUser.id`: every end user of the key then reads all
  * of it. It only
  * warns, and never delays or refuses the call on a failure of its own.
  */
@@ -135,7 +136,7 @@ export default class EndUserScopeWarner {
     const permission = permissions.collections?.[collection];
     const scope = permission?.scope;
 
-    if (!scope || !JSON.stringify(scope).includes(END_USER_SCOPE_MARKER)) return false;
+    if (!scope || !END_USER_SCOPE_MARKER.test(JSON.stringify(scope))) return false;
 
     return !related || permission.appliesToRelatedRecords === true;
   }

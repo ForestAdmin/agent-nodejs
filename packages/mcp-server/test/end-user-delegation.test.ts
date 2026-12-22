@@ -1,10 +1,11 @@
 import type { AgentDispatchRequest } from '@forestadmin/agent-client';
-import type * as http from 'http';
 import type * as net from 'net';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { InsufficientScopeError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import express from 'express';
+import * as http from 'http';
 import jsonwebtoken from 'jsonwebtoken';
 
 import createMockForestServerClient from './helpers/forest-server-client';
@@ -141,6 +142,77 @@ describe('a service account request naming an end user', () => {
     });
   }
 
+  function serverOptions() {
+    return {
+      envSecret: 'test-env-secret',
+      authSecret: AUTH_SECRET,
+      forestServerUrl: 'https://test.forestadmin.com',
+      forestServerClient,
+      agentDispatcher: dispatcher,
+      logger,
+    };
+  }
+
+  function oauthTokenFor() {
+    return jsonwebtoken.sign(
+      {
+        id: 123,
+        email: 'user@example.com',
+        renderingId: RENDERING_ID,
+        serverToken: 'forest-server-token',
+        scopes: ['mcp:read'],
+      },
+      AUTH_SECRET,
+      { expiresIn: '1h' },
+    );
+  }
+
+  /** A request sending each value as its own header line, which fetch cannot do. */
+  function postRaw(url: URL, headers: http.OutgoingHttpHeaders) {
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'raw', version: '0' },
+      },
+    });
+
+    return new Promise<{ status: number; body: unknown; wwwAuthenticate: string }>(
+      (resolve, reject) => {
+        const request = http.request(
+          url,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json, text/event-stream',
+              ...headers,
+            },
+          },
+          response => {
+            let text = '';
+            response.on('data', chunk => {
+              text += chunk;
+            });
+            response.on('end', () =>
+              resolve({
+                status: response.statusCode as number,
+                // A refusal answers JSON, a served request an event stream.
+                body: response.headers['content-type']?.includes('json') ? JSON.parse(text) : text,
+                wwwAuthenticate: String(response.headers['www-authenticate'] ?? ''),
+              }),
+            );
+          },
+        );
+        request.on('error', reject);
+        request.end(body);
+      },
+    );
+  }
+
   function recordsOf(result: unknown): unknown {
     const { content } = result as { content: { text: string }[] };
 
@@ -175,14 +247,7 @@ describe('a service account request naming an end user', () => {
       listMcpEnabledWorkflows: jest.fn().mockResolvedValue([]),
     });
 
-    const server = new ForestMCPServer({
-      envSecret: 'test-env-secret',
-      authSecret: AUTH_SECRET,
-      forestServerUrl: 'https://test.forestadmin.com',
-      forestServerClient,
-      agentDispatcher: dispatcher,
-      logger,
-    });
+    const server = new ForestMCPServer(serverOptions());
     const app = await server.buildExpressApp();
     httpServer = await new Promise<http.Server>(resolve => {
       const listening = app.listen(0, () => resolve(listening));
@@ -282,6 +347,18 @@ describe('a service account request naming an end user', () => {
       expect(dispatched).toEqual([]);
     });
 
+    it('answers 401 to a key sent with the header repeated, even with one value each', async () => {
+      const response = await postRaw(mcpUrl, {
+        Authorization: `Bearer ${DELEGATED_KEY}`,
+        'X-Forest-End-User': ['user-1', 'user-2'],
+      });
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual(expect.objectContaining({ error: 'invalid_request' }));
+      expect(response.wwwAuthenticate).not.toContain('resource_metadata');
+      expect(dispatched).toEqual([]);
+    });
+
     it('still answers 403, never 401, to a key the Forest server refuses for its scope', async () => {
       jest
         .spyOn(GatewayApiKeyAuthenticator.prototype, 'authenticate')
@@ -306,20 +383,8 @@ describe('a service account request naming an end user', () => {
     });
 
     it('answers 400 to an interactive user whose request carries the header', async () => {
-      const oauthToken = jsonwebtoken.sign(
-        {
-          id: 123,
-          email: 'user@example.com',
-          renderingId: RENDERING_ID,
-          serverToken: 'forest-server-token',
-          scopes: ['mcp:read'],
-        },
-        AUTH_SECRET,
-        { expiresIn: '1h' },
-      );
-
       const response = await post({
-        Authorization: `Bearer ${oauthToken}`,
+        Authorization: `Bearer ${oauthTokenFor()}`,
         'X-Forest-End-User': 'user-1',
       });
 
@@ -370,6 +435,100 @@ describe('a service account request naming an end user', () => {
 
     it('serves a request without the header without asking the agent capabilities', async () => {
       const response = await post({ Authorization: `Bearer ${PLAIN_KEY}` });
+
+      expect(response.status).toBe(200);
+      expect(dispatched).toEqual([]);
+    });
+  });
+
+  describe('a header a host app rewrites in front of the embedded MCP', () => {
+    let hostServer: http.Server;
+    let hostUrl: URL;
+    let rewrite: (headers: http.IncomingHttpHeaders) => void;
+
+    beforeAll(async () => {
+      const hosted = new ForestMCPServer(serverOptions());
+      const hostApp = express();
+      hostApp.use((req, _res, next) => {
+        rewrite(req.headers);
+        next();
+      });
+      hostApp.use(await hosted.getHttpCallback());
+      hostServer = await new Promise<http.Server>(resolve => {
+        const listening = hostApp.listen(0, () => resolve(listening));
+      });
+      const { port } = hostServer.address() as net.AddressInfo;
+      hostUrl = new URL(`http://127.0.0.1:${port}/mcp`);
+    });
+
+    beforeEach(() => {
+      rewrite = () => {};
+    });
+
+    afterAll(async () => {
+      await new Promise<void>(resolve => {
+        hostServer.close(() => resolve());
+      });
+    });
+
+    it.each([
+      [
+        'sets a header the request did not carry',
+        {},
+        (headers: http.IncomingHttpHeaders) => {
+          headers['x-forest-end-user'] = 'user-1';
+        },
+      ],
+      [
+        'replaces the header the request carried',
+        { 'X-Forest-End-User': 'user-1' },
+        (headers: http.IncomingHttpHeaders) => {
+          headers['x-forest-end-user'] = 'user-2';
+        },
+      ],
+      [
+        'deletes the header the request carried',
+        { 'X-Forest-End-User': 'user-1' },
+        (headers: http.IncomingHttpHeaders) => {
+          delete headers['x-forest-end-user'];
+        },
+      ],
+    ])('answers 401 to a key when a host middleware %s', async (_, sent, middleware) => {
+      rewrite = middleware;
+
+      const response = await postRaw(hostUrl, {
+        Authorization: `Bearer ${DELEGATED_KEY}`,
+        ...sent,
+      });
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual(expect.objectContaining({ error: 'invalid_request' }));
+      expect(response.wwwAuthenticate).not.toContain('resource_metadata');
+      expect(dispatched).toEqual([]);
+    });
+
+    it('answers 400 to an interactive user when a host middleware sets the header', async () => {
+      rewrite = headers => {
+        headers['x-forest-end-user'] = 'user-1';
+      };
+
+      const response = await postRaw(hostUrl, { Authorization: `Bearer ${oauthTokenFor()}` });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('serves a key whose header the host middleware leaves alone', async () => {
+      const response = await postRaw(hostUrl, {
+        Authorization: `Bearer ${DELEGATED_KEY}`,
+        'X-Forest-End-User': 'user-1',
+      });
+
+      expect(response.status).toBe(200);
+      expect(dispatched.map(call => call.path)).toEqual(['/forest/_internal/capabilities']);
+    });
+
+    it('serves a key sent without the header through the host app as the service account', async () => {
+      const response = await postRaw(hostUrl, { Authorization: `Bearer ${DELEGATED_KEY}` });
 
       expect(response.status).toBe(200);
       expect(dispatched).toEqual([]);

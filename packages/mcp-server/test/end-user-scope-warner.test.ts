@@ -142,7 +142,7 @@ describe('EndUserScopeWarner', () => {
     expect(unscopedWarnings()).toEqual([
       expect.stringContaining(
         'Collection "customers" is read through a relation for an end user without a scope on ' +
-          '$currentUser.tags.endUser that applies to related records',
+          '$currentUser.tags.endUser.id that applies to related records',
       ),
     ]);
   });
@@ -214,6 +214,46 @@ describe('EndUserScopeWarner', () => {
     expect(unscopedWarnings()).toEqual([
       expect.stringContaining('Collection "countries" is read for an end user'),
     ]);
+  });
+
+  it.each([
+    ['another endUser tag', '{{currentUser.tags.endUser.email}}'],
+    ['a tag that only starts like the end-user id', '{{currentUser.tags.endUser.identifier}}'],
+  ])('warns about a collection scoped on %s', async (_, value) => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: {
+        countries: {
+          scope: { aggregator: 'and', conditions: [{ field: 'owner', operator: 'equal', value }] },
+        },
+        cities: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+      },
+    });
+
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'countries' } });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "countries" is read for an end user'),
+    ]);
+  });
+
+  it('does not warn about a scope naming the end-user id with spaces inside its braces', async () => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: {
+        countries: {
+          scope: {
+            aggregator: 'and',
+            conditions: [
+              { field: 'owner', operator: 'equal', value: '{{ currentUser.tags.endUser.id }}' },
+            ],
+          },
+        },
+        cities: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+      },
+    });
+
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'countries' } });
+
+    expect(unscopedWarnings()).toEqual([]);
   });
 
   it.each([['country@@@'], ['@@@name'], ['@@@']])(

@@ -447,6 +447,10 @@ The `/mcp` endpoint expects MCP protocol messages (JSON-RPC 2.0) and requires a 
 
 An autonomous system with no human behind it can send a service account credential instead (`Authorization: Bearer fgw_…`). The Forest server resolves it, and refuses it when the project's plan does not include the Gateway MCP. The session then acts as the service account, with its Role and Teams.
 
+Such a request may also name the end user it acts for in an `X-Forest-End-User` header: one printable ASCII value of at most 255 characters, without a comma. The agent then applies the scopes that use `$currentUser.tags.endUser.id` to that end user. A blank, malformed or repeated header is answered 401, and the header sent with an OAuth token is answered 400.
+
+When the MCP server is embedded in a host app, the host must not set, replace or delete `X-Forest-End-User` in a middleware: the MCP server compares the header the request arrived with to `req.headers`, and refuses the request with a 401 when they differ. Send the header from the client instead.
+
 ## Features
 
 - **HTTP Transport**: Uses streamable HTTP transport for MCP communication
