@@ -91,4 +91,27 @@ describe('a key serving several relations', () => {
 
     expect(records).toEqual([{ sharedId: null }]);
   });
+
+  it('should be shown beside a hidden one that differs by its case only', async () => {
+    const people = collectionOf('people', async filter =>
+      filter.conditionTree.projection.includes('country') ? [{ id: 'ANN' }] : [{ id: 'ann' }],
+    );
+    const tags = collectionOf('tags', async () => []);
+    const scope = new ConditionTreeLeaf('country', 'Equal', 'FR');
+    const scopes = new RelationScopes([], undefined, [
+      {
+        field: 'sharedId',
+        path: [],
+        isForeignKey: true,
+        targets: [
+          { collection: people, key: 'id', scope },
+          { collection: tags, key: 'id', scope: null },
+        ],
+      },
+    ]);
+    const records = [{ sharedId: 'ANN' }, { sharedId: 'ann' }];
+    await scopes.redactHeldKeys(records, factories.caller.build());
+
+    expect(records).toEqual([{ sharedId: 'ANN' }, { sharedId: null }]);
+  });
 });

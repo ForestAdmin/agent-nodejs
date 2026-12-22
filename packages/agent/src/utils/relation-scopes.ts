@@ -259,11 +259,19 @@ export default class RelationScopes {
 
     this.referenceScopes.forEach(reference => {
       const { field, path, targets } = reference;
-      const isIn = (list: 'shown' | 'outOfScope', text: string) =>
-        targets.some(target => lookups.get(nameOf(target))[list].has(text));
-      const isHidden = (key: unknown) =>
-        !isIn('shown', textOf(key)) ||
-        (isShared(reference) && isIn('outOfScope', RelationScopes.loosely(textOf(key))));
+
+      const isHidden = (key: unknown) => {
+        const text = textOf(key);
+        const found = targets.map(target => lookups.get(nameOf(target)));
+        const others = found.filter(({ shown }) => !shown.has(text));
+
+        return (
+          others.length === found.length ||
+          (isShared(reference) &&
+            others.some(({ outOfScope }) => outOfScope.has(RelationScopes.loosely(text))))
+        );
+      };
+
       // Imported from a record nothing identifies.
       const isAlwaysHidden = isChange && targets.every(({ key }) => !key);
 
