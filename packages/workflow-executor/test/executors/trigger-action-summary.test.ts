@@ -128,15 +128,18 @@ describe('Trigger Action summary', () => {
       expect(summary).not.toContain('Result:');
     });
 
-    it.each([[null], [undefined], [{ fieldLabels: 'junk' }], [{ success: true, refresh: {} }]])(
-      'gives no result when the action result is %j',
-      actionResult => {
-        const summary = summarizeOne(executed({ actionResult, submittedValues: { amount: 80 } }));
+    it.each([
+      [null],
+      [undefined],
+      [{ fieldLabels: 'junk' }],
+      [{ success: true, refresh: {} }],
+      [{ success: true, refreshInfo: { relationships: ['orders'] } }],
+    ])('gives no result when the action result is %j', actionResult => {
+      const summary = summarizeOne(executed({ actionResult, submittedValues: { amount: 80 } }));
 
-        expect(summary).toContain('| amount: 80');
-        expect(summary).not.toContain('Result:');
-      },
-    );
+      expect(summary).toContain('| amount: 80');
+      expect(summary).not.toContain('Result:');
+    });
 
     it.each<[string, unknown, string]>([
       ['a text', 'done', '"done"'],
