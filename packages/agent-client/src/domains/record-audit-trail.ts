@@ -1,5 +1,4 @@
 import type {
-  FirstPageOptions,
   RecordAuditTrailCursor,
   RecordAuditTrailOptions,
   RecordAuditTrailPage,
@@ -13,7 +12,6 @@ import {
   cursorAlone,
   firstPageFilters,
   isFirstPage,
-  isNotFound,
   readAuditTrail,
   throwRecordAuditTrailFailure,
 } from './audit-trail';
@@ -55,7 +53,15 @@ export default class RecordAuditTrail {
 
   /** One page of the trail. Every page read logs `openRecordHistory` on the record. */
   async list(options: RecordAuditTrailOptions = {}): Promise<RecordAuditTrailPage> {
-    const cursor = isFirstPage(options) ? this.firstPage(options) : cursorAlone(options);
+    const cursor: RecordAuditTrailCursor = isFirstPage(options)
+      ? {
+          collection: this.collectionName,
+          recordId: this.recordId,
+          pageNumber: FIRST_PAGE,
+          pageSize: pageSizeOf(options.pageSize),
+          filters: firstPageFilters(options),
+        }
+      : cursorAlone(options);
 
     if (cursor.collection !== this.collectionName || cursor.recordId !== this.recordId) {
       throw new Error('This cursor belongs to another record: read that record with it');
@@ -70,52 +76,6 @@ export default class RecordAuditTrail {
       },
       () => this.readPage(cursor),
     );
-  }
-
-  /**
-   * Whether no record holds this id any more. `false` for a record that exists outside the caller's
-   * scope. Writes no activity log: nobody opened the record nor its history.
-   */
-  async isRecordDeleted(): Promise<boolean> {
-    if (await this.isRecordReadable()) return false;
-
-    try {
-      await this.readPage(this.firstPage({ pageSize: 1 }));
-
-      return true;
-    } catch (error) {
-      // The agent serves the trail of a deleted record, and refuses it when the record exists
-      // outside the caller's scope.
-      if (error instanceof RecordNotFoundError) return false;
-
-      throw error;
-    }
-  }
-
-  private async isRecordReadable(): Promise<boolean> {
-    try {
-      const answer = await this.httpRequester.query<{ data?: unknown } | null>({
-        method: 'get',
-        path: `/forest/${this.collectionName}/${encodeURIComponent(this.recordId)}`,
-        skipDeserialization: true,
-      });
-
-      return Boolean(answer?.data);
-    } catch (error) {
-      if (isNotFound(error)) return false;
-
-      throw error;
-    }
-  }
-
-  private firstPage(options: FirstPageOptions): RecordAuditTrailCursor {
-    return {
-      collection: this.collectionName,
-      recordId: this.recordId,
-      pageNumber: FIRST_PAGE,
-      pageSize: pageSizeOf(options.pageSize),
-      filters: firstPageFilters(options),
-    };
   }
 
   private get path(): string {

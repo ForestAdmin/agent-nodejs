@@ -32,6 +32,7 @@ Every server-side package reaches an agent through this package only (see the ro
 - A caller gives the client its agent (`agent: { url }` or `agent: { dispatcher }`), `timeoutMs` and `schema`; it never builds a requester or the action endpoints. It reads the schema through `client.schema`, or `schemaHelpers.agentSchemaOf(collections)` where it holds no client: `.collection(c).actions` and `.collection(c).relation(r)`. The other `schemaHelpers` (record keys, column types, capability operators) serve the same callers that hold no client.
 - `serializeRecordId` and `deserializeRecordId` stay exported: the workflow executor stores record ids in that format. `AGENT_DISPATCH_TIMEOUT_CODE` stays exported for `agent-bff`, which re-exports it to the hosts that write a dispatcher. An export no package imports is dropped. `HttpRequester` and `RemoteAgentClient` stay exported for `agent-testing`, which drives a running agent over HTTP.
 - The API stays business-level. A caller passes filters, sort, pagination, fields, search and time zone through `SelectOptions`; only `QuerySerializer` knows the wire parameters.
+- With logging on, a new method that reads or writes data on the agent logs every fetch, a later page or a technical check included. It gets no unlogged variant and no option to skip the entry. Only `count`, the capabilities and an action's form log nothing. What a single screen deduces from a read, such as whether a record was deleted, is built by that screen on the logged methods.
 - On the server entry, logging is off unless the caller hands an `activityLogger`. `agent-testing` leaves it off. The browser entry always logs.
 
 ## Audit trail
@@ -41,7 +42,6 @@ const customers = client.collection('customers');
 const trail = customers.auditTrail(42);
 let page = await trail.list({ pageSize: 20, operations: ['update'], search: 'Ada' });
 while (page.cursor) page = await trail.list({ cursor: page.cursor });
-await trail.isRecordDeleted(); // never logged
 
 const timeline = await client.auditTrail().list({ pageSize: 50, sort: 'asc' });
 const later = timeline.cursor && (await client.auditTrail().list({ cursor: timeline.cursor }));
@@ -53,7 +53,6 @@ await customers.exportCsv(fs.createWriteStream('customers.csv'), { search: 'Ada'
 - Their entries are read raw: the values of a change keep the keys they were stored with. An answer holding no list of entries, such as a proxy's HTML page, throws `UnexpectedAgentAnswerError` rather than read as an empty trail.
 - A 404 is read against the agent's capabilities (`/forest/_internal/capabilities`, asked once per client): `AuditTrailUnavailableError` when the agent serves no audit trail (`canUseAuditTrail`) or, for the project, no timeline (`canUseAuditTrailTimeline`), else, on a record, `RecordNotFoundError`, a record outside the caller's scope included. A capabilities read that fails leaves the 404 as it came, an `AgentHttpError`.
 - Every page read of either audit trail logs it: `openRecordHistory` with the record, `openProjectHistory` with no collection, a page read with a cursor or with new filters included. The admin UI logs a history once when it opens it, which is a bug of the front: agent-client logs every fetch and does not copy it.
-- `collection.auditTrail(recordId).isRecordDeleted()` says whether no record holds the id any more. It reads the record, then, on a 404, one entry of its trail, which the agent serves for a deleted record and refuses for one that exists outside the caller's scope. It logs nothing: the caller opened neither the record nor its history.
 
 ## Browser entry
 
@@ -68,7 +67,7 @@ await customers.exportCsv(fs.createWriteStream('customers.csv'), { search: 'Ada'
 ## Activity log
 
 - Turn it on: `createRemoteAgentClient({ activityLogger: createActivityLogger({ serverUrl, serverToken, renderingId, source: ActivityLogSource.X, logger }) })`, both from `@forestadmin/forestadmin-client`. A page passes `forestServer` instead (see Browser entry). Approval requests are filed with that logger's Forest server connection; without a logger an action that needs an approval cannot request one.
-- Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list`, `get` or `target` logs `listRelatedData` on the parent record, `get` one entry for both of its reads, `create` / `update` / `delete` / `associate` / `dissociate` and `action.execute()` log a write. An action's entry is opened only once its values pass the check, just before the execute is sent: loading or filling the form, an unknown action and refused values log nothing. `exportCsv` logs `export`, every page of an audit trail `openRecordHistory` or `openProjectHistory`. `count` and an audit trail's `isRecordDeleted` log nothing.
+- Each method writes its own entry: `list` logs `index`, `search` or `filter` from its options, `getOne` logs `index`, a relation `list`, `get` or `target` logs `listRelatedData` on the parent record, `get` one entry for both of its reads, `create` / `update` / `delete` / `associate` / `dissociate` and `action.execute()` log a write. An action's entry is opened only once its values pass the check, just before the execute is sent: loading or filling the form, an unknown action and refused values log nothing. `exportCsv` logs `export`, every page of an audit trail `openRecordHistory` or `openProjectHistory`. `count` logs nothing.
 - A caller only turns logging on or off: what an entry says is decided here. A relation is named by its field's `displayName` in the client's schema, else its name: a list is labelled `list relation "<name>"` plus its search and filter, a `get` or `target` read `list relation "<name>"`. `activityLogLabel` is deprecated.
 - A method's last argument runs a `beforeCall` once the entry exists, right before the agent is called, even with logging off: the workflow executor writes its idempotency marker there. `onLogged` is its deprecated name.
 - On the server entry, entries go to the Forest server by collection name, or by collection id and workflow run when `collectionIdOf` is set. An entry naming no collection, such as `openProjectHistory`, goes by rendering, since the by-name route requires a collection. The browser entry always sends the collection id, null for such an entry.

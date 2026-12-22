@@ -45,7 +45,7 @@ export type AuditTrailOptions = {
   timezone?: string;
 };
 
-export type FirstPageOptions = AuditTrailOptions & { pageSize?: number; cursor?: never };
+type FirstPageOptions = AuditTrailOptions & { pageSize?: number; cursor?: never };
 
 /** Handed back by a page: passed alone, it reads the next page with the first page's filters. */
 export type RecordAuditTrailCursor = {
@@ -146,15 +146,11 @@ export function auditTrailQuery(options: AuditTrailOptions = {}): Record<string,
   };
 }
 
-export function isNotFound(error: unknown): boolean {
-  return error instanceof AgentHttpError && error.status === NOT_FOUND;
-}
-
 async function capabilitiesExplaining(
   httpRequester: HttpRequester,
   error: unknown,
 ): Promise<AgentCapabilities> {
-  if (!isNotFound(error)) throw error;
+  if (!(error instanceof AgentHttpError) || error.status !== NOT_FOUND) throw error;
 
   return agentCapabilitiesOf(httpRequester).catch(() => {
     throw error;

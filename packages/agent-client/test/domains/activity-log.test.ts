@@ -178,19 +178,6 @@ describe('activity logging inside agent-client calls', () => {
       );
     });
 
-    it('should log nothing when checking whether a record is deleted', async () => {
-      const { service } = setup();
-      const { client, query } = clientOf(service);
-      query.mockResolvedValueOnce({ data: null } as never);
-      query.mockResolvedValueOnce({ data: [] } as never);
-
-      await expect(client.collection('users').auditTrail(7).isRecordDeleted()).resolves.toBe(true);
-
-      expect(query).toHaveBeenCalledTimes(2);
-      expect(service.createActivityLog).not.toHaveBeenCalled();
-      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
-    });
-
     it('should log nothing when a cursor for another record is refused', async () => {
       const { service } = setup();
       const { client, query } = clientOf(service);
