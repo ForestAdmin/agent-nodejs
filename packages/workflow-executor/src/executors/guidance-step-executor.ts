@@ -1,6 +1,7 @@
 import type { GuidanceSubmission } from '../http/pending-data-validators';
 import type { StepExecutionResult } from '../types/execution-context';
 import type {
+  GuidanceAiFallback,
   GuidanceSelectedOption,
   GuidanceStepExecutionData,
 } from '../types/step-execution-data';
@@ -164,7 +165,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       if (!(error instanceof AiAssistUnavailableError)) throw error;
       this.logAiDegrade(error.reason);
 
-      return this.degradeToManual();
+      return this.degradeToManual('ai-unavailable');
     }
 
     // An empty draft is not a submittable answer (even in Full AI) → degrade to manual input.
@@ -175,7 +176,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
         this.logCtx,
       );
 
-      return this.degradeToManual();
+      return this.degradeToManual('no-usable-answer');
     }
 
     if (stepDefinition.executionType === StepExecutionMode.FullyAutomated) {
@@ -200,15 +201,29 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
   private async answerChoiceWithAi(
     step: ChoiceGuidanceStepDefinition,
   ): Promise<StepExecutionResult> {
+    const triggerRecordMessages = await this.buildTriggerRecordMessages();
+
+    if (!triggerRecordMessages && step.executionType === StepExecutionMode.FullyAutomated) {
+      this.context.logger(
+        'Warn',
+        'guidance: trigger record not loaded, degrading to manual',
+        this.logCtx,
+      );
+
+      return this.degradeToManual('record-not-loaded');
+    }
+
     let choice: { options: GuidanceSelectedOption[]; reasoning: string };
 
     try {
-      choice = await this.askAiForChoice(step);
+      choice = await this.askAiForChoice(step, triggerRecordMessages ?? []);
     } catch (error) {
       if (!(error instanceof AiAssistUnavailableError)) throw error;
       this.logChoiceDegrade(error.reason);
 
-      return this.degradeToManual();
+      return this.degradeToManual(
+        error.reason instanceof AiChoiceOutsideOptionsError ? 'no-usable-answer' : 'ai-unavailable',
+      );
     }
 
     const reasoning = choice.reasoning ? { reasoning: choice.reasoning } : {};
@@ -310,22 +325,24 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     );
   }
 
-  // Persists an empty pendingData so the front opens an empty field (no badge) and the AI is not
-  // retried on re-dispatch.
-  private async degradeToManual(): Promise<StepExecutionResult> {
+  // Persists a pendingData holding no draft so the front opens an empty field (no badge) and the AI
+  // is not retried on re-dispatch.
+  private async degradeToManual(
+    reason: GuidanceAiFallback['reason'],
+  ): Promise<StepExecutionResult> {
     await this.context.runStore.saveStepExecution(this.context.runId, {
       type: 'guidance',
       stepIndex: this.context.stepIndex,
-      pendingData: {},
+      pendingData: { aiFallback: { reason } },
     });
 
     return this.buildOutcomeResult({ status: 'awaiting-input' });
   }
 
   // Grounds the AI in the record the workflow runs on (without it, a first-step guidance has only
-  // the operator's identity in context). Non-fatal: a schema/record fetch failure logs and the AI
-  // proceeds without it rather than failing the whole step.
-  private async buildTriggerRecordMessages(): Promise<SystemMessage[]> {
+  // the operator's identity in context). A schema/record fetch failure logs and returns null rather
+  // than failing the whole step: only a Full AI choice, which nobody reviews, refuses to go without.
+  private async buildTriggerRecordMessages(): Promise<SystemMessage[] | null> {
     const { baseRecordRef } = this.context;
 
     try {
@@ -357,7 +374,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
         error: extractErrorMessage(error),
       });
 
-      return [];
+      return null;
     }
   }
 
@@ -378,7 +395,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     });
 
     const contextMessage = this.buildContextMessage();
-    const triggerRecordMessages = await this.buildTriggerRecordMessages();
+    const triggerRecordMessages = (await this.buildTriggerRecordMessages()) ?? [];
     const previousStepsMessages = await this.buildPreviousStepsMessages();
     const messages = [
       contextMessage,
@@ -421,6 +438,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
 
   private async askAiForChoice(
     step: ChoiceGuidanceStepDefinition,
+    triggerRecordMessages: SystemMessage[],
   ): Promise<{ options: GuidanceSelectedOption[]; reasoning: string }> {
     const multiple = step.inputType === MULTIPLE_CHOICE_INPUT_TYPE;
     const optionIds = z.array(z.enum(step.options.map(option => option.id))).min(1);
@@ -445,7 +463,6 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
       .map(option => `- id: ${JSON.stringify(option.id)}, label: ${JSON.stringify(option.label)}`)
       .join('\n');
     const contextMessage = this.buildContextMessage();
-    const triggerRecordMessages = await this.buildTriggerRecordMessages();
     const previousStepsMessages = await this.buildPreviousStepsMessages();
     const messages = [
       contextMessage,

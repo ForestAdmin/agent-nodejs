@@ -518,17 +518,45 @@ describe('toAvailableStepExecution', () => {
       });
     });
 
-    it('reads back a guidance success that reported its selected options', () => {
+    it.each([
+      [
+        'the selected options and who picked them',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: true },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: true },
+      ],
+      [
+        'the selected options without an unknown author',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: 'yes' },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+      ],
+      [
+        'the selected options without their unknown keys',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB', color: 'red' }] },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+      ],
+      [
+        'no selection when the options are malformed',
+        { status: 'success', selectedOptions: [{ id: 'a' }], generatedByAi: true },
+        { status: 'success' },
+      ],
+      [
+        'no selection when the options are empty',
+        { status: 'success', selectedOptions: [], generatedByAi: true },
+        { status: 'success' },
+      ],
+      [
+        'no selection on an error',
+        { status: 'error', error: 'Failed', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+        { status: 'error', error: 'Failed' },
+      ],
+    ])('reads back from a guidance step %s', (_, context, expected) => {
       const run = makeRun({
         workflowHistory: [
           makeStepHistory({
             stepName: 's0',
             stepIndex: 0,
             done: true,
-            context: {
-              status: 'success',
-              selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
-            },
+            context,
             stepDefinition: makeTaskStepDef({
               taskType: ServerTaskTypeEnum.Guideline,
               title: 'Guide',
@@ -545,7 +573,7 @@ describe('toAvailableStepExecution', () => {
         type: 'guidance',
         stepId: 's0',
         stepIndex: 0,
-        status: 'success',
+        ...expected,
       });
     });
 
