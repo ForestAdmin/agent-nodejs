@@ -82,6 +82,7 @@ export default async function flattenColumn(
         path,
         options.columnType || schema.columnType,
         schema.references,
+        schema.importedFrom,
       ),
     );
   }

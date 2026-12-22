@@ -11,6 +11,7 @@ import {
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
+import { isHolder } from '../../utils/held-keys';
 import { restoreHiddenKeys, saveWithoutNamingHiddenKeys } from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
@@ -98,7 +99,7 @@ export default class UpdateRoute extends CollectionRoute {
     const [served] = await scopes.redact([stored], holding, caller);
     const restored = holding
       // A key that is the whole value is emptied by the user who sends it empty.
-      .filter(name => typeof stored[name] === 'object')
+      .filter(name => isHolder(stored[name]))
       .map(name => [name, restoreHiddenKeys(stored[name], served[name], record[name])]);
 
     await saveWithoutNamingHiddenKeys(stored, served, () =>

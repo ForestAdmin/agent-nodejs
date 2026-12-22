@@ -34,15 +34,7 @@ export default class CreateRoute extends CollectionRoute {
 
     await this.assertCanEditLinkedOneToOneRelations(context, relations);
 
-    const newRecord = await this.createRecord(
-      context,
-      await this.services.authorization.withoutHiddenImports(
-        context,
-        this.collection,
-        record,
-        QueryStringParser.parseCaller(context),
-      ),
-    );
+    const newRecord = await this.createRecord(context, record);
 
     await this.linkOneToOneRelations(context, newRecord, relations);
 
@@ -88,7 +80,13 @@ export default class CreateRoute extends CollectionRoute {
       RecordValidator.validate(this.collection, patch);
     }
 
-    const [record] = await this.collection.create(caller, [patch]);
+    const allowed = await this.services.authorization.withoutHiddenImports(
+      context,
+      this.collection,
+      patch,
+      caller,
+    );
+    const [record] = await this.collection.create(caller, [allowed]);
 
     return record;
   }

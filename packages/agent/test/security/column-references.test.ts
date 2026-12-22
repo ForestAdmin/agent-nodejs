@@ -977,6 +977,24 @@ describe('scopes on the collections a column holds keys of', () => {
       });
     });
 
+    it('should clear a binary key', async () => {
+      const { orders, services, stored, dataSource, context } = setup({
+        order: {},
+      });
+      jest
+        .spyOn(orders, 'list')
+        .mockResolvedValue([{ id: 1, ownerCopy: Buffer.from('0aff', 'hex') }]);
+      await new Update(services, options, dataSource, 'orders').handleUpdate(
+        context({
+          params: { id: '1' },
+          body: { data: { id: '1', type: 'orders', attributes: { ownerCopy: null } } },
+        }),
+      );
+
+      expect(orders.update).toHaveBeenCalled();
+      expect(stored).toEqual({ id: 1, ownerCopy: null });
+    });
+
     describe('one element of a list', () => {
       const saveElement = async (
         order: RecordData,

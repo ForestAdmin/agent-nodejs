@@ -5,6 +5,7 @@ import type {
   TConditionTree,
 } from '@forestadmin/datasource-customizer';
 import type {
+  ColumnImport,
   ColumnReference,
   ColumnType,
   NestedEnumColumnType,
@@ -21,6 +22,7 @@ export function makeField(
   path: string,
   baseColumnType: ColumnType,
   baseReferences: ColumnReference[] = [],
+  importedFrom?: ColumnImport,
 ) {
   const columnType = getValue({ [columnName]: baseColumnType }, path) as
     | ColumnType
@@ -32,6 +34,7 @@ export function makeField(
     dependencies: [columnName],
     getValues: (records: RecordData[]) => records.map(r => getValue(r, path)),
     ...(references.length && { references }),
+    ...(importedFrom && { importedFrom }),
   };
 
   if (TypeGetter.isEnumField(columnType)) {

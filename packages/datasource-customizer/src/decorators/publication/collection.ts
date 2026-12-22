@@ -8,6 +8,20 @@ import type {
 
 import { CollectionDecorator, SchemaUtils } from '@forestadmin/datasource-toolkit';
 
+import withUnidentifiedImport from '../unidentified-import';
+
+const RELATION_KEYS = [
+  'type',
+  'foreignCollection',
+  'foreignKey',
+  'foreignKeyTarget',
+  'originKey',
+  'originKeyTarget',
+];
+
+const isSameRelation = (relation: FieldSchema, other?: FieldSchema) =>
+  RELATION_KEYS.every(key => relation[key] === other?.[key]);
+
 /** This decorator allows hiding fields */
 export default class PublicationCollectionDecorator extends CollectionDecorator {
   override readonly dataSource: PublicationDataSourceDecorator;
@@ -57,29 +71,21 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
     return this.childCollection.schema;
   }
 
-  /**
-   * Nothing can be read through a collection that is removed. What comes from further on is then
-   * declared as the key of no record, so that it is hidden from whoever has a scope there.
-   */
+  /** A relation may be removed, but not defined again nor lead to a collection that is removed. */
   private withPublishedImport(field: FieldSchema): FieldSchema {
     if (field.type !== 'Column' || !field.importedFrom) return field;
 
-    const { relations, column } = field.importedFrom;
-    const removed = relations.findIndex(
-      ({ foreignCollection }) => !this.dataSource.isPublished(foreignCollection),
-    );
-    if (removed === -1) return field;
+    const isPublished = (name: string) => this.dataSource.isPublished(name);
+    let holder = this.childCollection;
+    const isReachable = field.importedFrom.relations.every(relation => {
+      const { foreignCollection } = relation;
+      const current = holder.schema.fields[relation.name];
+      holder = holder.dataSource.getCollection(foreignCollection);
 
-    return {
-      ...field,
-      importedFrom: { relations: relations.slice(0, removed), column },
-      references: [
-        ...(field.references ?? []),
-        ...relations
-          .slice(removed + 1)
-          .map(({ foreignCollection }) => ({ path: [], foreignCollection, foreignKeyTarget: '' })),
-      ],
-    };
+      return isPublished(foreignCollection) && isSameRelation(relation, current);
+    });
+
+    return isReachable ? field : withUnidentifiedImport(field, isPublished);
   }
 
   private withPublishedReferences(field: FieldSchema): FieldSchema {

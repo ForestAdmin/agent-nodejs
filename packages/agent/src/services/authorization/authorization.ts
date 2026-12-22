@@ -566,51 +566,81 @@ export default class AuthorizationService {
     if (references.some(({ targets }) => targets.some(({ key }) => !key))) return true;
 
     // It is saved on the record the same request links, if any, rather than on the stored one.
-    const keys = relations.map((relation, index) =>
-      relation.type === 'ManyToOne'
-        ? written.get(
-            [...relations.slice(0, index).map(one => one.name), relation.foreignKey].join(':'),
-          )
-        : undefined,
-    );
+    const keys = relations.map((relation, index) => {
+      const isLinkedByOrigin = relation.type === 'OneToOne';
+      // The one record of a one-to-one relation is created with the one that holds it.
+      if (isLinkedByOrigin && !index && !filter) return undefined;
+
+      const key = isLinkedByOrigin ? relation.originKeyTarget : relation.foreignKey;
+
+      return written.get([...relations.slice(0, index).map(one => one.name), key].join(':'));
+    });
     const linked = keys.reduce<number>(
       (last, key, index) => (key === undefined ? last : index),
       -1,
     );
 
     if (linked === -1) {
-      if (!filter || !relations.length) return false;
+      if (!filter) return false;
 
-      const scopes = new RelationScopes(
-        await this.collectRelationScopes(context, collection, new Projection(name)),
-      );
-      const stored = scopes.withRelatedKeys(new Projection().withPks(collection));
+      const stored = await this.collectImportScopes(context, collection, name, relations);
 
-      return scopes.hideSome(await collection.list(caller, filter, stored), caller);
+      return this.readsHidden(collection, stored, filter.conditionTree, caller);
     }
 
     if (keys[linked] === null) return false;
 
-    const { foreignCollection, foreignKeyTarget } = relations[linked] as ManyToOneSchema;
-    const target = collection.dataSource.getCollection(foreignCollection);
-    const ownScope = await this.getScopeForRelatedRecords(target, context);
-    const scopes = new RelationScopes(
-      await this.collectImportScopes(context, target, name, relations.slice(linked + 1)),
+    const relation = relations[linked];
+    const target = collection.dataSource.getCollection(relation.foreignCollection);
+    const [ownScope, scopes] = await Promise.all([
+      this.getScopeForRelatedRecords(target, context),
+      this.collectImportScopes(context, target, name, relations.slice(linked + 1)),
+    ]);
+    const isLinked = new ConditionTreeLeaf(
+      relation.type === 'OneToOne' ? relation.originKey : relation.foreignKeyTarget,
+      'Equal',
+      keys[linked],
     );
-    const isLinked = new ConditionTreeLeaf(foreignKeyTarget, 'Equal', keys[linked]);
-    const read = (conditionTree: ConditionTree) =>
-      target.list(
-        caller,
-        new Filter({ conditionTree }),
-        scopes.withRelatedKeys(new Projection().withPks(target)),
-      );
-    const records = await read(isLinked);
 
     return (
-      (ownScope &&
-        (await read(ConditionTreeFactory.intersect(isLinked, ownScope))).length < records.length) ||
-      scopes.hideSome(records, caller)
+      (await this.readsHidden(target, scopes, isLinked, caller)) ||
+      (ownScope && this.isOutOfScope(target, isLinked, ownScope, caller))
     );
+  }
+
+  /** Whether a record matching the condition reads one that a scope hides. */
+  private async readsHidden(
+    collection: Collection,
+    scopes: RelationScope[],
+    conditionTree: ConditionTree,
+    caller: Caller,
+  ): Promise<boolean> {
+    if (!scopes.length) return false;
+
+    const relationScopes = new RelationScopes(scopes);
+    const projection = relationScopes.withRelatedKeys(new Projection().withPks(collection));
+    const records = await collection.list(caller, new Filter({ conditionTree }), projection);
+
+    return relationScopes.hideSome(records, caller);
+  }
+
+  private async isOutOfScope(
+    collection: Collection,
+    conditionTree: ConditionTree,
+    scope: ConditionTree,
+    caller: Caller,
+  ): Promise<boolean> {
+    const [records, visible] = await Promise.all(
+      [conditionTree, ConditionTreeFactory.intersect(conditionTree, scope)].map(tree =>
+        collection.list(
+          caller,
+          new Filter({ conditionTree: tree }),
+          new Projection().withPks(collection),
+        ),
+      ),
+    );
+
+    return visible.length < records.length;
   }
 
   private async collectRelationScopes(

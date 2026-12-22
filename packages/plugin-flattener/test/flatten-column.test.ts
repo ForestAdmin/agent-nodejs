@@ -438,4 +438,20 @@ describe('flattenColumn', () => {
       expect((fields[`holder@@@${name}`] as ColumnSchema).references).toEqual(expected);
     });
   });
+
+  it('should declare that a field comes from where the column is imported from', async () => {
+    const importedFrom = { relations: [], column: 'author' };
+    (dataSource.getCollection('book').schema.fields.author as ColumnSchema).importedFrom =
+      importedFrom;
+
+    const { fields } = (
+      await customizer
+        .customizeCollection('book', book =>
+          book.use(flattenColumn, { columnName: 'author', include: ['name'] }),
+        )
+        .getDataSource(logger)
+    ).getCollection('book').schema;
+
+    expect((fields['author@@@name'] as ColumnSchema).importedFrom).toEqual(importedFrom);
+  });
 });

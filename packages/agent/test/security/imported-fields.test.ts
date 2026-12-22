@@ -2,6 +2,7 @@ import type {
   AggregateResult,
   Aggregation,
   Caller,
+  ColumnType,
   DataSource,
   FieldSchema,
   Filter,
@@ -51,7 +52,7 @@ class InMemoryCollection extends BaseCollection {
           const found = related.rows.find(other => other[to] === row[from]);
 
           // Loaded with its columns only on the way back, which would never end otherwise.
-          return [name, (found && (from === 'id' ? found : related.load(found))) ?? null];
+          return [name, (found && (to === 'id' ? related.load(found) : found)) ?? null];
         }),
       ),
     };
@@ -100,7 +101,12 @@ describe('scopes on the collections a field is imported from', () => {
   const setup = async ({
     scoped = ['customers'],
     customize = () => {},
-  }: { scoped?: string[]; customize?: (customizer: DataSourceCustomizer) => void } = {}) => {
+    nested = false,
+  }: {
+    scoped?: string[];
+    customize?: (customizer: DataSourceCustomizer) => void;
+    nested?: boolean;
+  } = {}) => {
     const filterOperators = new Set<Operator>([
       'Equal',
       'NotEqual',
@@ -109,7 +115,7 @@ describe('scopes on the collections a field is imported from', () => {
       'Missing',
       'IContains',
     ]);
-    const column = (columnType: 'String' | 'Number' | ['String'], isPrimaryKey = false) =>
+    const column = (columnType: ColumnType, isPrimaryKey = false) =>
       factories.columnSchema.build({
         columnType,
         isPrimaryKey,
@@ -135,6 +141,12 @@ describe('scopes on the collections a field is imported from', () => {
         id: column('Number', true),
         title: column('String'),
         country: column('String'),
+        code: column('String'),
+        agent: factories.oneToOneSchema.build({
+          foreignCollection: 'customers',
+          originKey: 'companyCode',
+          originKeyTarget: 'code',
+        }),
         contact: factories.oneToOneSchema.build({
           foreignCollection: 'customers',
           originKey: 'companyId',
@@ -142,10 +154,13 @@ describe('scopes on the collections a field is imported from', () => {
         }),
       },
       [
-        { id: 1, title: 'Acme', country: 'FR' },
-        { id: 2, title: 'Umbrella', country: 'DE' },
+        { id: 1, title: 'Acme', country: 'FR', code: 'A' },
+        { id: 2, title: 'Umbrella', country: 'DE', code: 'B' },
       ],
-      { contact: { collection: 'customers', from: 'id', to: 'companyId' } },
+      {
+        contact: { collection: 'customers', from: 'id', to: 'companyId' },
+        agent: { collection: 'customers', from: 'code', to: 'companyCode' },
+      },
     );
     const customers = add(
       'customers',
@@ -153,6 +168,8 @@ describe('scopes on the collections a field is imported from', () => {
         id: column('Number', true),
         name: column('String'),
         tags: column(['String']),
+        address: column({ city: 'String' }),
+        companyCode: column('String'),
         country: column('String'),
         companyId: column('Number'),
         company: factories.manyToOneSchema.build({
@@ -161,9 +178,15 @@ describe('scopes on the collections a field is imported from', () => {
         }),
       },
       [
-        { id: 1, name: 'Ann', tags: ['a'], country: 'FR', companyId: 1 },
-        { id: 2, name: 'Bob', tags: ['b'], country: 'DE', companyId: 2 },
-        { id: 3, name: 'Cid', tags: ['c'], country: 'FR', companyId: 2 },
+        {
+          ...{ id: 1, name: 'Ann', tags: ['a'], country: 'FR', companyId: 1 },
+          ...{ companyCode: 'A', address: { city: 'Paris' } },
+        },
+        {
+          ...{ id: 2, name: 'Bob', tags: ['b'], country: 'DE', companyId: 2 },
+          ...{ companyCode: 'B', address: { city: 'Berlin' } },
+        },
+        { id: 3, name: 'Cid', tags: ['c'], country: 'FR', companyId: 2, companyCode: 'C' },
       ],
       { company: { collection: 'companies', from: 'companyId', to: 'id' } },
     );
@@ -173,6 +196,11 @@ describe('scopes on the collections a field is imported from', () => {
         id: column('Number', true),
         note: column('String'),
         customerId: column('Number'),
+        buyerId: column('Number'),
+        buyer: factories.manyToOneSchema.build({
+          foreignCollection: 'customers',
+          foreignKey: 'buyerId',
+        }),
         customer: factories.manyToOneSchema.build({
           foreignCollection: 'customers',
           foreignKey: 'customerId',
@@ -184,11 +212,14 @@ describe('scopes on the collections a field is imported from', () => {
         }),
       },
       [
-        { id: 10, note: 'x', customerId: 1 },
-        { id: 20, note: 'y', customerId: 2 },
-        { id: 30, note: 'z', customerId: null },
+        { id: 10, note: 'x', customerId: 1, buyerId: 1 },
+        { id: 20, note: 'y', customerId: 2, buyerId: 1 },
+        { id: 30, note: 'z', customerId: null, buyerId: 1 },
       ],
-      { customer: { collection: 'customers', from: 'customerId', to: 'id' } },
+      {
+        customer: { collection: 'customers', from: 'customerId', to: 'id' },
+        buyer: { collection: 'customers', from: 'buyerId', to: 'id' },
+      },
     );
     add(
       'lines',
@@ -217,7 +248,12 @@ describe('scopes on the collections a field is imported from', () => {
         .importField('companyTitle', { path: 'customer:company:title' }),
     );
     customize(customizer);
-    const dataSource = await customizer.getDataSource(() => {});
+    const outer = new DataSourceCustomizer();
+    outer.addDataSource(customizer.getFactory());
+    // As the agent does.
+    const noCode = new DataSourceCustomizer({ strategy: 'NoCode' });
+    noCode.addDataSource((nested ? outer : customizer).getFactory());
+    const dataSource = await noCode.getDataSource(() => {});
 
     const client = factories.forestAdminClient.build();
     (client.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
@@ -470,6 +506,82 @@ describe('scopes on the collections a field is imported from', () => {
     });
   });
 
+  describe('when the relation it is imported through no longer goes by its name', () => {
+    it.each<[string, (customizer: DataSourceCustomizer) => void, boolean?]>([
+      [
+        'another relation takes its name',
+        customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders.removeField('customer').renameField('buyer', 'customer'),
+          ),
+      ],
+      [
+        'another key takes the name of its key',
+        customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders.removeField('customerId').renameField('buyerId', 'customerId'),
+          ),
+      ],
+      [
+        'it is defined again',
+        customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders.addManyToOneRelation('customer', 'customers', { foreignKey: 'buyerId' }),
+          ),
+      ],
+      [
+        'it is removed from a datasource customized twice',
+        customizer =>
+          customizer.customizeCollection('orders', orders => orders.removeField('customer')),
+        true,
+      ],
+    ])('should hide every value once %s', async (_name, customize, nested = false) => {
+      const { read, filterOn, update, customers } = await setup({ customize, nested });
+
+      expect(await read('customerName')).toEqual([
+        { customerName: null },
+        { customerName: null },
+        { customerName: null },
+      ]);
+      await expect(filterOn('customerName', 'equal', 'Bob')).rejects.toThrow(ForbiddenError);
+      await expect(update(20, { customerId: 1, customerName: 'Zed' })).rejects.toThrow(
+        ForbiddenError,
+      );
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid']);
+      expect(await (await setup({ customize, nested, scoped: [] })).read('customerName')).toEqual([
+        { customerName: 'Ann' },
+        { customerName: 'Bob' },
+        { customerName: null },
+      ]);
+    });
+
+    it('should hide every value once one further on is defined again', async () => {
+      const { read } = await setup({
+        scoped: ['companies'],
+        customize: customizer =>
+          customizer
+            // The relations of orders are read before those of customers change.
+            .customizeCollection('orders', orders => orders.renameField('note', 'comment'))
+            .customizeCollection('customers', customers =>
+              customers
+                .addField('otherId', {
+                  columnType: 'Number',
+                  dependencies: ['id'],
+                  getValues: records => records.map(() => 1),
+                })
+                .replaceFieldOperator('otherId', 'In', () => ({ field: 'id', operator: 'Present' }))
+                .addManyToOneRelation('company', 'companies', { foreignKey: 'otherId' }),
+            ),
+      });
+
+      expect(await read('companyTitle')).toEqual([
+        { companyTitle: null },
+        { companyTitle: null },
+        { companyTitle: null },
+      ]);
+    });
+  });
+
   it('should hide a key too once a collection it goes through is removed', async () => {
     // The key refers to customers, which have no scope here: it is hidden with its company.
     const { read } = await setup({
@@ -597,6 +709,37 @@ describe('scopes on the collections a field is imported from', () => {
       );
       await update(20, { customerId: 1, customerName: 'Anna' });
       expect(customers.rows.map(({ name }) => name)).toEqual(['Anna', 'Bob', 'Cid']);
+    });
+
+    it('should refuse it on the record of a one-to-one relation the same request links', async () => {
+      const { dataSource, services, context, customers } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('companies', companies =>
+            companies.importField('agentName', { path: 'agent:name' }),
+          ),
+      });
+      const updateCompany = (attributes: RecordData) =>
+        new Update(services, options, dataSource, 'companies').handleUpdate(
+          context({
+            params: { id: '1' },
+            body: { data: { id: '1', type: 'companies', attributes } },
+          }),
+        );
+
+      await expect(updateCompany({ code: 'B', agentName: 'Zed' })).rejects.toThrow(ForbiddenError);
+      await updateCompany({ code: 'C', agentName: 'Cyd' });
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cyd']);
+    });
+
+    it('should read nothing more when no scope applies to related records', async () => {
+      const { create, update, customers, orders } = await setup({ scoped: [] });
+      const lists = [customers, orders].map(collection => jest.spyOn(collection, 'list'));
+      await create({ customerId: 2, customerName: 'Zed' });
+
+      expect(lists.map(list => list.mock.calls.length)).toEqual([0, 0]);
+      await update(20, { customerName: 'Bob' });
+      // To know which customer to change, then to answer.
+      expect(lists.map(list => list.mock.calls.length)).toEqual([0, 2]);
     });
 
     it('should refuse it on a record the same request links through another one', async () => {

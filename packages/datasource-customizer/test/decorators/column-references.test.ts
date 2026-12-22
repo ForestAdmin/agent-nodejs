@@ -192,14 +192,14 @@ describe('column references across the decorator stack', () => {
       });
     });
 
-    it('should leave out a collection that is removed', async () => {
+    it('should not be declared once the collection is removed', async () => {
       const { customizer } = setup();
       customizer.customizeCollection('orders', orders =>
         orders.importField('copy', { path: 'owner:name' }),
       );
       customizer.removeCollection('people');
 
-      expect(await importOf(customizer)).toEqual({ relations: [], column: 'name' });
+      expect(await importOf(customizer)).toBeUndefined();
     });
   });
 

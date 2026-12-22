@@ -17,6 +17,7 @@ import type {
 import { CollectionDecorator, FieldValidator, SchemaUtils } from '@forestadmin/datasource-toolkit';
 
 import PublicationCollectionDecorator from '../publication/collection';
+import withUnidentifiedImport from '../unidentified-import';
 
 /**
  * This decorator renames fields.
@@ -64,7 +65,7 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
     const fields: Record<string, FieldSchema> = {};
 
     for (const [oldName, oldSchema] of Object.entries(childSchema.fields)) {
-      const schema = { ...oldSchema };
+      let schema = { ...oldSchema };
 
       if (schema.type === 'ManyToOne' || schema.type === 'OneToOne') {
         Object.assign(schema, this.renameKeys(schema));
@@ -83,6 +84,11 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
         schema.foreignKeyTarget =
           relation.fromChildCollection[schema.foreignKeyTarget] ?? schema.foreignKeyTarget;
       } else {
+        if (schema.importedFrom) {
+          const importedFrom = this.renameImport(schema.importedFrom);
+          schema = importedFrom ? { ...schema, importedFrom } : withUnidentifiedImport(schema);
+        }
+
         if (schema.references) {
           schema.references = schema.references.map(reference => ({
             ...reference,
@@ -91,8 +97,6 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
               .getExposedName(reference.foreignKeyTarget),
           }));
         }
-
-        if (schema.importedFrom) schema.importedFrom = this.renameImport(schema.importedFrom);
       }
 
       fields[this.fromChildCollection[oldName] ?? oldName] = schema;
@@ -119,20 +123,40 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
         };
   }
 
-  private renameImport({ relations: [relation, ...rest], column }: ColumnImport): ColumnImport {
-    if (!relation) return { relations: [], column: this.getExposedName(column) };
+  /** Whether another field goes by this name, the one it belongs to being no longer published. */
+  private isTaken(childName: string): boolean {
+    return !this.fromChildCollection[childName] && Boolean(this.toChildCollection[childName]);
+  }
 
-    const next = this.dataSource
-      .getCollection(relation.foreignCollection)
-      .renameImport({ relations: rest, column });
+  /** `null` when a name on the way is now the one of another field. */
+  private renameImport({ relations, column }: ColumnImport): ColumnImport | null {
+    const [relation, ...rest] = relations;
 
-    return {
-      ...next,
-      relations: [
-        { ...this.renameKeys(relation), name: this.getExposedName(relation.name) },
-        ...next.relations,
-      ],
-    };
+    if (!relation) {
+      return this.isTaken(column) ? null : { relations: [], column: this.getExposedName(column) };
+    }
+
+    const foreign = this.dataSource.getCollection(relation.foreignCollection);
+    const [own, theirs] =
+      relation.type === 'ManyToOne'
+        ? [relation.foreignKey, relation.foreignKeyTarget]
+        : [relation.originKeyTarget, relation.originKey];
+
+    if ([relation.name, own].some(name => this.isTaken(name)) || foreign.isTaken(theirs)) {
+      return null;
+    }
+
+    const next = foreign.renameImport({ relations: rest, column });
+
+    return (
+      next && {
+        ...next,
+        relations: [
+          { ...this.renameKeys(relation), name: this.getExposedName(relation.name) },
+          ...next.relations,
+        ],
+      }
+    );
   }
 
   /** A relation that is not published is still read, for the scopes on what is imported from it. */
