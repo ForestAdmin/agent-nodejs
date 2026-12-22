@@ -465,6 +465,39 @@ describe('EndUserScopeWarner', () => {
     },
   );
 
+  it('names in full a relation target whose collection name contains a dot', async () => {
+    (forestServerClient.fetchSchema as jest.Mock).mockResolvedValue([
+      ...SCHEMA,
+      {
+        name: 'payments',
+        fields: [
+          { field: 'id', type: 'Number', isPrimaryKey: true },
+          {
+            field: 'invoice',
+            type: 'Number',
+            reference: 'billing.invoices.id',
+            relationship: 'BelongsTo',
+          },
+        ],
+      },
+      { name: 'billing.invoices', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
+      { name: 'billing', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
+    ]);
+    getRenderingPermissions.mockResolvedValue({
+      collections: {
+        payments: { scope: END_USER_SCOPE },
+        'billing.invoices': { scope: null },
+        billing: { scope: null },
+      },
+    });
+
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'payments' } });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "billing.invoices" is read through a relation'),
+    ]);
+  });
+
   it('warns once when two calls reach the same collection at the same time', async () => {
     const call = { name: 'list', arguments: { collectionName: 'countries' } };
 

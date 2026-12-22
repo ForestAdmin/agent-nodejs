@@ -2,6 +2,7 @@ import type { ForestSchemaCollection, ForestServerClient } from './http-client';
 import type { Logger } from './server';
 import type { RenderingPermissionV4 } from '@forestadmin/forestadmin-client';
 
+import { schemaHelpers } from '@forestadmin/agent-client';
 import { ForestHttpApi } from '@forestadmin/forestadmin-client';
 
 import { fetchForestSchema } from './utils/schema-fetcher';
@@ -224,12 +225,14 @@ export default class EndUserScopeWarner {
 
     const { collections } = await fetchForestSchema(this.options.forestServerClient);
     const byName = new Map(collections.map(collection => [collection.name, collection]));
+    const schema = schemaHelpers.agentSchemaOf(collections);
 
+    // A collection name may contain dots: only the last segment of a reference is the key.
     const targetOf = (collection: string | undefined, relation: string) => {
-      const field = byName.get(collection)?.fields.find(({ field: known }) => known === relation);
-      const target = field?.reference?.split('.')[0];
+      const target =
+        collection === undefined ? null : schema.collection(collection).relation(relation);
 
-      return byName.has(target) ? target : undefined;
+      return target && 'target' in target && byName.has(target.target) ? target.target : undefined;
     };
 
     if (!byName.has(collectionName)) return [];
