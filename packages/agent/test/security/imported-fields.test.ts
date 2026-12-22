@@ -470,6 +470,24 @@ describe('scopes on the collections a field is imported from', () => {
     });
   });
 
+  it('should hide a key too once a collection it goes through is removed', async () => {
+    // The key refers to customers, which have no scope here: it is hidden with its company.
+    const { read } = await setup({
+      scoped: ['companies'],
+      customize: customizer =>
+        customizer
+          .customizeCollection('lines', lines =>
+            lines.importField('contactId', { path: 'order:customer:company:contact:id' }),
+          )
+          .removeCollection('orders'),
+    });
+
+    expect(await read('contactId', {}, 'lines')).toEqual([
+      { contactId: null },
+      { contactId: null },
+    ]);
+  });
+
   describe('querying', () => {
     it('should match a condition on what is served', async () => {
       const { filterOn } = await setup();

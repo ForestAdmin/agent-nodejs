@@ -469,7 +469,17 @@ export default class AuthorizationService {
       });
     });
 
-    return [...places.values()].filter(({ targets }) => targets.some(({ scope }) => scope));
+    return [...places.values()]
+      .map(place => {
+        // What comes from a record nothing identifies is hidden, whatever else its value refers to.
+        const unidentified = place.targets.filter(({ key, scope }) => !key && scope);
+
+        return {
+          ...place,
+          targets: unidentified.length ? unidentified : place.targets.filter(({ key }) => key),
+        };
+      })
+      .filter(({ targets }) => targets.some(({ scope }) => scope));
   }
 
   /**
