@@ -33,7 +33,8 @@ export default class FieldsGenerator {
     // Add columns and many to one relations
     for (const [name, field] of Object.entries(childSchema.fields)) {
       if (name !== 'parent') {
-        const isForeignKey = isSchemaType(field) && Boolean(field.options.ref);
+        // Only a model given by its name makes a relation.
+        const isForeignKey = isSchemaType(field) && typeof field.options.ref === 'string';
         // A foreign key is declared by its relation.
         const held = references.of(name).filter(({ path }) => path.length || !isForeignKey);
 

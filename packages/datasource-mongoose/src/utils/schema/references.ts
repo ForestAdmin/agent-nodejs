@@ -25,7 +25,11 @@ export default class ReferencesGenerator {
   private readonly contents = new Map<Schema, SchemaContent>();
   private readonly embedded = new Map<Schema, Set<Schema>>();
 
-  constructor(model: Model<unknown>, { prefix }: Stack[number], private readonly isLeaf: boolean) {
+  constructor(
+    private readonly model: Model<unknown>,
+    { prefix }: Stack[number],
+    private readonly isLeaf: boolean,
+  ) {
     this.held = this.inSchema(model.schema).filter(({ foreignCollection }) =>
       Object.keys(model.db.models).some(name => escape(name) === foreignCollection),
     );
@@ -73,7 +77,7 @@ export default class ReferencesGenerator {
   /** The keys an object holds, down to the next objects that can hold others of their kind. */
   private readThrough(schema: Schema): SchemaContent {
     if (!this.contents.has(schema)) {
-      const { keys, objects } = ReferencesGenerator.read(schema);
+      const { keys, objects } = this.read(schema);
       const content = { keys: [...keys], objects: [] };
 
       objects.forEach(({ path, schema: held }) => {
@@ -103,7 +107,7 @@ export default class ReferencesGenerator {
     if (!this.embedded.has(schema)) {
       const found = new Set<Schema>();
       const visit = (one: Schema) =>
-        ReferencesGenerator.read(one).objects.forEach(({ schema: held }) => {
+        this.read(one).objects.forEach(({ schema: held }) => {
           if (!found.has(held)) {
             found.add(held);
             visit(held);
@@ -118,7 +122,7 @@ export default class ReferencesGenerator {
   }
 
   /** The keys an object holds and the objects it does, whichever its kind. */
-  private static read(schema: Schema): SchemaContent {
+  private read(schema: Schema): SchemaContent {
     const keys: ColumnReference[] = [];
     const objects: SchemaContent['objects'] = [];
 
@@ -135,10 +139,12 @@ export default class ReferencesGenerator {
           const isMap = type.instance === 'Map';
           if (isMap) path.push('*');
 
-          const model = this.getModelName(type.options?.ref);
+          const models = this.getModelNames(type.options);
 
-          if (model) {
-            keys.push({ path, foreignCollection: escape(model), foreignKeyTarget: '_id' });
+          if (models.length) {
+            models.forEach(model =>
+              keys.push({ path, foreignCollection: escape(model), foreignKeyTarget: '_id' }),
+            );
             break;
           }
 
@@ -151,12 +157,27 @@ export default class ReferencesGenerator {
         }
       });
 
-    return { keys: this.unique(keys), objects };
+    return { keys: ReferencesGenerator.unique(keys), objects };
   }
 
   /** The kinds of an object repeat the fields they share. */
   private static unique(references: ColumnReference[]): ColumnReference[] {
     return [...new Map(references.map(one => [JSON.stringify(one), one])).values()];
+  }
+
+  /** Every model a key may refer to: all of them when it depends on the document. */
+  private getModelNames(options: { ref?: unknown; refPath?: unknown } = {}): string[] {
+    const { ref, refPath } = options;
+    const name = ReferencesGenerator.getModelName(ref);
+
+    if (name) return [name];
+    if (!ref && !refPath) return [];
+
+    const models = Object.keys(this.model.db.models);
+    const allowed =
+      typeof refPath === 'string' && (this.model.schema.path(refPath) as any)?.enumValues;
+
+    return allowed?.length ? models.filter(model => allowed.includes(model)) : models;
   }
 
   /** Undefined when the model depends on the document, as with a function. */

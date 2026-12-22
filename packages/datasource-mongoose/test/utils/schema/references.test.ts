@@ -49,6 +49,11 @@ describe('FieldsGenerator > references', () => {
       [{ type: Schema.Types.ObjectId, ref: personModel }],
       [toPerson()],
     ],
+    [
+      'a key alone referring to a model rather than to its name',
+      { type: Schema.Types.ObjectId, ref: personModel },
+      [toPerson()],
+    ],
     ['a list of lists of keys', [[ref]], [toPerson()]],
     ['a nested object', { note: String, owner: ref }, [toPerson('owner')]],
     ['a subdocument', new Schema({ deep: { owner: ref } }), [toPerson('deep', 'owner')]],
@@ -201,9 +206,48 @@ describe('FieldsGenerator > references', () => {
     ['a value with no reference', { note: String }],
     ['a reference to a model that does not exist', [{ type: String, ref: 'missing' }]],
     ['a key served with its own relation', ref],
-    ['a model that depends on the document', [{ type: String, ref: () => 'person' }]],
   ])('should declare nothing for %s', (_name, definition) => {
     expect(referencesOf({ value: definition }, 'value')).toBeUndefined();
+  });
+
+  describe('when the model depends on the document', () => {
+    const toDotted = { path: [], foreignCollection: 'dotted_name', foreignKeyTarget: '_id' };
+    const toOrder = { path: [], foreignCollection: 'order', foreignKeyTarget: '_id' };
+    const kinds = { type: String, enum: ['person', 'missing', null] };
+    const byKind = { type: Schema.Types.ObjectId, refPath: 'kind' };
+
+    it.each([
+      ['a function', { value: [{ type: String, ref: () => 'person' }] }],
+      ['a function, on a key alone', { value: { type: String, ref: () => 'person' } }],
+      ['a path', { value: [byKind], kind: String }],
+      ['a path that does not exist', { value: [byKind] }],
+      ['a function giving a path', { value: [{ type: String, refPath: () => 'kind' }] }],
+    ])('should declare every model for %s', (_name, definition) => {
+      const references = referencesOf(definition, 'value');
+
+      expect(references).toHaveLength(3);
+      expect(references).toEqual(expect.arrayContaining([toPerson(), toDotted, toOrder]));
+    });
+
+    it.each([
+      ['a key alone', { value: byKind, kind: kinds }, [toPerson()]],
+      ['a list', { value: [byKind], kind: kinds }, [toPerson()]],
+      [
+        'the objects of a list',
+        { value: [{ owner: { type: String, refPath: 'value.kind' }, kind: kinds }] },
+        [toPerson('owner')],
+      ],
+    ])('should declare the models the path allows, for %s', (_name, definition, expected) => {
+      expect(referencesOf(definition, 'value')).toEqual(expected);
+    });
+
+    it('should not make a relation of a key whose model is a function', () => {
+      const schema = new Schema({ value: { type: String, ref: () => 'person' } });
+
+      expect(FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'))).not.toHaveProperty(
+        'value__manyToOne',
+      );
+    });
   });
 
   it('should declare every key of a column others are flattened out of, as a relation reads it whole', () => {
