@@ -44,17 +44,17 @@ describe('keys held in a column, looked up in a collection keyed by numbers', ()
   });
 });
 
-it('should send the texts naming a number as numbers, which no numeric column refuses', async () => {
+it('should send as numbers the texts an integer column may refuse, and the others as they are', async () => {
   const people = collectionOf('people', async () => []);
   people.schema.fields.id = factories.columnSchema.numericPrimaryKey().build();
   const scopes = new RelationScopes([], undefined, [
     { field: 'ids', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
   ]);
-  const ids = ['3000000000', '1.5', 7, '9007199254740993'];
+  const ids = ['3000000000', '1.5', 7, '42', '9007199254740993'];
   await scopes.redactHeldKeys([{ ids }], factories.caller.build());
 
   expect((people.list as jest.Mock).mock.calls[0][1].conditionTree).toEqual(
-    new ConditionTreeLeaf('id', 'In', [3000000000, 1.5, 7, '9007199254740993']),
+    new ConditionTreeLeaf('id', 'In', [3000000000, 1.5, 7, '42', '9007199254740993']),
   );
 });
 
@@ -92,11 +92,16 @@ describe('a key serving several relations', () => {
     expect(records).toEqual([{ sharedId: null }]);
   });
 
-  it('should be shown beside a hidden one that differs by its case only', async () => {
+  it.each([
+    ['its case only', 'ANN', 'ann', 'people'],
+    ['the last of its many digits', '1234567890123456790', '1234567890123456789', 'tags'],
+  ])('should be shown beside a hidden one that differs by %s', async (_name, shown, other, by) => {
     const people = collectionOf('people', async filter =>
-      filter.conditionTree.projection.includes('country') ? [{ id: 'ANN' }] : [{ id: 'ann' }],
+      filter.conditionTree.projection.includes('country')
+        ? [{ id: by === 'people' ? shown : 'none' }]
+        : [{ id: other }],
     );
-    const tags = collectionOf('tags', async () => []);
+    const tags = collectionOf('tags', async () => (by === 'tags' ? [{ id: shown }] : []));
     const scope = new ConditionTreeLeaf('country', 'Equal', 'FR');
     const scopes = new RelationScopes([], undefined, [
       {
@@ -109,9 +114,9 @@ describe('a key serving several relations', () => {
         ],
       },
     ]);
-    const records = [{ sharedId: 'ANN' }, { sharedId: 'ann' }];
+    const records = [{ sharedId: shown }, { sharedId: other }];
     await scopes.redactHeldKeys(records, factories.caller.build());
 
-    expect(records).toEqual([{ sharedId: 'ANN' }, { sharedId: null }]);
+    expect(records).toEqual([{ sharedId: shown }, { sharedId: null }]);
   });
 });

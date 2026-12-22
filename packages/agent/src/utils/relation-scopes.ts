@@ -299,6 +299,8 @@ export default class RelationScopes {
     }
 
     if (type === 'Number' && typeof key !== 'number') {
+      // Left as it is served where any column holds it: in memory, a text matches no number.
+      if (/^-?\d{1,9}$/.test(String(key))) return key;
       // An integer column refuses a text that is no integer it can hold, and never a number.
       if (String(Number(key)) === key && Number.isFinite(Number(key))) return Number(key);
 
@@ -311,6 +313,8 @@ export default class RelationScopes {
 
   /** A database may match keys whatever their case or their decimals. */
   private static loosely(text: string): string {
+    if (/^-?\d+$/.test(text)) return String(BigInt(text));
+
     const isNumber = text.trim() !== '' && Number.isFinite(Number(text));
 
     return isNumber ? String(Number(text)) : text.toLowerCase();
