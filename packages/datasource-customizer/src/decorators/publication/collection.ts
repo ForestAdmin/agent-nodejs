@@ -8,19 +8,7 @@ import type {
 
 import { CollectionDecorator, SchemaUtils } from '@forestadmin/datasource-toolkit';
 
-import withUnidentifiedImport from '../unidentified-import';
-
-const RELATION_KEYS = [
-  'type',
-  'foreignCollection',
-  'foreignKey',
-  'foreignKeyTarget',
-  'originKey',
-  'originKeyTarget',
-];
-
-const isSameRelation = (relation: FieldSchema, other?: FieldSchema) =>
-  RELATION_KEYS.every(key => relation[key] === other?.[key]);
+import withUnidentifiedImport, { isImportedThrough } from '../unidentified-import';
 
 /** This decorator allows hiding fields */
 export default class PublicationCollectionDecorator extends CollectionDecorator {
@@ -76,14 +64,9 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
     if (field.type !== 'Column' || !field.importedFrom) return field;
 
     const isPublished = (name: string) => this.dataSource.isPublished(name);
-    let holder = this.childCollection;
-    const isReachable = field.importedFrom.relations.every(relation => {
-      const { foreignCollection } = relation;
-      const current = holder.schema.fields[relation.name];
-      holder = holder.dataSource.getCollection(foreignCollection);
-
-      return isPublished(foreignCollection) && isSameRelation(relation, current);
-    });
+    const isReachable =
+      field.importedFrom.relations.every(relation => isPublished(relation.foreignCollection)) &&
+      isImportedThrough(this.childCollection, field.importedFrom);
 
     return isReachable ? field : withUnidentifiedImport(field, isPublished);
   }

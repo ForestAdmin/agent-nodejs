@@ -519,52 +519,109 @@ export default class AuthorizationService {
     caller: Caller,
     filter?: Filter,
   ): Promise<RecordData> {
-    const columns = Object.keys(patch).map(name => ({
-      name,
-      ...(FieldPathUtils.getColumn(collection, name)?.importedFrom ?? {
-        relations: [],
-        column: name,
-      }),
-    }));
+    const sent = AuthorizationService.listSentColumns(collection, patch);
+    // A key imported from a hidden record was served empty: sent back so, it unlinks nothing.
     const written = new Map(
-      columns.map(({ name, relations, column }) => [
-        [...relations.map(relation => relation.name), column].join(':'),
-        patch[name],
-      ]),
+      sent
+        .filter(({ relations, value }) => !relations.length || value !== null)
+        .map(({ relations, column, value }) => [
+          [...relations.map(relation => relation.name), column].join(':'),
+          value,
+        ]),
     );
-    const hidden = await Promise.all(
-      columns.map(({ name, relations }) =>
-        this.isImportHidden(context, collection, { name, relations }, written, caller, filter),
-      ),
+    const lookups = new Map<string, Promise<boolean>>();
+    const hidden = new Set<string>();
+
+    await Promise.all(
+      sent.map(async ({ name, path, relations }) => {
+        const through = relations.map(relation => relation.name).join(':');
+
+        if (!lookups.has(through)) {
+          lookups.set(
+            through,
+            this.isRecordHidden(context, collection, relations, written, caller, filter),
+          );
+        }
+
+        const isHidden = await Promise.all([
+          lookups.get(through),
+          this.isUnidentified(context, collection, path),
+        ]);
+        if (isHidden.some(Boolean)) hidden.add(name);
+      }),
     );
-    const refused = columns.find(
-      ({ name }, index) => hidden[index] && patch[name] !== null && patch[name] !== undefined,
-    );
+
+    const isEmpty = (value: unknown) =>
+      value === null || value === undefined || (Array.isArray(value) && !value.length);
+    const refused = Object.keys(patch).find(name => hidden.has(name) && !isEmpty(patch[name]));
 
     if (refused) {
       throw new ForbiddenError(
-        `You cannot edit '${refused.name}': your scope hides the record it belongs to.`,
+        `You cannot edit '${refused}': your scope hides the record it belongs to.`,
       );
     }
 
-    return Object.fromEntries(
-      columns.filter((_, index) => !hidden[index]).map(({ name }) => [name, patch[name]]),
-    );
+    return Object.fromEntries(Object.entries(patch).filter(([name]) => !hidden.has(name)));
   }
 
-  /** `written` are the values sent by the path they are saved at, foreign keys among them. */
-  private async isImportHidden(
+  /**
+   * The columns a patch changes, those of the related records it holds included. `name` is what was
+   * sent, `path` where the column is in it, `relations` and `column` where it is saved.
+   */
+  private static listSentColumns(
+    collection: Collection,
+    patch: RecordData,
+    crossed: ColumnImport['relations'] = [],
+  ): Array<ColumnImport & { name: string; path: string; value: unknown }> {
+    return Object.entries(patch).flatMap(([name, value]) => {
+      const field = SchemaUtils.getField(collection.schema, name, collection.name);
+
+      if (field.type === 'ManyToOne' || field.type === 'OneToOne') {
+        return AuthorizationService.listSentColumns(
+          collection.dataSource.getCollection(field.foreignCollection),
+          value as RecordData,
+          [...crossed, { ...field, name }],
+        ).map(sent => ({ ...sent, name }));
+      }
+
+      const { relations = [], column = name } =
+        (field.type === 'Column' && field.importedFrom) || {};
+
+      return [
+        {
+          name,
+          path: [...crossed.map(relation => relation.name), name].join(':'),
+          relations: [...crossed, ...relations],
+          column,
+          value,
+        },
+      ];
+    });
+  }
+
+  /** Nothing tells whose record a value is once a collection on its way was removed. */
+  private async isUnidentified(
     context: Context,
     collection: Collection,
-    { name, relations }: { name: string; relations: ColumnImport['relations'] },
+    path: string,
+  ): Promise<boolean> {
+    const references = await this.collectReferenceScopes(context, collection, new Projection(path));
+
+    return references.some(({ targets }) => targets.some(({ key }) => !key));
+  }
+
+  /**
+   * Whether a scope hides the record reached through the relations. `written` are the values sent
+   * by the path they are saved at, foreign keys among them.
+   */
+  private async isRecordHidden(
+    context: Context,
+    collection: Collection,
+    relations: ColumnImport['relations'],
     written: Map<string, unknown>,
     caller: Caller,
     filter?: Filter,
   ): Promise<boolean> {
-    // Nothing tells whose record it is once a collection on the way was removed.
-    const references = await this.collectReferenceScopes(context, collection, new Projection(name));
-    if (references.some(({ targets }) => targets.some(({ key }) => !key))) return true;
-
     // It is saved on the record the same request links, if any, rather than on the stored one.
     const keys = relations.map((relation, index) => {
       const isLinkedByOrigin = relation.type === 'OneToOne';
@@ -583,7 +640,7 @@ export default class AuthorizationService {
     if (linked === -1) {
       if (!filter) return false;
 
-      const stored = await this.collectImportScopes(context, collection, name, relations);
+      const stored = await this.collectImportScopes(context, collection, relations);
 
       return this.readsHidden(collection, stored, filter.conditionTree, caller);
     }
@@ -594,7 +651,7 @@ export default class AuthorizationService {
     const target = collection.dataSource.getCollection(relation.foreignCollection);
     const [ownScope, scopes] = await Promise.all([
       this.getScopeForRelatedRecords(target, context),
-      this.collectImportScopes(context, target, name, relations.slice(linked + 1)),
+      this.collectImportScopes(context, target, relations.slice(linked + 1)),
     ]);
     const isLinked = new ConditionTreeLeaf(
       relation.type === 'OneToOne' ? relation.originKey : relation.foreignKeyTarget,
@@ -691,8 +748,8 @@ export default class AuthorizationService {
         this.collectImportScopes(
           context,
           collection,
-          prefix ? `${prefix}:${name}` : name,
           FieldPathUtils.getColumn(collection, name)?.importedFrom?.relations ?? [],
+          prefix ? `${prefix}:${name}` : name,
           prefix,
           ancestorAbsent,
         ),
@@ -713,8 +770,8 @@ export default class AuthorizationService {
   private async collectImportScopes(
     context: Context,
     collection: Collection,
-    field: string,
     relations: ColumnImport['relations'],
+    field = '',
     prefix?: string,
     ancestorAbsent?: ConditionTree,
   ): Promise<RelationScope[]> {

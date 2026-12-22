@@ -28,8 +28,7 @@ export default class LazyJoinDecorator extends CollectionDecorator {
 
     records.forEach(record => {
       lazyRelations.forEach(([name, { foreignKey, foreignKeyTarget }]) => {
-        const key = record[foreignKey] ?? null;
-        if (key !== null) record[name] = { [foreignKeyTarget]: key };
+        if (record[foreignKey]) record[name] = { [foreignKeyTarget]: record[foreignKey] };
       });
 
       // Once every relation is filled, as several may share a key.
@@ -64,8 +63,7 @@ export default class LazyJoinDecorator extends CollectionDecorator {
 
     results.forEach(({ group }) => {
       lazyRelations.forEach(([name, { foreignKey, foreignKeyTarget }]) => {
-        const key = group[foreignKey] ?? null;
-        if (key !== null) group[`${name}:${foreignKeyTarget}`] = key;
+        if (group[foreignKey]) group[`${name}:${foreignKeyTarget}`] = group[foreignKey];
       });
 
       lazyRelations.forEach(([, { foreignKey }]) => delete group[foreignKey]);

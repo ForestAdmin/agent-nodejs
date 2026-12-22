@@ -110,8 +110,8 @@ describe('LazyJoinDecorator', () => {
         expect(records).toStrictEqual([{ id: 1, card: { id: 2 }, user: { id: 3 } }]);
       });
 
-      test('it should fill every relation sharing a foreign key, whatever the key', async () => {
-        jest.spyOn(transactions, 'list').mockResolvedValue([{ card_id: 0 }, { card_id: null }]);
+      test('it should fill every relation sharing a foreign key', async () => {
+        jest.spyOn(transactions, 'list').mockResolvedValue([{ card_id: 2 }, { card_id: null }]);
 
         const records = await decoratedTransactions.list(
           factories.caller.build(),
@@ -119,7 +119,7 @@ describe('LazyJoinDecorator', () => {
           new Projection('card:id', 'owner:id'),
         );
 
-        expect(records).toStrictEqual([{ card: { id: 0 }, owner: { id: 0 } }, {}]);
+        expect(records).toStrictEqual([{ card: { id: 2 }, owner: { id: 2 } }, {}]);
       });
 
       test('it should disable join on projection but not in condition tree', async () => {

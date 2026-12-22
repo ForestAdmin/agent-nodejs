@@ -612,6 +612,32 @@ describe('scopes on the collections a field is imported from', () => {
     });
   });
 
+  it('should hide every value once imported through a relation defined again', async () => {
+    const { read, filterOn } = await setup({
+      customize: customizer =>
+        customizer.customizeCollection('orders', orders =>
+          orders
+            .addManyToOneRelation('customer', 'customers', { foreignKey: 'buyerId' })
+            .importField('buyerName', { path: 'customer:name' }),
+        ),
+    });
+
+    expect(await read('buyerName')).toEqual([
+      { buyerName: null },
+      { buyerName: null },
+      { buyerName: null },
+    ]);
+    await expect(filterOn('buyerName', 'equal', 'Bob')).rejects.toThrow(ForbiddenError);
+  });
+
+  it('should apply to a record whose key is zero', async () => {
+    const { read, customers, orders } = await setup();
+    customers.rows.push({ id: 0, name: 'Zoe', country: 'DE' });
+    orders.rows.push({ id: 40, customerId: 0 });
+
+    expect((await read('customerName')).pop()).toEqual({ customerName: null });
+  });
+
   it('should apply through each of the relations sharing a key', async () => {
     const { read } = await setup({
       scoped: ['customers', 'companies'],
@@ -755,6 +781,50 @@ describe('scopes on the collections a field is imported from', () => {
       );
       await update(20, { customerId: 1, customerName: 'Anna' });
       expect(customers.rows.map(({ name }) => name)).toEqual(['Anna', 'Bob', 'Cid']);
+    });
+
+    it('should refuse it when an empty key is sent along, on the record that stays linked', async () => {
+      const { update, create, companies } = await setup();
+      const values = { customerCompanyId: null, companyTitle: 'Zed' };
+
+      await expect(update(20, values)).rejects.toThrow(ForbiddenError);
+      await expect(create({ customerId: 2, ...values })).rejects.toThrow(ForbiddenError);
+      expect(companies.rows.map(({ title }) => title)).toEqual(['Acme', 'Umbrella']);
+    });
+
+    it('should refuse it when it is sent inside its record', async () => {
+      const { update, customers, companies } = await setup();
+
+      await expect(update(20, { customer: { name: 'Zed' } })).rejects.toThrow(ForbiddenError);
+      await expect(update(20, { customer: { company: { title: 'Zed' } } })).rejects.toThrow(
+        ForbiddenError,
+      );
+      await update(10, { customer: { name: 'Anna' } });
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Anna', 'Bob', 'Cid']);
+      expect(companies.rows.map(({ title }) => title)).toEqual(['Acme', 'Umbrella']);
+    });
+
+    it('should look the record up once for all the fields it holds', async () => {
+      const { create, customers } = await setup();
+      const list = jest.spyOn(customers, 'list');
+      await create({ customerId: 1, customerName: 'Ann', customerTags: ['a'] });
+
+      // The record linked, and whether it is in the scope.
+      expect(list).toHaveBeenCalledTimes(2);
+    });
+
+    it('should leave as it is a list served empty and sent back', async () => {
+      const { read, update, customers, orders } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('orders', collection =>
+            collection.addManyToOneRelation('customer', 'customers', { foreignKey: 'buyerId' }),
+          ),
+      });
+      const [, { customerTags }] = await read('customerTags');
+      await update(20, { customerTags, note: 'edited' });
+
+      expect(orders.rows[1].note).toBe('edited');
+      expect(customers.rows[1].tags).toEqual(['b']);
     });
 
     it('should refuse it on the record of a one-to-one relation the same request links', async () => {

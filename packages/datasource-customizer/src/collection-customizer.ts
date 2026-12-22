@@ -33,6 +33,7 @@ import {
 } from '@forestadmin/datasource-toolkit';
 
 import mapDeprecated from './decorators/computed/utils/map-deprecated';
+import withUnidentifiedImport, { isImportedThrough } from './decorators/unidentified-import';
 import addExternalRelation from './plugins/add-external-relation';
 import importField from './plugins/import-field';
 
@@ -228,7 +229,15 @@ export default class CollectionCustomizer<
         ? collectionBeforeRelations
         : collectionAfterRelations;
 
-      collection.registerComputed(name, mapDeprecated<S, N>(definition));
+      const computed = mapDeprecated<S, N>(definition);
+
+      // A relation defined again keeps its former meaning for what is computed before it.
+      collection.registerComputed(
+        name,
+        computed.importedFrom && !isImportedThrough(collection, computed.importedFrom)
+          ? withUnidentifiedImport(computed)
+          : computed,
+      );
     });
   };
 
