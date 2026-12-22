@@ -6,7 +6,7 @@
 type Holder = Record<string, unknown>;
 
 /** Dates and binaries are values of their own. An instance of any other class may hold keys. */
-const isHolder = (value: unknown): value is Holder =>
+export const isHolder = (value: unknown): value is Holder =>
   typeof value === 'object' &&
   value !== null &&
   !(value instanceof Date) &&

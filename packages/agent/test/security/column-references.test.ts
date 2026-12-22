@@ -945,6 +945,17 @@ describe('scopes on the collections a column holds keys of', () => {
         expect(await refuse(error)).toBe(error);
       });
 
+      it('should keep nothing else of an error that names a key put back', async () => {
+        const error = Object.freeze(
+          Object.assign(new Error(`Duplicate ${EVE}`), { keyValue: { friends: EVE } }),
+        );
+
+        const thrown = await refuse(error);
+
+        expect(thrown.message).toBe('The value of "friends" could not be saved.');
+        expect(thrown.keyValue).toBeUndefined();
+      });
+
       it('should not fail on the data of an error that holds itself', async () => {
         const data: RecordData = {};
         data.self = data;

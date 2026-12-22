@@ -3,7 +3,7 @@ import type { BusinessError, RecordData } from '@forestadmin/datasource-toolkit'
 import { escapeRegExp } from '@forestadmin/datasource-toolkit';
 import { isDeepStrictEqual } from 'util';
 
-import { textOf } from './held-keys';
+import { isHolder, textOf } from './held-keys';
 
 /*
  * An embedded object or a list is saved whole, as it was served. The keys it holds that the user
@@ -30,6 +30,10 @@ const isPlainObject = (value: unknown): value is Holder => {
 
   return prototype === null || (isObject(prototype) && !Object.getPrototypeOf(prototype));
 };
+
+// An entry of a map can be named as a property every object has, `constructor` for one.
+const ownOf = (holder: unknown, name: string) =>
+  isObject(holder) && Object.prototype.hasOwnProperty.call(holder, name) ? holder[name] : undefined;
 
 const idOf = (element: unknown) => (isObject(element) ? element[ID] : undefined);
 const hasId = (element: unknown) => !isNil(idOf(element));
@@ -58,7 +62,8 @@ function describe(element: unknown): Description {
   const entries = Object.entries(isObject(element) ? element : { value: element }).filter(
     ([name, value]) => name !== ID && value !== undefined,
   );
-  const textOfEntry = ([name, value]: [string, unknown]) => `${name}:${stringify(value)}`;
+  const textOfEntry = ([name, value]: [string, unknown]) =>
+    `${JSON.stringify(name)}:${stringify(value)}`;
 
   return {
     whole: entries.map(textOfEntry).sort().join(),
@@ -67,7 +72,7 @@ function describe(element: unknown): Description {
       .map(textOfEntry)
       .sort(),
     shape: entries
-      .map(([name, value]) => `${name}:${isNil(value)}`)
+      .map(([name, value]) => `${JSON.stringify(name)}:${isNil(value)}`)
       .sort()
       .join(),
     names: new Set(isObject(element) ? Object.keys(element) : []),
@@ -359,10 +364,13 @@ export function restoreHiddenKeys(stored: unknown, served: unknown, sent: unknow
     });
   }
 
-  if (!isPlainObject(stored) || !isPlainObject(sent)) return sent;
+  if (!isHolder(stored) || !isPlainObject(sent)) return sent;
 
   const restored = Object.entries(stored)
-    .map(([name, value]) => [name, restoreHiddenKeys(value, served[name], sent[name])])
+    .map(([name, value]) => [
+      name,
+      restoreHiddenKeys(value, ownOf(served, name), ownOf(sent, name)),
+    ])
     .filter(([, value]) => value !== undefined);
 
   return { ...sent, ...Object.fromEntries(restored) };
@@ -391,7 +399,8 @@ export function restoreHiddenKeysAt(
 /** What a value writes out, the names in it included. One that holds itself is crossed once. */
 function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   if (isNil(value) || crossed.has(value)) return [];
-  if (!isObject(value) || Buffer.isBuffer(value)) return [textOf(value)];
+  // A binary is written out as a data URI or in hexadecimal.
+  if (!isObject(value) || Buffer.isBuffer(value)) return [String(value), textOf(value)];
 
   crossed.add(value);
 
@@ -419,11 +428,27 @@ export async function saveWithoutNamingHiddenKeys(
 
     if (!names.length) throw error;
 
-    // Of the same type, so of the same status. The stack and the cause are for the logs only.
-    throw Object.assign(Object.create(error), {
+    // Of the same type, so of the same status, without what else it carries. The stack and the
+    // cause are for the logs only.
+    const { name, status, stack, isBusinessError, baseBusinessErrorName } = error;
+    const own = {
       message: `The value of "${names.join(', ')}" could not be saved.`,
-      data: undefined,
       cause: error,
-    });
+      name,
+      status,
+      stack,
+      isBusinessError,
+      baseBusinessErrorName,
+    };
+
+    throw Object.create(
+      Object.getPrototypeOf(error),
+      Object.fromEntries(
+        Object.entries(own).map(([key, value]) => [
+          key,
+          { value, configurable: true, enumerable: false, writable: true },
+        ]),
+      ),
+    );
   }
 }

@@ -35,62 +35,98 @@ export default class ReferencesGenerator {
     return SchemaUtils.getReferencesBeneath(this.held, base);
   }
 
-  private static inSchema(schema: Schema, isWithinLoop = false): ColumnReference[] {
-    const found = this.getPaths(schema).flatMap(([name, type]) =>
-      this.withPrefix(name.split('.'), this.inType(type, isWithinLoop)),
-    );
+  private static inSchema(schema: Schema): ColumnReference[] {
+    const { keys, objects } = this.read(schema);
 
-    // The kinds of an object repeat the fields they share.
-    return [...new Map(found.map(one => [JSON.stringify(one), one])).values()];
+    return this.unique([
+      ...keys,
+      ...objects.flatMap(({ path, schema: held }) =>
+        this.withPrefix(
+          path,
+          this.getEmbedded(held).has(held) ? this.inLoop(held) : this.inSchema(held),
+        ),
+      ),
+    ]);
   }
 
-  private static inType(type: any, isWithinLoop: boolean): ColumnReference[] {
-    const isMap = type.instance === 'Map';
-    const name = this.getModelName(type.options?.ref);
+  /**
+   * The keys of an object that can hold others of its kind, at any depth. The first level is told
+   * apart, and `**` always leads to a property known to hold objects: the other names it goes
+   * through may be anything else.
+   */
+  private static inLoop(schema: Schema): ColumnReference[] {
+    const { keys, objects } = this.read(schema);
 
-    if (name) {
-      return [
-        { path: isMap ? ['*'] : [], foreignCollection: escape(name), foreignKeyTarget: '_id' },
-      ];
-    }
+    return [
+      ...keys,
+      ...objects.flatMap(({ path, schema: held }) => {
+        const beneath = [...new Set([held, ...this.getEmbedded(held)])]
+          .flatMap(embedded => this.read(embedded).objects)
+          .flatMap(object => this.withPrefix(object.path, this.read(object.schema).keys));
 
-    if (isMap) return this.withPrefix(['*'], this.inType(type.$__schemaType, isWithinLoop));
-    if (!type.schema) return type.caster ? this.inType(type.caster, isWithinLoop) : [];
-
-    const embedded = this.getEmbedded(type.schema);
-    if (!embedded.has(type.schema)) return this.inSchema(type.schema, isWithinLoop);
-
-    // Objects that can hold others of their kind, at any depth: each kind of the loop is read once,
-    // whatever leads to it.
-    return isWithinLoop
-      ? []
-      : [...embedded]
-          .filter(schema => this.getEmbedded(schema).has(schema))
-          .flatMap(schema => this.withPrefix(['**'], this.inSchema(schema, true)));
+        return this.withPrefix(path, [
+          ...this.read(held).keys,
+          ...this.withPrefix(['**'], beneath),
+        ]);
+      }),
+    ];
   }
 
-  /** The paths of an object, whichever its kind. The entries of a map are read from the map. */
-  private static getPaths(schema: Schema): Array<[string, any]> {
-    return [schema, ...Object.values<Schema>((schema as any).discriminators ?? {})]
-      .flatMap(({ paths }) => Object.entries(paths))
-      .filter(([name]) => !name.includes('$*'));
+  /** The keys an object holds and the objects it does, whichever its kind. */
+  private static read(schema: Schema): {
+    keys: ColumnReference[];
+    objects: Array<{ path: string[]; schema: Schema }>;
+  } {
+    const keys: ColumnReference[] = [];
+    const objects: Array<{ path: string[]; schema: Schema }> = [];
+
+    [schema, ...Object.values<Schema>((schema as any).discriminators ?? {})]
+      .flatMap(({ paths }) => Object.entries<any>(paths))
+      // The entries of a map are read from the map.
+      .filter(([name]) => !name.includes('$*'))
+      .forEach(([name, ownType]) => {
+        const path = name.split('.');
+        let type = ownType;
+
+        // Lists and maps are crossed until a key, an object or any other value.
+        while (type) {
+          const isMap = type.instance === 'Map';
+          if (isMap) path.push('*');
+
+          const model = this.getModelName(type.options?.ref);
+
+          if (model) {
+            keys.push({ path, foreignCollection: escape(model), foreignKeyTarget: '_id' });
+            break;
+          }
+
+          if (!isMap && type.schema) {
+            objects.push({ path, schema: type.schema });
+            break;
+          }
+
+          type = isMap ? type.$__schemaType : type.caster;
+        }
+      });
+
+    return { keys: this.unique(keys), objects };
   }
 
   /** The schemas of the objects one can hold, at any depth: its own when they can be of its kind. */
   private static getEmbedded(schema: Schema, found = new Set<Schema>()): Set<Schema> {
-    const schemaOf = (type: any): Schema | undefined =>
-      type && (type.schema ?? schemaOf(type.$__schemaType) ?? schemaOf(type.caster));
-
-    this.getPaths(schema).forEach(([, type]) => {
-      const held = schemaOf(type);
-
-      if (held && !found.has(held)) {
+    this.read(schema).objects.forEach(({ schema: held }) => {
+      if (!found.has(held)) {
         found.add(held);
         this.getEmbedded(held, found);
       }
     });
 
     return found;
+  }
+
+  /** The kinds of an object repeat the fields they share. */
+  private static unique(references: ColumnReference[]): ColumnReference[] {
+    return [...new Map(references.map(one => [JSON.stringify(one), one])).values()];
   }
 
   /** Undefined when the model depends on the document, as with a function. */

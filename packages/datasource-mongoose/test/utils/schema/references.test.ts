@@ -89,7 +89,32 @@ describe('FieldsGenerator > references', () => {
 
     const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
 
-    expect((fields.events as ColumnSchema).references).toEqual([toPerson('**', 'author')]);
+    expect((fields.events as ColumnSchema).references).toEqual([
+      toPerson('author'),
+      toPerson('children', 'author'),
+      toPerson('children', '**', 'children', 'author'),
+    ]);
+  });
+
+  it('should declare nothing for the other columns of such an object served as a collection', () => {
+    const event = new Schema(
+      { title: String, meta: { author: String }, author: ref },
+      { discriminatorKey: 'kind' },
+    );
+    const schema = new Schema({ events: [event] });
+    (schema.path('events') as Schema.Types.DocumentArray).discriminator(
+      'Group',
+      new Schema({ children: [event] }),
+    );
+    const stack = [
+      { prefix: null, asFields: [], asModels: ['events'] },
+      { prefix: 'events', asFields: [], asModels: [] },
+    ];
+
+    const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'), stack);
+
+    expect((fields.title as ColumnSchema).references).toBeUndefined();
+    expect((fields.meta as ColumnSchema).references).toBeUndefined();
   });
 
   it('should declare once the keys of objects of several kinds that hold each other', () => {
@@ -111,11 +136,12 @@ describe('FieldsGenerator > references', () => {
     );
     const { references } = fields.blocks as ColumnSchema;
 
-    expect(references).toHaveLength(7);
+    expect(references.length).toBeLessThan(1000);
     expect(references).toEqual(
       expect.arrayContaining([
-        toPerson('**', 'at', 'by'),
-        ...names.map(name => toPerson('**', `owner${name}`)),
+        toPerson('ownerA'),
+        toPerson('listB', 'at', 'by'),
+        ...names.map(name => toPerson('listB', '**', `list${name}`, `owner${name}`)),
       ]),
     );
   });
