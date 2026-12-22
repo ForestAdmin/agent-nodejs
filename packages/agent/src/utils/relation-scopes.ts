@@ -216,18 +216,18 @@ export default class RelationScopes {
           });
         }
 
-        // One the column cannot hold would fail the query for all the others.
-        keys
-          .filter(key => RelationScopes.canHold(target, key))
-          .forEach(key => lookups.get(name).keys.set(textOf(key), asQueried(key)));
+        const lookup = lookups.get(name);
+        keys.forEach(key => {
+          // One the column cannot hold would fail the query for all the others: nothing tells then.
+          if (RelationScopes.canHold(target, key)) lookup.keys.set(textOf(key), asQueried(key));
+          else if (target.scope) lookup.outOfScope.add(RelationScopes.loosely(textOf(key)));
+        });
       });
     });
 
     await Promise.all(
       [...lookups.values()].map(async lookup => {
         const { collection, key, scope, keys } = lookup;
-        // Nothing tells which keys to show when the collection does not serve what they refer to.
-        if (!collection.schema.fields[key]) return;
 
         const find = async (sought: unknown[], within: ConditionTree | null) => {
           const isSought = new ConditionTreeLeaf(key, 'In', sought);
@@ -243,20 +243,26 @@ export default class RelationScopes {
 
         if (scope && sharedNames.has(nameOf(lookup))) {
           const others = [...keys].filter(([text]) => !lookup.shown.has(text));
-          lookup.outOfScope = await find(
+          const found = await find(
             others.map(([, other]) => other),
             null,
           );
+          const isAsked = new Set(others.map(([text]) => RelationScopes.loosely(text)));
+          const matched = [...found].map(RelationScopes.loosely);
+          // One written in a way nothing here can compare may be any of them.
+          const outOfScope = matched.every(text => isAsked.has(text)) ? matched : isAsked;
+          outOfScope.forEach(text => lookup.outOfScope.add(text));
         }
       }),
     );
 
     this.referenceScopes.forEach(reference => {
       const { field, path, targets } = reference;
-      const isIn = (list: 'shown' | 'outOfScope', key: unknown) =>
-        targets.some(target => lookups.get(nameOf(target))[list].has(textOf(key)));
+      const isIn = (list: 'shown' | 'outOfScope', text: string) =>
+        targets.some(target => lookups.get(nameOf(target))[list].has(text));
       const isHidden = (key: unknown) =>
-        !isIn('shown', key) || (isShared(reference) && isIn('outOfScope', key));
+        !isIn('shown', textOf(key)) ||
+        (isShared(reference) && isIn('outOfScope', RelationScopes.loosely(textOf(key))));
       // Imported from a record nothing identifies.
       const isAlwaysHidden = isChange && targets.every(({ key }) => !key);
 
@@ -268,17 +274,28 @@ export default class RelationScopes {
     });
   }
 
+  /** Never when the collection does not serve what the key refers to. */
   private static canHold(
     { collection, key: name }: ReferenceScope['targets'][number],
     key: unknown,
   ): boolean {
     const field = collection.schema.fields[name];
-    const type = field?.type === 'Column' && field.columnType;
+    if (!field) return false;
+
+    const type = field.type === 'Column' && field.columnType;
 
     // Whatever its version, which databases do not check.
     if (type === 'Uuid') return /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(String(key));
 
-    return type !== 'Number' || typeof key === 'number' || /^-?\d+(\.\d+)?$/.test(String(key));
+    // A text is sent as such, and an integer column refuses one that is no integer.
+    return type !== 'Number' || typeof key === 'number' || /^-?\d{1,19}$/.test(String(key));
+  }
+
+  /** A database may match keys whatever their case or their decimals. */
+  private static loosely(text: string): string {
+    const isNumber = text.trim() !== '' && Number.isFinite(Number(text));
+
+    return isNumber ? String(Number(text)) : text.toLowerCase();
   }
 
   /** Whether any of the records reads one its reader is not served. */

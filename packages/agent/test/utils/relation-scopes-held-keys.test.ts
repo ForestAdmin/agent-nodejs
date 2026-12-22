@@ -1,11 +1,29 @@
+import type { Filter, RecordData } from '@forestadmin/datasource-toolkit';
+
+import { ConditionTreeLeaf } from '@forestadmin/datasource-toolkit';
+
 import RelationScopes from '../../src/utils/relation-scopes';
 import * as factories from '../__factories__';
+
+const collectionOf = (name: string, find: (filter: Filter) => Promise<RecordData[]>) =>
+  factories.collection.build({
+    name,
+    schema: factories.collectionSchema.build({
+      fields: {
+        id: factories.columnSchema.build({ columnType: 'String', isPrimaryKey: true }),
+        country: factories.columnSchema.build({ columnType: 'String' }),
+      },
+    }),
+    list: jest.fn().mockImplementation((_caller, filter) => find(filter)),
+  });
 
 describe('keys held in a column, looked up in a collection keyed by numbers', () => {
   it.each([
     [1.5, 1.5],
-    ['1.5', '1.5'],
-    ['18446744073709551615', '18446744073709551615'],
+    ['9007199254740993', '9007199254740993'],
+    // An integer column would refuse them, and the lookup of all the others with them.
+    ['1.5', null],
+    ['18446744073709551615', null],
     ['0x10', null],
     [true, null],
   ])('should serve %p as %p', async (key, served) => {
@@ -23,5 +41,40 @@ describe('keys held in a column, looked up in a collection keyed by numbers', ()
     await scopes.redactHeldKeys(records, factories.caller.build());
 
     expect(records).toEqual([{ ownerId: served }]);
+  });
+});
+
+describe('a key serving several relations', () => {
+  it.each([
+    ['in another case', 'ANN', 'ann'],
+    ['with decimals', '12', '12.00'],
+    ['in a way nothing here can compare', 'eve', '\u00e9ve'],
+    ['alike', 'eve', 'eve'],
+    ['in a column that may refuse it', '12.00', 12, 'Number' as const],
+    ['in a column that is not served', 'eve', 'eve', null],
+  ])('should be hidden when the hidden record writes it %s', async (...args) => {
+    const [, key, stored, columnType = 'String' as const] = args;
+    const people = collectionOf('people', async filter =>
+      filter.conditionTree.projection.includes('country') ? [] : [{ id: stored }],
+    );
+    if (columnType) people.schema.fields.id = factories.columnSchema.build({ columnType });
+    else delete people.schema.fields.id;
+    const tags = collectionOf('tags', async () => [{ id: key }]);
+    const scope = new ConditionTreeLeaf('country', 'Equal', 'FR');
+    const scopes = new RelationScopes([], undefined, [
+      {
+        field: 'sharedId',
+        path: [],
+        isForeignKey: true,
+        targets: [
+          { collection: people, key: 'id', scope },
+          { collection: tags, key: 'id', scope: null },
+        ],
+      },
+    ]);
+    const records = [{ sharedId: key }];
+    await scopes.redactHeldKeys(records, factories.caller.build());
+
+    expect(records).toEqual([{ sharedId: null }]);
   });
 });
