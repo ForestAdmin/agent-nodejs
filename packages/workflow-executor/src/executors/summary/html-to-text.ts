@@ -4,6 +4,7 @@ import describeFiles, { describeFileValue } from './describe-files';
 
 // Browsers stop nesting there too, and the parser's time grows with the square of the depth.
 const MAX_DEPTH = 512;
+const MAX_TAGS = 200_000;
 // The parser keeps one entry for each of these tags left unclosed, and moves them all at the next one.
 const MAX_FOREIGN_TAGS = 10_000;
 const FOREIGN_TAGS = new Set(
@@ -58,6 +59,7 @@ export default function htmlToText(html: string): string {
   const linkTargets: (string | undefined)[] = [];
   const tables = [openTable()];
   let depth = 0;
+  let tags = 0;
   let foreignTags = 0;
   let hiddenDepth = 0;
   let preformattedDepth = 0;
@@ -93,9 +95,10 @@ export default function htmlToText(html: string): string {
   const parser = new Parser({
     onopentag(name, { alt, href, src }) {
       depth += 1;
+      tags += 1;
       if (FOREIGN_TAGS.has(name)) foreignTags += 1;
 
-      if (depth > MAX_DEPTH || foreignTags > MAX_FOREIGN_TAGS) {
+      if (depth > MAX_DEPTH || tags > MAX_TAGS || foreignTags > MAX_FOREIGN_TAGS) {
         notice = '[the end of the HTML was not read: too complex]';
         parser.pause();
 
@@ -130,17 +133,19 @@ export default function htmlToText(html: string): string {
 
       if (CELL_TAGS.has(name)) {
         const table = tables[tables.length - 1];
-        if (table.hasTextInCell) table.filledCells += 1;
+
+        if (table.hasTextInCell) {
+          table.filledCells += 1;
+          if (tables.length > 1) tables[tables.length - 2].hasTextInCell = true;
+        }
+
         table.isInCell = false;
         if (hiddenDepth === 0) parts.push(' | ');
       }
 
       if (name === 'tr' || name === 'table') endRow();
-
-      if (name === 'table') {
-        const { hasTextInCell } = tables.pop() as OpenTable;
-        if (hasTextInCell) tables[tables.length - 1].hasTextInCell = true;
-      }
+      // The parser closes a table cut inside its opening tag, which it never opened.
+      if (name === 'table' && tables.length > 1) tables.pop();
 
       breakLine(name);
     },

@@ -111,8 +111,8 @@ function statusOf(run: ActionRun, stepStatus: StepStatus): string {
   if (error !== undefined) {
     if (idempotencyPhase !== 'executing') return `${actionAsSubject} FAILED.`;
 
-    return `${actionAsSubject} FAILED after it was started${
-      error && ': only the error below tells whether it had an effect'
+    return `${actionAsSubject} FAILED after it was started: it may have had an effect${
+      error && ', unless the error below says it was refused'
     }.`;
   }
 
@@ -132,8 +132,9 @@ function statusOf(run: ActionRun, stepStatus: StepStatus): string {
   const submission = submissionOf(run);
 
   if (submission) {
-    const submitter = submission.submittedBy === 'ai' ? 'AI' : 'the user';
-    const submitted = `Submitted ${action} for approval (by ${submitter}).`;
+    const submitters = { ai: 'AI', user: 'the user' };
+    const submitter = submission.submittedBy && submitters[submission.submittedBy];
+    const submitted = `Submitted ${action} for approval${submitter ? ` (by ${submitter})` : ''}.`;
 
     if (submission.approvalOutcome === 'approved') {
       return `${submitted} It was APPROVED and run by the reviewer — its result is not available here.`;
@@ -147,7 +148,7 @@ function statusOf(run: ActionRun, stepStatus: StepStatus): string {
       return `${submitted} It is AWAITING APPROVAL and has NOT been executed — no result is available yet.`;
     }
 
-    return `Triggered ${action} (submitted by ${submitter}).`;
+    return `Triggered ${action}${submitter ? ` (submitted by ${submitter})` : ''}.`;
   }
 
   if (idempotencyPhase === 'executing') {
@@ -279,22 +280,24 @@ function render(intro: string[], runs: RunSummary[]): string[] {
   );
   const fixedLines = [
     ...opening,
-    ...runs.map(
-      ({ prefix, status, sections }) => prefix + status + (sections.length ? LEFT_OUT : ''),
-    ),
+    ...runs.map(({ prefix, status }) => prefix + status),
     ...blocks.map(({ heading }) => heading ?? ''),
     ...blocks.map(() => ''),
   ];
-  const shares = shareBudget(
-    blocks.map(({ body }) => body.length),
-    MAX_STEP_SUMMARY_CHARS - fixedLines.join('\n').length,
-  );
+  const sizes = blocks.map(({ body }) => body.length);
+  const budget = MAX_STEP_SUMMARY_CHARS - fixedLines.join('\n').length;
+  const isLeftOut = (share: number, index: number) =>
+    share < sizes[index] && share < blocks[index].notice.length;
+  let shares = shareBudget(sizes, budget);
+
+  if (shares.some(isLeftOut)) shares = shareBudget(sizes, budget - runs.length * LEFT_OUT.length);
+
   const rendered = blocks.map(({ heading, body, notice }, index) => {
     const kept = cutText(body, shares[index] - notice.length - 1);
     const headingLines = heading ? [heading] : [];
 
     if (body.length <= shares[index]) return [...headingLines, body];
-    if (notice.length > shares[index]) return [];
+    if (isLeftOut(shares[index], index)) return [];
 
     return [...headingLines, ...(kept ? [kept] : []), notice];
   });

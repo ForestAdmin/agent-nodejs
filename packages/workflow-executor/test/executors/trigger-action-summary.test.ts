@@ -221,7 +221,7 @@ describe('Trigger Action summary', () => {
         'in error once started',
         { executionParams: PARAMS, error: 'boom', idempotencyPhase: 'executing' },
         'error',
-        'Action "Refund" FAILED after it was started: only the error below tells whether it had an effect.',
+        'Action "Refund" FAILED after it was started: it may have had an effect, unless the error below says it was refused.',
       ],
       [
         'skipped',
@@ -262,12 +262,18 @@ describe('Trigger Action summary', () => {
       const run = { ...executed(), idempotencyPhase: 'executing' };
 
       expect(summarizeOne(run, 'error')).toMatch(
-        /\n {2}Action "Refund" FAILED after it was started\.$/,
+        /\n {2}Action "Refund" FAILED after it was started: it may have had an effect\.$/,
       );
     });
 
     it('says an action failed when its error has no message', () => {
       expect(summarizeOne(executed(), 'error')).toContain('\n  Action "Refund" FAILED.');
+    });
+
+    it('names no submitter when none was recorded', () => {
+      expect(summarizeOne(executed({ submittedBy: undefined }))).toMatch(
+        /\n {2}Triggered action "Refund"\.$/,
+      );
     });
 
     it('says a record was not run yet', () => {
@@ -342,7 +348,7 @@ describe('Trigger Action summary', () => {
       ],
       [
         'wrapped over several lines',
-        `data:text/plain;base64,${'a'.repeat(76)}\r\n${'b'.repeat(76)}\r\nabcd`,
+        `data:text/plain;base64,${'a'.repeat(76)}\r\n${'b'.repeat(76)}\r\nabCd`,
         '| proof: "[file: text/plain]"',
       ],
       ...[57, 60, 70, 72].map((width): [string, string, string] => [
@@ -367,8 +373,13 @@ describe('Trigger Action summary', () => {
       ],
       [
         'before a word alone on the next line',
-        `data:text/plain;base64,${'YWJj'.repeat(16)}\nRefund`,
-        '| proof: "[file: text/plain]\\nRefund"',
+        `data:text/plain;base64,${'YWJj'.repeat(16)}\nApproved`,
+        '| proof: "[file: text/plain]\\nApproved"',
+      ],
+      [
+        'on one line, before a long token',
+        `data:text/plain;base64,${'YWJj'.repeat(30)} ${'f'.repeat(64)}`,
+        `| proof: "[file: text/plain] ${'f'.repeat(64)}"`,
       ],
       [
         'before a word',
@@ -509,6 +520,23 @@ describe('Trigger Action summary', () => {
       ).toBe('  | Receipt\n  | Paid: 80\n  | - Fee 2\n  | Tax | 3');
     });
 
+    it('keeps a row on one line when a cell holds a table ending with an empty cell', () => {
+      expect(
+        resultOf(
+          '<table><tr><td><table><tr><td>L</td><td></td></tr></table></td>' +
+            '<td><p>a</p><p>b</p></td></tr></table>',
+        ),
+      ).toBe('  | L\n  | | a b');
+    });
+
+    it('names a wrapped file written in its text to its last line', () => {
+      const base64 = `${`${'aB3d'.repeat(19)}\n`.repeat(3)}aGVsbG8h`;
+
+      expect(resultOf(`<p>data:text/plain;base64,${base64}</p><p>Paid</p>`)).toBe(
+        '  | [file: text/plain]\n  | Paid',
+      );
+    });
+
     it('keeps apart the texts around a hidden tag', () => {
       expect(resultOf('paid<style>p {}</style>today')).toBe('  | paid\n  | today');
     });
@@ -527,6 +555,7 @@ describe('Trigger Action summary', () => {
     it.each([
       ['image', `<p>Done</p><img src="${PNG}`],
       ['script', '<p>Done</p><script>alert(1)'],
+      ['table', '<p>Done</p><table class="receipt'],
     ])('drops an %s tag left open', (_, html) => {
       expect(resultOf(html)).toBe('  | Done');
     });
@@ -536,6 +565,7 @@ describe('Trigger Action summary', () => {
     it.each([
       ['nested too deeply', '<div>'.repeat(200_000)],
       ['with too many drawings', '<div><svg></div>'.repeat(200_000)],
+      ['with too many tags', '<br>'.repeat(250_000)],
     ])('stops reading HTML %s, and says so', (_, html) => {
       const summary = summarizeOne(executed({ actionResult: { html: `Done${html}unread` } }));
 
@@ -601,6 +631,16 @@ describe('Trigger Action summary', () => {
       ).toHaveLength(25);
       expect(summary).toContain('- orders #50: ');
       expect(summary.match(/\[truncated: 30008 characters in total\]/g)).toHaveLength(50);
+    });
+
+    it('gives every value whole when 50 records just fit', () => {
+      const runs = Array.from({ length: 50 }, () =>
+        executed({ submittedValues: { note: 'v'.repeat(270) } }),
+      );
+      const summary = summarizeRecords(runs);
+
+      expect(summary.length).toBeGreaterThan(18_000);
+      expect(summary).not.toContain('[truncated');
     });
 
     it('leaves the room short records do not use to the long ones', () => {

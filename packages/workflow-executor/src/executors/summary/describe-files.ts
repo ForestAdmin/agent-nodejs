@@ -29,37 +29,34 @@ function indexOfNext(pattern: RegExp, text: string, from: number): number {
   return matcher.exec(text)?.index ?? text.length;
 }
 
-// Wrapped base64 goes on over the next lines. Its last line can be as short as a word: it is told from
-// one by its padding, or by being alone on its line and completing the groups of four characters.
+// Wrapped base64 goes on over the next lines. Its last line can be as short as a word, so it counts
+// only when padded, or mixing cases or symbols as no word does: a few characters left beat a word lost.
 function endOfBase64(text: string, start: number): number {
   const lineBreak = /\s{1,4}(?=[\w+/=%-])/y;
   let end = indexOfNext(/[^\w+/=%-]/, text, start);
   let lineLength = end - start;
   let totalLength = lineLength;
 
-  while (text[end - 1] !== '=') {
+  while (lineLength <= MAX_WRAPPED_LINE_LENGTH && text[end - 1] !== '=') {
     lineBreak.lastIndex = end;
-    const separator = lineBreak.exec(text)?.[0];
-    if (!separator) break;
+    if (!lineBreak.test(text)) break;
 
-    const nextStart = end + separator.length;
+    const nextStart = lineBreak.lastIndex;
     const nextEnd = indexOfNext(/[^\w+/=%-]/, text, nextStart);
-    const nextLength = nextEnd - nextStart;
-    totalLength += nextLength;
+    const nextLine = text.slice(nextStart, nextEnd);
+    totalLength += nextLine.length;
 
-    if (nextLength < MIN_WRAPPED_LINE_LENGTH) {
-      const isPadded = text[nextEnd - 1] === '=';
-      const followsWrappedLine =
-        lineLength >= MIN_WRAPPED_LINE_LENGTH && lineLength <= MAX_WRAPPED_LINE_LENGTH;
-      const isAloneOnItsLine =
-        /[\r\n]/.test(separator) && /^[\r\n"'<]?$/.test(text.charAt(nextEnd));
-      const isLastLine = followsWrappedLine && isAloneOnItsLine && totalLength % 4 === 0;
+    if (nextLine.length < MIN_WRAPPED_LINE_LENGTH) {
+      const isWrapped = lineLength === 0 || lineLength >= MIN_WRAPPED_LINE_LENGTH;
+      const isLastLine =
+        nextLine.endsWith('=') ||
+        (totalLength % 4 === 0 && /[+/]|[a-z][A-Z]|[A-Z]{2}[a-z]/.test(nextLine));
 
-      return isPadded || isLastLine ? nextEnd : end;
+      return isWrapped && isLastLine ? nextEnd : end;
     }
 
     end = nextEnd;
-    lineLength = nextLength;
+    lineLength = nextLine.length;
   }
 
   return end;
