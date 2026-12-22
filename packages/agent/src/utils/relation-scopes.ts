@@ -231,7 +231,11 @@ export default class RelationScopes {
         const { collection, key, scope, keys } = lookup;
 
         const find = async (sought: unknown[], within: ConditionTree | null) => {
-          const isSought = new ConditionTreeLeaf(key, 'In', sought);
+          const isSought = new ConditionTreeLeaf(
+            key,
+            'In',
+            RelationScopes.withNumbers(lookup, sought),
+          );
           const conditionTree = ConditionTreeFactory.intersect(isSought, within);
           const found = sought.length
             ? await collection.list(caller, new Filter({ conditionTree }), new Projection(key))
@@ -309,6 +313,21 @@ export default class RelationScopes {
     }
 
     return asQueried(key);
+  }
+
+  /** A key held as a text may be a number where it leads, and not every database converts it. */
+  private static withNumbers(
+    { collection, key: name }: ReferenceScope['targets'][number],
+    sought: unknown[],
+  ): unknown[] {
+    const field = collection.schema.fields[name];
+    if (field?.type !== 'Column' || field.columnType !== 'Number') return sought;
+
+    return sought.flatMap(key =>
+      typeof key === 'string' && Number.isFinite(Number(key)) && String(Number(key)) === key
+        ? [key, Number(key)]
+        : [key],
+    );
   }
 
   /** A database may match keys whatever their case or their decimals. */

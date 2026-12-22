@@ -44,7 +44,7 @@ describe('keys held in a column, looked up in a collection keyed by numbers', ()
   });
 });
 
-it('should send as numbers the texts an integer column may refuse, and the others as they are', async () => {
+it('should send as numbers the texts an integer column may refuse, and the others both ways', async () => {
   const people = collectionOf('people', async () => []);
   people.schema.fields.id = factories.columnSchema.numericPrimaryKey().build();
   const scopes = new RelationScopes([], undefined, [
@@ -54,7 +54,7 @@ it('should send as numbers the texts an integer column may refuse, and the other
   await scopes.redactHeldKeys([{ ids }], factories.caller.build());
 
   expect((people.list as jest.Mock).mock.calls[0][1].conditionTree).toEqual(
-    new ConditionTreeLeaf('id', 'In', [3000000000, 1.5, 7, '42', '9007199254740993']),
+    new ConditionTreeLeaf('id', 'In', [3000000000, 1.5, 7, '42', 42, '9007199254740993']),
   );
 });
 
