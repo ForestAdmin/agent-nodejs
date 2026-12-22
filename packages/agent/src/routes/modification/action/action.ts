@@ -441,6 +441,10 @@ export default class ActionRoute extends CollectionRoute {
       const parent = this.dataSource.getCollection(attributes.parent_collection_name);
       const parentId = IdUtils.unpackId(parent.schema, attributes.parent_collection_id);
 
+      if (includeUserScope && !isExplicitIdSelection) {
+        await this.services.authorization.assertRecordInScope(context, parent, parentId);
+      }
+
       filter = await FilterFactory.makeForeignFilter(parent, parentId, relation, caller, filter);
     }
 

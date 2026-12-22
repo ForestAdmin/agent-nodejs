@@ -3,6 +3,7 @@ import type { RelationScope } from '../../utils/relation-scopes';
 import type {
   Collection,
   CollectionDecorator,
+  CompositeId,
   ConditionTree,
   ManyToOneSchema,
   OneToOneSchema,
@@ -14,6 +15,8 @@ import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
   ForbiddenError,
+  NotFoundError,
+  PaginatedFilter,
   Projection,
   SchemaUtils,
   UnprocessableError,
@@ -304,6 +307,29 @@ export default class AuthorizationService {
     } catch (error) {
       throw new UnprocessableError(`Invalid scope (${error.message})`);
     }
+  }
+
+  /** Answers as the record route does when the caller's scope leaves the record out. */
+  public async assertRecordInScope(
+    context: Context,
+    collection: Collection,
+    id: CompositeId,
+  ): Promise<void> {
+    const scope = await this.getScope(collection, context);
+    if (!scope) return;
+
+    const records = await collection.list(
+      QueryStringParser.parseCaller(context),
+      new PaginatedFilter({
+        conditionTree: ConditionTreeFactory.intersect(
+          ConditionTreeFactory.matchIds(collection.schema, [id]),
+          scope,
+        ),
+      }),
+      new Projection(...SchemaUtils.getPrimaryKeys(collection.schema)),
+    );
+
+    if (!records.length) throw new NotFoundError('Record does not exists');
   }
 
   /**

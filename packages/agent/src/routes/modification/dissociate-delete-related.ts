@@ -43,6 +43,11 @@ export default class DissociateDeleteRelatedRoute extends RelationRoute {
       await this.services.authorization.assertCanEdit(context, this.foreignCollection.name);
     }
 
+    // The records of a select-all are found through the parent.
+    if (BodyParser.parseSelectionIds(this.foreignCollection.schema, context).areExcluded) {
+      await this.services.authorization.assertRecordInScope(context, this.collection, parentId);
+    }
+
     // Dissociating a one to many or many many is quite a different job => delegate
     const relation = SchemaUtils.getToManyRelation(this.collection.schema, this.relationName);
 

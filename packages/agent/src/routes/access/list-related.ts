@@ -25,6 +25,8 @@ export default class ListRelatedRoute extends RelationRoute {
     await this.services.authorization.assertCanReadQueryFields(context, this.foreignCollection);
 
     const parentId = IdUtils.unpackId(this.collection.schema, context.params.parentId);
+    await this.services.authorization.assertRecordInScope(context, this.collection, parentId);
+
     const scope = await this.services.authorization.getScope(this.foreignCollection, context);
     const queryScopes = await this.services.authorization.getQueryRelationScopes(
       context,
