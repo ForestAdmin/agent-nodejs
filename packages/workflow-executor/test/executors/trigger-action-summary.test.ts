@@ -348,12 +348,12 @@ describe('Trigger Action summary', () => {
       ],
       [
         'wrapped over several lines',
-        `data:text/plain;base64,${'a'.repeat(76)}\r\n${'b'.repeat(76)}\r\nabCd`,
+        `data:text/plain;base64,${'a'.repeat(76)}\r\n${'b'.repeat(76)}\r\naGVsbG8gd29y`,
         '| proof: "[file: text/plain]"',
       ],
       ...[57, 60, 70, 72].map((width): [string, string, string] => [
         `wrapped every ${width} characters`,
-        `data:text/plain;base64,${`${'a'.repeat(width)}\n`.repeat(4)}YWJj\n`,
+        `data:text/plain;base64,${`${'a'.repeat(width)}\n`.repeat(4)}aGVsbG8gd29y\n`,
         '| proof: "[file: text/plain]\\n"',
       ]),
       [
@@ -375,6 +375,18 @@ describe('Trigger Action summary', () => {
         'before a word alone on the next line',
         `data:text/plain;base64,${'YWJj'.repeat(16)}\nApproved`,
         '| proof: "[file: text/plain]\\nApproved"',
+      ],
+      ...['eBay', '12/05/26', '9f86d081884c7d65'.repeat(4)].map(
+        (word): [string, string, string] => [
+          `before "${word}"`,
+          `data:text/plain;base64,${'YWJj'.repeat(16)} ${word}`,
+          `| proof: "[file: text/plain] ${word}"`,
+        ],
+      ),
+      [
+        'too small to be wrapped, before a hash',
+        `data:text/plain;base64,YWJj ${'9f86d081884c7d65'.repeat(4)}`,
+        `| proof: "[file: text/plain] ${'9f86d081884c7d65'.repeat(4)}"`,
       ],
       [
         'on one line, before a long token',
@@ -530,7 +542,7 @@ describe('Trigger Action summary', () => {
     });
 
     it('names a wrapped file written in its text to its last line', () => {
-      const base64 = `${`${'aB3d'.repeat(19)}\n`.repeat(3)}aGVsbG8h`;
+      const base64 = `${`${'aB3d'.repeat(19)}\n`.repeat(3)}aGVsbG8gd29y`;
 
       expect(resultOf(`<p>data:text/plain;base64,${base64}</p><p>Paid</p>`)).toBe(
         '  | [file: text/plain]\n  | Paid',
@@ -696,7 +708,7 @@ describe('Trigger Action summary', () => {
 
     it('stays in the budget when the record ids alone would not', () => {
       const iterations = Array.from({ length: 50 }, (_, i) => ({
-        sourceRecordRef: { ...order(i), recordId: [`${i}-${'k'.repeat(1_000)}`] },
+        sourceRecordRef: { ...order(i), recordId: [`${'k'.repeat(1_000)}-${i}`] },
         attempt: 1,
         ...heavy,
       }));
@@ -707,8 +719,7 @@ describe('Trigger Action summary', () => {
       } as unknown as StepExecutionData);
 
       expect(summary.length).toBeLessThan(BUDGET + 100);
-      expect(summary).toContain('- orders #49-kkk');
-      expect(summary.match(/kkk…: Triggered/g)).toHaveLength(50);
+      expect(new Set(summary.match(/- orders #k+…k+-\d+: Triggered/g))).toHaveProperty('size', 50);
     });
 
     it('counts line breaks in the budget', () => {

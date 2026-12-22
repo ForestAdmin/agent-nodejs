@@ -16,6 +16,7 @@ import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-e
 const MAX_STEP_SUMMARY_CHARS = 20_000;
 const MAX_ACTION_NAME_LENGTH = 80;
 const MAX_RECORD_NAME_LENGTH = 120;
+const RECORD_NAME_END_LENGTH = 40;
 const LEFT_OUT = ' [values or results left out: no room]';
 
 type StepStatus = StepOutcome['status'];
@@ -317,11 +318,16 @@ function summarizeIteration(iteration: StepIteration, stepStatus: StepStatus): R
   const { collectionName, recordId } = iteration.sourceRecordRef;
   const run = iteration as ActionRun;
   const record = onOneLine(`${collectionName} #${recordId.join(', ')}`);
-  const name = cutText(record, MAX_RECORD_NAME_LENGTH);
+  const name =
+    record.length > MAX_RECORD_NAME_LENGTH
+      ? `${cutText(record, MAX_RECORD_NAME_LENGTH - RECORD_NAME_END_LENGTH)}…${record
+          .slice(-RECORD_NAME_END_LENGTH)
+          .replace(/^[\uDC00-\uDFFF]/, '')}`
+      : record;
 
   return {
     indent: '    ',
-    prefix: `  - ${name}${name === record ? '' : '…'}: `,
+    prefix: `  - ${name}: `,
     status: statusOf(run, stepStatus),
     sections: sectionsOf(run),
   };

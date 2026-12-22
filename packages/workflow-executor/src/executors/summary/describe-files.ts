@@ -4,6 +4,8 @@ const MAX_FILE_NAME_LENGTH = 100;
 // No word of a text is that long, and encoders wrap base64 between the two.
 const MIN_WRAPPED_LINE_LENGTH = 40;
 const MAX_WRAPPED_LINE_LENGTH = 76;
+const MIN_LAST_LINE_LENGTH = 12;
+const HEX_HASH = /^(?=.*\d)[\da-f]+$/;
 
 // The name holds up to 255 characters, nine each once percent-encoded, and may hold a comma. Without
 // `;base64,` to close the header, the first comma does, and only a known type tells it from prose.
@@ -44,13 +46,17 @@ function endOfBase64(text: string, start: number): number {
     const nextStart = lineBreak.lastIndex;
     const nextEnd = indexOfNext(/[^\w+/=%-]/, text, nextStart);
     const nextLine = text.slice(nextStart, nextEnd);
+    if (HEX_HASH.test(nextLine)) break;
+
     totalLength += nextLine.length;
 
     if (nextLine.length < MIN_WRAPPED_LINE_LENGTH) {
       const isWrapped = lineLength === 0 || lineLength >= MIN_WRAPPED_LINE_LENGTH;
       const isLastLine =
         nextLine.endsWith('=') ||
-        (totalLength % 4 === 0 && /[+/]|[a-z][A-Z]|[A-Z]{2}[a-z]/.test(nextLine));
+        (nextLine.length >= MIN_LAST_LINE_LENGTH &&
+          totalLength % 4 === 0 &&
+          /[+/]|[a-z][A-Z]|[A-Z]{2}[a-z]/.test(nextLine));
 
       return isWrapped && isLastLine ? nextEnd : end;
     }
