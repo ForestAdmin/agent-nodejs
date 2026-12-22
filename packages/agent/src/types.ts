@@ -223,6 +223,7 @@ export type McpEmbedOptions = {
   tokenTtl?: TokenTtlOptions;
   allowedOAuthClients?: string[];
   fileUploads?: false | FileUploadsOptions;
+  apps?: boolean;
 };
 
 export type GatewayApiOptions = BffEmbedOptions & {
