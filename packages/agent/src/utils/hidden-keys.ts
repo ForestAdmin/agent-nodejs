@@ -340,12 +340,10 @@ function restoreInKeys(stored: unknown[], served: unknown[], sent: unknown[]): u
 export function restoreHiddenKeys(stored: unknown, served: unknown, sent: unknown): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
   if (isNil(served)) return isNil(sent) ? stored : sent;
-  // What was served with a value and is left out was removed, the keys it held with it, but those
-  // a list was served without: nothing tells the user they are there.
-  if (sent === undefined && !Array.isArray(served)) return sent;
 
   if (Array.isArray(stored) && Array.isArray(served)) {
-    // Only a list of keys is served shorter than stored.
+    // Only a list of keys is served shorter than stored. Those left out are kept even when the list
+    // is removed: nothing tells the user they are there.
     if (stored.length !== served.length) {
       return isNil(sent) || Array.isArray(sent)
         ? restoreInKeys(stored, served, (sent as unknown[]) ?? [])

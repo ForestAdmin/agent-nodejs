@@ -28,6 +28,35 @@ describe('hidden keys', () => {
     ).toEqual({ roles: { constructor: 'eve', other: 'carl' } });
   });
 
+  it('should follow the only element left with the same fields filled', () => {
+    const stored = [
+      { label: 'a', note: null, owner: 'eve' },
+      { label: 'b', note: 'n', owner: 'bob' },
+    ];
+
+    expect(
+      restoreHiddenKeys(
+        stored,
+        stored.map(element => ({ ...element, owner: null })),
+        [{ label: 'edited', note: 'other', owner: null }],
+      ),
+    ).toEqual([{ label: 'edited', note: 'other', owner: 'bob' }]);
+  });
+
+  it('should follow elements in their order when one alike was added before them', () => {
+    const [first, second] = [
+      { label: 'a', owner: 'eve' },
+      { label: 'b', owner: 'bob' },
+    ];
+    const [one, two] = [first, second].map(element => ({ ...element, owner: null }));
+
+    expect(restoreHiddenKeys([first, second], [one, two], [two, one, two])).toEqual([
+      two,
+      first,
+      second,
+    ]);
+  });
+
   it('should tell apart elements whose names hold what separates them', () => {
     const [one, two] = [
       { 'a:1,b': 2, owner: 'eve' },

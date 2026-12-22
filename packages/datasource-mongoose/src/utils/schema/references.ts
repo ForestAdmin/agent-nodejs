@@ -8,6 +8,11 @@ import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
 import { escape } from '../helpers';
 
+type SchemaContent = {
+  keys: ColumnReference[];
+  objects: Array<{ path: string[]; schema: Schema }>;
+};
+
 /**
  * The keys of other collections held inside the columns of a collection.
  *
@@ -17,9 +22,11 @@ import { escape } from '../helpers';
 export default class ReferencesGenerator {
   private readonly held: ColumnReference[];
   private readonly prefix: string[];
+  private readonly contents = new Map<Schema, SchemaContent>();
+  private readonly embedded = new Map<Schema, Set<Schema>>();
 
   constructor(model: Model<unknown>, { prefix }: Stack[number], private readonly isLeaf: boolean) {
-    this.held = ReferencesGenerator.inSchema(model.schema).filter(({ foreignCollection }) =>
+    this.held = this.inSchema(model.schema).filter(({ foreignCollection }) =>
       Object.keys(model.db.models).some(name => escape(name) === foreignCollection),
     );
     this.prefix = prefix ? prefix.split('.') : [];
@@ -36,54 +43,84 @@ export default class ReferencesGenerator {
   }
 
   /**
-   * Objects that can hold others of their kind do at any depth. The first level is told apart, and
-   * `**` is followed by all the names from one such object to a key: those it stands for may lead
-   * to anything else.
+   * Objects that can hold others of their kind do at any depth: `**` stands for those in between,
+   * and is followed by the property that leads to the last one, so that no other is mistaken for
+   * it. The first two are told apart, as the first may be served as columns.
    */
-  private static inSchema(schema: Schema, isWithinLoop = false): ColumnReference[] {
-    const { keys, objects } = this.read(schema);
-    const isWithin = isWithinLoop || this.isLoop(schema);
-
-    return this.unique([
-      ...keys,
-      ...objects.flatMap(({ path, schema: held }) => {
-        if (!isWithin || !this.isLoop(held)) {
-          return this.withPrefix(path, this.inSchema(held, isWithin));
-        }
-
-        const beneath = [...new Set([held, ...this.getEmbedded(held)])]
+  private inSchema(schema: Schema): ColumnReference[] {
+    const { withPrefix } = ReferencesGenerator;
+    const next = (from: Schema, referencesOf: (held: Schema) => ColumnReference[]) =>
+      this.readThrough(from).objects.flatMap(({ path, schema: held }) =>
+        withPrefix(path, referencesOf(held)),
+      );
+    const keysOf = (held: Schema) => this.readThrough(held).keys;
+    const atAnyDepth = (held: Schema) => [
+      ...keysOf(held),
+      ...withPrefix(
+        ['**'],
+        [...new Set([held, ...this.getEmbedded(held)])]
           .filter(embedded => this.isLoop(embedded))
-          .flatMap(embedded => this.getNextKeys(embedded));
+          .flatMap(embedded => next(embedded, keysOf)),
+      ),
+    ];
 
-        return this.withPrefix(path, [
-          ...this.read(held).keys,
-          ...this.withPrefix(['**'], beneath),
-        ]);
-      }),
+    return ReferencesGenerator.unique([
+      ...keysOf(schema),
+      ...next(schema, held => [...keysOf(held), ...next(held, atAnyDepth)]),
     ]);
   }
 
-  /** The keys beneath an object, down to those of the next objects that can hold their kind. */
-  private static getNextKeys(schema: Schema): ColumnReference[] {
-    return this.read(schema).objects.flatMap(({ path, schema: held }) =>
-      this.withPrefix(path, [
-        ...this.read(held).keys,
-        ...(this.isLoop(held) ? [] : this.getNextKeys(held)),
-      ]),
-    );
+  /** The keys an object holds, down to the next objects that can hold others of their kind. */
+  private readThrough(schema: Schema): SchemaContent {
+    if (!this.contents.has(schema)) {
+      const { keys, objects } = ReferencesGenerator.read(schema);
+      const content = { keys: [...keys], objects: [] };
+
+      objects.forEach(({ path, schema: held }) => {
+        if (this.isLoop(held)) {
+          content.objects.push({ path, schema: held });
+        } else {
+          const beneath = this.readThrough(held);
+          content.keys.push(...ReferencesGenerator.withPrefix(path, beneath.keys));
+          content.objects.push(
+            ...beneath.objects.map(one => ({ ...one, path: [...path, ...one.path] })),
+          );
+        }
+      });
+
+      this.contents.set(schema, content);
+    }
+
+    return this.contents.get(schema);
   }
 
-  private static isLoop(schema: Schema): boolean {
+  private isLoop(schema: Schema): boolean {
     return this.getEmbedded(schema).has(schema);
   }
 
+  /** The schemas of the objects one can hold, at any depth: its own when they can be of its kind. */
+  private getEmbedded(schema: Schema): Set<Schema> {
+    if (!this.embedded.has(schema)) {
+      const found = new Set<Schema>();
+      const visit = (one: Schema) =>
+        ReferencesGenerator.read(one).objects.forEach(({ schema: held }) => {
+          if (!found.has(held)) {
+            found.add(held);
+            visit(held);
+          }
+        });
+
+      visit(schema);
+      this.embedded.set(schema, found);
+    }
+
+    return this.embedded.get(schema);
+  }
+
   /** The keys an object holds and the objects it does, whichever its kind. */
-  private static read(schema: Schema): {
-    keys: ColumnReference[];
-    objects: Array<{ path: string[]; schema: Schema }>;
-  } {
+  private static read(schema: Schema): SchemaContent {
     const keys: ColumnReference[] = [];
-    const objects: Array<{ path: string[]; schema: Schema }> = [];
+    const objects: SchemaContent['objects'] = [];
 
     [schema, ...Object.values<Schema>((schema as any).discriminators ?? {})]
       .flatMap(({ paths }) => Object.entries<any>(paths))
@@ -115,18 +152,6 @@ export default class ReferencesGenerator {
       });
 
     return { keys: this.unique(keys), objects };
-  }
-
-  /** The schemas of the objects one can hold, at any depth: its own when they can be of its kind. */
-  private static getEmbedded(schema: Schema, found = new Set<Schema>()): Set<Schema> {
-    this.read(schema).objects.forEach(({ schema: held }) => {
-      if (!found.has(held)) {
-        found.add(held);
-        this.getEmbedded(held, found);
-      }
-    });
-
-    return found;
   }
 
   /** The kinds of an object repeat the fields they share. */

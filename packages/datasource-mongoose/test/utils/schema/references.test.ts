@@ -16,6 +16,16 @@ describe('FieldsGenerator > references', () => {
     foreignKeyTarget: '_id',
   });
 
+  const leadsTo = (value: unknown, [name, ...rest]: string[]): boolean => {
+    if (Array.isArray(value)) return value.some(element => leadsTo(element, [name, ...rest]));
+    if (name === undefined) return true;
+    if (typeof value !== 'object') return false;
+
+    return name === '**'
+      ? leadsTo(value, rest) || Object.values(value).some(own => leadsTo(own, [name, ...rest]))
+      : name in value && leadsTo((value as Record<string, unknown>)[name], rest);
+  };
+
   const referencesOf = (definition: Record<string, unknown>, name: string, stack = root) => {
     const model = buildModel(new Schema(definition), 'order');
 
@@ -130,9 +140,32 @@ describe('FieldsGenerator > references', () => {
     const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
 
     expect((fields.blocks as ColumnSchema).references).toEqual([
-      toPerson('children', '**', 'card', 'link', 'owner'),
       toPerson('card', 'link', 'owner'),
+      toPerson('children', 'card', 'link', 'owner'),
+      toPerson('children', '**', 'children', 'card', 'link', 'owner'),
     ]);
+  });
+
+  it('should tell apart the collections that keys of the same name refer to', () => {
+    const block = new Schema({ note: String }, { discriminatorKey: 'kind' });
+    const schema = new Schema({ blocks: [block] });
+    const blocks = schema.path('blocks') as Schema.Types.DocumentArray;
+    const toOther = { type: Schema.Types.ObjectId, ref: 'dotted.name' };
+    blocks.discriminator('Group', new Schema({ children: [block] }));
+    blocks.discriminator('Links', new Schema({ links: [{ target: toOther }] }));
+    blocks.discriminator('Card', new Schema({ cards: [{ links: [{ target: ref }] }] }));
+
+    const { references } = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'))
+      .blocks as ColumnSchema;
+    const nested = {
+      children: [{ children: [{ cards: [{ links: [{ target: 'ann' }] }] }] }],
+    };
+
+    expect(
+      references
+        .filter(({ path }) => leadsTo(nested, path))
+        .map(({ foreignCollection }) => foreignCollection),
+    ).toEqual(['person']);
   });
 
   it('should declare once the keys of objects of several kinds that hold each other', () => {
