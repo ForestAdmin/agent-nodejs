@@ -827,7 +827,13 @@ export default class AuthorizationService {
           ),
     );
 
-    return { path, foreignKey: keyInId ? undefined : foreignKey, collection, absent };
+    return {
+      path,
+      foreignKey: keyInId ? undefined : foreignKey,
+      heldKey: foreignKey,
+      collection,
+      absent,
+    };
   }
 
   public invalidateScopeCache(renderingId: number | string) {

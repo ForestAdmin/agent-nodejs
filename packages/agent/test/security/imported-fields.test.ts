@@ -205,6 +205,10 @@ describe('scopes on the collections a field is imported from', () => {
           foreignCollection: 'customers',
           foreignKey: 'customerId',
         }),
+        twin: factories.manyToOneSchema.build({
+          foreignCollection: 'customers',
+          foreignKey: 'id',
+        }),
         firm: factories.manyToOneSchema.build({
           foreignCollection: 'companies',
           foreignKey: 'customerId',
@@ -224,6 +228,7 @@ describe('scopes on the collections a field is imported from', () => {
         customer: { collection: 'customers', from: 'customerId', to: 'id' },
         buyer: { collection: 'customers', from: 'buyerId', to: 'id' },
         firm: { collection: 'companies', from: 'customerId', to: 'id' },
+        twin: { collection: 'customers', from: 'id', to: 'id' },
       },
     );
     add(
@@ -631,11 +636,17 @@ describe('scopes on the collections a field is imported from', () => {
   });
 
   it('should apply to a record whose key is zero', async () => {
-    const { read, customers, orders } = await setup();
+    const { read, customers, orders } = await setup({
+      customize: customizer =>
+        customizer.customizeCollection('orders', collection =>
+          collection.importField('twinName', { path: 'twin:name' }),
+        ),
+    });
     customers.rows.push({ id: 0, name: 'Zoe', country: 'DE' });
-    orders.rows.push({ id: 40, customerId: 0 });
+    orders.rows.push({ id: 0, customerId: 0 });
 
     expect((await read('customerName')).pop()).toEqual({ customerName: null });
+    expect((await read('twinName')).pop()).toEqual({ twinName: null });
   });
 
   it('should apply through each of the relations sharing a key', async () => {

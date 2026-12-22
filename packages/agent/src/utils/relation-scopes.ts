@@ -40,11 +40,13 @@ const OPERATORS_NEVER_MATCHING_EMPTY: Operator[] = [
 /**
  * `absent` matches the rows that have no related record at `path`. `foreignKey` is the column
  * holding that record's key, on a many-to-one only, unless it is part of the primary key of the
- * record holding it. `imported` are the fields whose value comes from the record.
+ * record holding it: `heldKey` is that column in every case. `imported` are the fields whose value
+ * comes from the record.
  */
 export type RelationScope = {
   path: string;
   foreignKey?: string;
+  heldKey?: string;
   collection: Collection;
   scope: ConditionTree;
   absent: ConditionTree;
@@ -131,9 +133,7 @@ export default class RelationScopes {
   withRelatedKeys(projection: Projection): Projection {
     return projection.union(
       ...this.scopes.map(({ path, collection }) => new Projection().withPks(collection).nest(path)),
-      ...this.scopes.map(({ imported, foreignKey }) =>
-        imported && foreignKey ? [foreignKey] : [],
-      ),
+      ...this.scopes.map(({ imported, heldKey }) => (imported && heldKey ? [heldKey] : [])),
     );
   }
 
@@ -229,16 +229,16 @@ export default class RelationScopes {
   /** Indexes of the records whose related record at `path` is outside `scope`. */
   private async getOutOfScopeRecords(
     records: RecordData[],
-    { path, collection, scope, imported, foreignKey }: RelationScope,
+    { path, collection, scope, imported, heldKey }: RelationScope,
     caller: Caller,
   ): Promise<Set<number>> {
     const [id, ...otherIds] = SchemaUtils.getPrimaryKeys(collection.schema);
     const related = records.map(record => {
       const loaded = RecordUtils.getFieldValue(record, path) as RecordData;
-      if (loaded !== undefined || !imported || !foreignKey || otherIds.length) return loaded;
+      if (loaded !== undefined || !imported || !heldKey || otherIds.length) return loaded;
 
       // A relation read by its key alone is left undefined when that key is zero or empty text.
-      const key = RecordUtils.getFieldValue(record, foreignKey) ?? null;
+      const key = RecordUtils.getFieldValue(record, heldKey) ?? null;
 
       return key === null ? undefined : { [id]: key };
     });
