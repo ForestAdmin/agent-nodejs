@@ -3,6 +3,7 @@ import type { StepDefinition } from '../../types/validated/step-definition';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
 import StepExecutionFormatters from './step-execution-formatters';
+import summarizeTriggerAction from './trigger-action-summary';
 import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-execution-data';
 
 function summarizeIteration(iteration: StepIteration): string {
@@ -32,6 +33,10 @@ export default class StepSummaryBuilder {
     const prompt = step.prompt ?? '(no prompt)';
     const header = `Step "${stepOutcome.stepId}" (index ${stepOutcome.stepIndex}):`;
     const lines = [header, `  Prompt: ${prompt}`];
+
+    if (execution?.type === 'trigger-action') {
+      return [...lines, ...summarizeTriggerAction(execution, stepOutcome)].join('\n');
+    }
 
     if (isPerRecordExecution(execution)) {
       return [

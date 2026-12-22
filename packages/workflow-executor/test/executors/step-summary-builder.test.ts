@@ -215,7 +215,7 @@ describe('StepSummaryBuilder', () => {
       expect(result).not.toContain('Input:');
     });
 
-    it('uses Pending for trigger-action step with pendingData', () => {
+    it('says a trigger-action step with pendingData awaits the user', () => {
       const step: StepDefinition = {
         type: StepType.TriggerAction,
         executionType: StepExecutionMode.AutomatedWithConfirmation,
@@ -236,10 +236,9 @@ describe('StepSummaryBuilder', () => {
 
       const result = StepSummaryBuilder.build(step, outcome, execution);
 
-      expect(result).toContain('Pending:');
-      expect(result).toContain('"displayName":"Archive Customer"');
-      expect(result).toContain('"name":"archive"');
-      expect(result).not.toContain('Input:');
+      expect(result).toContain(
+        'Action "Archive Customer" is AWAITING THE USER and has NOT been executed.',
+      );
     });
 
     it('renders load-related-record completed as Loaded: (no Input: or Output:)', () => {
@@ -414,8 +413,7 @@ describe('StepSummaryBuilder', () => {
 
         const result = StepSummaryBuilder.build(step, outcome, execution);
 
-        expect(result).toContain('Proposed:');
-        expect(result).toContain('"displayName":"Archive Customer"');
+        expect(result).toContain('Proposed action "Archive Customer".');
         expect(result).toContain('handled this step manually');
       });
 

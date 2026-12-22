@@ -34,6 +34,7 @@
     "@forestadmin/forestadmin-client": "1.51.0",
     "@koa/bodyparser": "^6.1.0",
     "@koa/router": "^15.6.0",
+    "htmlparser2": "^10.1",
     "jsonwebtoken": "^9.0.3",
     "koa": "^3.0.1",
     "koa-jwt": "^4.0.4",
