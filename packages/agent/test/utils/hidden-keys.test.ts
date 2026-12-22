@@ -1,3 +1,6 @@
+/* eslint-disable max-classes-per-file */
+import { BusinessError } from '@forestadmin/datasource-toolkit';
+
 import { restoreHiddenKeys, saveWithoutNamingHiddenKeys } from '../../src/utils/hidden-keys';
 
 describe('hidden keys', () => {
@@ -35,6 +38,43 @@ describe('hidden keys', () => {
     expect(
       restoreHiddenKeys([one, two], [hidden(one), hidden(two)], [hidden(two), hidden(one)]),
     ).toEqual([two, one]);
+  });
+
+  it('should not pass for the error of a library it no longer holds the details of', async () => {
+    class DriverError extends Error {
+      override readonly name = 'DriverError';
+      readonly details = ['eve'];
+    }
+
+    const error = new DriverError('Duplicate eve');
+    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, () =>
+      Promise.reject(error),
+    ).catch(rewritten => rewritten);
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown).not.toBeInstanceOf(DriverError);
+    expect(thrown).toMatchObject({ name: 'Error', cause: error });
+  });
+
+  it('should not read the data of an error that computes it', async () => {
+    class ComputedError extends BusinessError {
+      private readonly own = { key: 'eve' };
+    }
+
+    Object.defineProperty(ComputedError.prototype, 'data', {
+      configurable: true,
+      get() {
+        return this.own.key;
+      },
+      set() {},
+    });
+
+    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, () =>
+      Promise.reject(new ComputedError('Refused eve')),
+    ).catch(rewritten => rewritten);
+
+    expect(thrown).toBeInstanceOf(ComputedError);
+    expect(thrown.data).toBeUndefined();
   });
 
   it.each([

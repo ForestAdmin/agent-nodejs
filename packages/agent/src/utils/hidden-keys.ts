@@ -1,6 +1,7 @@
 import type { BusinessError, RecordData } from '@forestadmin/datasource-toolkit';
 
 import { escapeRegExp } from '@forestadmin/datasource-toolkit';
+import { HttpError } from 'koa';
 import { isDeepStrictEqual } from 'util';
 
 import { isHolder, textOf } from './held-keys';
@@ -428,21 +429,20 @@ export async function saveWithoutNamingHiddenKeys(
 
     if (!names.length) throw error;
 
-    // Of the same type, so of the same status, without what else it carries. The stack and the
-    // cause are for the logs only.
+    // An error served with its message keeps its type, so its status, without what else it carries.
+    // Any other is a failure. The stack and the cause are for the logs only.
     const { name, status, stack, isBusinessError, baseBusinessErrorName } = error;
+    const isServed = isBusinessError || error instanceof HttpError;
     const own = {
       message: `The value of "${names.join(', ')}" could not be saved.`,
       cause: error,
-      name,
-      status,
       stack,
-      isBusinessError,
-      baseBusinessErrorName,
+      data: undefined,
+      ...(isServed && { name, status, isBusinessError, baseBusinessErrorName }),
     };
 
     throw Object.create(
-      Object.getPrototypeOf(error),
+      isServed ? Object.getPrototypeOf(error) : Error.prototype,
       Object.fromEntries(
         Object.entries(own).map(([key, value]) => [
           key,

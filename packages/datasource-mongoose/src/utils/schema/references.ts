@@ -35,41 +35,46 @@ export default class ReferencesGenerator {
     return SchemaUtils.getReferencesBeneath(this.held, base);
   }
 
-  private static inSchema(schema: Schema): ColumnReference[] {
+  /**
+   * Objects that can hold others of their kind do at any depth. The first level is told apart, and
+   * `**` is followed by all the names from one such object to a key: those it stands for may lead
+   * to anything else.
+   */
+  private static inSchema(schema: Schema, isWithinLoop = false): ColumnReference[] {
     const { keys, objects } = this.read(schema);
+    const isWithin = isWithinLoop || this.isLoop(schema);
 
     return this.unique([
       ...keys,
-      ...objects.flatMap(({ path, schema: held }) =>
-        this.withPrefix(
-          path,
-          this.getEmbedded(held).has(held) ? this.inLoop(held) : this.inSchema(held),
-        ),
-      ),
-    ]);
-  }
-
-  /**
-   * The keys of an object that can hold others of its kind, at any depth. The first level is told
-   * apart, and `**` always leads to a property known to hold objects: the other names it goes
-   * through may be anything else.
-   */
-  private static inLoop(schema: Schema): ColumnReference[] {
-    const { keys, objects } = this.read(schema);
-
-    return [
-      ...keys,
       ...objects.flatMap(({ path, schema: held }) => {
+        if (!isWithin || !this.isLoop(held)) {
+          return this.withPrefix(path, this.inSchema(held, isWithin));
+        }
+
         const beneath = [...new Set([held, ...this.getEmbedded(held)])]
-          .flatMap(embedded => this.read(embedded).objects)
-          .flatMap(object => this.withPrefix(object.path, this.read(object.schema).keys));
+          .filter(embedded => this.isLoop(embedded))
+          .flatMap(embedded => this.getNextKeys(embedded));
 
         return this.withPrefix(path, [
           ...this.read(held).keys,
           ...this.withPrefix(['**'], beneath),
         ]);
       }),
-    ];
+    ]);
+  }
+
+  /** The keys beneath an object, down to those of the next objects that can hold their kind. */
+  private static getNextKeys(schema: Schema): ColumnReference[] {
+    return this.read(schema).objects.flatMap(({ path, schema: held }) =>
+      this.withPrefix(path, [
+        ...this.read(held).keys,
+        ...(this.isLoop(held) ? [] : this.getNextKeys(held)),
+      ]),
+    );
+  }
+
+  private static isLoop(schema: Schema): boolean {
+    return this.getEmbedded(schema).has(schema);
   }
 
   /** The keys an object holds and the objects it does, whichever its kind. */

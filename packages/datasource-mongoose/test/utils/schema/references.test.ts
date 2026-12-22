@@ -117,6 +117,24 @@ describe('FieldsGenerator > references', () => {
     expect((fields.meta as ColumnSchema).references).toBeUndefined();
   });
 
+  it('should tell a key from another property by all the names that lead to it', () => {
+    const block = new Schema({ meta: { link: { owner: String } } }, { discriminatorKey: 'kind' });
+    const schema = new Schema({ blocks: [block] });
+    const blocks = schema.path('blocks') as Schema.Types.DocumentArray;
+    blocks.discriminator('Group', new Schema({ children: [block] }));
+    blocks.discriminator(
+      'Card',
+      new Schema({ card: new Schema({ link: new Schema({ owner: ref }) }) }),
+    );
+
+    const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+
+    expect((fields.blocks as ColumnSchema).references).toEqual([
+      toPerson('children', '**', 'card', 'link', 'owner'),
+      toPerson('card', 'link', 'owner'),
+    ]);
+  });
+
   it('should declare once the keys of objects of several kinds that hold each other', () => {
     const names = ['A', 'B', 'C', 'D', 'E', 'F'];
     const kinds = names.map(
