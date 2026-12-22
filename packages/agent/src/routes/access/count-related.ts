@@ -23,15 +23,18 @@ export default class CountRelatedRoute extends RelationRoute {
       this.foreignCollection.name,
     );
 
-    const parentId = IdUtils.unpackId(this.collection.schema, context.params.parentId);
-    await this.services.authorization.assertRecordInScope(context, this.collection, parentId);
-
     if (this.foreignCollection.schema.countable) {
       await this.services.authorization.assertCanReadQueryFields(context, this.foreignCollection, [
         'filter',
         'search',
       ]);
+      await this.services.authorization.assertRecordInScope(
+        context,
+        this.collection,
+        context.params.parentId,
+      );
 
+      const parentId = IdUtils.unpackId(this.collection.schema, context.params.parentId);
       const scope = await this.services.authorization.getScope(this.foreignCollection, context);
       const caller = QueryStringParser.parseCaller(context);
       const queryScopes = await this.services.authorization.getQueryRelationScopes(

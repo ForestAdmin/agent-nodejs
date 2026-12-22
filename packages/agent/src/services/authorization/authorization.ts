@@ -3,7 +3,6 @@ import type { RelationScope } from '../../utils/relation-scopes';
 import type {
   Collection,
   CollectionDecorator,
-  CompositeId,
   ConditionTree,
   ManyToOneSchema,
   OneToOneSchema,
@@ -16,7 +15,6 @@ import {
   ConditionTreeLeaf,
   ForbiddenError,
   NotFoundError,
-  PaginatedFilter,
   Projection,
   SchemaUtils,
   UnprocessableError,
@@ -28,6 +26,7 @@ import {
   NonSelectSQLQueryError,
 } from '@forestadmin/forestadmin-client';
 
+import { recordExists } from '../../audit-trail/record-visibility';
 import { HttpCode } from '../../types';
 import ConditionTreeParser from '../../utils/condition-tree-parser';
 import FieldPathUtils from '../../utils/field-path';
@@ -313,23 +312,13 @@ export default class AuthorizationService {
   public async assertRecordInScope(
     context: Context,
     collection: Collection,
-    id: CompositeId,
+    packedId: string,
   ): Promise<void> {
     const scope = await this.getScope(collection, context);
-    if (!scope) return;
 
-    const records = await collection.list(
-      QueryStringParser.parseCaller(context),
-      new PaginatedFilter({
-        conditionTree: ConditionTreeFactory.intersect(
-          ConditionTreeFactory.matchIds(collection.schema, [id]),
-          scope,
-        ),
-      }),
-      new Projection(...SchemaUtils.getPrimaryKeys(collection.schema)),
-    );
-
-    if (!records.length) throw new NotFoundError('Record does not exists');
+    if (scope && !(await recordExists(collection, packedId, context, scope))) {
+      throw new NotFoundError('Record does not exists');
+    }
   }
 
   /**

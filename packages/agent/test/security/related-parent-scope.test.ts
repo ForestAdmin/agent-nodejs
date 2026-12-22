@@ -10,9 +10,10 @@ import type {
 } from '@forestadmin/datasource-toolkit';
 import type { Readable } from 'stream';
 
-import { NotFoundError } from '@forestadmin/datasource-toolkit';
+import { ForbiddenError, NotFoundError } from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
 
+import * as recordVisibility from '../../src/audit-trail/record-visibility';
 import CountRelated from '../../src/routes/access/count-related';
 import CsvRelated from '../../src/routes/access/csv-related';
 import ListRelated from '../../src/routes/access/list-related';
@@ -152,7 +153,6 @@ describe('related records of a parent read within its scope', () => {
   const inScope = 'EU|1';
   const outOfScope = 'US|1';
   const missing = 'EU|999';
-  const notFound = new NotFoundError('Record does not exists');
   const selectAll = { all_records: true, all_records_ids_excluded: [] };
 
   const matchedIds = (collection: Collection, filter: PaginatedFilter) =>
@@ -217,38 +217,49 @@ describe('related records of a parent read within its scope', () => {
 
     it('should serve the related records of any parent when its collection has no scope', async () => {
       const services = buildServices({ scoped: false });
+      const lookup = jest.spyOn(recordVisibility, 'recordExists').mockClear();
 
       expect(await list(outOfScope, services)).toEqual([{ id: 20 }]);
       expect(await count(outOfScope, services)).toEqual({ count: 1 });
       expect(await exportCsv(outOfScope, services)).toContain('20');
+      expect(lookup).not.toHaveBeenCalled();
     });
 
     it.each([outOfScope, missing])('should answer 404 on the list of parent %s', async id => {
-      await expect(list(id)).rejects.toThrow(notFound);
+      await expect(list(id)).rejects.toThrow(NotFoundError);
     });
 
     it.each([outOfScope, missing])('should answer 404 on the count of parent %s', async id => {
-      await expect(count(id)).rejects.toThrow(notFound);
+      await expect(count(id)).rejects.toThrow(NotFoundError);
     });
 
     it.each([outOfScope, missing])('should answer 404 on the export of parent %s', async id => {
-      await expect(exportCsv(id)).rejects.toThrow(notFound);
+      await expect(exportCsv(id)).rejects.toThrow(NotFoundError);
     });
   });
 
-  it('should refuse the related list before reading the parent when it cannot be browsed', async () => {
-    const services = buildServices();
-    const dataSource = buildDataSource();
-    jest
-      .spyOn(services.authorization, 'assertCanBrowse')
-      .mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
-    const route = new ListRelated(services, options, dataSource, 'organizations', 'accounts');
+  it.each([
+    ['list', 'assertCanBrowse', ListRelated, 'handleListRelated'],
+    ['count', 'assertCanBrowse', CountRelated, 'handleCountRelated'],
+    ['count', 'assertCanReadQueryFields', CountRelated, 'handleCountRelated'],
+    ['export', 'assertCanExport', CsvRelated, 'handleRelatedCsv'],
+    ['dissociation', 'assertCanEdit', DissociateDeleteRelated, 'handleDissociateDeleteRelatedRoute'],
+  ] as const)(
+    'should refuse the related %s on %s before looking the parent up',
+    async (_, permission, Route, handler) => {
+      const services = buildServices();
+      const lookup = jest.spyOn(services.authorization, 'assertRecordInScope');
+      jest
+        .spyOn(services.authorization, permission)
+        .mockRejectedValue(new ForbiddenError('Forbidden'));
+      const route = new Route(services, options, buildDataSource(), 'organizations', 'accounts');
 
-    await expect(route.handleListRelated(buildContext(outOfScope))).rejects.toMatchObject({
-      status: 403,
-    });
-    expect(dataSource.getCollection('organizations').list).not.toHaveBeenCalled();
-  });
+      await expect(route[handler](buildContext(outOfScope, {}, selectAll))).rejects.toThrow(
+        ForbiddenError,
+      );
+      expect(lookup).not.toHaveBeenCalled();
+    },
+  );
 
   describe.each([
     [{}, { accounts: { accounts: [10] }, members: { memberships: [100] } }],
@@ -283,7 +294,7 @@ describe('related records of a parent read within its scope', () => {
     it.each(['accounts', 'members'])('should answer 404 and write nothing on "%s"', async name => {
       const { dataSource, result } = await remove(outOfScope, name);
 
-      await expect(result).rejects.toThrow(notFound);
+      await expect(result).rejects.toThrow(NotFoundError);
       dataSource.collections.forEach(collection => {
         expect(collection.delete).not.toHaveBeenCalled();
         expect(collection.update).not.toHaveBeenCalled();
@@ -334,21 +345,21 @@ describe('related records of a parent read within its scope', () => {
     it('should answer 404 to a select-all through a parent out of scope, and not run', async () => {
       const { dataSource, result } = run(outOfScope, selectAll);
 
-      await expect(result).rejects.toThrow(notFound);
+      await expect(result).rejects.toThrow(NotFoundError);
       expect(dataSource.getCollection('accounts').execute).not.toHaveBeenCalled();
     });
 
     it('should answer 404 to a global action through a parent out of scope', async () => {
       const { dataSource, result } = run(outOfScope, {}, { action: 'Recount' });
 
-      await expect(result).rejects.toThrow(notFound);
+      await expect(result).rejects.toThrow(NotFoundError);
       expect(dataSource.getCollection('accounts').execute).not.toHaveBeenCalled();
     });
 
     it('should answer 404 to the form of a select-all through a parent out of scope', async () => {
       const { dataSource, result } = run(outOfScope, selectAll, { path: '/hooks/load' });
 
-      await expect(result).rejects.toThrow(notFound);
+      await expect(result).rejects.toThrow(NotFoundError);
       expect(dataSource.getCollection('accounts').getForm).not.toHaveBeenCalled();
     });
 

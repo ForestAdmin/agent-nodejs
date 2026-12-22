@@ -30,7 +30,11 @@ export default class CsvRelatedRoute extends RelationRoute {
     await this.services.authorization.assertCanReadQueryFields(context, this.foreignCollection);
 
     const parentId = IdUtils.unpackId(this.collection.schema, context.params.parentId);
-    await this.services.authorization.assertRecordInScope(context, this.collection, parentId);
+    await this.services.authorization.assertRecordInScope(
+      context,
+      this.collection,
+      context.params.parentId,
+    );
 
     const { header: requestedHeader } = context.request.query as Record<string, string>;
 
