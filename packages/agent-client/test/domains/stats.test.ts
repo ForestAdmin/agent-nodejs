@@ -363,6 +363,15 @@ describe('classic charts', () => {
         .reply(200, { data: { id: 'a1', type: 'stats', attributes } });
     }
 
+    it('reads an Objective query as the single value its agent answers', async () => {
+      agentAnswersQuery({ value: { value: 3, objective: 10 } });
+
+      await expect(newClient().queryChart({ ...pie, type: 'Objective' })).resolves.toEqual({
+        value: 3,
+        objective: 10,
+      });
+    });
+
     it.each([[[]], [[{ key: 'paid', value: 3 }]]])(
       'reads a Pie query as the list its agent answers: %j',
       async value => {
