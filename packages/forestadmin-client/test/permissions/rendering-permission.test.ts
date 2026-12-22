@@ -273,7 +273,7 @@ describe('RenderingPermissionService', () => {
       permissionLevel: 'User',
       tags: {
         region: 'eu',
-        regions: 'eu,us',
+        regions: 'eu, us',
         endUserId: 'near-miss',
         'endUser.id': 'from-the-record',
       },
@@ -452,6 +452,37 @@ describe('RenderingPermissionService', () => {
       expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual(MATCH_NONE);
     });
 
+    it('matches no record when only the second endUser tag the scope names is missing', async () => {
+      const { renderingPermission } = setupScope({
+        aggregator: 'or',
+        conditions: [
+          { field: 'customerId', operator: 'equal', value: '{{currentUser.tags.endUser.id}}' },
+          {
+            field: 'accountId',
+            operator: 'equal',
+            value: '{{currentUser.tags.endUser.accountId}}',
+          },
+        ],
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual(MATCH_NONE);
+    });
+
+    it('keeps a null condition for the agent to refuse', async () => {
+      const { renderingPermission } = setupScope({
+        aggregator: 'and',
+        conditions: [
+          null,
+          { field: 'customerId', operator: 'equal', value: '{{currentUser.tags.endUser.id}}' },
+        ],
+      });
+
+      expect(await getScope(renderingPermission, { 'endUser.id': '42' })).toEqual({
+        aggregator: 'and',
+        conditions: [null, { field: 'customerId', operator: 'equal', value: '42' }],
+      });
+    });
+
     it('logs which tag was missing, without its value, when the scope matches no record', async () => {
       const { renderingPermission, options } = setupScope({
         field: 'customerId',
@@ -552,7 +583,21 @@ describe('RenderingPermissionService', () => {
       ).toEqual({ field: 'customerId', operator: 'in', value: ['42,43', '5', '7', 'x,y'] });
     });
 
-    it('splits a user-record value holding commas in a list that names an endUser tag', async () => {
+    it('keeps an element with an endUser variable inside longer text one element', async () => {
+      const scope = {
+        field: 'account',
+        operator: 'in',
+        value: 'acct-{{currentUser.tags.endUser.id}}',
+      };
+      const { renderingPermission } = setupScope(scope);
+
+      expect(await getScope(renderingPermission, { 'endUser.id': 'a,acct-b' })).toEqual({
+        ...scope,
+        value: ['acct-a,acct-b'],
+      });
+    });
+
+    it('splits and trims a user-record value holding commas in a list that names an endUser tag', async () => {
       const { renderingPermission } = setupScope({
         field: 'region',
         operator: 'not_in',

@@ -11,7 +11,12 @@ export default class ContextVariablesInjector {
     return 'aggregator' in filter;
   }
 
-  public static mapFilterLeaves(filter: RawTree, mapLeaf: (leaf: RawTreeLeaf) => RawTree): RawTree {
+  public static mapFilterLeaves(
+    filter: RawTree | null,
+    mapLeaf: (leaf: RawTreeLeaf) => RawTree,
+  ): RawTree | null {
+    if (!filter) return null;
+
     if (ContextVariablesInjector.isTreeBranch(filter)) {
       return {
         ...filter,
@@ -73,11 +78,7 @@ export default class ContextVariablesInjector {
   public static injectContextInFilter(
     filter: RawTree | null,
     contextVariables: ContextVariables,
-  ): RawTree {
-    if (!filter) {
-      return null;
-    }
-
+  ): RawTree | null {
     return this.mapFilterLeaves(filter, leaf => ({
       ...leaf,
       value: this.injectContextInValue(leaf.value, contextVariables),

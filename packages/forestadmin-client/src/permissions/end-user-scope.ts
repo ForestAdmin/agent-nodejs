@@ -22,7 +22,9 @@ function isBranch(tree: RawTree): tree is RawTreeBranch {
   return 'aggregator' in tree;
 }
 
-function leaves(tree: RawTree): RawTreeLeaf[] {
+function leaves(tree: RawTree | null): RawTreeLeaf[] {
+  if (!tree) return [];
+
   return isBranch(tree) ? tree.conditions.flatMap(leaves) : [tree];
 }
 
