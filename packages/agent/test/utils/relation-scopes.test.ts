@@ -230,6 +230,35 @@ describe('RelationScopes', () => {
       ]);
     });
 
+    test('should look up a key held as a text among numeric ones too', async () => {
+      const people = factories.collection.build({
+        name: 'people',
+        schema: factories.collectionSchema.build({
+          fields: { id: factories.columnSchema.numericPrimaryKey().build() },
+        }),
+        list: jest.fn().mockResolvedValue([{ id: 7 }, { id: 12 }]),
+      });
+      const scopes = new RelationScopes([], undefined, [
+        { field: 'ids', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
+      ]);
+
+      const redacted = await scopes.redact(
+        [{ ids: ['7', 12, 'vip', 'NaN', '9007199254740993'] }],
+        new Projection('ids'),
+        factories.caller.build(),
+      );
+
+      expect(redacted).toEqual([{ ids: ['7', 12] }]);
+      expect((people.list as jest.Mock).mock.calls[0][1].conditionTree.value).toEqual([
+        '7',
+        7,
+        12,
+        'vip',
+        'NaN',
+        '9007199254740993',
+      ]);
+    });
+
     test('should return the records untouched when no relation is scoped', async () => {
       const records = [{ id: 1, account: { iban: 'FR76', extra: true } }];
 

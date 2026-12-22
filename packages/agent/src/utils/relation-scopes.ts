@@ -196,7 +196,7 @@ export default class RelationScopes {
                 caller,
                 new Filter({
                   conditionTree: ConditionTreeFactory.intersect(
-                    new ConditionTreeLeaf(key, 'In', [...keys.values()]),
+                    new ConditionTreeLeaf(key, 'In', RelationScopes.withNumbers(lookup)),
                     scope,
                   ),
                 }),
@@ -215,6 +215,22 @@ export default class RelationScopes {
         RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden)),
       );
     });
+  }
+
+  /** A key held as a text may be a number where it leads, and not every database converts it. */
+  private static withNumbers({
+    collection,
+    key: name,
+    keys,
+  }: ReferenceScope['targets'][number] & { keys: Map<string, unknown> }): unknown[] {
+    const field = collection.schema.fields[name];
+    if (field?.type !== 'Column' || field.columnType !== 'Number') return [...keys.values()];
+
+    return [...keys.values()].flatMap(key =>
+      typeof key === 'string' && Number.isFinite(Number(key)) && String(Number(key)) === key
+        ? [key, Number(key)]
+        : [key],
+    );
   }
 
   /** Whether any of the records reads one its reader is not served. */
