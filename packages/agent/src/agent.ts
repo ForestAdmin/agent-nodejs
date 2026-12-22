@@ -262,6 +262,14 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
    * @see {@link https://docs.forestadmin.com/developer-guide-agents-nodejs/data-sources/connection Documentation Link}
    */
   addDataSource(factory: DataSourceFactory, options?: DataSourceOptions): this {
+    if (this.auditTrailQueued) {
+      this.options.logger(
+        'Warn',
+        'Audit trail: a datasource added after agent.start() is not audited. ' +
+          'Add every datasource before agent.start(), and restart the process to audit this one.',
+      );
+    }
+
     this.customizer.addDataSource(factory, options, this.restart.bind(this));
 
     return this;
