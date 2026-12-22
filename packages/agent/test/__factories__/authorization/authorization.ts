@@ -15,6 +15,7 @@ export class AuthorizationsFactory extends Factory<AuthorizationService> {
       Authorizations.assertCanExport = jest.fn();
       Authorizations.getScope = jest.fn();
       Authorizations.getScopeForRelatedRecords = jest.fn();
+      Authorizations.getRelationScopes = jest.fn().mockResolvedValue(new RelationScopes());
       Authorizations.assertCanExecuteChart = jest.fn();
       Authorizations.assertCanExecuteLiveQuerySegment = jest.fn();
       Authorizations.invalidateScopeCache = jest.fn();
