@@ -355,6 +355,11 @@ describe('browser activity logger', () => {
   describe('on a collection missing from forestServer.collectionIds', () => {
     it.each([
       ['a read', 'orders', (client: RemoteAgentClient) => client.collection('orders').list()],
+      [
+        'a segment read',
+        'orders',
+        (client: RemoteAgentClient) => client.collection('orders').segment('late').list(),
+      ],
       ['a write', 'orders', (client: RemoteAgentClient) => client.collection('orders').create({})],
       [
         'a call on an empty id',

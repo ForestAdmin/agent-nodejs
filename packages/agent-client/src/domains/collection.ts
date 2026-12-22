@@ -16,9 +16,9 @@ import Relation from './relation';
 import Segment from './segment';
 import { loadStats, templatedChartBody } from './stats';
 import FieldFormStates from '../action-fields/field-form-states';
-import runLogged, { runLoggedExport } from '../activity-log';
+import runLogged, { listActionOf, runLoggedExport } from '../activity-log';
 import toCount from '../count-response';
-import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
+import QuerySerializer from '../query-serializer';
 import serializeRecordId from '../record-id';
 
 const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
@@ -37,13 +37,6 @@ function serializeActionIds(context?: BaseActionContext): string[] {
   return (context?.recordIds ?? [context?.recordId])
     .filter((id): id is RecordId => id !== undefined && id !== null && id !== '')
     .map(serializeRecordId);
-}
-
-function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
-  if (searchOf(options)) return 'search';
-  if (hasFilters(options)) return 'filter';
-
-  return 'index';
 }
 
 export default class Collection extends CollectionChart {
