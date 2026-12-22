@@ -205,6 +205,10 @@ describe('scopes on the collections a field is imported from', () => {
           foreignCollection: 'customers',
           foreignKey: 'customerId',
         }),
+        firm: factories.manyToOneSchema.build({
+          foreignCollection: 'companies',
+          foreignKey: 'customerId',
+        }),
         lines: factories.oneToManySchema.build({
           foreignCollection: 'lines',
           originKey: 'orderId',
@@ -219,6 +223,7 @@ describe('scopes on the collections a field is imported from', () => {
       {
         customer: { collection: 'customers', from: 'customerId', to: 'id' },
         buyer: { collection: 'customers', from: 'buyerId', to: 'id' },
+        firm: { collection: 'companies', from: 'customerId', to: 'id' },
       },
     );
     add(
@@ -516,6 +521,16 @@ describe('scopes on the collections a field is imported from', () => {
           ),
       ],
       [
+        'another relation takes the name it was given',
+        customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders
+              .renameField('customer', 'payer')
+              .removeField('customer')
+              .renameField('buyer', 'payer'),
+          ),
+      ],
+      [
         'another key takes the name of its key',
         customizer =>
           customizer.customizeCollection('orders', orders =>
@@ -555,6 +570,21 @@ describe('scopes on the collections a field is imported from', () => {
       ]);
     });
 
+    it('should refuse to change it once another key takes the name its key was given', async () => {
+      const { update, customers } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders
+              .renameField('customerId', 'payerId')
+              .removeField('customerId')
+              .renameField('buyerId', 'payerId'),
+          ),
+      });
+
+      await expect(update(20, { payerId: 1, customerName: 'Zed' })).rejects.toThrow(ForbiddenError);
+      expect(customers.rows[1].name).toBe('Bob');
+    });
+
     it('should hide every value once one further on is defined again', async () => {
       const { read } = await setup({
         scoped: ['companies'],
@@ -580,6 +610,22 @@ describe('scopes on the collections a field is imported from', () => {
         { companyTitle: null },
       ]);
     });
+  });
+
+  it('should apply through each of the relations sharing a key', async () => {
+    const { read } = await setup({
+      scoped: ['customers', 'companies'],
+      customize: customizer =>
+        customizer.customizeCollection('orders', orders =>
+          orders.importField('firmTitle', { path: 'firm:title' }),
+        ),
+    });
+
+    expect(await read('customerName,firmTitle')).toEqual([
+      { customerName: 'Ann', firmTitle: 'Acme' },
+      { customerName: null, firmTitle: null },
+      { customerName: null, firmTitle: null },
+    ]);
   });
 
   it('should hide a key too once a collection it goes through is removed', async () => {

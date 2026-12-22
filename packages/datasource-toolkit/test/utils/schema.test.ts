@@ -408,5 +408,13 @@ describe('SchemaUtils', () => {
         expected.map(beneath => ({ path: beneath, ...target })),
       );
     });
+
+    test('should hold in every part of a value that no key identifies', () => {
+      const unidentified = { path: ['a'], foreignCollection: 'books', foreignKeyTarget: '' };
+
+      expect(SchemaUtils.getReferencesBeneath([unidentified], ['a', 'b', '0'])).toEqual([
+        { ...unidentified, path: [] },
+      ]);
+    });
   });
 });

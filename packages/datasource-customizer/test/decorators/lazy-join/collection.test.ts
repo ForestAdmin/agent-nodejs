@@ -52,6 +52,10 @@ describe('LazyJoinDecorator', () => {
             foreignCollection: 'cards',
             foreignKey: 'card_id',
           }),
+          owner: factories.manyToOneSchema.build({
+            foreignCollection: 'users',
+            foreignKey: 'card_id',
+          }),
           user_id: factories.columnSchema.uuidPrimaryKey().build(),
           user: factories.manyToOneSchema.build({
             foreignCollection: 'users',
@@ -104,6 +108,18 @@ describe('LazyJoinDecorator', () => {
           new Projection('id', 'card_id', 'user_id'),
         );
         expect(records).toStrictEqual([{ id: 1, card: { id: 2 }, user: { id: 3 } }]);
+      });
+
+      test('it should fill every relation sharing a foreign key, whatever the key', async () => {
+        jest.spyOn(transactions, 'list').mockResolvedValue([{ card_id: 0 }, { card_id: null }]);
+
+        const records = await decoratedTransactions.list(
+          factories.caller.build(),
+          factories.filter.build(),
+          new Projection('card:id', 'owner:id'),
+        );
+
+        expect(records).toStrictEqual([{ card: { id: 0 }, owner: { id: 0 } }, {}]);
       });
 
       test('it should disable join on projection but not in condition tree', async () => {
@@ -270,6 +286,25 @@ describe('LazyJoinDecorator', () => {
           { value: 1824.11, group: { 'user:id': 1 } },
           { value: 824, group: { 'user:id': 2 } },
         ]);
+      });
+    });
+
+    describe('when group by the pk of relations sharing a foreign key', () => {
+      test('it should fill every one', async () => {
+        jest
+          .spyOn(transactions, 'aggregate')
+          .mockResolvedValue([{ value: 1, group: { card_id: 2 } }]);
+
+        const result = await decoratedTransactions.aggregate(
+          factories.caller.build(),
+          factories.filter.build(),
+          new Aggregation({
+            operation: 'Count',
+            groups: [{ field: 'card:id' }, { field: 'owner:id' }],
+          }),
+        );
+
+        expect(result).toEqual([{ value: 1, group: { 'card:id': 2, 'owner:id': 2 } }]);
       });
     });
 

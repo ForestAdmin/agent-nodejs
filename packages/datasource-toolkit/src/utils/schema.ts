@@ -168,7 +168,8 @@ export default class SchemaUtils {
 
   /**
    * Among references, those held by what is found at `names`, their path starting from there. A
-   * place in a list is named by its number, which no path does.
+   * place in a list is named by its number, which no path does. A value that no key identifies is
+   * hidden whole, so its reference holds for every part of it.
    */
   static getReferencesBeneath(references: ColumnReference[], names: string[]): ColumnReference[] {
     if (!names.length) return references;
@@ -178,6 +179,8 @@ export default class SchemaUtils {
     const beneath = references.flatMap(reference => {
       const { path, ...target } = reference;
       const [name, ...rest] = path;
+
+      if (!path.length && !target.foreignKeyTarget) return [reference];
 
       if (name === '**') {
         return [

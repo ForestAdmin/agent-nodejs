@@ -24,15 +24,17 @@ export default class LazyJoinDecorator extends CollectionDecorator {
 
     const records = await this.childCollection.list(caller, refinedFilter, refinedProjection);
 
-    this.refineResults(relations, (relationName, foreignKey, foreignKeyTarget) => {
-      const isForeignKeyProjected = projection.includes(foreignKey);
+    const lazyRelations = this.getLazyRelations(relations);
 
-      records.forEach(record => {
-        if (record[foreignKey]) {
-          record[relationName] = { [foreignKeyTarget]: record[foreignKey] };
-        }
+    records.forEach(record => {
+      lazyRelations.forEach(([name, { foreignKey, foreignKeyTarget }]) => {
+        const key = record[foreignKey] ?? null;
+        if (key !== null) record[name] = { [foreignKeyTarget]: key };
+      });
 
-        if (!isForeignKeyProjected) delete record[foreignKey];
+      // Once every relation is filled, as several may share a key.
+      lazyRelations.forEach(([, { foreignKey }]) => {
+        if (!projection.includes(foreignKey)) delete record[foreignKey];
       });
     });
 
@@ -58,14 +60,15 @@ export default class LazyJoinDecorator extends CollectionDecorator {
       limit,
     );
 
-    this.refineResults(relations, (relationName, foreignKey, foreignKeyTarget) => {
-      results.forEach(result => {
-        if (result.group[foreignKey]) {
-          result.group[`${relationName}:${foreignKeyTarget}`] = result.group[foreignKey];
-        }
+    const lazyRelations = this.getLazyRelations(relations);
 
-        delete result.group[foreignKey];
+    results.forEach(({ group }) => {
+      lazyRelations.forEach(([name, { foreignKey, foreignKeyTarget }]) => {
+        const key = group[foreignKey] ?? null;
+        if (key !== null) group[`${name}:${foreignKeyTarget}`] = key;
       });
+
+      lazyRelations.forEach(([, { foreignKey }]) => delete group[foreignKey]);
     });
 
     return results;
@@ -102,17 +105,11 @@ export default class LazyJoinDecorator extends CollectionDecorator {
     return filter;
   }
 
-  private refineResults(
-    relations: Record<string, Projection>,
-    handler: (relationName: string, foreignKey: string, foreignKeyTarget: string) => void,
-  ) {
-    Object.entries(relations).forEach(([relationName, relationProjection]) => {
-      const relation = this.schema.fields[relationName] as ManyToOneSchema;
-
-      if (this.isLazyRelationProjection(relation, relationProjection)) {
-        const { foreignKeyTarget, foreignKey } = relation;
-        handler(relationName, foreignKey, foreignKeyTarget);
-      }
-    });
+  private getLazyRelations(relations: Record<string, Projection>): [string, ManyToOneSchema][] {
+    return Object.entries(relations)
+      .filter(([name, projection]) =>
+        this.isLazyRelationProjection(this.schema.fields[name], projection),
+      )
+      .map(([name]) => [name, this.schema.fields[name] as ManyToOneSchema]);
   }
 }

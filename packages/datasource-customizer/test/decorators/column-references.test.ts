@@ -102,6 +102,18 @@ describe('column references across the decorator stack', () => {
     expect(await referencesOf('friends')).toEqual([byName]);
   });
 
+  it('should tell no key once another column takes the name of one not published', async () => {
+    const { customizer, dataSource, referencesOf } = setup();
+    (dataSource.getCollection('orders').schema.fields.friends as ColumnSchema).references = [
+      { ...toPeople, foreignKeyTarget: 'name' },
+    ];
+    customizer.customizeCollection('people', people =>
+      people.removeField('name').renameField('id', 'name'),
+    );
+
+    expect(await referencesOf('friends')).toEqual([{ ...toPeople, foreignKeyTarget: '' }]);
+  });
+
   it('should expose the references a computed field declares', async () => {
     const { customizer, referencesOf } = setup();
     customizer.customizeCollection('orders', orders =>

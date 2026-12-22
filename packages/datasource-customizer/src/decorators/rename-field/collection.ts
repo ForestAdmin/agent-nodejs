@@ -90,12 +90,15 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
         }
 
         if (schema.references) {
-          schema.references = schema.references.map(reference => ({
-            ...reference,
-            foreignKeyTarget: this.dataSource
-              .getCollection(reference.foreignCollection)
-              .getExposedName(reference.foreignKeyTarget),
-          }));
+          schema.references = schema.references.map(reference => {
+            const { foreignCollection, foreignKeyTarget: key } = reference;
+            const foreign = this.dataSource.getCollection(foreignCollection);
+
+            return {
+              ...reference,
+              foreignKeyTarget: foreign.isTaken(key) ? '' : foreign.getExposedName(key),
+            };
+          });
         }
       }
 
@@ -125,7 +128,9 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
 
   /** Whether another field goes by this name, the one it belongs to being no longer published. */
   private isTaken(childName: string): boolean {
-    return !this.fromChildCollection[childName] && Boolean(this.toChildCollection[childName]);
+    const exposedName = this.getExposedName(childName);
+
+    return (this.toChildCollection[exposedName] ?? exposedName) !== childName;
   }
 
   /** `null` when a name on the way is now the one of another field. */
