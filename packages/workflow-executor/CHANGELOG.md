@@ -1,3 +1,19 @@
+## @forestadmin/workflow-executor [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.50.0...@forestadmin/workflow-executor@1.50.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **workflow-executor:** accept step reports up to the agent's 50 MB body limit ([#2164](https://github.com/ForestAdmin/agent-nodejs/issues/2164)) ([471f652](https://github.com/ForestAdmin/agent-nodejs/commit/471f65288a6fb261741e8b47ed3bf705d55f3b74))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.24.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+
 # @forestadmin/workflow-executor [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.49.0...@forestadmin/workflow-executor@1.50.0) (2026-12-18)
 
 
