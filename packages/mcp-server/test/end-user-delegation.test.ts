@@ -1,4 +1,5 @@
 import type { AgentDispatchRequest } from '@forestadmin/agent-client';
+import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type * as net from 'net';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -10,6 +11,7 @@ import jsonwebtoken from 'jsonwebtoken';
 
 import createMockForestServerClient from './helpers/forest-server-client';
 import MockServer from './test-utils/mock-server';
+import EndUserScopeWarner from '../src/end-user-scope-warner';
 import GatewayApiKeyAuthenticator from '../src/gateway-api-key-authenticator';
 import ForestMCPServer from '../src/server';
 import { clearSchemaCache } from '../src/utils/schema-fetcher';
@@ -40,6 +42,8 @@ const SCOPES = {
   countries: { scope: null, segments: [] },
   // Unscoped too, read only by the batch test, since the warner warns once per collection.
   cities: { scope: null, segments: [] },
+  // Unscoped too, read only without the header.
+  regions: { scope: null, segments: [] },
 };
 
 function identityFor() {
@@ -75,6 +79,8 @@ describe('a service account request naming an end user', () => {
   let logger: jest.Mock;
   let forestServerClient: ReturnType<typeof createMockForestServerClient>;
   let mockServer: MockServer;
+  let apiEndpoint: string | undefined = 'https://api.example.com';
+  let askedAgents: { url: string; endUser: string | undefined }[] = [];
   const clients: Client[] = [];
 
   const dispatcher = {
@@ -223,8 +229,14 @@ describe('a service account request naming an end user', () => {
     clearSchemaCache();
     mockServer = new MockServer();
     mockServer
-      .get('/liana/environment', {
-        data: { id: '12345', attributes: { api_endpoint: 'https://api.example.com' } },
+      .get('/liana/environment', () => ({
+        data: { id: '12345', attributes: { api_endpoint: apiEndpoint } },
+      }))
+      .post('/forest/_internal/capabilities', (url: string, options?: RequestInit) => {
+        const { Authorization } = options?.headers as unknown as { Authorization: string };
+        askedAgents.push({ url, endUser: endUserOf(Authorization) });
+
+        return { agentCapabilities: { resolvesEndUserScopes: true } };
       })
       .post('/liana/v1/bff-api-keys/resolve', identityFor())
       .get(`/liana/v4/permissions/renderings/${RENDERING_ID}`, {
@@ -243,6 +255,7 @@ describe('a service account request naming an end user', () => {
         { name: 'orders', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
         { name: 'countries', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
         { name: 'cities', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
+        { name: 'regions', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
       ]),
       listMcpEnabledWorkflows: jest.fn().mockResolvedValue([]),
     });
@@ -338,25 +351,63 @@ describe('a service account request naming an end user', () => {
       ['with a header over 255 characters', { 'X-Forest-End-User': 'a'.repeat(256) }],
       ['with a non-ASCII id', { 'X-Forest-End-User': 'usér' }],
       ['with a comma', { 'X-Forest-End-User': 'user-1, user-2' }],
-    ])('answers 401 to a key sent %s, without sending the client to a login', async (_, header) => {
+    ])('answers 400 to a key sent %s, naming the key in the log', async (_, header) => {
       const response = await post({ Authorization: `Bearer ${DELEGATED_KEY}`, ...header });
 
-      expect(response.status).toBe(401);
+      expect(response.status).toBe(400);
       expect(await response.json()).toEqual(expect.objectContaining({ error: 'invalid_request' }));
-      expect(response.headers.get('www-authenticate')).not.toContain('resource_metadata');
+      expect(logger).toHaveBeenCalledWith(
+        'Warn',
+        expect.stringContaining(`MCP request refused for service account key ${'a'.repeat(16)}: `),
+      );
       expect(dispatched).toEqual([]);
     });
 
-    it('answers 401 to a key sent with the header repeated, even with one value each', async () => {
+    it('answers 400 to a key sent with the header repeated, even with one value each', async () => {
       const response = await postRaw(mcpUrl, {
         Authorization: `Bearer ${DELEGATED_KEY}`,
         'X-Forest-End-User': ['user-1', 'user-2'],
       });
 
-      expect(response.status).toBe(401);
+      expect(response.status).toBe(400);
       expect(response.body).toEqual(expect.objectContaining({ error: 'invalid_request' }));
-      expect(response.wwwAuthenticate).not.toContain('resource_metadata');
       expect(dispatched).toEqual([]);
+    });
+
+    it.each([
+      ['a blank header', '   ', { agentCapabilities: { resolvesEndUserScopes: true } }],
+      ['an agent that cannot enforce the scopes', 'user-1', { agentCapabilities: {} }],
+    ])('never sends an OAuth client to a login for %s', async (_, endUser, body) => {
+      capabilities = { status: 200, body, text: '' };
+      const requested: string[] = [];
+      const authProvider = {
+        redirectUrl: 'http://127.0.0.1/callback',
+        clientMetadata: { redirect_uris: ['http://127.0.0.1/callback'] },
+        clientInformation: () => ({ client_id: 'client' }),
+        tokens: () => undefined,
+        saveTokens: jest.fn(),
+        redirectToAuthorization: jest.fn(),
+        saveCodeVerifier: jest.fn(),
+        codeVerifier: () => 'verifier',
+      } as OAuthClientProvider;
+      const transport = new StreamableHTTPClientTransport(mcpUrl, {
+        authProvider,
+        fetch: (url, init) => {
+          requested.push(new URL(url).pathname);
+          const headers = new Headers(init?.headers);
+          headers.set('Authorization', `Bearer ${DELEGATED_KEY}`);
+          headers.set('X-Forest-End-User', endUser);
+
+          return savedFetch(url, { ...init, headers });
+        },
+      });
+
+      await expect(
+        new Client({ name: 'oauth-client', version: '1.0.0' }).connect(transport),
+      ).rejects.toThrow('Error POSTing to endpoint');
+
+      expect(requested).toEqual(['/mcp']);
+      expect(authProvider.redirectToAuthorization).not.toHaveBeenCalled();
     });
 
     it('still answers 403, never 401, to a key the Forest server refuses for its scope', async () => {
@@ -410,6 +461,14 @@ describe('a service account request naming an end user', () => {
         expect.objectContaining({ error: 'insufficient_scope' }),
       );
       expect(dispatched.map(call => call.path)).toEqual(['/forest/_internal/capabilities']);
+      expect(logger).toHaveBeenCalledWith(
+        'Warn',
+        expect.stringContaining(
+          `refused for service-account-key:${'a'.repeat(
+            16,
+          )}, rendering ${RENDERING_ID}, environment 12345: `,
+        ),
+      );
     });
 
     it('asks the agent again after a refusal, so an upgraded agent is served at once', async () => {
@@ -493,7 +552,7 @@ describe('a service account request naming an end user', () => {
           delete headers['x-forest-end-user'];
         },
       ],
-    ])('answers 401 to a key when a host middleware %s', async (_, sent, middleware) => {
+    ])('answers 400 to a key when a host middleware %s', async (_, sent, middleware) => {
       rewrite = middleware;
 
       const response = await postRaw(hostUrl, {
@@ -501,9 +560,8 @@ describe('a service account request naming an end user', () => {
         ...sent,
       });
 
-      expect(response.status).toBe(401);
+      expect(response.status).toBe(400);
       expect(response.body).toEqual(expect.objectContaining({ error: 'invalid_request' }));
-      expect(response.wwwAuthenticate).not.toContain('resource_metadata');
       expect(dispatched).toEqual([]);
     });
 
@@ -532,6 +590,58 @@ describe('a service account request naming an end user', () => {
 
       expect(response.status).toBe(200);
       expect(dispatched).toEqual([]);
+    });
+  });
+
+  describe('a standalone server, which calls the agent over HTTP', () => {
+    const AGENT_URL = 'http://standalone-agent.test';
+    let standalone: http.Server;
+
+    async function postTo(agentUrl?: string) {
+      const server = new ForestMCPServer({
+        ...serverOptions(),
+        agentDispatcher: undefined,
+        agentUrl,
+      });
+      const app = await server.buildExpressApp(new URL('http://127.0.0.1'));
+      standalone = await new Promise<http.Server>(resolve => {
+        const listening = app.listen(0, () => resolve(listening));
+      });
+      const { port } = standalone.address() as net.AddressInfo;
+
+      return postRaw(new URL(`http://127.0.0.1:${port}/mcp`), {
+        Authorization: `Bearer ${DELEGATED_KEY}`,
+        'X-Forest-End-User': 'user-1',
+      });
+    }
+
+    beforeEach(() => {
+      apiEndpoint = undefined;
+      askedAgents = [];
+    });
+
+    afterEach(async () => {
+      apiEndpoint = 'https://api.example.com';
+      await new Promise<void>(resolve => {
+        standalone.close(() => resolve());
+      });
+    });
+
+    it('asks the agent at its url, with the token of the end user', async () => {
+      const response = await postTo(AGENT_URL);
+
+      expect(response.status).toBe(200);
+      expect(askedAgents[0]).toEqual({
+        url: `${AGENT_URL}/forest/_internal/capabilities`,
+        endUser: 'user-1',
+      });
+    });
+
+    it('answers 500, never the request, when it knows no agent url', async () => {
+      const response = await postTo();
+
+      expect(response.status).toBe(500);
+      expect(askedAgents).toEqual([]);
     });
   });
 
@@ -569,14 +679,23 @@ describe('a service account request naming an end user', () => {
       }));
       capabilities = {
         status: 200,
-        body: { agentCapabilities: { resolvesEndUserScopes: true } },
+        body: {
+          agentCapabilities: { resolvesEndUserScopes: true },
+          collections: [
+            { name: 'orders', fields: [{ name: 'id', type: 'Number', operators: [] }] },
+          ],
+        },
         text: '',
       };
 
-      await client.callTool({
+      const { content } = (await client.callTool({
         name: 'describeCollection',
         arguments: { collectionName: 'orders' },
-      });
+      })) as { content: { text: string }[] };
+
+      expect(JSON.parse(content[0].text)).toEqual(
+        expect.objectContaining({ collection: 'orders', workflows: [] }),
+      );
 
       expect(forestServerClient.listMcpEnabledWorkflows).not.toHaveBeenCalled();
     });
@@ -639,13 +758,32 @@ describe('a service account request naming an end user', () => {
     it('does not warn about an unscoped collection read without the end-user header', async () => {
       const client = await connect(() => ({ Authorization: `Bearer ${DELEGATED_KEY}` }));
 
-      await client.callTool({ name: 'list', arguments: { collectionName: 'countries' } });
+      await client.callTool({ name: 'list', arguments: { collectionName: 'regions' } });
       // The warner runs beside the call, never awaited by it.
       await new Promise(resolve => {
         setTimeout(resolve, 50);
       });
 
-      expect(warningsAbout('countries')).toEqual([]);
+      expect(warningsAbout('regions')).toEqual([]);
+    });
+
+    it('answers the call while the scopes are still being read', async () => {
+      const warnForToolCall = jest
+        .spyOn(EndUserScopeWarner.prototype, 'warnForToolCall')
+        .mockReturnValue(new Promise(() => {}));
+      const client = await connect(() => ({
+        Authorization: `Bearer ${DELEGATED_KEY}`,
+        'X-Forest-End-User': 'user-1',
+      }));
+
+      const result = await client.callTool({
+        name: 'list',
+        arguments: { collectionName: 'orders' },
+      });
+
+      expect(recordsOf(result)).toEqual([{ id: '1', name: 'first end user record' }]);
+      expect(warnForToolCall).toHaveBeenCalledTimes(1);
+      warnForToolCall.mockRestore();
     });
 
     it('does not warn about a collection whose scope names the end user', async () => {

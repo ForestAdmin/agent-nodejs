@@ -2,7 +2,7 @@ import type { ForestSchemaCollection, ForestSchemaField, ForestServerClient } fr
 import type { Logger } from './server';
 import type { RenderingPermissionV4 } from '@forestadmin/forestadmin-client';
 
-import { schemaHelpers } from '@forestadmin/agent-client';
+import { isSearchExtended, projectedFieldsOf, schemaHelpers } from '@forestadmin/agent-client';
 import { ForestHttpApi } from '@forestadmin/forestadmin-client';
 
 import { fetchForestSchema } from './utils/schema-fetcher';
@@ -113,16 +113,18 @@ function sortedRelations(sort: unknown): string[][] {
 }
 
 /**
- * The relations an extended search reaches: agent-client asks for one only with a search text,
+ * The relations an extended search reaches: agent-client says when it asks for one,
  * and the agent then searches the columns of every to-one relation, one level deep.
  */
 function searchedRelations(
   collection: ForestSchemaCollection | undefined,
   { search, shouldSearchInRelation }: Record<string, unknown>,
 ): string[][] {
-  if (typeof search !== 'string' || !search || shouldSearchInRelation !== true) return [];
+  const isExtended =
+    typeof search === 'string' &&
+    isSearchExtended({ search, shouldSearchInRelation: shouldSearchInRelation === true });
 
-  return toOneRelations(collection);
+  return isExtended ? toOneRelations(collection) : [];
 }
 
 /**
@@ -133,28 +135,16 @@ function projectedRelations(
   collection: ForestSchemaCollection | undefined,
   fields: unknown,
 ): string[][] {
-  // Only the entries agent-client's serializer sends: it skips a blank one and a `relation@@@`
-  // missing either side, and the agent then projects every to-one relation.
-  const asked = Array.isArray(fields)
-    ? fields.filter((field): field is string => {
-        if (typeof field !== 'string' || field.trim() === '') return false;
-        if (!field.includes('@@@')) return true;
-
-        const [relation, ...rest] = field.split('@@@');
-
-        return relation.trim() !== '' && rest.join('@@@').trim() !== '';
-      })
-    : [];
+  // Read as agent-client sends them. With none left, the agent projects every to-one relation.
+  const asked = projectedFieldsOf(
+    Array.isArray(fields) ? fields.filter(field => typeof field === 'string') : [],
+  );
 
   if (!asked.length) return toOneRelations(collection);
 
-  return asked
-    .filter(field => field.includes('@@@'))
-    .map(field => {
-      const [relation, path] = field.split('@@@');
-
-      return [relation, ...path.split(':').slice(0, -1)].map(segment => segment.trim());
-    });
+  return asked.flatMap(({ relation, field }) =>
+    relation === undefined ? [] : [[relation, ...relationsOfPath(field)]],
+  );
 }
 
 /**

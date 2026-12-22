@@ -15,7 +15,7 @@ import {
   EndUserRefusedError,
   createRemoteAgentClient,
 } from '@forestadmin/agent-client';
-import { normalizeDomainList } from '@forestadmin/forestadmin-client';
+import { normalizeDomainList, parseGatewayApiKey } from '@forestadmin/forestadmin-client';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import { tokenHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/token.js';
@@ -143,30 +143,16 @@ function endUserHeaderOf(req: express.Request): {
 }
 
 /**
- * An invalid end user is the caller's to fix, never a reason to log in again: the 401
- * carries no `resource_metadata`, which would send an MCP client into OAuth.
+ * An invalid end user is the caller's to fix, never a reason to log in again: an MCP client starts
+ * its OAuth login on any 401, and on a 403 whose `WWW-Authenticate` says `insufficient_scope`.
  */
 function sendEndUserRefusal(res: express.Response, error: EndUserRefusedError): void {
-  const description = error.message.replace(/"/g, "'");
+  const [status, code] =
+    error.reason === 'agent-cannot-enforce'
+      ? [403, 'insufficient_scope']
+      : [400, 'invalid_request'];
 
-  if (error.reason === 'agent-cannot-enforce') {
-    res.set(
-      'WWW-Authenticate',
-      `Bearer error="insufficient_scope", error_description="${description}"`,
-    );
-    res.status(403).json({ error: 'insufficient_scope', error_description: error.message });
-
-    return;
-  }
-
-  if (error.reason === 'not-accepted') {
-    res.status(400).json({ error: 'invalid_request', error_description: error.message });
-
-    return;
-  }
-
-  res.set('WWW-Authenticate', `Bearer error="invalid_request", error_description="${description}"`);
-  res.status(401).json({ error: 'invalid_request', error_description: error.message });
+  res.status(status).json({ error: code, error_description: error.message });
 }
 
 /** Fields that are safe to log for each tool (non-sensitive data) */
@@ -585,7 +571,14 @@ export default class ForestMCPServer {
         outcome = Promise.resolve(authInfo);
       } catch (error) {
         if (error instanceof EndUserRefusedError) {
-          this.logger('Warn', `MCP request refused: ${error.message}`);
+          const keyId = parseGatewayApiKey(token)?.keyId;
+
+          this.logger(
+            'Warn',
+            `MCP request refused${keyId ? ` for service account key ${keyId}` : ''}: ${
+              error.message
+            }`,
+          );
           sendEndUserRefusal(res, error);
 
           return;
@@ -631,7 +624,14 @@ export default class ForestMCPServer {
 
         const { cause } = error as { cause?: unknown };
 
-        this.logger('Warn', `MCP request refused: ${error.message}${cause ? ` (${cause})` : ''}`);
+        const { clientId, extra } = req.auth as AuthInfo;
+
+        this.logger(
+          'Warn',
+          `MCP request refused for ${clientId}, rendering ${extra?.renderingId}, environment ${
+            extra?.environmentId
+          }: ${error.message}${cause ? ` (${cause})` : ''}`,
+        );
         sendEndUserRefusal(res, error);
       }
     };

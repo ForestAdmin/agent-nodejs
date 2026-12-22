@@ -142,10 +142,22 @@ describe('resolveUploadedFileValues', () => {
     });
 
     it.each([
-      ['another end user', makeHandle({ endUserId: 'user-1' }), endUserAuth('user-2')],
-      ['no end user', makeHandle({ endUserId: 'user-1' }), authInfo],
-      ['an end user, from the account itself', makeHandle(), endUserAuth('user-1')],
-    ])('rejects a handle issued to %s', async (_, handle, auth) => {
+      [
+        'issued to an end user, redeemed by another one',
+        makeHandle({ endUserId: 'user-1' }),
+        endUserAuth('user-2'),
+      ],
+      [
+        'issued to an end user, redeemed by the account itself',
+        makeHandle({ endUserId: 'user-1' }),
+        authInfo,
+      ],
+      [
+        'issued to the account itself, redeemed by an end user',
+        makeHandle(),
+        endUserAuth('user-1'),
+      ],
+    ])('rejects a handle %s', async (_, handle, auth) => {
       const storage = makeStorage();
 
       await expect(

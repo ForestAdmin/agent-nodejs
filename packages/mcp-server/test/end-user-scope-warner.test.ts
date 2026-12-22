@@ -94,14 +94,17 @@ describe('EndUserScopeWarner', () => {
     expect(getRenderingPermissions).not.toHaveBeenCalled();
   });
 
-  it('warns about the unscoped target of a relation tool', async () => {
-    await warner.warnForToolCall(1, {
-      name: 'listRelated',
-      arguments: { collectionName: 'orders', relationName: 'country' },
-    });
+  it.each([['listRelated'], ['associate'], ['dissociate']])(
+    'warns about the unscoped target of %s',
+    async name => {
+      await warner.warnForToolCall(1, {
+        name,
+        arguments: { collectionName: 'orders', relationName: 'country' },
+      });
 
-    expect(unscopedWarnings()).toEqual([expect.stringContaining('Collection "countries"')]);
-  });
+      expect(unscopedWarnings()).toEqual([expect.stringContaining('Collection "countries"')]);
+    },
+  );
 
   it('warns about the unscoped collection of a relation a list projects', async () => {
     await warner.warnForToolCall(1, {
@@ -270,6 +273,50 @@ describe('EndUserScopeWarner', () => {
     },
   );
 
+  it('walks each field a projected entry names between commas', async () => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: {
+        orders: { scope: END_USER_SCOPE },
+        countries: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+        cities: { scope: null },
+      },
+    });
+
+    await warner.warnForToolCall(1, {
+      name: 'list',
+      arguments: { collectionName: 'orders', fields: ['country@@@name,capital:name'] },
+    });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "cities" is read through a relation'),
+    ]);
+  });
+
+  it.each([
+    ['BelongsTo', 1],
+    ['HasOne', 1],
+    ['HasMany', 0],
+    ['BelongsToMany', 0],
+  ])(
+    'reads the target of a %s relation %s time when no field is asked',
+    async (relationship, n) => {
+      (forestServerClient.fetchSchema as jest.Mock).mockResolvedValue([
+        {
+          name: 'orders',
+          fields: [
+            { field: 'id', type: 'Number', isPrimaryKey: true },
+            { field: 'country', type: 'Number', reference: 'countries.id', relationship },
+          ],
+        },
+        { name: 'countries', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
+      ]);
+
+      await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'orders' } });
+
+      expect(unscopedWarnings()).toHaveLength(n);
+    },
+  );
+
   it('reads a projected relation name with the spaces around it trimmed', async () => {
     await warner.warnForToolCall(1, {
       name: 'list',
@@ -396,6 +443,7 @@ describe('EndUserScopeWarner', () => {
     it.each([
       ['a search not extended to relations', { search: 'x' }],
       ['an extended search with no search text', { shouldSearchInRelation: true }],
+      ['an extended search with a blank text', { search: '  ', shouldSearchInRelation: true }],
     ])('adds no relation for %s', async (_, args) => {
       await listOrders(args);
 
