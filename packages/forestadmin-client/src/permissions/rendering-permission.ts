@@ -9,6 +9,7 @@ import {
   firstMissingEndUserTag,
   injectEndUserScope,
   matchNone,
+  normalizeTokenTags,
 } from './end-user-scope';
 import { hashChartRequest, hashServerCharts } from './hash-chart';
 import isSegmentQueryAllowedOnConnection from './is-segment-query-allowed-on-connection';
@@ -57,7 +58,7 @@ export default class RenderingPermissionService {
       renderingId,
       collectionName,
       userId,
-      tokenTags,
+      tokenTags: normalizeTokenTags(tokenTags),
       // Only allow retry when not using server events
       allowRetry: !this.options.instantCacheRefresh,
     });
@@ -73,7 +74,7 @@ export default class RenderingPermissionService {
     renderingId: number | string;
     collectionName: string;
     userId: number | string;
-    tokenTags?: TokenTags;
+    tokenTags?: Record<string, unknown>;
     allowRetry: boolean;
   }): Promise<RawTree> {
     const [permissions, userInfo] = await Promise.all([

@@ -1,3 +1,4 @@
+import type { TokenTags } from '../../src/permissions/end-user-scope';
 import type { RawTree } from '../../src/permissions/types';
 
 import { ChartType } from '../../src/charts/types';
@@ -293,15 +294,12 @@ describe('RenderingPermissionService', () => {
       return context;
     }
 
-    const getScope = (
-      renderingPermission: RenderingPermissionService,
-      tokenTags?: Record<string, unknown>,
-    ) =>
+    const getScope = (renderingPermission: RenderingPermissionService, tokenTags?: unknown) =>
       renderingPermission.getScope({
         renderingId: 1,
         collectionName: 'books',
         userId: 42,
-        tokenTags,
+        tokenTags: tokenTags as TokenTags,
       });
 
     it('resolves an endUser variable from the token tag of the same name', async () => {
@@ -336,6 +334,90 @@ describe('RenderingPermissionService', () => {
       });
 
       expect(await getScope(renderingPermission)).toEqual(MATCH_NONE);
+    });
+
+    describe('with tags in the list form a signed token carries', () => {
+      const scope = {
+        field: 'customerId',
+        operator: 'equal',
+        value: '{{currentUser.tags.endUser.id}}',
+      };
+
+      it('resolves an endUser variable from the entry of the same key', async () => {
+        const { renderingPermission } = setupScope(scope);
+
+        // The exact tags agent-client's toAgentTokenClaims signs for { 'endUser.id': '42', role: 'x' }.
+        const tags = [
+          { key: 'endUser.id', value: '42' },
+          { key: 'role', value: 'x' },
+        ];
+
+        expect(await getScope(renderingPermission, tags)).toEqual({ ...scope, value: '42' });
+      });
+
+      it('sends an endUser value under in as a one-value list', async () => {
+        const { renderingPermission } = setupScope({ ...scope, operator: 'in' });
+
+        expect(
+          await getScope(renderingPermission, [{ key: 'endUser.id', value: '42,43' }]),
+        ).toEqual({ ...scope, operator: 'in', value: ['42,43'] });
+      });
+
+      it.each([[[]], [[{ key: 'endUser.accountId', value: '7' }]]])(
+        'matches no record when no entry carries the tag the scope names: %j',
+        async tags => {
+          const { renderingPermission } = setupScope(scope);
+
+          expect(await getScope(renderingPermission, tags)).toEqual(MATCH_NONE);
+        },
+      );
+
+      it.each([
+        null,
+        42,
+        'endUser.id',
+        ['endUser.id', '42'],
+        { value: '42' },
+        { key: 7, value: '42' },
+      ])('matches no record when the only entry is malformed: %j', async entry => {
+        const { renderingPermission } = setupScope(scope);
+
+        expect(await getScope(renderingPermission, [entry])).toEqual(MATCH_NONE);
+      });
+
+      it('reads a well-formed entry beside malformed ones', async () => {
+        const { renderingPermission } = setupScope(scope);
+
+        expect(
+          await getScope(renderingPermission, [
+            null,
+            { key: 7 },
+            { key: 'endUser.id', value: '42' },
+          ]),
+        ).toEqual({ ...scope, value: '42' });
+      });
+
+      it('matches no record when two entries give the same key different values', async () => {
+        const { renderingPermission } = setupScope(scope);
+
+        const tags = [
+          { key: 'endUser.id', value: '42' },
+          { key: 'endUser.id', value: '43' },
+        ];
+
+        expect(await getScope(renderingPermission, tags)).toEqual(MATCH_NONE);
+      });
+
+      it('reads a key repeated with the same value', async () => {
+        const { renderingPermission } = setupScope(scope);
+
+        const tags = [
+          { key: 'endUser.id', value: '42' },
+          { key: 'endUser.id', value: '42' },
+        ];
+
+        expect(await getScope(renderingPermission, tags)).toEqual({ ...scope, value: '42' });
+      });
     });
 
     it.each(['', '   '])('matches no record when the token tag is %p', async tagValue => {

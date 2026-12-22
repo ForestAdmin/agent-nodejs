@@ -4,6 +4,7 @@ import type { Chart, QueryChart } from './charts/types';
 import type { IpWhitelistConfiguration } from './ip-whitelist/types';
 import type { McpServerConfigService, ToolConfig } from './mcp-server-config/types';
 import type { ModelCustomization, ModelCustomizationService } from './model-customizations/types';
+import type { TokenTags } from './permissions/end-user-scope';
 import type {
   CollectionActionEvent,
   EnvironmentPermissionsV4,
@@ -66,10 +67,12 @@ export interface ForestAdminClient {
     userId: number | string;
     collectionName: string;
     /**
-     * The caller's token tags. `{{currentUser.tags.endUser.<name>}}` reads only the `endUser.<name>`
-     * tag here: a scope naming one the token lacks matches no record.
+     * The caller's token tags, as a map or as the `{ key, value }` list a signed token carries.
+     * `{{currentUser.tags.endUser.<name>}}` reads only the `endUser.<name>` tag here: a scope naming
+     * one the token lacks matches no record. In the list form, a malformed entry is ignored and a key
+     * given two different values counts as missing.
      */
-    tokenTags?: Record<string, unknown>;
+    tokenTags?: TokenTags;
   }): Promise<RawTree>;
   /** Optional so that clients built before servers sent the flag keep compiling. */
   scopeAppliesToRelatedRecords?(params: {

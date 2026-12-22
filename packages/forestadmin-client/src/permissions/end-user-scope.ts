@@ -5,7 +5,9 @@ import ContextVariablesInjector, {
   contextVariablePattern,
 } from '../utils/context-variables-injector';
 
-export type TokenTags = Record<string, unknown>;
+/** A tag map, or the `{ key, value }` list a signed token carries. */
+export type TokenTags = Record<string, unknown> | ReadonlyArray<unknown>;
+type TagMap = Record<string, unknown>;
 
 const USER_TAG_PREFIX = 'currentUser.tags.';
 const END_USER_TAG_PREFIX = 'endUser.';
@@ -38,7 +40,34 @@ function endUserTagName(variable: string): string | null {
     : null;
 }
 
-function tokenTagValue(tokenTags: TokenTags | undefined, name: string): string | null {
+function isTagEntry(entry: unknown): entry is { key: string; value: unknown } {
+  return (
+    typeof entry === 'object' &&
+    entry !== null &&
+    typeof (entry as { key?: unknown }).key === 'string'
+  );
+}
+
+// A malformed entry is skipped, and a key given two different values is dropped: both read as missing.
+export function normalizeTokenTags(tokenTags: TokenTags | undefined): TagMap | undefined {
+  if (!Array.isArray(tokenTags)) return tokenTags as TagMap | undefined;
+
+  const tags: TagMap = {};
+  const conflicting = new Set<string>();
+
+  tokenTags.filter(isTagEntry).forEach(({ key, value }) => {
+    if (Object.prototype.hasOwnProperty.call(tags, key) && tags[key] !== value) {
+      conflicting.add(key);
+    }
+
+    tags[key] = value;
+  });
+  conflicting.forEach(key => delete tags[key]);
+
+  return tags;
+}
+
+function tokenTagValue(tokenTags: TagMap | undefined, name: string): string | null {
   const value =
     tokenTags && Object.prototype.hasOwnProperty.call(tokenTags, name) && tokenTags[name];
 
@@ -57,7 +86,7 @@ export function endUserTagsNamedBy(scope: RawTree): string[] {
 
 export function firstMissingEndUserTag(
   scope: RawTree,
-  tokenTags: TokenTags | undefined,
+  tokenTags: TagMap | undefined,
 ): string | null {
   return endUserTagsNamedBy(scope).find(name => tokenTagValue(tokenTags, name) === null) ?? null;
 }
@@ -65,7 +94,7 @@ export function firstMissingEndUserTag(
 function injectEndUserLeaf(
   leaf: RawTreeLeaf,
   contextVariables: ContextVariables,
-  tokenTags: TokenTags,
+  tokenTags: TagMap,
 ): RawTreeLeaf {
   if (typeof leaf.value !== 'string') return leaf;
 
@@ -103,7 +132,7 @@ function injectEndUserLeaf(
 export function injectEndUserScope(
   scope: RawTree,
   contextVariables: ContextVariables,
-  tokenTags: TokenTags,
+  tokenTags: TagMap,
 ): RawTree {
   return ContextVariablesInjector.mapFilterLeaves(scope, leaf =>
     injectEndUserLeaf(leaf, contextVariables, tokenTags),
