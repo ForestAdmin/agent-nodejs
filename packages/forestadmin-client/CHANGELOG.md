@@ -1,3 +1,10 @@
+# @forestadmin/forestadmin-client [1.52.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.51.0...@forestadmin/forestadmin-client@1.52.0) (2026-12-22)
+
+
+### Features
+
+* **forestadmin-client:** resolve end-user tags in scopes from the caller's token ([#2167](https://github.com/ForestAdmin/agent-nodejs/issues/2167)) ([55f73c6](https://github.com/ForestAdmin/agent-nodejs/commit/55f73c604729195784bb8f9e7542aa02df409913))
+
 # @forestadmin/forestadmin-client [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.50.1...@forestadmin/forestadmin-client@1.51.0) (2026-12-22)
 
 
