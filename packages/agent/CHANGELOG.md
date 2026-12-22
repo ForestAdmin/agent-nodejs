@@ -1,3 +1,21 @@
+## @forestadmin/agent [1.123.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.123.0...@forestadmin/agent@1.123.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agent:** queue the audit trail hooks once when the agent is started again ([#2170](https://github.com/ForestAdmin/agent-nodejs/issues/2170)) ([1daae36](https://github.com/ForestAdmin/agent-nodejs/commit/1daae363abe72c6881855505632cd8e91ba31909))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+* **@forestadmin/mcp-server:** upgraded to 1.32.3
+* **@forestadmin/agent-bff:** upgraded to 1.50.1
+* **@forestadmin/workflow-executor:** upgraded to 1.50.1
+
 # @forestadmin/agent [1.123.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.122.2...@forestadmin/agent@1.123.0) (2026-12-21)
 
 
