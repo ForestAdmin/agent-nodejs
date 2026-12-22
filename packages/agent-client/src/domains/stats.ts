@@ -126,6 +126,8 @@ export function injectRouteVariables(
   });
 }
 
+// Charts write no activity log entry: the admin UI logs the opening of the dashboard or workspace
+// that shows them, and an entry per chart would flood the log at every render.
 async function postStats(
   httpRequester: HttpRequester,
   path: string,
