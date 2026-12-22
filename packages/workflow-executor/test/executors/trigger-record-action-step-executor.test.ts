@@ -3943,6 +3943,7 @@ describe('TriggerRecordActionStepExecutor', () => {
       expect(calls[0][1]).toMatchObject({
         type: 'trigger-action',
         stepIndex: 0,
+        executionParams: { displayName: 'Send Welcome Email', name: 'send-welcome-email' },
         idempotencyPhase: 'executing',
       });
       expect(calls[0][1]).not.toHaveProperty('executionResult');

@@ -36,7 +36,7 @@ export default class StepSummaryBuilder {
     const lines = [header, `  Prompt: ${prompt}`];
 
     if (execution?.type === 'trigger-action') {
-      return [...lines, ...summarizeTriggerAction(execution, stepOutcome)].join('\n');
+      return [...lines, ...summarizeTriggerAction(execution, stepOutcome, step)].join('\n');
     }
 
     if (isPerRecordExecution(execution)) {

@@ -4,6 +4,7 @@ import type {
   StepIteration,
   TriggerRecordActionStepExecutionData,
 } from '../../types/step-execution-data';
+import type { StepDefinition } from '../../types/validated/step-definition';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
 import cutText from './cut-text';
@@ -93,10 +94,24 @@ function hasRun(run: ActionRun): boolean {
 
   return (
     submission !== undefined &&
-    run.error === undefined &&
     submission.submissionOutcome !== 'pending-approval' &&
     submission.approvalOutcome === undefined
   );
+}
+
+// The error can be another record's, or a timeout the result outlived, so a saved result wins. Only
+// a step that follows its approval requests can fail on one it already filed.
+function withoutOverruledError(run: ActionRun, step: StepDefinition): ActionRun {
+  const { executionResult } = run;
+  const followsApprovals = 'approvalOutcomes' in step && step.approvalOutcomes !== undefined;
+  const isUnsettled =
+    executionResult === undefined ||
+    (followsApprovals &&
+      !('skipped' in executionResult) &&
+      executionResult.submissionOutcome === 'pending-approval' &&
+      executionResult.approvalOutcome === undefined);
+
+  return isUnsettled ? run : { ...run, error: undefined };
 }
 
 // A later step must not take an action that is only awaiting approval for one that ran.
@@ -314,9 +329,13 @@ function render(intro: string[], runs: RunSummary[]): string[] {
   ];
 }
 
-function summarizeIteration(iteration: StepIteration, stepStatus: StepStatus): RunSummary {
+function summarizeIteration(
+  iteration: StepIteration,
+  stepStatus: StepStatus,
+  step: StepDefinition,
+): RunSummary {
   const { collectionName, recordId } = iteration.sourceRecordRef;
-  const run = iteration as ActionRun;
+  const run = withoutOverruledError(iteration as ActionRun, step);
   const record = onOneLine(`${collectionName} #${recordId.join(', ')}`);
   const name =
     record.length > MAX_RECORD_NAME_LENGTH
@@ -336,18 +355,19 @@ function summarizeIteration(iteration: StepIteration, stepStatus: StepStatus): R
 export default function summarizeTriggerAction(
   execution: StepExecutionData | PerRecordStepExecutionData,
   { status: stepStatus, error }: StepOutcome,
+  step: StepDefinition,
 ): string[] {
   if (isPerRecordExecution(execution)) {
     return render(
       ['  Ran once per record:'],
-      execution.iterations.map(iteration => summarizeIteration(iteration, stepStatus)),
+      execution.iterations.map(iteration => summarizeIteration(iteration, stepStatus, step)),
     );
   }
 
-  const run = {
-    ...(execution as ActionRun),
-    ...(stepStatus === 'error' && { error: error ?? '' }),
-  };
+  const run = withoutOverruledError(
+    { ...(execution as ActionRun), ...(stepStatus === 'error' && { error: error ?? '' }) },
+    step,
+  );
 
   return render(
     [],

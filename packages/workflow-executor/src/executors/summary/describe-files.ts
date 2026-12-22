@@ -9,12 +9,14 @@ const HEX_HASH = /^(?=.*\d)[\da-f]+$/;
 
 // The name holds up to 255 characters, nine each once percent-encoded, and may hold a comma. Without
 // `;base64,` to close the header, the first comma does, and only a known type tells it from prose.
+// JSON may escape a slash, in the type as in the content.
 const BASE64_HEADER =
-  'data:([\\w.+-]{1,80}\\/[\\w.+-]{1,80})?' +
+  'data:([\\w.+-]{1,80}\\\\?\\/[\\w.+-]{1,80})?' +
   '((?:;(?:file)?name=[^;"<>\\r\\n]{0,2500}|;(?!(?:file)?name=)[^;,"<>\\r\\n]{0,300}){0,5}?);base64,';
 const PLAIN_HEADER =
-  'data:((?:application|audio|font|image|message|model|multipart|text|video)\\/[\\w.+-]{1,80})?' +
+  'data:((?:application|audio|font|image|message|model|multipart|text|video)\\\\?\\/[\\w.+-]{1,80})?' +
   '((?:;[^;,"<>\\r\\n]{0,300}){0,5}),';
+const BASE64_END = /(?!\\\/)[^\w+/=%-]/;
 const DATA_URI_HEADER = new RegExp(`${BASE64_HEADER}|${PLAIN_HEADER}`, 'gi');
 
 interface FileHeader {
@@ -34,8 +36,8 @@ function indexOfNext(pattern: RegExp, text: string, from: number): number {
 // Wrapped base64 goes on over the next lines. Its last line can be as short as a word, so it counts
 // only when padded, or mixing cases or symbols as no word does: a few characters left beat a word lost.
 function endOfBase64(text: string, start: number): number {
-  const lineBreak = /\s{1,4}(?=[\w+/=%-])/y;
-  let end = indexOfNext(/[^\w+/=%-]/, text, start);
+  const lineBreak = /(?:(?:\r\n?|\n)[ \t]*|\s{1,4})(?=[\w+/=%-])/y;
+  let end = indexOfNext(BASE64_END, text, start);
   let lineLength = end - start;
   let totalLength = lineLength;
 
@@ -44,7 +46,7 @@ function endOfBase64(text: string, start: number): number {
     if (!lineBreak.test(text)) break;
 
     const nextStart = lineBreak.lastIndex;
-    const nextEnd = indexOfNext(/[^\w+/=%-]/, text, nextStart);
+    const nextEnd = indexOfNext(BASE64_END, text, nextStart);
     const nextLine = text.slice(nextStart, nextEnd);
     if (HEX_HASH.test(nextLine)) break;
 
@@ -84,7 +86,7 @@ function fileNameOf(parameters: string): string | undefined {
 }
 
 export function describeFile(mimeType?: string, parameters = ''): string {
-  const type = mimeType?.toLowerCase() ?? 'unknown type';
+  const type = mimeType?.replace('\\', '').toLowerCase() ?? 'unknown type';
   const kind = type.startsWith('image/') ? 'image' : 'file';
   const name = fileNameOf(parameters);
 

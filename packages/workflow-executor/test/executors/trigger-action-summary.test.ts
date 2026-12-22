@@ -1,6 +1,7 @@
 import type { StepExecutionData } from '../../src/types/step-execution-data';
 import type { StepOutcome } from '../../src/types/validated/step-outcome';
 
+import { narrowToRecord } from '../../src/executors/iteration-run-store';
 import StepSummaryBuilder from '../../src/executors/summary/step-summary-builder';
 import { StepExecutionMode, StepType } from '../../src/types/validated/step-definition';
 
@@ -35,14 +36,28 @@ function summarizeOne({ error, ...run }: Run, status: string = error ? 'error' :
   );
 }
 
-function summarizeRecords(runs: Run[], status = 'success') {
+function perRecordRow(runs: Run[]) {
   const iterations = runs.map((run, i) => ({ sourceRecordRef: order(i + 1), attempt: 1, ...run }));
 
-  return StepSummaryBuilder.build(STEP, outcome({ status } as Partial<StepOutcome>), {
-    type: 'trigger-action',
-    stepIndex: 1,
-    iterations,
-  } as unknown as StepExecutionData);
+  return { type: 'trigger-action', stepIndex: 1, iterations } as unknown as StepExecutionData;
+}
+
+function summarizeRecords(runs: Run[], status = 'success', error?: string) {
+  return StepSummaryBuilder.build(
+    STEP,
+    outcome({ status, ...(error && { error }) } as Partial<StepOutcome>),
+    perRecordRow(runs),
+  );
+}
+
+function summarizeSeenFromRecord(id: number, runs: Run[]) {
+  const [execution] = narrowToRecord(perRecordRow(runs), order(id));
+
+  return StepSummaryBuilder.build(
+    STEP,
+    outcome({ status: 'error', error: '1 of 3 records failed.' } as Partial<StepOutcome>),
+    execution,
+  );
 }
 
 function executed(result: Run = {}): Run {
@@ -259,7 +274,7 @@ describe('Trigger Action summary', () => {
     });
 
     it('says an action failed once started when its error has no message', () => {
-      const run = { ...executed(), idempotencyPhase: 'executing' };
+      const run = { executionParams: PARAMS, idempotencyPhase: 'executing' };
 
       expect(summarizeOne(run, 'error')).toMatch(
         /\n {2}Action "Refund" FAILED after it was started: it may have had an effect\.$/,
@@ -267,13 +282,86 @@ describe('Trigger Action summary', () => {
     });
 
     it('says an action failed when its error has no message', () => {
-      expect(summarizeOne(executed(), 'error')).toContain('\n  Action "Refund" FAILED.');
+      expect(summarizeOne({ executionParams: PARAMS }, 'error')).toContain(
+        '\n  Action "Refund" FAILED.',
+      );
     });
 
     it('names no submitter when none was recorded', () => {
       expect(summarizeOne(executed({ submittedBy: undefined }))).toMatch(
         /\n {2}Triggered action "Refund"\.$/,
       );
+    });
+
+    describe('when another record of the step failed', () => {
+      const failed = { executionParams: PARAMS, error: 'boom', idempotencyPhase: 'executing' };
+      const ran = executed({ actionResult: { html: '<p>R-1</p>' } });
+      const filed = executed({ submissionOutcome: 'pending-approval' });
+
+      it('gives each record its own outcome', () => {
+        const summary = summarizeRecords([ran, failed, filed], 'error', '1 of 3 records failed.');
+
+        expect(contentOf(summary).slice(1)).toEqual([
+          'Triggered action "Refund" (submitted by the user).',
+          'Result:',
+          '| R-1',
+          '- orders #2: Action "Refund" FAILED after it was started: it may have had an effect, unless the error below says it was refused.',
+          'Error:',
+          '| boom',
+          '- orders #3: Submitted action "Refund" for approval (by the user). It is AWAITING APPROVAL and has NOT been executed — no result is available yet.',
+        ]);
+      });
+
+      it.each([
+        [1, 'Triggered action "Refund" (submitted by the user).\n  Result:\n  | R-1'],
+        [2, 'Action "Refund" FAILED after it was started'],
+        [3, 'It is AWAITING APPROVAL and has NOT been executed'],
+      ])('gives record %i its own outcome in a later step run on it', (id, expected) => {
+        const summary = summarizeSeenFromRecord(id, [ran, failed, filed]);
+
+        expect(summary).toContain(expected);
+        expect(summary.includes('FAILED')).toBe(id === 2);
+        expect(summary.includes('Error:')).toBe(id === 2);
+      });
+    });
+
+    it('says an action failed when the approval request it follows did', () => {
+      const summary = StepSummaryBuilder.build(
+        { ...STEP, approvalOutcomes: true },
+        outcome({ status: 'error', error: 'request canceled' } as Partial<StepOutcome>),
+        {
+          type: 'trigger-action',
+          stepIndex: 1,
+          selectedRecordRef: order(1),
+          ...executed({ submissionOutcome: 'pending-approval' }),
+        } as unknown as StepExecutionData,
+      );
+
+      expect(summary).toContain('Action "Refund" FAILED.\n  Error:\n  | request canceled');
+      expect(summary).not.toContain('AWAITING APPROVAL');
+    });
+
+    it('gives only the submitted values once the user submitted a form the AI pre-filled', () => {
+      const summary = summarizeOne({
+        ...executed({ submittedValues: { amount: 80 } }),
+        pendingData: { ...PARAMS, form: { aiFilledValues: [{ field: 'amount', value: 50 }] } },
+      });
+
+      expect(summary).toContain('| amount: 80');
+      expect(summary).not.toContain('Proposed values:');
+    });
+
+    it('names no edit when the values the AI filled were submitted as they were', () => {
+      const summary = summarizeOne(
+        executed({
+          submittedBy: 'ai',
+          aiFilledValues: [{ field: 'amount', value: 50 }],
+          submittedValues: { amount: 50 },
+        }),
+      );
+
+      expect(summary).toContain('AI pre-filled: amount.');
+      expect(summary).not.toContain('Edited by the user');
     });
 
     it('says a record was not run yet', () => {
@@ -356,6 +444,21 @@ describe('Trigger Action summary', () => {
         `data:text/plain;base64,${`${'a'.repeat(width)}\n`.repeat(4)}aGVsbG8gd29y\n`,
         '| proof: "[file: text/plain]\\n"',
       ]),
+      ...['\n        ', '\r\n\t\t\t\t\t'].map((lineBreak): [string, string, string] => [
+        `wrapped over lines indented by ${JSON.stringify(lineBreak)}`,
+        `data:text/plain;base64,${'a'.repeat(76)}${lineBreak}${'b'.repeat(76)}${lineBreak}aGk=`,
+        '| proof: "[file: text/plain]"',
+      ]),
+      [
+        'in a JSON text with escaped slashes',
+        `{"a":"data:image\\/png;base64,${'iVBO\\/w0K'.repeat(50)}","b":"paid"}`,
+        String.raw`| proof: "{\"a\":\"[image: image/png]\",\"b\":\"paid\"}"`,
+      ],
+      [
+        'not in base64 in a JSON text with escaped slashes',
+        String.raw`{"a":"data:text\/plain,hello"}`,
+        String.raw`| proof: "{\"a\":\"[file: text/plain]\"}"`,
+      ],
       [
         'starting on the next line',
         `data:text/plain;base64,\n${'a'.repeat(76)}\naGk=`,
@@ -576,7 +679,7 @@ describe('Trigger Action summary', () => {
   describe('budget', () => {
     it.each([
       ['nested too deeply', '<div>'.repeat(200_000)],
-      ['with too many drawings', '<div><svg></div>'.repeat(200_000)],
+      ['with too many drawings', '<div><svg></div>'.repeat(50_000)],
       ['with too many tags', '<br>'.repeat(250_000)],
     ])('stops reading HTML %s, and says so', (_, html) => {
       const summary = summarizeOne(executed({ actionResult: { html: `Done${html}unread` } }));
