@@ -7,8 +7,14 @@ import type { ForestServerClient } from './http-client';
 import type { InProcessAgentDispatcher } from './in-process-agent-dispatcher';
 import type { ToolContext } from './tool-context';
 import type { TokenTtlOptions } from './utils/token-ttl';
+import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { Express } from 'express';
 
+import {
+  END_USER_HEADER,
+  EndUserRefusedError,
+  createRemoteAgentClient,
+} from '@forestadmin/agent-client';
 import { normalizeDomainList } from '@forestadmin/forestadmin-client';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
 import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
@@ -25,6 +31,7 @@ import cors from 'cors';
 import express from 'express';
 import * as http from 'http';
 
+import EndUserScopeWarner from './end-user-scope-warner';
 import EphemeralStorage from './file-uploads/ephemeral-storage';
 import { resolveFileUploads } from './file-uploads/types';
 import ForestOAuthProvider from './forest-oauth-provider';
@@ -45,6 +52,7 @@ import declareListWorkflowsTool from './tools/list-workflows';
 import declareRequestActionFileUploadTool from './tools/request-action-file-upload';
 import declareTriggerWorkflowTool from './tools/trigger-workflow';
 import declareUpdateTool from './tools/update';
+import { agentConnectionOf } from './utils/agent-caller';
 import normalizeAgentUrl from './utils/normalize-agent-url';
 import { fetchForestSchema, getCollectionNames } from './utils/schema-fetcher';
 import interceptResponseForErrorLogging from './utils/sse-error-logger';
@@ -89,6 +97,52 @@ function logErrorWithStack(logger: Logger, message: string, err: Error): void {
 }
 
 const DEFAULT_PORT = 3931;
+
+/** The orchestrator runs a workflow as the service account, with no end user to scope it to. */
+const WORKFLOW_TOOLS: ReadonlySet<ToolName> = new Set([
+  'listWorkflows',
+  'triggerWorkflow',
+  'getWorkflowRun',
+]);
+
+function endUserIdOf(authInfo: AuthInfo | undefined): string | undefined {
+  const endUserId = authInfo?.extra?.endUserId;
+
+  return typeof endUserId === 'string' ? endUserId : undefined;
+}
+
+function bearerTokenOf(req: express.Request): string | undefined {
+  const [type, token] = (req.headers.authorization ?? '').split(' ');
+
+  return type?.toLowerCase() === 'bearer' && token ? token : undefined;
+}
+
+/**
+ * An invalid end user is the caller's to fix, never a reason to log in again: the 401
+ * carries no `resource_metadata`, which would send an MCP client into OAuth.
+ */
+function sendEndUserRefusal(res: express.Response, error: EndUserRefusedError): void {
+  const description = error.message.replace(/"/g, "'");
+
+  if (error.reason === 'agent-cannot-enforce') {
+    res.set(
+      'WWW-Authenticate',
+      `Bearer error="insufficient_scope", error_description="${description}"`,
+    );
+    res.status(403).json({ error: 'insufficient_scope', error_description: error.message });
+
+    return;
+  }
+
+  if (error.reason === 'not-accepted') {
+    res.status(400).json({ error: 'invalid_request', error_description: error.message });
+
+    return;
+  }
+
+  res.set('WWW-Authenticate', `Bearer error="invalid_request", error_description="${description}"`);
+  res.status(401).json({ error: 'invalid_request', error_description: error.message });
+}
 
 /** Fields that are safe to log for each tool (non-sensitive data) */
 const SAFE_ARGUMENTS_FOR_LOGGING: Record<string, string[]> = {
@@ -211,6 +265,7 @@ export default class ForestMCPServer {
   private fileUploadsOptions?: FileUploadsOptions;
   private fileUploads?: ResolvedFileUploads;
   private ephemeralStorage?: EphemeralStorage;
+  private endUserScopeWarner?: EndUserScopeWarner;
 
   constructor(options?: ForestMCPServerOptions) {
     this.forestServerUrl = options?.forestServerUrl || 'https://api.forestadmin.com';
@@ -269,7 +324,15 @@ export default class ForestMCPServer {
     }
   }
 
-  private createMcpServer(): McpServer {
+  /** A delegated identity gets the tools that can be scoped to its end user, read per request. */
+  private enabledToolsFor(authInfo: AuthInfo | undefined): Set<ToolName> {
+    if (endUserIdOf(authInfo) === undefined) return this.enabledTools;
+
+    return new Set([...this.enabledTools].filter(name => !WORKFLOW_TOOLS.has(name)));
+  }
+
+  private createMcpServer(authInfo?: AuthInfo): McpServer {
+    const enabledTools = this.enabledToolsFor(authInfo);
     const mcpServer = new McpServer({
       name: NAME,
       version: VERSION,
@@ -282,7 +345,7 @@ export default class ForestMCPServer {
       collectionNames: this.collectionNames,
       agentDispatcher: this.agentDispatcher,
       fileUploads: this.fileUploads,
-      enabledTools: this.enabledTools,
+      enabledTools,
     };
 
     const allTools: Array<{ name: ToolName; register: () => string }> = [
@@ -309,9 +372,9 @@ export default class ForestMCPServer {
         : []),
     ];
 
-    const enabledToolEntries = allTools.filter(tool => this.enabledTools.has(tool.name));
+    const enabledToolEntries = allTools.filter(tool => enabledTools.has(tool.name));
     const disabledToolNames = allTools
-      .filter(tool => !this.enabledTools.has(tool.name))
+      .filter(tool => !enabledTools.has(tool.name))
       .map(tool => tool.name);
 
     const toolNames = enabledToolEntries.map(tool => tool.register());
@@ -443,6 +506,107 @@ export default class ForestMCPServer {
     this.logger('Info', `Tool call: ${toolName} - params: ${JSON.stringify(safeArgs)}`);
   }
 
+  private async warnAboutUnscopedCollections(req: express.Request): Promise<void> {
+    type Message = { method?: string; params?: { name?: unknown; arguments?: unknown } };
+    const renderingId = req.auth?.extra?.renderingId;
+
+    if (!this.endUserScopeWarner || endUserIdOf(req.auth) === undefined) return;
+    if (typeof renderingId !== 'number') return;
+
+    // A JSON-RPC batch carries its tool calls in an array.
+    const messages: Message[] = Array.isArray(req.body) ? req.body : [req.body];
+
+    for (const message of messages) {
+      if (message?.method === 'tools/call' && typeof message.params?.name === 'string') {
+        // eslint-disable-next-line no-await-in-loop
+        await this.endUserScopeWarner.warnForToolCall(renderingId, {
+          name: message.params.name,
+          arguments: (message.params.arguments ?? {}) as Record<string, unknown>,
+        });
+      }
+    }
+  }
+
+  /**
+   * Verifies the credential with this request's `X-Forest-End-User`, which the SDK's bearer
+   * middleware cannot see, then lets that middleware answer as it does for any other request.
+   */
+  private authenticateMcpRequest(
+    oauthProvider: ForestOAuthProvider,
+    resourceMetadataUrl: string,
+  ): express.RequestHandler {
+    const bearerOptions = { requiredScopes: ['mcp:read'], resourceMetadataUrl };
+
+    return async (req, res, next) => {
+      const token = bearerTokenOf(req);
+
+      if (!token) {
+        requireBearerAuth({ verifier: oauthProvider, ...bearerOptions })(req, res, next);
+
+        return;
+      }
+
+      let outcome: Promise<AuthInfo>;
+
+      try {
+        const authInfo = await oauthProvider.verifyAccessToken(token, {
+          endUserHeader: req.headersDistinct[END_USER_HEADER],
+        });
+        outcome = Promise.resolve(authInfo);
+      } catch (error) {
+        if (error instanceof EndUserRefusedError) {
+          this.logger('Warn', `MCP request refused: ${error.message}`);
+          sendEndUserRefusal(res, error);
+
+          return;
+        }
+
+        outcome = Promise.reject(error);
+        outcome.catch(() => {});
+      }
+
+      requireBearerAuth({ verifier: { verifyAccessToken: () => outcome }, ...bearerOptions })(
+        req,
+        res,
+        next,
+      );
+    };
+  }
+
+  /**
+   * An end user is served only by an agent that applies their scopes from the token: any other
+   * would give them the service account's whole reach. Asked on every request, so a downgraded
+   * agent is refused at once and an upgraded one served at once.
+   */
+  private requireEndUserScopes(): express.RequestHandler {
+    return async (req, res, next) => {
+      if (endUserIdOf(req.auth) === undefined) {
+        next();
+
+        return;
+      }
+
+      try {
+        await createRemoteAgentClient({
+          agent: agentConnectionOf(this.agentDispatcher, req.auth?.extra?.environmentApiEndpoint),
+          token: req.auth?.token as string,
+        }).assertResolvesEndUserScopes();
+        next();
+      } catch (error) {
+        if (!(error instanceof EndUserRefusedError)) {
+          next(error);
+
+          return;
+        }
+
+        const { cause } = error as { cause?: unknown };
+
+        this.logger('Warn', `MCP request refused: ${error.message}${cause ? ` (${cause})` : ''}`);
+        sendEndUserRefusal(res, error);
+      }
+    };
+  }
+
   /**
    * Handles an incoming MCP request.
    * Logs the request, intercepts the response for error logging, and delegates to the transport.
@@ -454,7 +618,11 @@ export default class ForestMCPServer {
     this.logToolCallIfPresent(req);
     interceptResponseForErrorLogging(res, this.logger);
 
-    const server = this.createMcpServer();
+    // Not awaited, so the call is never delayed. The warner catches its own failures: what can
+    // still reject is the injected logger throwing, which must not become an unhandled rejection.
+    this.warnAboutUnscopedCollections(req).catch(() => undefined);
+
+    const server = this.createMcpServer(req.auth);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 
     const cleanup = async () => {
@@ -688,13 +856,17 @@ export default class ForestMCPServer {
       effectiveBaseUrl,
     ).href;
 
+    this.endUserScopeWarner ??= new EndUserScopeWarner({
+      envSecret,
+      forestServerUrl: this.forestServerUrl,
+      forestServerClient: this.forestServerClient,
+      logger: this.logger,
+    });
+
     app.post(
       `${prefix}/mcp`,
-      requireBearerAuth({
-        verifier: oauthProvider,
-        requiredScopes: ['mcp:read'],
-        resourceMetadataUrl,
-      }),
+      this.authenticateMcpRequest(oauthProvider, resourceMetadataUrl),
+      this.requireEndUserScopes(),
       (req, res) => {
         this.handleMcpRequest(req, res).catch(error => {
           const mcpMethod = req.body?.method || 'unknown';

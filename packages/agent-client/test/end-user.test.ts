@@ -1,0 +1,219 @@
+import nock from 'nock';
+
+import {
+  END_USER_HEADER,
+  END_USER_ID_TAG,
+  EndUserRefusedError,
+  createRemoteAgentClient,
+  resolveEndUser,
+  withEndUserTags,
+} from '../src/index';
+
+const AGENT_URL = 'https://agent.example.com';
+
+describe('END_USER_HEADER', () => {
+  it('is the lower-cased X-Forest-End-User, as Node exposes request headers', () => {
+    expect(END_USER_HEADER).toBe('x-forest-end-user');
+  });
+});
+
+describe('resolveEndUser', () => {
+  const refusalOf = (run: () => unknown): EndUserRefusedError => {
+    try {
+      run();
+    } catch (error) {
+      return error as EndUserRefusedError;
+    }
+
+    throw new Error('expected a refusal');
+  };
+
+  describe('on an identity that accepts an end user', () => {
+    const accepted = (headerValues: string[] | string | undefined) =>
+      resolveEndUser({ acceptsEndUser: true, headerValues });
+
+    it('returns the id the header names', () => {
+      expect(accepted(['user-42'])).toBe('user-42');
+    });
+
+    it('accepts a header given as a plain string', () => {
+      expect(accepted('user-42')).toBe('user-42');
+    });
+
+    it('accepts an id of exactly 255 characters', () => {
+      const id = 'a'.repeat(255);
+
+      expect(accepted([id])).toBe(id);
+    });
+
+    it('accepts spaces and printable punctuation inside the id', () => {
+      expect(accepted(['acme user:42/~x'])).toBe('acme user:42/~x');
+    });
+
+    it.each([
+      ['no header', undefined],
+      ['an empty list', []],
+    ])('returns undefined for %s, served as the identity itself', (_, headerValues) => {
+      expect(accepted(headerValues)).toBeUndefined();
+    });
+
+    it.each([
+      ['an empty value', ['']],
+      ['a blank value', ['   ']],
+      ['an id over 255 characters', ['a'.repeat(256)]],
+      ['a control character', ['user\u000042']],
+      ['a tab', ['user\t42']],
+      ['a DEL character', ['user\u007f42']],
+      ['a non-ASCII character', ['usér-42']],
+      ['a comma, as a proxy merging a repeated header writes it', ['user-1, user-2']],
+      ['the header sent twice', ['user-1', 'user-2']],
+      ['an empty value sent twice', ['', '']],
+    ])('refuses %s as invalid', (_, headerValues) => {
+      const refusal = refusalOf(() => accepted(headerValues));
+
+      expect(refusal).toBeInstanceOf(EndUserRefusedError);
+      expect(refusal.reason).toBe('invalid');
+    });
+
+    it('never echoes the header value in its message', () => {
+      const refusal = refusalOf(() => accepted(['someone@example.com,other']));
+
+      expect(refusal.message).not.toContain('someone@example.com');
+    });
+  });
+
+  describe('on an identity that does not accept an end user', () => {
+    it('returns undefined when no header is sent', () => {
+      expect(resolveEndUser({ acceptsEndUser: false, headerValues: undefined })).toBeUndefined();
+    });
+
+    it('returns undefined for an empty list of values', () => {
+      expect(resolveEndUser({ acceptsEndUser: false, headerValues: [] })).toBeUndefined();
+    });
+
+    it.each([
+      ['a valid id', ['user-42']],
+      ['an empty value', ['']],
+    ])('refuses a header carrying %s as not accepted', (_, headerValues) => {
+      const refusal = refusalOf(() => resolveEndUser({ acceptsEndUser: false, headerValues }));
+
+      expect(refusal).toBeInstanceOf(EndUserRefusedError);
+      expect(refusal.reason).toBe('not-accepted');
+    });
+  });
+});
+
+describe('withEndUserTags', () => {
+  it('sets the endUser.id tag next to the user tags', () => {
+    expect(withEndUserTags({ team: 'support' }, 'user-42')).toEqual({
+      team: 'support',
+      [END_USER_ID_TAG]: 'user-42',
+    });
+  });
+
+  it('drops every user tag in the endUser namespace, whatever its case', () => {
+    expect(
+      withEndUserTags(
+        { 'endUser.id': 'forged', 'endUser.accountId': '7', 'EndUser.id': 'forged', other: 'x' },
+        'user-42',
+      ),
+    ).toEqual({ other: 'x', 'endUser.id': 'user-42' });
+  });
+
+  it('keeps a tag whose key only starts like the namespace', () => {
+    expect(withEndUserTags({ endUserCount: '3' }, 'user-42')).toEqual({
+      endUserCount: '3',
+      'endUser.id': 'user-42',
+    });
+  });
+
+  it('leaves the given tags untouched', () => {
+    const tags = { 'endUser.id': 'forged' };
+
+    withEndUserTags(tags, 'user-42');
+
+    expect(tags).toEqual({ 'endUser.id': 'forged' });
+  });
+});
+
+describe('RemoteAgentClient.assertResolvesEndUserScopes', () => {
+  const client = () => createRemoteAgentClient({ agent: { url: AGENT_URL }, token: 'agent-token' });
+
+  afterEach(() => nock.cleanAll());
+
+  it('resolves when the agent advertises resolvesEndUserScopes, asking for no collection', async () => {
+    let sentBody: unknown;
+    let sentAuthorization: string | undefined;
+    nock(AGENT_URL)
+      .post('/forest/_internal/capabilities', body => {
+        sentBody = body;
+
+        return true;
+      })
+      .query(true)
+      .reply(function reply() {
+        sentAuthorization = this.req.headers.authorization as string;
+
+        return [200, { agentCapabilities: { resolvesEndUserScopes: true }, collections: [] }];
+      });
+
+    await expect(client().assertResolvesEndUserScopes()).resolves.toBeUndefined();
+    expect(sentBody).toEqual({ collectionNames: [] });
+    expect(sentAuthorization).toBe('Bearer agent-token');
+  });
+
+  it.each([
+    ['without the flag', { agentCapabilities: { canUseNestedConditionTree: true } }],
+    ['with the flag false', { agentCapabilities: { resolvesEndUserScopes: false } }],
+    ['with a truthy non-boolean flag', { agentCapabilities: { resolvesEndUserScopes: 'true' } }],
+    ['without agentCapabilities', { collections: [] }],
+  ])('refuses an agent answering %s', async (_, answer) => {
+    nock(AGENT_URL).post('/forest/_internal/capabilities').query(true).reply(200, answer);
+
+    await expect(client().assertResolvesEndUserScopes()).rejects.toMatchObject({
+      constructor: EndUserRefusedError,
+      reason: 'agent-cannot-enforce',
+    });
+  });
+
+  it('refuses an agent that serves no capabilities route', async () => {
+    nock(AGENT_URL).post('/forest/_internal/capabilities').query(true).reply(404, {});
+
+    await expect(client().assertResolvesEndUserScopes()).rejects.toMatchObject({
+      constructor: EndUserRefusedError,
+      reason: 'agent-cannot-enforce',
+    });
+  });
+
+  it('refuses an agent that cannot be reached', async () => {
+    nock(AGENT_URL)
+      .post('/forest/_internal/capabilities')
+      .query(true)
+      .replyWithError({ code: 'ECONNREFUSED' });
+
+    await expect(client().assertResolvesEndUserScopes()).rejects.toMatchObject({
+      constructor: EndUserRefusedError,
+      reason: 'agent-cannot-enforce',
+    });
+  });
+
+  it('asks an in-process agent through its dispatcher', async () => {
+    const dispatcher = {
+      request: jest.fn().mockResolvedValue({
+        status: 200,
+        body: { agentCapabilities: { resolvesEndUserScopes: true } },
+      }),
+    };
+    const inProcess = createRemoteAgentClient({ agent: { dispatcher }, token: 'agent-token' });
+
+    await expect(inProcess.assertResolvesEndUserScopes()).resolves.toBeUndefined();
+    expect(dispatcher.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'post',
+        path: '/forest/_internal/capabilities',
+        payload: { collectionNames: [] },
+        headers: expect.objectContaining({ Authorization: 'Bearer agent-token' }),
+      }),
+    );
+  });
+});

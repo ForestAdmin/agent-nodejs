@@ -283,3 +283,21 @@ export class ChartRouteVariableError extends Error {
     this.name = 'ChartRouteVariableError';
   }
 }
+
+export type EndUserRefusalReason = 'invalid' | 'not-accepted' | 'agent-cannot-enforce';
+
+const END_USER_REFUSAL_MESSAGES: Record<EndUserRefusalReason, string> = {
+  invalid:
+    'X-Forest-End-User must be one value of 1 to 255 printable ASCII characters, without a comma',
+  'not-accepted': 'X-Forest-End-User is only accepted with a service account key',
+  'agent-cannot-enforce':
+    'The agent does not apply end-user scopes (resolvesEndUserScopes), so it cannot serve an end user',
+};
+
+/** Never carries the header value: an end-user id can be personal data. */
+export class EndUserRefusedError extends Error {
+  constructor(readonly reason: EndUserRefusalReason) {
+    super(END_USER_REFUSAL_MESSAGES[reason]);
+    this.name = 'EndUserRefusedError';
+  }
+}

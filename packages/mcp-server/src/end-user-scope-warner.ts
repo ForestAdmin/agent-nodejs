@@ -1,0 +1,216 @@
+import type { ForestSchemaCollection, ForestServerClient } from './http-client';
+import type { Logger } from './server';
+import type { RenderingPermissionV4 } from '@forestadmin/forestadmin-client';
+
+import { ForestHttpApi } from '@forestadmin/forestadmin-client';
+
+import { fetchForestSchema } from './utils/schema-fetcher';
+
+const PERMISSIONS_TTL_MS = 10 * 60 * 1000;
+// A failed read is retried after this delay, never on every call while the Forest server fails.
+const PERMISSIONS_RETRY_MS = 30 * 1000;
+const END_USER_SCOPE_MARKER = 'currentUser.tags.endUser.';
+const RELATION_TOOLS = new Set(['listRelated', 'associate', 'dissociate']);
+const PROJECTING_TOOLS = new Set(['list', 'listRelated']);
+// With no fields asked, the agent projects the columns of every to-one relation.
+const TO_ONE_RELATIONSHIPS = new Set(['BelongsTo', 'HasOne']);
+
+/** A collection a call reads, and whether it reaches it through a relation. */
+interface Reach {
+  collection: string;
+  related: boolean;
+}
+
+const warnedKey = (renderingId: number, { collection, related }: Reach) =>
+  `${renderingId}:${collection}:${related ? 'related' : 'direct'}`;
+
+interface PermissionsEntry {
+  expiresAt: number;
+  value: Promise<RenderingPermissionV4 | undefined>;
+}
+
+interface ToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+function unscopedWarning({ collection, related }: Reach): string {
+  const reached = related ? 'through a relation ' : '';
+  const scope = related
+    ? 'a scope on $currentUser.tags.endUser that applies to related records'
+    : 'a scope on $currentUser.tags.endUser';
+
+  return (
+    `Collection "${collection}" is read ${reached}for an end user without ${scope}: ` +
+    'every end user of this service account can read all of it.'
+  );
+}
+
+/**
+ * The relation paths a list projects: those its fields name, `relation@@@a:b:field` walking
+ * `relation`, then `a`, then `b`, else every to-one relation.
+ */
+function projectedRelations(
+  collection: ForestSchemaCollection | undefined,
+  fields: unknown,
+): string[][] {
+  // Only the entries agent-client's serializer sends: it skips a blank one and a `relation@@@`
+  // missing either side, and the agent then projects every to-one relation.
+  const asked = Array.isArray(fields)
+    ? fields.filter((field): field is string => {
+        if (typeof field !== 'string' || field.trim() === '') return false;
+        if (!field.includes('@@@')) return true;
+
+        const [relation, ...rest] = field.split('@@@');
+
+        return relation.trim() !== '' && rest.join('@@@').trim() !== '';
+      })
+    : [];
+
+  if (!asked.length) {
+    return (collection?.fields ?? [])
+      .filter(field => field.reference && TO_ONE_RELATIONSHIPS.has(field.relationship))
+      .map(field => [field.field]);
+  }
+
+  return asked
+    .filter(field => field.includes('@@@'))
+    .map(field => {
+      const [relation, path] = field.split('@@@');
+
+      return [relation, ...path.split(':').slice(0, -1)].map(segment => segment.trim());
+    });
+}
+
+/**
+ * Warns once per rendering and collection that a service account acting for end users reaches
+ * without a scope naming `$currentUser.tags.endUser.*`: every end user of the key then reads all
+ * of it. It only
+ * warns, and never delays or refuses the call on a failure of its own.
+ */
+export default class EndUserScopeWarner {
+  private readonly warned = new Set<string>();
+  private readonly permissions = new Map<number, PermissionsEntry>();
+
+  constructor(
+    private readonly options: {
+      envSecret: string;
+      forestServerUrl: string;
+      forestServerClient: ForestServerClient;
+      logger: Logger;
+      now?: () => number;
+    },
+  ) {}
+
+  async warnForToolCall(renderingId: number, call: ToolCall): Promise<void> {
+    try {
+      const reaches = await this.reachesOf(call);
+      const unwarned = reaches.filter(reach => !this.warned.has(warnedKey(renderingId, reach)));
+
+      if (!unwarned.length) return;
+
+      const permissions = await this.permissionsOf(renderingId);
+
+      if (!permissions) return;
+
+      unwarned
+        // Checked again: a concurrent call may have warned while the scopes were read.
+        .filter(reach => !this.warned.has(warnedKey(renderingId, reach)))
+        .filter(reach => !this.namesEndUser(permissions, reach))
+        .forEach(reach => {
+          this.warned.add(warnedKey(renderingId, reach));
+          this.options.logger('Warn', unscopedWarning(reach));
+        });
+    } catch (error) {
+      // Best effort: the call goes on unwarned.
+      this.options.logger(
+        'Warn',
+        `Could not check the end-user scopes of rendering ${renderingId} for ${call.name}: ${error}`,
+      );
+    }
+  }
+
+  /** The agent applies a scope to records reached through a relation only when flagged to. */
+  private namesEndUser(permissions: RenderingPermissionV4, { collection, related }: Reach) {
+    const permission = permissions.collections?.[collection];
+    const scope = permission?.scope;
+
+    if (!scope || !JSON.stringify(scope).includes(END_USER_SCOPE_MARKER)) return false;
+
+    return !related || permission.appliesToRelatedRecords === true;
+  }
+
+  /**
+   * The collection a call names, the target of a relation tool's `relationName`, and the
+   * collection of every `relation@@@field` a list projects, read on the listed collection: the
+   * target for `listRelated`. Only collections the schema knows: tool arguments are the
+   * caller's, never trusted as names.
+   */
+  private async reachesOf({ name, arguments: args }: ToolCall): Promise<Reach[]> {
+    const { collectionName, relationName, fields } = args;
+
+    if (typeof collectionName !== 'string') return [];
+
+    const { collections } = await fetchForestSchema(this.options.forestServerClient);
+    const byName = new Map(collections.map(collection => [collection.name, collection]));
+
+    const targetOf = (collection: string | undefined, relation: string) => {
+      const field = byName.get(collection)?.fields.find(({ field: known }) => known === relation);
+      const target = field?.reference?.split('.')[0];
+
+      return byName.has(target) ? target : undefined;
+    };
+
+    if (!byName.has(collectionName)) return [];
+
+    const reaches: Reach[] = [{ collection: collectionName, related: false }];
+    let listed = collectionName;
+
+    // A relation tool applies the target's own scope in full, so its target is a direct read.
+    if (RELATION_TOOLS.has(name) && typeof relationName === 'string') {
+      listed = targetOf(collectionName, relationName);
+      if (listed) reaches.push({ collection: listed, related: false });
+    }
+
+    if (listed && PROJECTING_TOOLS.has(name)) {
+      projectedRelations(byName.get(listed), fields).forEach(path => {
+        let from = listed;
+
+        for (const relation of path) {
+          from = targetOf(from, relation);
+          if (!from) break;
+          reaches.push({ collection: from, related: true });
+        }
+      });
+    }
+
+    return reaches.filter(
+      (reach, index) =>
+        reaches.findIndex(
+          other => other.collection === reach.collection && other.related === reach.related,
+        ) === index,
+    );
+  }
+
+  private permissionsOf(renderingId: number): Promise<RenderingPermissionV4 | undefined> {
+    const now = (this.options.now ?? Date.now)();
+    const cached = this.permissions.get(renderingId);
+
+    if (cached && now < cached.expiresAt) return cached.value;
+
+    const { envSecret, forestServerUrl, logger } = this.options;
+    const entry = { expiresAt: now + PERMISSIONS_TTL_MS } as PermissionsEntry;
+    entry.value = new ForestHttpApi()
+      .getRenderingPermissions(renderingId, { envSecret, forestServerUrl })
+      .catch(error => {
+        logger('Warn', `Could not read the scopes of rendering ${renderingId}: ${error}`);
+        // A failure is not an answer: this entry, and only this one, is read again soon.
+        entry.expiresAt = (this.options.now ?? Date.now)() + PERMISSIONS_RETRY_MS;
+
+        return undefined;
+      });
+    this.permissions.set(renderingId, entry);
+
+    return entry.value;
+  }
+}

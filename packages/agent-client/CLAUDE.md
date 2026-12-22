@@ -125,6 +125,14 @@ const mrr = await client.apiChart(
 - A call that reaches no agent method is logged by the surface with `activityLogger.run(entry, operation)`. A page holds no logger, so it cannot log such a call yet.
 - Status transitions are fire-and-forget: call `drainActivityLogs()` from `@forestadmin/forestadmin-client` on shutdown and in tests. The browser logger has no drain: a page keeps no shutdown.
 
+## Acting for an end user
+
+A request made with a Gateway service account key may act for one end user, named by `X-Forest-End-User` (`END_USER_HEADER`); without the header it is served as the service account itself. The rules live here so `mcp-server` and `agent-bff` apply the same ones:
+
+- `resolveEndUser({ acceptsEndUser, headerValues: req.headersDistinct[END_USER_HEADER] })` returns the end user, `undefined` when no header is sent, and throws `EndUserRefusedError` with `reason` `invalid` (blank, two values, over 255 characters, anything but printable ASCII, a comma) or `not-accepted` (any value with `acceptsEndUser: false`, as for an OAuth user). Its message never carries the value.
+- `withEndUserTags(userTags, endUserId)` gives the agent token's tags: `endUser.id` (`END_USER_ID_TAG`) set to the end user, every user tag starting with `endUser.` dropped whatever its case.
+- `await client.assertResolvesEndUserScopes()` resolves only when the agent's `agentCapabilities.resolvesEndUserScopes` is `true`, and throws `EndUserRefusedError` `agent-cannot-enforce` on anything else, a missing route or an unreachable agent included.
+
 ## Commands
 
 ```bash

@@ -1,0 +1,282 @@
+import { ForestHttpApi } from '@forestadmin/forestadmin-client';
+
+import createMockForestServerClient from './helpers/forest-server-client';
+import EndUserScopeWarner from '../src/end-user-scope-warner';
+import { clearSchemaCache } from '../src/utils/schema-fetcher';
+
+jest.mock('@forestadmin/forestadmin-client', () => ({
+  ...jest.requireActual('@forestadmin/forestadmin-client'),
+  ForestHttpApi: jest.fn(),
+}));
+
+const END_USER_SCOPE = {
+  aggregator: 'and',
+  conditions: [
+    { field: 'customerId', operator: 'equal', value: '{{currentUser.tags.endUser.id}}' },
+  ],
+};
+
+const SCHEMA = [
+  {
+    name: 'orders',
+    fields: [
+      { field: 'id', type: 'Number', isPrimaryKey: true },
+      { field: 'country', type: 'Number', reference: 'countries.id', relationship: 'BelongsTo' },
+      { field: 'customer', type: 'Number', reference: 'customers.id', relationship: 'BelongsTo' },
+    ],
+  },
+  {
+    name: 'countries',
+    fields: [
+      { field: 'id', type: 'Number', isPrimaryKey: true },
+      { field: 'capital', type: 'Number', reference: 'cities.id', relationship: 'BelongsTo' },
+    ],
+  },
+  { name: 'cities', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
+  { name: 'customers', fields: [{ field: 'id', type: 'Number', isPrimaryKey: true }] },
+];
+
+describe('EndUserScopeWarner', () => {
+  let getRenderingPermissions: jest.Mock;
+  let logger: jest.Mock;
+  let forestServerClient: ReturnType<typeof createMockForestServerClient>;
+  let warner: EndUserScopeWarner;
+  let clock: number;
+
+  const warnings = () =>
+    logger.mock.calls.filter(([level]) => level === 'Warn').map(([, message]) => message);
+  const unscopedWarnings = () =>
+    warnings().filter(message => String(message).includes('without a scope'));
+
+  beforeEach(() => {
+    clearSchemaCache();
+    clock = 0;
+    getRenderingPermissions = jest.fn().mockResolvedValue({
+      collections: {
+        orders: { scope: END_USER_SCOPE },
+        countries: { scope: null },
+        cities: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+        customers: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+      },
+    });
+    (ForestHttpApi as jest.Mock).mockImplementation(() => ({ getRenderingPermissions }));
+    logger = jest.fn();
+    forestServerClient = createMockForestServerClient({
+      fetchSchema: jest.fn().mockResolvedValue(SCHEMA),
+    });
+    warner = new EndUserScopeWarner({
+      envSecret: 'env-secret',
+      forestServerUrl: 'https://api.test',
+      forestServerClient,
+      logger,
+      now: () => clock,
+    });
+  });
+
+  it('warns once per rendering about an unscoped collection, and again for another rendering', async () => {
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'countries' } });
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'countries' } });
+    await warner.warnForToolCall(2, { name: 'list', arguments: { collectionName: 'countries' } });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "countries" is read for an end user'),
+      expect.stringContaining('Collection "countries" is read for an end user'),
+    ]);
+  });
+
+  it('ignores a collection name the schema does not know, without remembering or logging it', async () => {
+    await warner.warnForToolCall(1, {
+      name: 'list',
+      arguments: { collectionName: 'unknown\nforged line' },
+    });
+
+    expect(warnings()).toEqual([]);
+    expect(getRenderingPermissions).not.toHaveBeenCalled();
+  });
+
+  it('warns about the unscoped target of a relation tool', async () => {
+    await warner.warnForToolCall(1, {
+      name: 'listRelated',
+      arguments: { collectionName: 'orders', relationName: 'country' },
+    });
+
+    expect(unscopedWarnings()).toEqual([expect.stringContaining('Collection "countries"')]);
+  });
+
+  it('warns about the unscoped collection of a relation a list projects', async () => {
+    await warner.warnForToolCall(1, {
+      name: 'list',
+      arguments: { collectionName: 'orders', fields: ['id', 'country@@@name'] },
+    });
+
+    expect(unscopedWarnings()).toEqual([expect.stringContaining('Collection "countries"')]);
+  });
+
+  it('reads the projections of listRelated on the relation target, not on the parent', async () => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: { orders: { scope: END_USER_SCOPE }, countries: { scope: null } },
+    });
+
+    await warner.warnForToolCall(1, {
+      name: 'listRelated',
+      arguments: { collectionName: 'orders', relationName: 'country', fields: ['capital@@@name'] },
+    });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "countries" is read for an end user'),
+      expect.stringContaining('Collection "cities" is read through a relation'),
+    ]);
+  });
+
+  it('warns about a related read whose end-user scope does not apply to related records', async () => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: { orders: { scope: END_USER_SCOPE }, customers: { scope: END_USER_SCOPE } },
+    });
+
+    await warner.warnForToolCall(1, {
+      name: 'list',
+      arguments: { collectionName: 'orders', fields: ['customer@@@name'] },
+    });
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'customers' } });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining(
+        'Collection "customers" is read through a relation for an end user without a scope on ' +
+          '$currentUser.tags.endUser that applies to related records',
+      ),
+    ]);
+  });
+
+  it('does not warn about a related read whose end-user scope applies to related records', async () => {
+    await warner.warnForToolCall(1, {
+      name: 'list',
+      arguments: { collectionName: 'orders', fields: ['customer@@@name'] },
+    });
+
+    expect(unscopedWarnings()).toEqual([]);
+  });
+
+  it('treats the target of a relation tool as a direct read, since its scope applies in full', async () => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: { orders: { scope: END_USER_SCOPE }, customers: { scope: END_USER_SCOPE } },
+    });
+
+    await warner.warnForToolCall(1, {
+      name: 'listRelated',
+      arguments: { collectionName: 'orders', relationName: 'customer', fields: ['id'] },
+    });
+
+    expect(unscopedWarnings()).toEqual([]);
+  });
+
+  it('warns about the to-one relations the agent projects when a list asks for no fields', async () => {
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'orders' } });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "countries" is read through a relation'),
+    ]);
+  });
+
+  it('walks a nested projection to every collection along its path', async () => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: {
+        orders: { scope: END_USER_SCOPE },
+        countries: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+        cities: { scope: null },
+      },
+    });
+
+    await warner.warnForToolCall(1, {
+      name: 'list',
+      arguments: { collectionName: 'orders', fields: ['country@@@capital:name'] },
+    });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "cities" is read through a relation'),
+    ]);
+  });
+
+  it('warns about a collection scoped on another tag than the end user', async () => {
+    getRenderingPermissions.mockResolvedValue({
+      collections: {
+        countries: {
+          scope: {
+            aggregator: 'and',
+            conditions: [{ field: 'team', operator: 'equal', value: '{{currentUser.tags.team}}' }],
+          },
+        },
+        cities: { scope: END_USER_SCOPE, appliesToRelatedRecords: true },
+      },
+    });
+
+    await warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'countries' } });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "countries" is read for an end user'),
+    ]);
+  });
+
+  it.each([['country@@@'], ['@@@name'], ['@@@']])(
+    'reads the default to-one relations when the only field %s is one the serializer skips',
+    async malformed => {
+      await warner.warnForToolCall(1, {
+        name: 'list',
+        arguments: { collectionName: 'orders', fields: [malformed] },
+      });
+
+      expect(unscopedWarnings()).toEqual([
+        expect.stringContaining('Collection "countries" is read through a relation'),
+      ]);
+    },
+  );
+
+  it('reads a projected relation name with the spaces around it trimmed', async () => {
+    await warner.warnForToolCall(1, {
+      name: 'list',
+      arguments: { collectionName: 'orders', fields: [' country @@@name'] },
+    });
+
+    expect(unscopedWarnings()).toEqual([
+      expect.stringContaining('Collection "countries" is read through a relation'),
+    ]);
+  });
+
+  it('warns once when two calls reach the same collection at the same time', async () => {
+    const call = { name: 'list', arguments: { collectionName: 'countries' } };
+
+    await Promise.all([warner.warnForToolCall(1, call), warner.warnForToolCall(1, call)]);
+
+    expect(unscopedWarnings()).toHaveLength(1);
+  });
+
+  it('asks again 30 seconds after a failed read of the scopes, not on every call', async () => {
+    getRenderingPermissions.mockRejectedValueOnce(new Error('timeout'));
+    const call = { name: 'list', arguments: { collectionName: 'countries' } };
+
+    await warner.warnForToolCall(1, call);
+    clock = 29_000;
+    await warner.warnForToolCall(1, call);
+    expect(getRenderingPermissions).toHaveBeenCalledTimes(1);
+
+    clock = 30_000;
+    await warner.warnForToolCall(1, call);
+
+    expect(getRenderingPermissions).toHaveBeenCalledTimes(2);
+    expect(warnings()).toEqual([
+      'Could not read the scopes of rendering 1: Error: timeout',
+      expect.stringContaining('Collection "countries" is read for an end user'),
+    ]);
+  });
+
+  it('resolves and logs the rendering and the tool when the schema cannot be read', async () => {
+    forestServerClient.fetchSchema.mockRejectedValueOnce(new Error('unreachable'));
+
+    await expect(
+      warner.warnForToolCall(1, { name: 'list', arguments: { collectionName: 'countries' } }),
+    ).resolves.toBeUndefined();
+
+    expect(warnings()).toEqual([
+      expect.stringContaining('Could not check the end-user scopes of rendering 1 for list'),
+    ]);
+  });
+});

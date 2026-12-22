@@ -12,6 +12,7 @@ import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
 import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
+import { EndUserRefusedError } from '../errors';
 import Chart from './chart';
 import Collection from './collection';
 import ProjectAuditTrail from './project-audit-trail';
@@ -140,6 +141,29 @@ export default class RemoteAgentClient<
       injectRouteVariables(definition.apiRoute, options?.contextVariables),
       templatedChartBody(definition, options),
     );
+  }
+
+  /**
+   * Resolves when the agent applies end-user scopes from its token (`resolvesEndUserScopes`), and
+   * throws `EndUserRefusedError` otherwise: an agent without the flag, without the route, or that
+   * cannot be reached would serve an end user with the service account's whole reach.
+   */
+  async assertResolvesEndUserScopes(): Promise<void> {
+    let answer: { agentCapabilities?: { resolvesEndUserScopes?: unknown } } | undefined;
+
+    try {
+      answer = await this.httpRequester.query({
+        method: 'post',
+        path: '/forest/_internal/capabilities',
+        body: { collectionNames: [] },
+      });
+    } catch (error) {
+      throw Object.assign(new EndUserRefusedError('agent-cannot-enforce'), { cause: error });
+    }
+
+    if (answer?.agentCapabilities?.resolvesEndUserScopes !== true) {
+      throw new EndUserRefusedError('agent-cannot-enforce');
+    }
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {

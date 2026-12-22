@@ -37,26 +37,17 @@ export default class ContextVariablesInjector {
       return value;
     }
 
-    let valueWithContextVariablesInjected: string = value;
-    const regex = contextVariablePattern();
-    let match = regex.exec(value);
-    const encounteredVariables = [];
+    // One pass, and a replacer function: a value is inserted as it is, so neither a `$` pattern
+    // nor a `{{...}}` inside it is expanded again. Tag values can come from a request.
+    const resolved = new Map<string, string>();
 
-    while (match) {
-      const contextVariableKey = match[1];
-
-      if (!encounteredVariables.includes(contextVariableKey)) {
-        valueWithContextVariablesInjected = valueWithContextVariablesInjected.replace(
-          new RegExp(`{{${contextVariableKey}}}`, 'g'),
-          replaceFunction(contextVariableKey),
-        );
+    return value.replace(contextVariablePattern(), (_, contextVariableKey: string) => {
+      if (!resolved.has(contextVariableKey)) {
+        resolved.set(contextVariableKey, replaceFunction(contextVariableKey));
       }
 
-      encounteredVariables.push(contextVariableKey);
-      match = regex.exec(value);
-    }
-
-    return valueWithContextVariablesInjected as unknown as ValueType;
+      return resolved.get(contextVariableKey);
+    }) as unknown as ValueType;
   }
 
   public static injectContextInValue<ValueType>(

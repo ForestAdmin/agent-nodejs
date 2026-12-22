@@ -247,3 +247,87 @@ describe('GatewayApiKeyAuthenticator', () => {
     expect(result.identity).toEqual(IDENTITY);
   });
 });
+
+describe('GatewayApiKeyAuthenticator acting for an end user', () => {
+  const TAGGED = {
+    ...IDENTITY,
+    user: {
+      ...IDENTITY.user,
+      tags: [
+        { key: 'region', value: 'eu' },
+        { key: 'endUser.id', value: 'forged' },
+      ],
+    },
+  };
+
+  const tagsOf = (agentToken: string) =>
+    (jsonwebtoken.verify(agentToken, AUTH_SECRET, { ignoreExpiration: true }) as { tags: unknown })
+      .tags;
+
+  it('mints the end user named by the header as the endUser.id tag, dropping the forged one', async () => {
+    const { resolve, authenticator } = setup();
+    resolve.mockResolvedValue(TAGGED);
+
+    const { agentToken, endUserId } = await authenticator.authenticate(PARSED, {
+      endUserHeader: ['user-42'],
+    });
+
+    expect(endUserId).toBe('user-42');
+    expect(tagsOf(agentToken)).toEqual([
+      { key: 'region', value: 'eu' },
+      { key: 'endUser.id', value: 'user-42' },
+    ]);
+  });
+
+  it('mints each request its own end user from one cached resolve', async () => {
+    const { resolve, authenticator } = setup();
+    resolve.mockResolvedValue(TAGGED);
+
+    const first = await authenticator.authenticate(PARSED, { endUserHeader: ['user-1'] });
+    const second = await authenticator.authenticate(PARSED, { endUserHeader: ['user-2'] });
+
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(tagsOf(first.agentToken)).toContainEqual({ key: 'endUser.id', value: 'user-1' });
+    expect(tagsOf(second.agentToken)).toContainEqual({ key: 'endUser.id', value: 'user-2' });
+    expect(tagsOf(second.agentToken)).not.toContainEqual({ key: 'endUser.id', value: 'user-1' });
+  });
+
+  it.each([
+    ['a blank header', ['  ']],
+    ['a header over 255 characters', ['a'.repeat(256)]],
+    ['a control character', ['user\u000142']],
+  ])('refuses %s', async (_, endUserHeader) => {
+    const { resolve, authenticator } = setup();
+    resolve.mockResolvedValue(TAGGED);
+
+    await expect(authenticator.authenticate(PARSED, { endUserHeader })).rejects.toMatchObject({
+      name: 'EndUserRefusedError',
+      reason: 'invalid',
+    });
+  });
+
+  it('does not let a refused header lock the key out of the next valid request', async () => {
+    const { resolve, authenticator } = setup();
+    resolve.mockResolvedValue(TAGGED);
+
+    await expect(authenticator.authenticate(PARSED, { endUserHeader: [''] })).rejects.toMatchObject(
+      { reason: 'invalid' },
+    );
+    const { endUserId } = await authenticator.authenticate(PARSED, { endUserHeader: ['user-42'] });
+
+    expect(endUserId).toBe('user-42');
+  });
+
+  it('serves a request without the header as the service account, its user tags kept', async () => {
+    const { resolve, authenticator } = setup();
+    resolve.mockResolvedValue(TAGGED);
+
+    const { agentToken, endUserId } = await authenticator.authenticate(PARSED, {});
+
+    expect(endUserId).toBeUndefined();
+    expect(tagsOf(agentToken)).toEqual([
+      { key: 'region', value: 'eu' },
+      { key: 'endUser.id', value: 'forged' },
+    ]);
+  });
+});

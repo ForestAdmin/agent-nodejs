@@ -128,6 +128,7 @@ The url accepts one upload: to send different bytes, call this tool again for a 
           name: safeName,
           mimeType: options.mimeType,
           userId,
+          endUserId: extra.authInfo?.extra?.endUserId as string | undefined,
           ...(sha256Base64 && { sha256Base64 }),
         },
         fileUploads.authSecret,

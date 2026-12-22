@@ -67,6 +67,20 @@ describe('ContextVariablesInjector', () => {
         expect(replaceFunction).toHaveBeenCalledWith('siths.selectedRecord.power');
         expect(replaceFunction).toHaveBeenCalledWith('siths.selectedRecord.rank');
       });
+
+      test.each([
+        ['a$$', 'a$$'],
+        ["a$'", "a$'"],
+        ['a$&', 'a$&'],
+        ['a{{siths.selectedRecord.rank}}', 'a{{siths.selectedRecord.rank}}'],
+      ])('it should insert the value %s as it is', (inserted, expected) => {
+        const result = ContextVariablesInjector.injectContextInValueCustom(
+          '{{siths.selectedRecord.power}}-{{siths.selectedRecord.rank}}',
+          key => (key === 'siths.selectedRecord.power' ? inserted : '3'),
+        );
+
+        expect(result).toStrictEqual(`${expected}-3`);
+      });
     });
   });
 

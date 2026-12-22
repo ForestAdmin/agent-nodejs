@@ -124,6 +124,37 @@ describe('resolveUploadedFileValues', () => {
     ).rejects.toThrow('Handle was issued to another user');
   });
 
+  describe('for a service account acting for an end user', () => {
+    const endUserAuth = (endUserId: string) =>
+      ({ ...authInfo, extra: { userId: 42, endUserId } } as unknown as AuthInfo);
+
+    it('redeems a handle issued to the same end user', async () => {
+      const storage = makeStorage();
+
+      const values = await resolveUploadedFileValues(
+        { document: makeHandle({ endUserId: 'user-1' }) },
+        endUserAuth('user-1'),
+        makeUploads(storage),
+      );
+
+      expect(storage.download).toHaveBeenCalledWith('mcp-uploads/uuid/report.pdf');
+      expect(values.document).toEqual(expect.objectContaining({ name: 'report.pdf' }));
+    });
+
+    it.each([
+      ['another end user', makeHandle({ endUserId: 'user-1' }), endUserAuth('user-2')],
+      ['no end user', makeHandle({ endUserId: 'user-1' }), authInfo],
+      ['an end user, from the account itself', makeHandle(), endUserAuth('user-1')],
+    ])('rejects a handle issued to %s', async (_, handle, auth) => {
+      const storage = makeStorage();
+
+      await expect(
+        resolveUploadedFileValues({ document: handle }, auth, makeUploads(storage)),
+      ).rejects.toThrow('Handle was issued to another user');
+      expect(storage.download).not.toHaveBeenCalled();
+    });
+  });
+
   it('rejects an oversized upload without downloading it when the backend reports a size', async () => {
     const storage = makeStorage({ getSize: jest.fn().mockResolvedValue(50 * 1024 * 1024) });
 
