@@ -7,6 +7,7 @@ import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
 import Chart from './chart';
 import Collection from './collection';
+import ProjectAuditTrail from './project-audit-trail';
 
 export type SmartActionPermissionsOverride = Partial<{
   triggerEnabled: boolean;
@@ -97,6 +98,14 @@ export default class RemoteAgentClient<
 
   async clearPermissionOverride() {
     await this.overridePermissions?.({});
+  }
+
+  /** The audit trail of every collection the caller may read whole. */
+  auditTrail(): ProjectAuditTrail {
+    return new ProjectAuditTrail({
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
+    });
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {

@@ -10,10 +10,11 @@ import type { WriteStream } from 'fs';
 
 import Action from './action';
 import CollectionChart from './collection-chart';
+import RecordAuditTrail from './record-audit-trail';
 import Relation from './relation';
 import Segment from './segment';
 import FieldFormStates from '../action-fields/field-form-states';
-import runLogged from '../activity-log';
+import runLogged, { runLoggedExport } from '../activity-log';
 import toCount from '../count-response';
 import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
 import serializeRecordId from '../record-id';
@@ -115,12 +116,12 @@ export default class Collection extends CollectionChart {
   }
 
   segment(name: string): Segment {
-    return new Segment(name, this.name, this.httpRequester);
+    return new Segment(name, this.name, this.httpRequester, undefined, this.activityLogger);
   }
 
   liveQuerySegment(options: LiveQueryOptions): Segment {
     // there is no name for live query
-    return new Segment(undefined, this.name, this.httpRequester, options);
+    return new Segment(undefined, this.name, this.httpRequester, options, this.activityLogger);
   }
 
   /** @deprecated Pass `{ listedCollection }` instead of the bare collection name. */
@@ -193,6 +194,12 @@ export default class Collection extends CollectionChart {
   }
 
   async exportCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
+    return runLoggedExport(this.activityLogger, this.name, stream, () =>
+      this.streamCsv(stream, options),
+    );
+  }
+
+  private async streamCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
     await this.httpRequester.stream({
       path: `/forest/${this.name}.csv`,
       contentType: 'text/csv',
@@ -202,7 +209,18 @@ export default class Collection extends CollectionChart {
         // header is used separately by the CSV generator to build the first row of the CSV file
         ...(options?.fields && { header: JSON.stringify(options.fields) }),
       },
+      maxTimeAllowed: options?.maxTimeAllowed,
       stream,
+    });
+  }
+
+  /** The audit trail of a record, deleted ones included. */
+  auditTrail(recordId: RecordId): RecordAuditTrail {
+    return new RecordAuditTrail({
+      collectionName: this.name,
+      recordId,
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
     });
   }
 

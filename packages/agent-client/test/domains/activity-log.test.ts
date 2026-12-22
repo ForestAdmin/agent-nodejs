@@ -8,8 +8,10 @@ import {
   createActivityLogger,
   drainActivityLogs,
 } from '@forestadmin/forestadmin-client';
+import { PassThrough } from 'stream';
 
 import Collection from '../../src/domains/collection';
+import RemoteAgentClient from '../../src/domains/remote-agent-client';
 import AgentHttpError, {
   ActionOutcomeUnknownError,
   ActionRequiresApprovalError,
@@ -17,6 +19,7 @@ import AgentHttpError, {
   AgentTimeoutError,
   AgentUnreachableError,
   ApprovalRequestCreationError,
+  AuditTrailUnavailableError,
 } from '../../src/errors';
 import agentSchemaOf from '../../src/schema/agent-schema';
 
@@ -106,6 +109,152 @@ describe('activity logging inside agent-client calls', () => {
     await collection.update(1, { name: 'a' });
 
     expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+  });
+
+  describe('history and export', () => {
+    function clientOf(service: ReturnType<typeof setup>['service']) {
+      const query = jest.fn(async () => ({ data: [] }));
+      const stream = jest.fn(async () => undefined);
+      const client = new RemoteAgentClient({
+        httpRequester: { query, stream } as unknown as HttpRequester,
+        activityLogger: activityLoggerOf(service),
+      });
+
+      return { client, query, stream };
+    }
+
+    it('should log a record history read on every page, a page read with a cursor included', async () => {
+      const { service, entries } = setup();
+      const { client } = clientOf(service);
+
+      await client.collection('users').auditTrail(7).list();
+      await client
+        .collection('users')
+        .auditTrail(7)
+        .list({
+          cursor: { collection: 'users', recordId: '7', pageNumber: 2, pageSize: 20, filters: {} },
+        });
+
+      const read = {
+        action: 'openRecordHistory',
+        type: 'read',
+        collectionName: 'users',
+        recordIds: ['7'],
+        label: undefined,
+      };
+      expect(entries()).toEqual([read, read]);
+    });
+
+    it('should log a project history read on every page, naming no collection', async () => {
+      const { service } = setup();
+      const { client } = clientOf(service);
+
+      await client.auditTrail().list();
+      await client.auditTrail().list({ cursor: { position: { after: 'c1' }, filters: {} } });
+
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+      expect(service.createActivityLog).toHaveBeenCalledTimes(2);
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'openProjectHistory',
+          type: 'read',
+          collectionName: undefined,
+        }),
+      );
+    });
+
+    it('should log a later page of the newest-first timeline, which resumes before a cursor', async () => {
+      const { service } = setup();
+      const { client, query } = clientOf(service);
+
+      await client.auditTrail().list({
+        cursor: { position: { before: 'c1', excludeIds: [3] }, filters: {} },
+      });
+
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(service.createActivityLog).toHaveBeenCalledTimes(1);
+      expect(service.createActivityLog).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'openProjectHistory', type: 'read' }),
+      );
+    });
+
+    it('should log nothing when a cursor for another record is refused', async () => {
+      const { service } = setup();
+      const { client, query } = clientOf(service);
+
+      await expect(
+        client
+          .collection('users')
+          .auditTrail(7)
+          .list({
+            cursor: {
+              collection: 'users',
+              recordId: '8',
+              pageNumber: 2,
+              pageSize: 20,
+              filters: {},
+            },
+          }),
+      ).rejects.toThrow('This cursor belongs to another record');
+
+      expect(query).not.toHaveBeenCalled();
+      expect(service.createActivityLog).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+
+    it('should log nothing when an agent that cannot sort the timeline refuses it oldest first', async () => {
+      const { service } = setup();
+      const { client, query } = clientOf(service);
+      query.mockResolvedValueOnce({
+        collections: [],
+        agentCapabilities: { canUseAuditTrailTimeline: true },
+      } as never);
+
+      await expect(client.auditTrail().list({ sort: 'asc' })).rejects.toBeInstanceOf(
+        AuditTrailUnavailableError,
+      );
+
+      expect(service.createActivityLog).not.toHaveBeenCalled();
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+
+    it('should log a CSV export of a segment and of a live query segment', async () => {
+      const { service, entries } = setup();
+      const { client, stream } = clientOf(service);
+
+      await client
+        .collection('users')
+        .segment('vip')
+        .exportCsv(new PassThrough() as never);
+      await client
+        .collection('users')
+        .liveQuerySegment({ query: 'SELECT 1', connectionName: 'main' })
+        .exportCsv(new PassThrough() as never);
+
+      expect(stream).toHaveBeenCalledTimes(2);
+      expect(entries().map(({ action, collectionName }) => `${action} ${collectionName}`)).toEqual([
+        'export users',
+        'export users',
+      ]);
+    });
+
+    it('should log a CSV export of the collection', async () => {
+      const { service, entries } = setup();
+      const { client, stream } = clientOf(service);
+
+      await client.collection('users').exportCsv(new PassThrough() as never);
+
+      expect(stream).toHaveBeenCalledTimes(1);
+      expect(entries()).toEqual([
+        {
+          action: 'export',
+          type: 'read',
+          collectionName: 'users',
+          recordIds: undefined,
+          label: undefined,
+        },
+      ]);
+    });
   });
 
   describe('list', () => {
