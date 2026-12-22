@@ -56,11 +56,13 @@ export type RelationScope = {
 /**
  * The keys held at a path inside the column `field`. Several collections may be referred to there,
  * one by kind of embedded object: a key is served when any of them shows its record, a collection
- * with no scope showing all of its own.
+ * with no scope showing all of its own. A foreign key serves all its relations at once: it is also
+ * hidden when it leads to a record out of the scope of any of them, as on the record holding it.
  */
 export type ReferenceScope = {
   field: string;
   path: string[];
+  isForeignKey?: boolean;
   targets: Array<{ collection: Collection; key: string; scope: ConditionTree | null }>;
 };
 
@@ -180,21 +182,40 @@ export default class RelationScopes {
 
   /** Changes the records given. One query per collection referred to and per page. */
   async redactHeldKeys(records: RecordData[], caller: Caller): Promise<void> {
-    const lookups = new Map<
-      string,
-      ReferenceScope['targets'][number] & { keys: Map<string, unknown>; shown: Set<string> }
-    >();
+    // The values are changes captured by the audit trail.
+    const isChange = Boolean(this.knownFields);
     const nameOf = ({ collection, key }: ReferenceScope['targets'][number]) =>
       JSON.stringify([collection.name, key]);
-
+    const lookups = new Map<
+      string,
+      ReferenceScope['targets'][number] & {
+        keys: Map<string, unknown>;
+        shown: Set<string>;
+        outOfScope: Set<string>;
+      }
+    >();
+    const isShared = ({ isForeignKey, targets }: ReferenceScope) =>
+      isForeignKey && targets.length > 1;
+    const sharedNames = new Set(
+      this.referenceScopes.filter(isShared).flatMap(({ targets }) => targets.map(nameOf)),
+    );
     this.referenceScopes.forEach(({ field, path, targets }) => {
       const keys = records.flatMap(record =>
-        keysAt(RecordUtils.getFieldValue(record, field), path),
+        keysAt(RecordUtils.getFieldValue(record, field), path, isChange),
       );
 
       targets.forEach(target => {
         const name = nameOf(target);
-        if (!lookups.has(name)) lookups.set(name, { ...target, keys: new Map(), shown: null });
+
+        if (!lookups.has(name)) {
+          lookups.set(name, {
+            ...target,
+            keys: new Map(),
+            shown: new Set(),
+            outOfScope: new Set(),
+          });
+        }
+
         // One the column cannot hold would fail the query for all the others.
         keys
           .filter(key => RelationScopes.canHold(target, key))
@@ -206,29 +227,43 @@ export default class RelationScopes {
       [...lookups.values()].map(async lookup => {
         const { collection, key, scope, keys } = lookup;
         // Nothing tells which keys to show when the collection does not serve what they refer to.
-        const shown =
-          keys.size && collection.schema.fields[key]
-            ? await collection.list(
-                caller,
-                new Filter({
-                  conditionTree: ConditionTreeFactory.intersect(
-                    new ConditionTreeLeaf(key, 'In', [...keys.values()]),
-                    scope,
-                  ),
-                }),
-                new Projection(key),
-              )
+        if (!collection.schema.fields[key]) return;
+
+        const find = async (sought: unknown[], within: ConditionTree | null) => {
+          const isSought = new ConditionTreeLeaf(key, 'In', sought);
+          const conditionTree = ConditionTreeFactory.intersect(isSought, within);
+          const found = sought.length
+            ? await collection.list(caller, new Filter({ conditionTree }), new Projection(key))
             : [];
-        lookup.shown = new Set(shown.map(record => textOf(record[key])));
+
+          return new Set(found.map(record => textOf(record[key])));
+        };
+
+        lookup.shown = await find([...keys.values()], scope);
+
+        if (scope && sharedNames.has(nameOf(lookup))) {
+          const others = [...keys].filter(([text]) => !lookup.shown.has(text));
+          lookup.outOfScope = await find(
+            others.map(([, other]) => other),
+            null,
+          );
+        }
       }),
     );
 
-    this.referenceScopes.forEach(({ field, path, targets }) => {
+    this.referenceScopes.forEach(reference => {
+      const { field, path, targets } = reference;
+      const isIn = (list: 'shown' | 'outOfScope', key: unknown) =>
+        targets.some(target => lookups.get(nameOf(target))[list].has(textOf(key)));
       const isHidden = (key: unknown) =>
-        !targets.some(target => lookups.get(nameOf(target)).shown.has(textOf(key)));
+        !isIn('shown', key) || (isShared(reference) && isIn('outOfScope', key));
+      // Imported from a record nothing identifies.
+      const isAlwaysHidden = isChange && targets.every(({ key }) => !key);
 
       records.forEach(record =>
-        RelationScopes.replace(record, field, value => withoutKeys(value, path, isHidden)),
+        RelationScopes.replace(record, field, value =>
+          isAlwaysHidden ? null : withoutKeys(value, path, isHidden, isChange),
+        ),
       );
     });
   }
@@ -241,9 +276,9 @@ export default class RelationScopes {
     const type = field?.type === 'Column' && field.columnType;
 
     // Whatever its version, which databases do not check.
-    if (type === 'Uuid') return /^[\da-f]{8}(-?[\da-f]{4}){3}-?[\da-f]{12}$/i.test(String(key));
+    if (type === 'Uuid') return /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(String(key));
 
-    return type !== 'Number' || /^-?\d{1,19}$/.test(String(key));
+    return type !== 'Number' || typeof key === 'number' || /^-?\d+(\.\d+)?$/.test(String(key));
   }
 
   /** Whether any of the records reads one its reader is not served. */

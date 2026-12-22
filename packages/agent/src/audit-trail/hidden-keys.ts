@@ -8,14 +8,15 @@ import { isActionRow } from './types';
 /**
  * The search the store can narrow the rows with. Hiding a key writes `null`, or closes the gap it
  * leaves in a list: what could match there is left to the values as served. It holds no quote, as
- * those of a search are escaped, so nothing but numbers, constants and punctuation.
+ * those of a search are escaped, so nothing but numbers, constants and punctuation, and a colon
+ * can only come first, as it follows a quoted name.
  */
 export const searchedInStore = (search: string | undefined): string | undefined => {
   if (!search) return undefined;
 
   const isRewritten =
     'null'.includes(search.toLowerCase()) ||
-    (/^[\s\d.+\-[\]{},:aeflnrstu]*$/i.test(search) && /[[\]{},:]/.test(search));
+    (/^:?[\s\d.+\-[\]{},aeflnrstu]*$/i.test(search) && /[[\]{},:]/.test(search));
 
   return isRewritten ? undefined : search;
 };

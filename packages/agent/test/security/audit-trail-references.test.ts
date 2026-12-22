@@ -293,6 +293,13 @@ describe('record history and the scopes on the collections a record refers to', 
         { friends: { 1: ANN } },
       ],
       [
+        'the changed places of a list of lists of keys',
+        { friends: { 0: { 1: EVE, 2: ANN } } },
+        { friends: { 0: { 1: ANN } } },
+        { friends: { 0: { 2: ANN } } },
+        { friends: { 0: { 1: ANN } } },
+      ],
+      [
         'the changed entries of a map named with numbers',
         { roles: { 12: EVE } },
         { roles: { 12: ANN } },
@@ -331,6 +338,17 @@ describe('record history and the scopes on the collections a record refers to', 
       expect(valuesOf(await history([change], { search: 'Eve' }))).toEqual([]);
     });
 
+    it('should hide it whatever its shape', async () => {
+      const change = {
+        previous: { ownerName: { 2023: ['Eve'], 2024: null } },
+        next: { ownerName: ['Ann', ['Eve']] },
+      };
+
+      expect(valuesOf(await history([change]))).toEqual([
+        [{ ownerName: null }, { ownerName: null }],
+      ]);
+    });
+
     it('should serve it when the scope does not apply to related records', async () => {
       const change = { previous: { ownerName: 'Eve' }, next: { ownerName: 'Ann' } };
 
@@ -355,6 +373,19 @@ describe('record history and the scopes on the collections a record refers to', 
 
       expect(valuesOf(await history(changes))).toEqual([[{ sharedId: null }, { sharedId: ANN }]]);
       expect((await history(changes, { search: EVE })).meta.count).toBe(0);
+    });
+
+    it('should serve a key leading to a record in scope through one relation, and to none through the others', async () => {
+      const { services, options, dataSource, context } = await setup([
+        { previous: { sharedId: 'tag', aliasId: 'lou' }, next: { sharedId: 'none' } },
+      ]);
+      jest.spyOn(dataSource.getCollection('tags'), 'list').mockResolvedValue([{ id: 'tag' }]);
+      const ctx = context({}, { id: '1' });
+      await new AuditTrailRoute(services, options, dataSource, 'orders').handleHistory(ctx);
+
+      expect(valuesOf(ctx.response.body as Answer)).toEqual([
+        [{ sharedId: 'tag', aliasId: 'lou' }, { sharedId: null }],
+      ]);
     });
 
     it('should hide a key as soon as one of the columns it is matched with is out of scope', async () => {
@@ -400,6 +431,19 @@ describe('record history and the scopes on the collections a record refers to', 
       expect(valuesOf(await history(changes, {}, { scopes: { devices: 'country' } }))).toEqual([
         [{ deviceId: null }, { deviceId: DEVICE }],
       ]);
+    });
+
+    it('should let the store narrow a search for a time or a date', async () => {
+      const { services, options, dataSource, context } = await setup([
+        { previous: {}, next: { note: 'at 10:45' } },
+      ]);
+      const { store: searched } = options.auditTrail as { store: AuditStore };
+      const listTimeline = jest.spyOn(searched, 'listTimeline');
+      const ctx = context({ search: '10:45' });
+      await new AuditTrailTimelineRoute(services, options, dataSource).handleTimeline(ctx);
+
+      expect((ctx.response.body as Answer).data).toHaveLength(1);
+      expect(listTimeline).toHaveBeenCalledWith(expect.objectContaining({ search: '10:45' }));
     });
 
     it('should look up a uuid of any version', async () => {

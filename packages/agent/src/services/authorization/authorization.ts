@@ -460,7 +460,7 @@ export default class AuthorizationService {
           ...reference,
         }));
       });
-    // A foreign key is hidden once any of the relations it serves does not lead to a record shown.
+    // As on the record, a foreign key is hidden once any of the relations it serves is.
     const foreignKeys = Object.values(schema.fields).flatMap(relation =>
       relation.type === 'ManyToOne' && !primaryKeys.includes(relation.foreignKey)
         ? [{ ...relation, field: relation.foreignKey, path: [], isForeignKey: true }]
@@ -516,12 +516,8 @@ export default class AuthorizationService {
     const places = new Map<string, ReferenceScope>();
 
     held.forEach(({ field, path, foreignCollection, foreignKeyTarget, isForeignKey }) => {
-      const place = JSON.stringify([
-        field,
-        path,
-        isForeignKey && [foreignCollection, foreignKeyTarget],
-      ]);
-      if (!places.has(place)) places.set(place, { field, path, targets: [] });
+      const place = JSON.stringify([field, path, isForeignKey]);
+      if (!places.has(place)) places.set(place, { field, path, isForeignKey, targets: [] });
       places.get(place).targets.push({
         collection: collection.dataSource.getCollection(foreignCollection),
         key: foreignKeyTarget,

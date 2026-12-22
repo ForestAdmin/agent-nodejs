@@ -2,7 +2,8 @@
  * The keys of other records a value holds, at the path of a `ColumnReference`: lists are crossed
  * without being named, `*` stands for every entry of a map, and `**` for any number of names. An
  * object named with numbers may be a list by place, as a change in the audit trail or as MongoDB
- * creates one, and is crossed as a list too.
+ * creates one, and is crossed as a list too. One in the place of a key is a list of keys in a
+ * change of the audit trail only, which `isChange` tells.
  */
 
 type Holder = Record<string, unknown>;
@@ -26,8 +27,9 @@ function namesIn(holder: Holder, [name, ...rest]: string[]): string[] {
   }
 
   // An object is no key: in what may be a list, it is an element, crossed as one.
+  const mayBeList = !rest.length && isList(holder);
   const isElement = (own: string) =>
-    !rest.length && isList(holder) && isHolder(holder[own]) && !Array.isArray(holder[own]);
+    mayBeList && isHolder(holder[own]) && !Array.isArray(holder[own]);
 
   return Object.keys(holder).filter(own => !isElement(own));
 }
@@ -51,8 +53,8 @@ export function textOf(key: unknown): string {
     : String(queried);
 }
 
-export function keysAt(value: unknown, path: string[]): unknown[] {
-  const within = (held: unknown, from: string[]) => keysAt(held, from);
+export function keysAt(value: unknown, path: string[], isChange = false): unknown[] {
+  const within = (held: unknown, from: string[]) => keysAt(held, from, isChange);
 
   if (value === null || value === undefined) return [];
   if (Array.isArray(value)) return value.flatMap(element => within(element, path));
@@ -72,7 +74,7 @@ export function keysAt(value: unknown, path: string[]): unknown[] {
   // Also read as a map below: nothing tells the places of a list from entries named with numbers.
   const inPlaces = isList(value) ? Object.values(value).flatMap(own => within(own, path)) : [];
 
-  if (!path.length) return isList(value) ? inPlaces : [value];
+  if (!path.length) return isChange && isList(value) ? inPlaces : [value];
   if (!isHolder(value)) return [];
 
   return [...inPlaces, ...namesIn(value, path).flatMap(own => within(value[own], rest))];
@@ -83,13 +85,17 @@ export function withoutKeys(
   value: unknown,
   path: string[],
   isHidden: (key: unknown) => boolean,
+  isChange = false,
 ): unknown {
-  const within = (held: unknown, from: string[]) => withoutKeys(held, from, isHidden);
+  const within = (held: unknown, from: string[]) => withoutKeys(held, from, isHidden, isChange);
 
   if (value === null || value === undefined) return value;
 
   const isHiddenKey = (element: unknown) =>
-    !path.length && !Array.isArray(element) && keysAt(element, path).some(isHidden);
+    !path.length &&
+    !Array.isArray(element) &&
+    !(isChange && isList(element)) &&
+    keysAt(element, path, isChange).some(isHidden);
 
   if (Array.isArray(value)) {
     return value.filter(element => !isHiddenKey(element)).map(element => within(element, path));
@@ -100,7 +106,7 @@ export function withoutKeys(
   if (name === '**') {
     if (!isHolder(value)) return within(value, rest);
     // Most of what any depth leads to holds no key: it is served as it is, whatever its class.
-    if (!keysAt(value, path).some(isHidden)) return value;
+    if (!keysAt(value, path, isChange).some(isHidden)) return value;
 
     return Object.fromEntries(
       Object.entries(rest.length ? within(value, rest) : value).map(([own, held]) => [
@@ -110,6 +116,8 @@ export function withoutKeys(
     );
   }
 
+  if (!path.length && !(isChange && isList(value))) return isHidden(value) ? null : value;
+
   const places = isList(value)
     ? Object.fromEntries(
         Object.entries(value)
@@ -118,8 +126,7 @@ export function withoutKeys(
       )
     : value;
 
-  if (!path.length) return !isList(value) && isHidden(value) ? null : places;
-  if (!isHolder(places)) return places;
+  if (!path.length || !isHolder(places)) return places;
 
   return {
     ...places,

@@ -64,7 +64,9 @@ describe('held keys', () => {
     expect(withoutKeys({ 0: { owner: 'eve' } }, ['owner'], isHidden)).toEqual({
       0: { owner: null },
     });
-    expect(withoutKeys({ 0: 'eve', 1: 'ann' }, [], isHidden)).toEqual({ 1: 'ann' });
+    // A key is no object: only a change captured by the audit trail holds keys by place.
+    expect(withoutKeys({ 0: 'eve', 1: 'ann' }, [], isHidden, true)).toEqual({ 1: 'ann' });
+    expect(withoutKeys({ 0: 'eve', 1: 'ann' }, [], () => true)).toBeNull();
   });
 
   it('should serve a binary key whole', () => {
