@@ -145,6 +145,76 @@ describe('Agent', () => {
       expect(hookCalls).toHaveLength(1);
     });
 
+    test('queues the audit-trail hooks once when the agent is stopped and started again', async () => {
+      const agent = new Agent({
+        ...options,
+        auditTrail: { connectionString: 'sqlite::memory:' },
+      });
+
+      await agent.start();
+      await agent.stop();
+      await agent.start();
+
+      const hookCalls = jest
+        .mocked(DataSourceCustomizer.prototype.use)
+        .mock.calls.filter(([plugin]) => plugin === installAuditTrailHooks);
+      expect(hookCalls).toHaveLength(1);
+    });
+
+    test('queues the audit-trail store init and hooks once when a failed start is retried', async () => {
+      const forestAdminClient = factories.forestAdminClient.build({
+        postSchema: mockPostSchema,
+        subscribeToServerEvents: jest
+          .fn()
+          .mockRejectedValueOnce(new Error('subscription failed'))
+          .mockResolvedValue(undefined),
+      });
+      const agent = new Agent({
+        ...options,
+        forestAdminClient,
+        auditTrail: { connectionString: 'sqlite::memory:' },
+      });
+      const { customizer } = agent as unknown as { customizer: DataSourceCustomizer };
+
+      await expect(() => agent.start()).rejects.toThrow('subscription failed');
+      await agent.start();
+
+      const useMock = jest.mocked(DataSourceCustomizer.prototype.use).mock;
+      const queuedOnAgent = useMock.calls.filter((_, i) => useMock.instances[i] === customizer);
+      expect(queuedOnAgent).toHaveLength(2);
+      expect(queuedOnAgent[1][0]).toBe(installAuditTrailHooks);
+    });
+
+    test('warns that a datasource added after start is not audited', async () => {
+      const logger = jest.fn();
+      const agent = new Agent({
+        ...options,
+        logger,
+        auditTrail: { connectionString: 'sqlite::memory:' },
+      });
+
+      await agent.start();
+      agent.addDataSource(jest.fn());
+
+      expect(logger).toHaveBeenCalledWith(
+        'Warn',
+        expect.stringContaining('a datasource added after agent.start() is not audited'),
+      );
+    });
+
+    test('does not warn about the audit trail for a datasource added before start', () => {
+      const logger = jest.fn();
+      const agent = new Agent({
+        ...options,
+        logger,
+        auditTrail: { connectionString: 'sqlite::memory:' },
+      });
+
+      agent.addDataSource(jest.fn());
+
+      expect(logger).not.toHaveBeenCalledWith('Warn', expect.stringContaining('Audit trail'));
+    });
+
     test('start should create new schema definition/meta and upload apimap', async () => {
       const agent = new Agent(options);
       await agent.start();
