@@ -219,7 +219,8 @@ export default class RelationScopes {
         const lookup = lookups.get(name);
         keys.forEach(key => {
           // One the column cannot hold would fail the query for all the others: nothing tells then.
-          if (RelationScopes.canHold(target, key)) lookup.keys.set(textOf(key), asQueried(key));
+          const sought = RelationScopes.asSought(target, key);
+          if (sought !== undefined) lookup.keys.set(textOf(key), sought);
           else if (target.scope) lookup.outOfScope.add(RelationScopes.loosely(textOf(key)));
         });
       });
@@ -274,21 +275,30 @@ export default class RelationScopes {
     });
   }
 
-  /** Never when the collection does not serve what the key refers to. */
-  private static canHold(
+  /** Undefined when the column cannot hold the key, or the collection does not serve the column. */
+  private static asSought(
     { collection, key: name }: ReferenceScope['targets'][number],
     key: unknown,
-  ): boolean {
+  ): unknown {
     const field = collection.schema.fields[name];
-    if (!field) return false;
+    if (!field) return undefined;
 
     const type = field.type === 'Column' && field.columnType;
 
-    // Whatever its version, which databases do not check.
-    if (type === 'Uuid') return /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(String(key));
+    if (type === 'Uuid') {
+      // Whatever its version, which databases do not check.
+      return /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(String(key)) ? key : undefined;
+    }
 
-    // A text is sent as such, and an integer column refuses one that is no integer.
-    return type !== 'Number' || typeof key === 'number' || /^-?\d{1,19}$/.test(String(key));
+    if (type === 'Number' && typeof key !== 'number') {
+      // An integer column refuses a text that is no integer it can hold, and never a number.
+      if (String(Number(key)) === key && Number.isFinite(Number(key))) return Number(key);
+
+      // One too long to be written as a number.
+      return /^-?\d{1,19}$/.test(String(key)) ? key : undefined;
+    }
+
+    return asQueried(key);
   }
 
   /** A database may match keys whatever their case or their decimals. */

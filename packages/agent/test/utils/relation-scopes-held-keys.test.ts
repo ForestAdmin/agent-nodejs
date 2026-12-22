@@ -21,8 +21,8 @@ describe('keys held in a column, looked up in a collection keyed by numbers', ()
   it.each([
     [1.5, 1.5],
     ['9007199254740993', '9007199254740993'],
-    // An integer column would refuse them, and the lookup of all the others with them.
-    ['1.5', null],
+    ['1.5', '1.5'],
+    // An integer column would refuse it as a text, and the lookup of all the others with it.
     ['18446744073709551615', null],
     ['0x10', null],
     [true, null],
@@ -42,6 +42,20 @@ describe('keys held in a column, looked up in a collection keyed by numbers', ()
 
     expect(records).toEqual([{ ownerId: served }]);
   });
+});
+
+it('should send the texts naming a number as numbers, which no numeric column refuses', async () => {
+  const people = collectionOf('people', async () => []);
+  people.schema.fields.id = factories.columnSchema.numericPrimaryKey().build();
+  const scopes = new RelationScopes([], undefined, [
+    { field: 'ids', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
+  ]);
+  const ids = ['3000000000', '1.5', 7, '9007199254740993'];
+  await scopes.redactHeldKeys([{ ids }], factories.caller.build());
+
+  expect((people.list as jest.Mock).mock.calls[0][1].conditionTree).toEqual(
+    new ConditionTreeLeaf('id', 'In', [3000000000, 1.5, 7, '9007199254740993']),
+  );
 });
 
 describe('a key serving several relations', () => {
