@@ -243,7 +243,12 @@ describe('related records of a parent read within its scope', () => {
     ['count', 'assertCanBrowse', CountRelated, 'handleCountRelated'],
     ['count', 'assertCanReadQueryFields', CountRelated, 'handleCountRelated'],
     ['export', 'assertCanExport', CsvRelated, 'handleRelatedCsv'],
-    ['dissociation', 'assertCanEdit', DissociateDeleteRelated, 'handleDissociateDeleteRelatedRoute'],
+    [
+      'dissociation',
+      'assertCanEdit',
+      DissociateDeleteRelated,
+      'handleDissociateDeleteRelatedRoute',
+    ],
   ] as const)(
     'should refuse the related %s on %s before looking the parent up',
     async (_, permission, Route, handler) => {
