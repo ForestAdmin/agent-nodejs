@@ -1,3 +1,13 @@
+## @forestadmin/agent-client [1.25.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.25.0...@forestadmin/agent-client@1.25.1) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.52.0
+
 # @forestadmin/agent-client [1.25.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.24.0...@forestadmin/agent-client@1.25.0) (2026-12-22)
 
 
