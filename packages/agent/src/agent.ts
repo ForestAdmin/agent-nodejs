@@ -70,6 +70,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
    * startup fails, which leaves nothing mounted and makes the agent configurable once more.
    */
   private startupBegun = false;
+  private auditTrailQueued = false;
 
   /**
    * Create a new Agent Builder.
@@ -116,8 +117,10 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     this.startupBegun = true;
     this.isStopped = false;
 
-    // Queued once, after the customizations made so far: a restart applies the queue again.
-    if (this.options.auditTrail) {
+    // Queued once, after the customizations made so far: each build replays the queue, so queueing
+    // again on a later start() would install the hooks twice on the datasources added before.
+    if (this.options.auditTrail && !this.auditTrailQueued) {
+      this.auditTrailQueued = true;
       const { store } = this.options.auditTrail;
       this.customizer.use(async () => store.init?.());
       this.installAuditTrail();

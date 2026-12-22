@@ -145,6 +145,22 @@ describe('Agent', () => {
       expect(hookCalls).toHaveLength(1);
     });
 
+    test('queues the audit-trail hooks once when the agent is stopped and started again', async () => {
+      const agent = new Agent({
+        ...options,
+        auditTrail: { connectionString: 'sqlite::memory:' },
+      });
+
+      await agent.start();
+      await agent.stop();
+      await agent.start();
+
+      const hookCalls = jest
+        .mocked(DataSourceCustomizer.prototype.use)
+        .mock.calls.filter(([plugin]) => plugin === installAuditTrailHooks);
+      expect(hookCalls).toHaveLength(1);
+    });
+
     test('start should create new schema definition/meta and upload apimap', async () => {
       const agent = new Agent(options);
       await agent.start();
