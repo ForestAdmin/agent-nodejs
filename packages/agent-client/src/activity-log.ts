@@ -1,9 +1,12 @@
+import type { SelectOptions } from './types';
 import type {
   ActivityLogEntry,
   ActivityLogRunOptions,
   ActivityLogger,
 } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
+
+import { hasFilters, searchOf } from './query-serializer';
 
 export type CallLogger = Pick<ActivityLogger, 'run' | 'record'>;
 
@@ -12,6 +15,13 @@ export type CallOptions = {
   /** @deprecated Use `beforeCall`. */
   onLogged?: () => Promise<void>;
 };
+
+export function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
+  if (searchOf(options)) return 'search';
+  if (hasFilters(options)) return 'filter';
+
+  return 'index';
+}
 
 export default async function runLogged<T>(
   activityLogger: CallLogger | undefined,

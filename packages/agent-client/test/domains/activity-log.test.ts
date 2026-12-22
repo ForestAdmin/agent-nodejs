@@ -302,6 +302,55 @@ describe('activity logging inside agent-client calls', () => {
     });
   });
 
+  describe.each([
+    ['a named segment', (users: Collection) => users.segment('vip')],
+    [
+      'a live query segment',
+      (users: Collection) =>
+        users.liveQuerySegment({ query: 'SELECT id FROM users', connectionName: 'main' }),
+    ],
+  ])('list of %s', (_, segmentOf) => {
+    it.each([
+      ['index', undefined],
+      ['index', { filters: {} }],
+      ['index', { search: '   ' }],
+      ['search', { search: 'ada' }],
+      ['filter', { filters: { field: 'id', operator: 'Equal', value: 1 } }],
+      ['search', { search: 'ada', filters: { field: 'id', operator: 'Equal', value: 1 } }],
+    ])('should log one %s on the collection for %j', async (action, options) => {
+      const { collection, query, entries } = setup();
+
+      await segmentOf(collection).list(options as never);
+
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(entries()).toEqual([
+        { action, type: 'read', collectionName: 'users', recordIds: undefined, label: undefined },
+      ]);
+    });
+
+    it('should run the beforeCall once the entry exists, before the agent is called', async () => {
+      const { collection, query, service } = setup();
+      const beforeCall = jest.fn(async () => {
+        expect(service.createMcpActivityLog).toHaveBeenCalledTimes(1);
+        expect(query).not.toHaveBeenCalled();
+      });
+
+      await segmentOf(collection).list(undefined, { beforeCall });
+
+      expect(beforeCall).toHaveBeenCalledTimes(1);
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+
+    it('should log nothing without an activityLogger', async () => {
+      const { httpRequester, query, service } = setup();
+
+      await segmentOf(new Collection({ name: 'users', httpRequester })).list({ search: 'ada' });
+
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(service.createMcpActivityLog).not.toHaveBeenCalled();
+    });
+  });
+
   it('should open no entry for a count', async () => {
     const { collection, service } = setup();
 

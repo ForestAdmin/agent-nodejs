@@ -1,9 +1,9 @@
-import type { CallLogger } from '../activity-log';
+import type { CallLogger, CallOptions } from '../activity-log';
 import type HttpRequester from '../http-requester';
 import type { ExportOptions, LiveQueryOptions, SelectOptions } from '../types';
 import type { WriteStream } from 'node:fs';
 
-import { runLoggedExport } from '../activity-log';
+import runLogged, { listActionOf, runLoggedExport } from '../activity-log';
 import QuerySerializer from '../query-serializer';
 
 export default class Segment {
@@ -27,12 +27,18 @@ export default class Segment {
     this.activityLogger = activityLogger;
   }
 
-  async list<Data = unknown>(options?: SelectOptions): Promise<Data[]> {
-    return this.httpRequester.query<Data[]>({
-      method: 'get',
-      path: `/forest/${this.collectionName}`,
-      query: this.serializeQuery(options),
-    });
+  async list<Data = unknown>(options?: SelectOptions, callOptions?: CallOptions): Promise<Data[]> {
+    return runLogged(
+      this.activityLogger,
+      { action: listActionOf(options), collectionName: this.collectionName },
+      () =>
+        this.httpRequester.query<Data[]>({
+          method: 'get',
+          path: `/forest/${this.collectionName}`,
+          query: this.serializeQuery(options),
+        }),
+      callOptions,
+    );
   }
 
   async exportCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
