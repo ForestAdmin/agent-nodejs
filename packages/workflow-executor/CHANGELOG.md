@@ -1,3 +1,18 @@
+# @forestadmin/workflow-executor [1.52.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.5...@forestadmin/workflow-executor@1.52.0) (2026-12-23)
+
+
+### Features
+
+* **workflow-executor:** store the field labels of a Trigger Action submission [PRD-763] ([#2168](https://github.com/ForestAdmin/agent-nodejs/issues/2168)) ([2de028a](https://github.com/ForestAdmin/agent-nodejs/commit/2de028afb97443aeab5bfe7b60340d9dcc0771fd))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.27.0
+
 ## @forestadmin/workflow-executor [1.51.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.4...@forestadmin/workflow-executor@1.51.5) (2026-12-23)
 
 
