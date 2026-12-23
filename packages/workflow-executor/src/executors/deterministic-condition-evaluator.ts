@@ -212,6 +212,10 @@ function includesAll(actual: unknown, expected: unknown): boolean {
   return wanted.length > 0 && wanted.every(item => memberOf(actual, item) === true);
 }
 
+function includesAny(actual: unknown, expected: unknown): boolean {
+  return Array.isArray(expected) && expected.some(item => memberOf(actual, item) === true);
+}
+
 function stringTest(satisfies: (actual: string, expected: string) => boolean) {
   return (actual: unknown, expected: unknown): boolean =>
     typeof actual === 'string' && typeof expected === 'string' && satisfies(actual, expected);
@@ -348,6 +352,9 @@ const EVALUATORS: Record<
   in: (actual, expected) => memberOf(expected, actual) === true,
   not_in: (actual, expected) => memberOf(expected, actual) === false,
   includes_all: includesAll,
+  includes: (actual, expected) => memberOf(actual, expected) === true,
+  not_includes: (actual, expected) => memberOf(actual, expected) === false,
+  includes_any: includesAny,
   contains: stringTest((actual, expected) => actual.includes(expected)),
   not_contains: stringTest((actual, expected) => !actual.includes(expected)),
   starts_with: stringTest((actual, expected) => actual.startsWith(expected)),

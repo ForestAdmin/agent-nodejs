@@ -354,6 +354,150 @@ describe('ConditionStepDefinitionSchema deterministic conditions', () => {
     });
   });
 
+  describe('a Task source', () => {
+    function parseTaskCondition(condition: Record<string, unknown>) {
+      return ConditionStepDefinitionSchema.safeParse({
+        ...base,
+        preRecordedArgs: {
+          ...preRecordedArgs,
+          optionConditions: [
+            {
+              option: 'High value',
+              aggregator: 'and',
+              conditions: [{ sourceType: 'task', sourceStepId: 'task-1', ...condition }],
+            },
+          ],
+        },
+      });
+    }
+
+    const issuesOf = (condition: Record<string, unknown>) =>
+      parseTaskCondition(condition).error?.issues.map(({ path, message }) => ({
+        key: path.at(-1),
+        message,
+      }));
+
+    it.each([
+      ['selectedOption', 'equal', 'opt-1'],
+      ['selectedOption', 'not_equal', 'opt-1'],
+      ['selectedOption', 'in', ['opt-1', 'opt-2']],
+      ['selectedOption', 'not_in', ['opt-1']],
+      ['selectedOptions', 'includes', 'opt-1'],
+      ['selectedOptions', 'not_includes', 'opt-1'],
+      ['selectedOptions', 'includes_any', ['opt-1', 'opt-2']],
+      ['selectedOptions', 'includes_all', ['opt-1']],
+    ])('accepts %s %s with %j', (fieldName, operator, value) => {
+      const result = parseTaskCondition({ fieldName, operator, value });
+
+      expect(result.data?.preRecordedArgs?.optionConditions[0].conditions[0]).toEqual({
+        sourceType: 'task',
+        sourceStepId: 'task-1',
+        fieldName,
+        operator,
+        value,
+      });
+    });
+
+    it('leaves out the labels copied next to the value', () => {
+      const result = parseTaskCondition({
+        fieldName: 'selectedOption',
+        operator: 'equal',
+        value: 'opt-1',
+        valueLabels: ['Approved'],
+      });
+
+      expect(result.data?.preRecordedArgs?.optionConditions[0].conditions[0]).toEqual({
+        sourceType: 'task',
+        sourceStepId: 'task-1',
+        fieldName: 'selectedOption',
+        operator: 'equal',
+        value: 'opt-1',
+      });
+    });
+
+    it.each(['userInput', 'end', 'constructor'])('rejects the "%s" field', fieldName => {
+      expect(issuesOf({ fieldName, operator: 'equal', value: 'opt-1' })).toEqual([
+        {
+          key: 'fieldName',
+          message: 'a task source only exposes the "selectedOption" and "selectedOptions" fields',
+        },
+      ]);
+    });
+
+    it.each([
+      ['selectedOption', 'includes', 'opt-1'],
+      ['selectedOption', 'includes_any', ['opt-1']],
+      ['selectedOption', 'includes_all', ['opt-1']],
+      ['selectedOption', 'contains', 'opt-1'],
+      ['selectedOption', 'present', undefined],
+      ['selectedOptions', 'equal', 'opt-1'],
+      ['selectedOptions', 'not_in', ['opt-1']],
+      ['selectedOptions', 'blank', undefined],
+    ])('rejects on %s the %s operator', (fieldName, operator, value) => {
+      expect(issuesOf({ fieldName, operator, value })).toEqual([
+        {
+          key: 'operator',
+          message: `the "${operator}" operator does not apply to the "${fieldName}" field of a task`,
+        },
+      ]);
+    });
+
+    it.each([
+      ['selectedOption', 'equal', ['opt-1']],
+      ['selectedOption', 'not_equal', ''],
+      ['selectedOptions', 'includes', ['opt-1']],
+      ['selectedOptions', 'not_includes', 1],
+    ])('rejects %s %s with %j, which is not one option id', (fieldName, operator, value) => {
+      expect(issuesOf({ fieldName, operator, value })).toEqual([
+        { key: 'value', message: `the "${operator}" operator takes an option id` },
+      ]);
+    });
+
+    it.each([
+      ['selectedOption', 'in', 'opt-1'],
+      ['selectedOption', 'not_in', []],
+      ['selectedOptions', 'includes_any', ['opt-1', 2]],
+      ['selectedOptions', 'includes_all', 'opt-1'],
+    ])('rejects %s %s with %j, which is not a list of option ids', (fieldName, operator, value) => {
+      expect(issuesOf({ fieldName, operator, value })).toEqual([
+        {
+          key: 'value',
+          message: `the "${operator}" operator takes a non-empty list of option ids`,
+        },
+      ]);
+    });
+
+    it('reports a missing value once', () => {
+      expect(issuesOf({ fieldName: 'selectedOption', operator: 'equal' })).toEqual([
+        { key: 'value', message: 'value is required for the "equal" operator' },
+      ]);
+    });
+
+    it('rejects a quantifier', () => {
+      expect(
+        issuesOf({
+          fieldName: 'selectedOption',
+          operator: 'equal',
+          value: 'opt-1',
+          quantifier: 'any',
+        }),
+      ).toEqual([{ key: 'quantifier', message: 'a task source takes no quantifier' }]);
+    });
+
+    it.each([
+      ['get-data', 'includes'],
+      ['get-data', 'not_includes'],
+      ['get-data', 'includes_any'],
+      ['record', 'includes'],
+      ['record', 'not_includes'],
+      ['record', 'includes_any'],
+    ])('keeps the task operators off a %s source: %s', (sourceType, operator) => {
+      expect(issuesOf({ sourceType, fieldName: 'tags', operator, value: 'vip' })).toEqual([
+        { key: 'operator', message: `the "${operator}" operator only applies to a task source` },
+      ]);
+    });
+  });
+
   it('rejects preRecordedArgs missing fallbackOption', () => {
     const result = ConditionStepDefinitionSchema.safeParse({
       ...base,
