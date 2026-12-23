@@ -20,7 +20,8 @@ type Score = { index: number; at: number; weight: number; share: number; isClose
 // A value more elements than this hold does not tell which of them one is.
 const MAX_HOLDERS = 20;
 
-// Beyond this many comparisons, texts are matched in turn rather than by their longest sequence.
+// Beyond this many comparisons, only what both lists start and end with and the texts each holds
+// once are matched.
 const MAX_COMPARISONS = 4e6;
 
 const isNil = (value: unknown) => value === null || value === undefined;
@@ -136,13 +137,33 @@ function getLikenesses(from: Description[], to: Description[]): Score[] {
   }));
 }
 
-/** The ranks of the longest sequence of texts two lists have in common, in order. */
-function getLongestCommon(texts: string[], others: string[]): Array<[number, number]> {
+/** The ranks of the texts two lists start and end with. */
+function getCommonEnds(texts: string[], others: string[]): Array<[number, number]> {
+  const length = Math.min(texts.length, others.length);
+  let start = 0;
+  while (start < length && texts[start] === others[start]) start += 1;
+  let end = 0;
+  while (end < length - start && texts.at(-1 - end) === others.at(-1 - end)) end += 1;
+
+  return [
+    ...Array.from({ length: start }, (_, rank): [number, number] => [rank, rank]),
+    ...Array.from({ length: end }, (_, rank): [number, number] => [
+      texts.length - 1 - rank,
+      others.length - 1 - rank,
+    ]),
+  ];
+}
+
+/**
+ * The ranks of the longest sequence of texts two lists have in common, in order. Undefined when it
+ * takes too many comparisons.
+ */
+function getLongestCommon(texts: string[], others: string[]): Array<[number, number]> | undefined {
   const known = new Set(texts);
   const otherKnown = new Set(others);
   const rows = [...texts.keys()].filter(rank => otherKnown.has(texts[rank]));
   const columns = [...others.keys()].filter(rank => known.has(others[rank]));
-  if (rows.length * columns.length > MAX_COMPARISONS) return [];
+  if (rows.length * columns.length > MAX_COMPARISONS) return undefined;
 
   const isSame = (row: number, column: number) => texts[rows[row]] === others[columns[column]];
   // The length of the longest one from each pair of ranks on.
@@ -184,6 +205,7 @@ function getLongestCommon(texts: string[], others: string[]): Array<[number, num
  * 2. the one most of whose values it shares, when no other comes as close;
  * 3. one edited in place, when as many were sent as served between two paired ones;
  * 4. the only one there with the same fields filled, when it is not closer to another.
+ * In a list too long to compare, elements alike are paired only before and after all that changed.
  * Any other is left unpaired: a key is not put back where the request does not tell whose it is.
  */
 function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): Map<number, number> {
@@ -213,24 +235,39 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
     if (emptied[index].every(name => to[at].names.has(name))) pair(index, at);
   };
 
+  // False once a list is too long to tell which of the elements alike is which.
+  let isOrderKnown = true;
+
   const pairSame = (textIn: (description: Description) => string) => {
     if (from.length === to.length) {
       from.forEach((element, index) => {
         if (textIn(element) === textIn(to[index])) pair(index, index);
       });
-    } else {
-      const ones = [...left];
-      const others = [...free];
-      getLongestCommon(
-        ones.map(index => textIn(from[index])),
-        others.map(at => textIn(to[at])),
-      ).forEach(([rank, otherRank]) => pair(ones[rank], others[otherRank]));
+    } else if (isOrderKnown) {
+      const pairIn = (match: typeof getCommonEnds | typeof getLongestCommon) => {
+        const ones = [...left];
+        const others = [...free];
+        const common = match(
+          ones.map(index => textIn(from[index])),
+          others.map(at => textIn(to[at])),
+        );
+        common?.forEach(([rank, otherRank]) => pair(ones[rank], others[otherRank]));
+
+        return Boolean(common);
+      };
+
+      if (!pairIn(getLongestCommon)) {
+        pairIn(getCommonEnds);
+        isOrderKnown = pairIn(getLongestCommon);
+      }
     }
 
     const places = groupBy([...free], at => textIn(to[at]));
-    [...left].forEach(index => {
-      const at = places.get(textIn(from[index]))?.shift();
-      if (at !== undefined) pair(index, at);
+    groupBy([...left], index => textIn(from[index])).forEach((indexes, text) => {
+      const alike = places.get(text) ?? [];
+      if (!isOrderKnown && (indexes.length > 1 || alike.length > 1)) return;
+
+      indexes.slice(0, alike.length).forEach((index, rank) => pair(index, alike[rank]));
     });
   };
 
@@ -242,6 +279,8 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
   scores
     .filter(({ share, isClosest }) => isMore(share, 1 / 2) && isClosest)
     .forEach(({ index, at }) => pairEdited(index, at));
+
+  if (!isOrderKnown) return pairs;
 
   // What follows the same paired element on both sides is in the same gap.
   const gapsOf = (length: number, pairedWith: (place: number) => number | undefined) => {

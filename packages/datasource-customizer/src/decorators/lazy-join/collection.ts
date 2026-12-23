@@ -12,6 +12,9 @@ import type {
 
 import { CollectionDecorator } from '@forestadmin/datasource-toolkit';
 
+// Zero is a key as any other. An empty text most often stands for none.
+const isKey = (value: unknown) => Boolean(value) || value === 0;
+
 export default class LazyJoinDecorator extends CollectionDecorator {
   override async list(
     caller: Caller,
@@ -28,7 +31,7 @@ export default class LazyJoinDecorator extends CollectionDecorator {
 
     records.forEach(record => {
       lazyRelations.forEach(([name, { foreignKey, foreignKeyTarget }]) => {
-        if (record[foreignKey]) record[name] = { [foreignKeyTarget]: record[foreignKey] };
+        if (isKey(record[foreignKey])) record[name] = { [foreignKeyTarget]: record[foreignKey] };
       });
 
       // Once every relation is filled, as several may share a key.
@@ -63,7 +66,7 @@ export default class LazyJoinDecorator extends CollectionDecorator {
 
     results.forEach(({ group }) => {
       lazyRelations.forEach(([name, { foreignKey, foreignKeyTarget }]) => {
-        if (group[foreignKey]) group[`${name}:${foreignKeyTarget}`] = group[foreignKey];
+        if (isKey(group[foreignKey])) group[`${name}:${foreignKeyTarget}`] = group[foreignKey];
       });
 
       lazyRelations.forEach(([, { foreignKey }]) => delete group[foreignKey]);

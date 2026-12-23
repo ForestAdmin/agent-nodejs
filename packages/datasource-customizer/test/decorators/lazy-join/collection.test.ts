@@ -89,6 +89,22 @@ describe('LazyJoinDecorator', () => {
         expect(records).toStrictEqual([{ id: 1, card: { id: 2 } }]);
       });
 
+      test.each([
+        [0, { id: 1, card: { id: 0 } }],
+        ['', { id: 1 }],
+        [null, { id: 1 }],
+      ])('it should read %p as the key it is, or as none', async (key, expected) => {
+        jest.spyOn(transactions, 'list').mockResolvedValue([{ id: 1, card_id: key }]);
+
+        const records = await decoratedTransactions.list(
+          factories.caller.build(),
+          factories.filter.build(),
+          new Projection('id', 'card:id'),
+        );
+
+        expect(records).toStrictEqual([expected]);
+      });
+
       test('it should work with multiple relations', async () => {
         const spy = jest.spyOn(transactions, 'list');
         spy.mockResolvedValue([{ id: 1, card_id: 2, user_id: 3 }]);

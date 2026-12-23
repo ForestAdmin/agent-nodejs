@@ -176,8 +176,9 @@ export default class ReferencesGenerator {
     const models = Object.keys(this.model.db.models);
     const allowed =
       typeof refPath === 'string' && (this.model.schema.path(refPath) as any)?.enumValues;
+    const named = models.filter(model => allowed && allowed.includes(model));
 
-    return allowed?.length ? models.filter(model => allowed.includes(model)) : models;
+    return named.length ? named : models;
   }
 
   /** Undefined when the model depends on the document, as with a function. */

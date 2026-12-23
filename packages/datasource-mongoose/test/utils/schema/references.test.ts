@@ -221,6 +221,10 @@ describe('FieldsGenerator > references', () => {
       ['a function, on a key alone', { value: { type: String, ref: () => 'person' } }],
       ['a path', { value: [byKind], kind: String }],
       ['a path that does not exist', { value: [byKind] }],
+      [
+        'a path that allows no model',
+        { value: [byKind], kind: { type: String, enum: ['draft', 'published'] } },
+      ],
       ['a function giving a path', { value: [{ type: String, refPath: () => 'kind' }] }],
     ])('should declare every model for %s', (_name, definition) => {
       const references = referencesOf(definition, 'value');

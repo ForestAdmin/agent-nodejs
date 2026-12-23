@@ -57,6 +57,33 @@ describe('hidden keys', () => {
     ]);
   });
 
+  describe('in a list too long for every element to be compared with every other', () => {
+    const hidden = (element: object) => ({ ...element, owner: null });
+    // Every other one has the same label.
+    const stored = Array.from({ length: 2500 }, (_, index) => ({
+      label: index % 2 ? 'same' : `l${index}`,
+      owner: `o${index}`,
+    }));
+    const restore = (sent: object[]) =>
+      restoreHiddenKeys(stored, stored.map(hidden), sent) as typeof stored;
+
+    it('should follow the elements around those removed', () => {
+      const kept = stored.filter((_, index) => index !== 1 && index !== 1201);
+
+      expect(restore(kept.map(hidden))).toEqual(kept);
+    });
+
+    it('should put back only the keys of the elements the request tells apart', () => {
+      const moved = [...stored].reverse().slice(1);
+      const restored = restore(moved.map(hidden));
+
+      expect(restored.filter(({ label }) => label !== 'same')).toEqual(
+        moved.filter(({ label }) => label !== 'same'),
+      );
+      restored.forEach(({ owner }, at) => expect([null, moved[at].owner]).toContain(owner));
+    });
+  });
+
   it('should tell apart elements whose names hold what separates them', () => {
     const [one, two] = [
       { 'a:1,b': 2, owner: 'eve' },

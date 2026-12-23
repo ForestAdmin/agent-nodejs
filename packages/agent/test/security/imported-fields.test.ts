@@ -575,6 +575,40 @@ describe('scopes on the collections a field is imported from', () => {
       ]);
     });
 
+    it.each<[string, (customizer: DataSourceCustomizer) => void]>([
+      [
+        'another field of the record it comes from takes the name of the key between them',
+        customizer =>
+          customizer.customizeCollection('customers', customers =>
+            customers.removeField('companyCode').renameField('name', 'companyCode'),
+          ),
+      ],
+      [
+        'another field takes the name of the column it is imported from',
+        customizer =>
+          customizer.customizeCollection('customers', customers =>
+            customers.removeField('name').renameField('companyCode', 'name'),
+          ),
+      ],
+    ])(
+      'should hide every value of one imported through a one-to-one once %s',
+      async (_name, customize) => {
+        const { read } = await setup({
+          customize: customizer => {
+            customizer.customizeCollection('companies', companies =>
+              companies.importField('agentName', { path: 'agent:name' }),
+            );
+            customize(customizer);
+          },
+        });
+
+        expect(await read('agentName', {}, 'companies')).toEqual([
+          { agentName: null },
+          { agentName: null },
+        ]);
+      },
+    );
+
     it('should refuse to change it once another key takes the name its key was given', async () => {
       const { update, customers } = await setup({
         customize: customizer =>
@@ -831,6 +865,21 @@ describe('scopes on the collections a field is imported from', () => {
       );
       expect(customers.rows[1].name).toBe('Anna');
       expect(companies.rows[1].title).toBe('Umbrella');
+    });
+
+    it('should create the record a one-to-one leads to, whoever holds the same key', async () => {
+      const { services, dataSource, context, customers } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('companies', companies =>
+            companies.importField('agentName', { path: 'agent:name' }),
+          ),
+      });
+      const attributes = { title: 'New', country: 'FR', code: 'B', agentName: 'Dan' };
+      await new Create(services, options, dataSource, 'companies').handleCreate(
+        context({ body: { data: { type: 'companies', attributes } } }),
+      );
+
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid', 'Dan']);
     });
 
     it('should look the record up once for all the fields it holds', async () => {

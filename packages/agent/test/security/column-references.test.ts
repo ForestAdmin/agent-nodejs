@@ -991,7 +991,13 @@ describe('scopes on the collections a column holds keys of', () => {
         }),
       );
 
-      expect(orders.update).toHaveBeenCalled();
+      expect(orders.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35, timezone: 'Europe/Paris' }),
+        expect.objectContaining({
+          conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
+        }),
+        { ownerCopy: null },
+      );
       expect(stored).toEqual({ id: 1, ownerCopy: null });
     });
 
