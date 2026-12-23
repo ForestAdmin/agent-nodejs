@@ -89,6 +89,10 @@ describe('hidden keys', () => {
       ['one moved past others', 'same/A u/B same/C v/D', 'u same v same', 'u/B same/C v/D same'],
       ['one edited in place', 'same/A same/B same/C', 'same new same', 'same/A new/B same/C'],
       ['one added alike', 'same/A u/B', 'same u same', 'same/A u/B same'],
+      ['one moved past others holding the same key', 'x/A x/A u/B', 'x u x', 'x/A u/B x/A'],
+      ['one repeated', 'x/A u/B', 'x x u', 'x/A x u/B'],
+      ['one removed, another repeated', 'x/A u/B x/C', 'u x x', 'u/B x x'],
+      ['one edited to read as the next', 'x/A y/B', 'y y', 'y/A y/B'],
     ])('should follow those the request tells apart: %s', (_name, before, sent, expected) => {
       expect(restore(before, sent)).toEqual(expected.split(' '));
     });

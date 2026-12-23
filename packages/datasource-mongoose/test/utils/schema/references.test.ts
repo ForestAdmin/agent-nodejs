@@ -111,6 +111,24 @@ describe('FieldsGenerator > references', () => {
     ]);
   });
 
+  it('should declare the keys of such an object held by another', () => {
+    const event = new Schema({ author: ref }, { discriminatorKey: 'kind' });
+    const schema = new Schema({ sections: [{ events: [event] }] });
+    (
+      (schema.path('sections') as Schema.Types.DocumentArray).schema.path(
+        'events',
+      ) as Schema.Types.DocumentArray
+    ).discriminator('Group', new Schema({ children: [event] }));
+
+    const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+
+    expect((fields.sections as ColumnSchema).references).toEqual([
+      toPerson('events', 'author'),
+      toPerson('events', 'children', 'author'),
+      toPerson('events', 'children', '**', 'children', 'author'),
+    ]);
+  });
+
   it('should declare nothing for the other columns of such an object served as a collection', () => {
     const event = new Schema(
       { title: String, meta: { author: String }, author: ref },

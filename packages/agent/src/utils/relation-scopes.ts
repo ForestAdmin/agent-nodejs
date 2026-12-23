@@ -75,6 +75,8 @@ export function readsThrough(
   return field === foreignKey || field.startsWith(`${path}:`) || Boolean(imported?.includes(field));
 }
 
+const ANY_CASE_OR_ACCENT = new Intl.Collator('und', { sensitivity: 'base' });
+
 /**
  * The scope of a collection reached through a to-one relation empties the related record rather
  * than filtering the root rows: a scope on `accounts` restricts which accounts are seen, never
@@ -328,17 +330,13 @@ export default class RelationScopes {
     return /^([\da-f]{2})+$/i.test(String(key)) ? Buffer.from(String(key), 'hex') : undefined;
   }
 
-  /** A binary column is served as a text, in hexadecimal or as a data URI: its validation tells. */
+  /** Set by the binary decorator: another validation may be a text's own. */
   private static isDataUri(field: FieldSchema): boolean {
-    const accepts = (text: string) => (value: unknown) =>
-      value instanceof RegExp && value.test(text);
-    const patterns =
-      field.type === 'Column'
-        ? (field.validation ?? []).filter(({ operator }) => operator === 'Match')
-        : [];
-
-    return patterns.some(
-      ({ value }) => accepts('data:;base64,AA==')(value) && !accepts('00')(value),
+    return (
+      field.type === 'Column' &&
+      (field.validation ?? []).some(
+        ({ operator, value }) => operator === 'Match' && String(value) === '/^data:.*;base64,.*/',
+      )
     );
   }
 
@@ -369,29 +367,29 @@ export default class RelationScopes {
   }
 
   /**
-   * Whether a database may match two texts made loose. A letter outside of ASCII may be written
-   * with others, as `ß` with `ss`, except by a text of another alphabet.
+   * Whether a database may match two texts made loose. A Latin letter outside of ASCII may be
+   * written with others, as `ß` with `ss`: what else one has is then found in the other, in order.
    */
   private static mayMatch(text: string, other: string): boolean {
-    const isPlain = (one: string) => /^[\x20-\x7e]*$/.test(one);
-    if (text === other) return true;
-    if (isPlain(text) && isPlain(other)) return false;
-    if (!isPlain(text) && !isPlain(other)) return true;
+    // It also matches letters of one alphabet written in two ways, as in Japanese.
+    if (text === other || ANY_CASE_OR_ACCENT.compare(text, other) === 0) return true;
 
-    const [plain, special] = isPlain(text) ? [text, other] : [other, text];
+    const isFixed = (letter: string) => /[\x20-\x7e]|[^\P{L}\p{Script=Latin}]/u.test(letter);
 
-    if (/[^\P{L}\p{Script=Latin}]/u.test(special) || plain.length > 3 * special.length) {
-      return false;
-    }
+    const mayBeWrittenAs = (one: string, another: string) => {
+      const fixed = [...one].filter(isFixed);
+      if (fixed.length === [...one].length || another.length > 3 * one.length) return false;
 
-    // What it has in ASCII is found in the other, in the same order.
-    let place = 0;
+      let place = 0;
 
-    return [...special].filter(isPlain).every(letter => {
-      place = plain.indexOf(letter, place) + 1;
+      return fixed.every(letter => {
+        place = another.indexOf(letter, place) + 1;
 
-      return place > 0;
-    });
+        return place > 0;
+      });
+    };
+
+    return mayBeWrittenAs(text, other) || mayBeWrittenAs(other, text);
   }
 
   /** Whether any of the records reads one its reader is not served. */

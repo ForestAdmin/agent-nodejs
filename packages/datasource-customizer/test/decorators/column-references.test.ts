@@ -250,7 +250,7 @@ describe('column references across the decorator stack', () => {
         ),
     ],
   ])(
-    'should declare it too when the collection it is imported from is %s',
+    'should declare the later relation of its column when the collection it is imported from is %s',
     async (_name, customize) => {
       const { customizer, dataSource, referencesOf } = setup();
       addStores(dataSource);
@@ -359,11 +359,23 @@ describe('column references across the decorator stack', () => {
   });
 
   it.each([
-    ['its column', 'title', 'orders', 'title'],
-    ['the column of a related record', 'store:managerId', 'stores', 'managerId'],
+    [
+      'its column',
+      'title',
+      'orders',
+      'title',
+      { field: 'title', operator: 'IContains', value: 'abc' },
+    ],
+    [
+      'the column of a related record',
+      'store:managerId',
+      'stores',
+      'managerId',
+      { field: 'ownerId', operator: 'In', value: ['store'] },
+    ],
   ])(
-    'should leave an imported field out of it once %s gets a relation',
-    async (_name, path, holder, foreignKey) => {
+    'should leave an imported field out of a search excluding a collection once %s gets a relation to it',
+    async (_name, path, holder, foreignKey, searched) => {
       const { customizer, dataSource } = setup();
       addStores(dataSource);
       customizer.customizeCollection('orders', orders =>
@@ -390,7 +402,8 @@ describe('column references across the decorator stack', () => {
       expect(list).not.toHaveBeenCalled();
 
       await search();
-      expect(list).toHaveBeenCalledWith(caller, expect.anything(), ['id']);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(searched);
     },
   );
 

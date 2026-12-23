@@ -170,6 +170,7 @@ describe('scopes on the collections a field is imported from', () => {
         tags: column(['String']),
         address: column({ city: 'String' }),
         companyCode: column('String'),
+        score: column('Number'),
         country: column('String'),
         companyId: column('Number'),
         company: factories.manyToOneSchema.build({
@@ -180,11 +181,11 @@ describe('scopes on the collections a field is imported from', () => {
       [
         {
           ...{ id: 1, name: 'Ann', tags: ['a'], country: 'FR', companyId: 1 },
-          ...{ companyCode: 'A', address: { city: 'Paris' } },
+          ...{ companyCode: 'A', score: 5, address: { city: 'Paris' } },
         },
         {
           ...{ id: 2, name: 'Bob', tags: ['b'], country: 'DE', companyId: 2 },
-          ...{ companyCode: 'B', address: { city: 'Berlin' } },
+          ...{ companyCode: 'B', score: 7, address: { city: 'Berlin' } },
         },
         { id: 3, name: 'Cid', tags: ['c'], country: 'FR', companyId: 2, companyCode: 'C' },
       ],
@@ -844,6 +845,26 @@ describe('scopes on the collections a field is imported from', () => {
       });
 
       expect(value).toEqual([{ key, value: 1 }]);
+    });
+
+    it('should leave the hidden ones out of what a leaderboard adds up', async () => {
+      const { chart } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('lines', lines =>
+            lines.importField('customerScore', { path: 'order:customer:score' }),
+          ),
+      });
+      const value = await chart({
+        type: 'Leaderboard',
+        sourceCollectionName: 'orders',
+        relationshipFieldName: 'lines',
+        labelFieldName: 'note',
+        aggregator: 'Sum',
+        aggregateFieldName: 'customerScore',
+        limit: 5,
+      });
+
+      expect(value).toEqual([{ key: 'x', value: 5 }]);
     });
   });
 

@@ -263,8 +263,12 @@ describe('record history and the scopes on the collections a record refers to', 
     return ctx.response.body as Answer;
   };
 
-  const timeline = async (changes: Change[], query: Record<string, unknown> = {}) => {
-    const { services, options, dataSource, context } = await setup(changes);
+  const timeline = async (
+    changes: Change[],
+    query: Record<string, unknown> = {},
+    setting: Parameters<typeof setup>[1] = {},
+  ) => {
+    const { services, options, dataSource, context } = await setup(changes, setting);
     const ctx = context(query);
     await new AuditTrailTimelineRoute(services, options, dataSource).handleTimeline(ctx);
 
@@ -568,6 +572,28 @@ describe('record history and the scopes on the collections a record refers to', 
       });
     });
 
+    it.each([
+      ['sesame', []],
+      [EVE, []],
+      [ANN, [[{ ownerId: null }, { ownerId: ANN }]]],
+    ])('should search %s only in what is served of two records of an id', async (search, rows) => {
+      const changes: Change[] = [
+        { operation: 'create', next: { note: 'sesame', ownerId: ANN } },
+        { operation: 'delete', previous: { note: 'sesame', ownerId: ANN } },
+        { operation: 'create', next: { note: 'FR' } },
+        { previous: { ownerId: EVE }, next: { ownerId: ANN } },
+      ];
+
+      const answer = await history(
+        changes,
+        { search },
+        { scopes: { people: 'country', orders: 'note' }, current: { note: 'FR' } },
+      );
+
+      expect(valuesOf(answer)).toEqual(rows);
+      expect(answer.meta.count).toBe(rows.length);
+    });
+
     it('should serve a past state with only the keys in scope', async () => {
       const { services, options, dataSource, context } = await setup(
         [
@@ -702,6 +728,17 @@ describe('record history and the scopes on the collections a record refers to', 
       const { meta } = await timeline(changes, { search: EVE, userIds: '2' });
 
       expect((meta.availableUsers as RecordData[]).map(({ id }) => id)).toEqual([2]);
+    });
+
+    it('should list only the authors a search matches when no scope applies', async () => {
+      const changes = [
+        { previous: { ownerId: EVE }, next: {}, userId: 1 },
+        { previous: { ownerId: BOB }, next: {}, userId: 2 },
+      ];
+
+      const { meta } = await timeline(changes, { search: EVE }, { scoped: false });
+
+      expect((meta.availableUsers as RecordData[]).map(({ id }) => id)).toEqual([1]);
     });
 
     it('should end the walk when no other row matches', async () => {

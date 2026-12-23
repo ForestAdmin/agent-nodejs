@@ -8,6 +8,7 @@ import type {
 
 import { BusinessError, ForbiddenError, ValidationError } from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
+import { HttpError } from 'koa';
 
 import Chart from '../../src/routes/access/chart';
 import Count from '../../src/routes/access/count';
@@ -258,6 +259,37 @@ describe('scopes on the collections a column holds keys of', () => {
           },
           { field: 'country', operator: 'Equal', value: 'FR' },
         ],
+      });
+    });
+
+    it('should compare a text key as it is with a column accepting only some texts', async () => {
+      const { services, dataSource, context } = setup({ order: { friends: [ANN, EVE] } });
+      const { fields } = dataSource.getCollection('people').schema;
+      (fields.id as ColumnSchema).validation = [{ operator: 'Match', value: /[a-z]/ }];
+      const ctx = context({ query: { 'fields[orders]': 'id,friends' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { friends: [ANN] } }] });
+    });
+
+    it.each([
+      [ANN, ANN],
+      [EVE, null],
+    ])('should serve %s as %s once its relation leads elsewhere', async (ownerCopy, expected) => {
+      const { services, dataSource, context } = setup({ order: { ownerCopy } });
+      const { fields } = dataSource.getCollection('orders').schema;
+      (fields.ownerCopy as ColumnSchema).references = [{ ...to('tags'), isForeignKey: true }];
+      fields.owner = factories.manyToOneSchema.build({
+        foreignCollection: 'people',
+        foreignKey: 'ownerCopy',
+      });
+      const ctx = context({ query: { 'fields[orders]': 'id,ownerCopy' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({
+        data: [{ attributes: { ownerCopy: expected } }],
       });
     });
 
@@ -939,6 +971,25 @@ describe('scopes on the collections a column holds keys of', () => {
         expect(thrown.stack).toBe(error.stack);
       });
 
+      it.each([
+        ['an HTTP error', { status: 422 }, HttpError.prototype],
+        [
+          'a business error of another copy of the toolkit',
+          { isBusinessError: true, baseBusinessErrorName: 'ForbiddenError' },
+          Error.prototype,
+        ],
+      ])('should keep what gives %s its status', async (_type, kept, prototype) => {
+        const error = Object.assign(new Error(`Refused ${EVE}`), kept);
+
+        const thrown = await refuse(Object.setPrototypeOf(error, prototype));
+
+        expect(Object.getPrototypeOf(thrown)).toBe(prototype);
+        expect(thrown).toMatchObject({
+          message: 'The value of "friends" could not be saved.',
+          ...kept,
+        });
+      });
+
       it('should keep an error that names no key put back', async () => {
         const error = new ValidationError('Locked by accounting');
 
@@ -975,6 +1026,26 @@ describe('scopes on the collections a column holds keys of', () => {
           cause: error,
         });
       });
+    });
+
+    it('should answer when the record is gone', async () => {
+      const { orders, services, dataSource, context } = setup();
+      jest.spyOn(orders, 'list').mockResolvedValue([]);
+      const attributes = { friends: [ANN] };
+      const ctx = context({
+        params: { id: '1' },
+        body: { data: { id: '1', type: 'orders', attributes } },
+      });
+
+      await new Update(services, options, dataSource, 'orders').handleUpdate(ctx);
+
+      expect(orders.update).toHaveBeenCalledTimes(1);
+      expect(orders.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35 }),
+        expect.anything(),
+        attributes,
+      );
+      expect(ctx.response.body).toMatchObject({ data: null });
     });
 
     it('should clear a binary key', async () => {

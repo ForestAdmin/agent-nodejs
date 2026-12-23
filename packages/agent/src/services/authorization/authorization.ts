@@ -455,25 +455,18 @@ export default class AuthorizationService {
           foreignKeyTarget: '',
         }));
 
-        return [...(column?.references ?? []), ...imported].map(reference => ({
+        // As on the record, a foreign key is hidden once any of the relations it serves is.
+        return [...SchemaUtils.getReferences(schema, field), ...imported].map(reference => ({
           field,
           ...reference,
         }));
       });
-    // As on the record, a foreign key is hidden once any of the relations it serves is.
-    const foreignKeys = Object.values(schema.fields).flatMap(relation =>
-      relation.type === 'ManyToOne' && !primaryKeys.includes(relation.foreignKey)
-        ? [{ ...relation, field: relation.foreignKey, path: [], isForeignKey: true }]
-        : [],
-    );
     const hasRelatedScope = await this.hasScopeForRelatedRecords(context, collection);
 
     return new RelationScopes(
       [],
       undefined,
-      hasRelatedScope
-        ? await this.resolveReferenceScopes(context, collection, [...held, ...foreignKeys])
-        : [],
+      hasRelatedScope ? await this.resolveReferenceScopes(context, collection, held) : [],
       hasRelatedScope
         ? Object.keys(schema.fields).filter(name => schema.fields[name].type === 'Column')
         : undefined,
@@ -490,9 +483,17 @@ export default class AuthorizationService {
       const column = FieldPathUtils.getColumn(collection, field);
 
       // A key that is part of an id is served as stored: the id must stay whole.
-      return column?.isPrimaryKey
-        ? []
-        : (column?.references ?? []).map(reference => ({ field, ...reference }));
+      if (!column?.references || column.isPrimaryKey) return [];
+
+      // One that led elsewhere before may be that of a record its relations lead to now.
+      const references = column.references.some(({ isForeignKey }) => isForeignKey)
+        ? SchemaUtils.getReferences(
+            FieldPathUtils.getLeafCollection(collection, field).schema,
+            field.substring(field.lastIndexOf(':') + 1),
+          )
+        : column.references;
+
+      return references.map(reference => ({ field, ...reference }));
     });
 
     return this.resolveReferenceScopes(context, collection, held);

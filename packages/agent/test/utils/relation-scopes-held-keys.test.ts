@@ -180,30 +180,38 @@ describe('a key serving several relations', () => {
   });
 });
 
-it('should hide only the keys a hidden record may be written as', async () => {
-  const people = collectionOf('people', async filter =>
-    filter.conditionTree.projection.includes('country') ? [] : [{ id: 'stra\u00dfe' }],
-  );
-  const tags = collectionOf('tags', async () =>
-    ['stra\u00dfe', 'strasse', 'red', 'blue', '\u0440\u0435\u0434'].map(id => ({ id })),
-  );
-  const scope = new ConditionTreeLeaf('country', 'Equal', 'FR');
-  const scopes = new RelationScopes([], undefined, [
-    {
-      field: 'sharedId',
-      path: [],
-      isForeignKey: true,
-      targets: [
-        { collection: people, key: 'id', scope },
-        { collection: tags, key: 'id', scope: null },
-      ],
-    },
-  ]);
-  const records = ['stra\u00dfe', 'strasse', 'red', 'blue'].map(sharedId => ({ sharedId }));
-  await scopes.redactHeldKeys(records, factories.caller.build());
+it.each([
+  ['stra\u00dfe', 'strasse', ['red', 'blue', '\u0440\u0435\u0434', '\u00e9t\u00e9']],
+  [
+    '\u043a\u0438\u0435\u0432',
+    '\u041a\u0418\u0415\u0412',
+    ['\u043c\u043e\u0441\u043a\u0432\u0430', 'kiev'],
+  ],
+])(
+  'should hide only the keys a hidden record may be written as: %s',
+  async (stored, alike, shown) => {
+    const people = collectionOf('people', async filter =>
+      filter.conditionTree.projection.includes('country') ? [] : [{ id: stored }],
+    );
+    const tags = collectionOf('tags', async () => [stored, alike, ...shown].map(id => ({ id })));
+    const scope = new ConditionTreeLeaf('country', 'Equal', 'FR');
+    const scopes = new RelationScopes([], undefined, [
+      {
+        field: 'sharedId',
+        path: [],
+        isForeignKey: true,
+        targets: [
+          { collection: people, key: 'id', scope },
+          { collection: tags, key: 'id', scope: null },
+        ],
+      },
+    ]);
+    const records = [stored, alike, ...shown].map(sharedId => ({ sharedId }));
+    await scopes.redactHeldKeys(records, factories.caller.build());
 
-  expect(records.map(({ sharedId }) => sharedId)).toEqual([null, null, 'red', 'blue']);
-});
+    expect(records.map(({ sharedId }) => sharedId)).toEqual([null, null, ...shown]);
+  },
+);
 
 it.each(['hex' as const, 'datauri' as const])(
   'should look a foreign key up in a binary column served as %s',

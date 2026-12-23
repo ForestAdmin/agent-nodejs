@@ -488,7 +488,13 @@ describe('scopes on related collections', () => {
           conditions: [
             expect.objectContaining({ field: 'organization:name', value: 'Root' }),
             expect.objectContaining({ field: 'organization:name', value: 'OwnOrg' }),
-            expect.objectContaining({ aggregator: 'Or' }),
+            expect.objectContaining({
+              aggregator: 'Or',
+              conditions: [
+                expect.objectContaining({ field: 'organization:name', value: 'Root' }),
+                expect.objectContaining({ field: 'organizationId', operator: 'Missing' }),
+              ],
+            }),
           ],
         }),
       );
@@ -534,7 +540,13 @@ describe('scopes on related collections', () => {
             expect.objectContaining({ field: 'holder:region', value: 'EU' }),
             expect.objectContaining({ field: 'status', value: 'active' }),
             expect.objectContaining({ field: 'organization:name', value: 'OwnOrg' }),
-            expect.objectContaining({ aggregator: 'Or' }),
+            expect.objectContaining({
+              aggregator: 'Or',
+              conditions: [
+                expect.objectContaining({ field: 'holder:region', value: 'EU' }),
+                expect.objectContaining({ field: 'holderId', operator: 'Missing' }),
+              ],
+            }),
           ],
         }),
       );
