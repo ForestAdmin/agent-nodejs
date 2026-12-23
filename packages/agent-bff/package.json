@@ -1,6 +1,6 @@
 {
   "name": "@forestadmin/agent-bff",
-  "version": "1.50.4",
+  "version": "1.50.5",
   "main": "dist/index.js",
   "bin": {
     "forest-bff": "dist/cli.js"
@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "8.5.0",
-    "@forestadmin/agent-client": "1.26.0",
+    "@forestadmin/agent-client": "1.27.0",
     "@forestadmin/ai-proxy": "1.18.1",
     "@forestadmin/datasource-toolkit": "1.59.0",
     "@forestadmin/forestadmin-client": "1.53.0",
