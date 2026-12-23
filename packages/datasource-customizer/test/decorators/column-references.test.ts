@@ -114,6 +114,38 @@ describe('column references across the decorator stack', () => {
     expect(await referencesOf('friends')).toEqual([{ ...toPeople, foreignKeyTarget: '' }]);
   });
 
+  describe('a foreign key whose relation is not published', () => {
+    it('should refer to the records the relation led to', async () => {
+      const { customizer, referencesOf } = setup();
+      expect(await referencesOf('ownerId')).toBeUndefined();
+
+      customizer.customizeCollection('people', people => people.renameField('id', 'code'));
+      customizer.customizeCollection('orders', orders =>
+        orders.removeField('owner').renameField('ownerId', 'sellerId'),
+      );
+
+      expect(await referencesOf('sellerId')).toEqual([{ ...toPeople, foreignKeyTarget: 'code' }]);
+    });
+
+    it('should refer to nothing more while another relation leads to the same records', async () => {
+      const { customizer, referencesOf } = setup();
+      customizer.customizeCollection('orders', orders =>
+        orders
+          .addManyToOneRelation('seller', 'people', { foreignKey: 'ownerId' })
+          .removeField('owner'),
+      );
+
+      expect(await referencesOf('ownerId')).toBeUndefined();
+    });
+
+    it('should refer to nothing once the collection is removed', async () => {
+      const { customizer, referencesOf } = setup();
+      customizer.removeCollection('people');
+
+      expect(await referencesOf('ownerId')).toBeUndefined();
+    });
+  });
+
   it('should expose the references a computed field declares', async () => {
     const { customizer, referencesOf } = setup();
     customizer.customizeCollection('orders', orders =>

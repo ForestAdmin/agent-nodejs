@@ -516,6 +516,49 @@ describe('scopes on the collections a field is imported from', () => {
     });
   });
 
+  describe('a foreign key whose relation is removed', () => {
+    const removeBuyer = (customizer: DataSourceCustomizer) =>
+      customizer.customizeCollection('orders', orders => orders.removeField('buyer'));
+
+    it.each([
+      ['customers', null],
+      ['none', 2],
+    ])('should be read as the relation was, with a scope on %s', async (scoped, expected) => {
+      const { read, orders } = await setup({ scoped: [scoped], customize: removeBuyer });
+      orders.rows[1].buyerId = 2;
+
+      expect(await read('buyerId')).toEqual([
+        { buyerId: 1 },
+        { buyerId: expected },
+        { buyerId: 1 },
+      ]);
+    });
+
+    it('should be kept when other fields are saved', async () => {
+      const { update, orders } = await setup({ customize: removeBuyer });
+      orders.rows[1].buyerId = 2;
+      await update(20, { note: 'new', customerId: 1 });
+
+      expect(orders.rows[1]).toMatchObject({ note: 'new', customerId: 1, buyerId: 2 });
+    });
+
+    it('should not be compared, sorted on nor charted under a scope', async () => {
+      const { read, filterOn, chart } = await setup({ customize: removeBuyer });
+
+      await expect(filterOn('buyerId', 'equal', 2)).rejects.toThrow(ForbiddenError);
+      await expect(read('buyerId', { sort: 'buyerId' })).rejects.toThrow(ForbiddenError);
+      await expect(
+        chart({
+          type: 'Pie',
+          sourceCollectionName: 'orders',
+          groupByFieldName: 'buyerId',
+          aggregator: 'Count',
+        }),
+      ).rejects.toThrow(ForbiddenError);
+      expect(await filterOn('buyerId', 'present')).toHaveLength(3);
+    });
+  });
+
   describe('when the relation it is imported through no longer goes by its name', () => {
     it.each<[string, (customizer: DataSourceCustomizer) => void, boolean?]>([
       [

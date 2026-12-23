@@ -51,6 +51,8 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
       }
     }
 
+    this.declareHiddenRelations(childSchema.fields, fields);
+
     return { ...childSchema, fields };
   }
 
@@ -81,6 +83,31 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
         this.dataSource.isPublished(foreignCollection),
       ),
     };
+  }
+
+  /**
+   * A foreign key still tells which record it leads to once its relation is hidden: it then refers
+   * to it as a column holding keys does, for the scopes to apply.
+   */
+  private declareHiddenRelations(
+    childFields: Record<string, FieldSchema>,
+    fields: Record<string, FieldSchema>,
+  ): void {
+    const targetOf = (field: FieldSchema) =>
+      field.type === 'ManyToOne' &&
+      JSON.stringify([field.foreignKey, field.foreignCollection, field.foreignKeyTarget]);
+    const published = new Set(Object.values(fields).map(targetOf));
+
+    Object.values(childFields).forEach(relation => {
+      if (relation.type !== 'ManyToOne' || published.has(targetOf(relation))) return;
+
+      const { foreignKey, foreignCollection, foreignKeyTarget } = relation;
+      const column = fields[foreignKey];
+      if (column?.type !== 'Column' || !this.dataSource.isPublished(foreignCollection)) return;
+
+      const reference = { path: [], foreignCollection, foreignKeyTarget };
+      fields[foreignKey] = { ...column, references: [...(column.references ?? []), reference] };
+    });
   }
 
   private isPublished(name: string): boolean {
