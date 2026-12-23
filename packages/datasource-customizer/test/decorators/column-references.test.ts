@@ -58,6 +58,20 @@ describe('column references across the decorator stack', () => {
     return { customizer, dataSource, referencesOf };
   };
 
+  const addStores = (dataSource: DataSource) =>
+    dataSource.collections.push(
+      factories.collection.build({
+        name: 'stores',
+        dataSource,
+        schema: factories.collectionSchema.build({
+          fields: {
+            id: factories.columnSchema.build({ isPrimaryKey: true, filterOperators: operators }),
+            managerId: factories.columnSchema.build({ filterOperators: operators }),
+          },
+        }),
+      }),
+    );
+
   it('should expose the references the datasource declares', async () => {
     expect(await setup().referencesOf('friends')).toEqual([toPeople]);
   });
@@ -197,18 +211,7 @@ describe('column references across the decorator stack', () => {
     'should declare it too when the collection it is imported from is %s',
     async (_name, customize) => {
       const { customizer, dataSource, referencesOf } = setup();
-      dataSource.collections.push(
-        factories.collection.build({
-          name: 'stores',
-          dataSource,
-          schema: factories.collectionSchema.build({
-            fields: {
-              id: factories.columnSchema.build({ isPrimaryKey: true, filterOperators: operators }),
-              managerId: factories.columnSchema.build({ filterOperators: operators }),
-            },
-          }),
-        }),
-      );
+      addStores(dataSource);
       customizer.customizeCollection('orders', orders =>
         orders
           .addManyToOneRelation('store', 'stores', { foreignKey: 'ownerId' })
@@ -312,6 +315,42 @@ describe('column references across the decorator stack', () => {
       expect(await importOf(customizer)).toBeUndefined();
     });
   });
+
+  it.each([
+    ['its column', 'title', 'orders', 'title'],
+    ['the column of a related record', 'store:managerId', 'stores', 'managerId'],
+  ])(
+    'should leave an imported field out of it once %s gets a relation',
+    async (_name, path, holder, foreignKey) => {
+      const { customizer, dataSource } = setup();
+      addStores(dataSource);
+      customizer.customizeCollection('orders', orders =>
+        orders
+          .addManyToOneRelation('store', 'stores', { foreignKey: 'ownerId' })
+          .importField('copy', { path })
+          .replaceSearch({ onlyFields: ['copy'] }),
+      );
+      customizer.customizeCollection(holder, collection =>
+        collection.addManyToOneRelation('later', 'people', { foreignKey }),
+      );
+      const orders = (await customizer.getDataSource(logger)).getCollection('orders');
+      const list = jest.spyOn(dataSource.getCollection('orders'), 'list').mockResolvedValue([]);
+      jest.spyOn(dataSource.getCollection('stores'), 'list').mockResolvedValue([{ id: 'store' }]);
+      const search = (searchExcludedCollections?: string[]) =>
+        orders.list(
+          caller,
+          new PaginatedFilter({ search: 'abc', searchExcludedCollections }),
+          new Projection('id'),
+        );
+
+      // With no field left to search, nothing is asked to the database.
+      await search(['people']);
+      expect(list).not.toHaveBeenCalled();
+
+      await search();
+      expect(list).toHaveBeenCalledWith(caller, expect.anything(), ['id']);
+    },
+  );
 
   it('should leave the column out of a search excluding the collection it refers to', async () => {
     const { customizer, dataSource } = setup();

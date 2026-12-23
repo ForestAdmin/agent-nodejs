@@ -5,6 +5,8 @@ import type {
   FieldSchema,
 } from '@forestadmin/datasource-toolkit';
 
+import { SchemaUtils } from '@forestadmin/datasource-toolkit';
+
 type Imported = { importedFrom?: ColumnImport; references?: ColumnReference[] };
 
 const RELATION_KEYS = [
@@ -29,6 +31,21 @@ export function isImportedThrough(collection: Collection, { relations }: ColumnI
 
     return isSameRelation(relation, current);
   });
+}
+
+/**
+ * The records the column a field is imported from leads to, as a foreign key it may have become
+ * since. What else it holds is left out: the field may be only a part of it, once flattened.
+ */
+export function getSourceReferences(
+  collection: Collection,
+  { relations, column }: ColumnImport,
+): ColumnReference[] {
+  const source = relations.length
+    ? collection.dataSource.getCollection(relations[relations.length - 1].foreignCollection)
+    : collection;
+
+  return SchemaUtils.getReferences(source.schema, column).filter(one => one.isForeignKey);
 }
 
 /**

@@ -9,7 +9,10 @@ import type {
 
 import { CollectionDecorator, SchemaUtils } from '@forestadmin/datasource-toolkit';
 
-import withUnidentifiedImport, { isImportedThrough } from '../unidentified-import';
+import withUnidentifiedImport, {
+  getSourceReferences,
+  isImportedThrough,
+} from '../unidentified-import';
 
 /** This decorator allows hiding fields */
 export default class PublicationCollectionDecorator extends CollectionDecorator {
@@ -76,20 +79,10 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
     return isReachable ? known : withUnidentifiedImport(known, isPublished);
   }
 
-  /**
-   * The column a field is imported from may have become a foreign key since. What else it holds is
-   * left out: the field may be only a part of it, once flattened.
-   */
   private withSourceReferences(field: ColumnSchema): ColumnSchema {
-    const { relations, column } = field.importedFrom;
-    const source = relations.length
-      ? this.childCollection.dataSource.getCollection(
-          relations[relations.length - 1].foreignCollection,
-        )
-      : this.childCollection;
     const known = new Set((field.references ?? []).map(one => JSON.stringify(one)));
-    const added = SchemaUtils.getReferences(source.schema, column).filter(
-      one => one.isForeignKey && !known.has(JSON.stringify(one)),
+    const added = getSourceReferences(this.childCollection, field.importedFrom).filter(
+      one => !known.has(JSON.stringify(one)),
     );
 
     return added.length ? { ...field, references: [...(field.references ?? []), ...added] } : field;

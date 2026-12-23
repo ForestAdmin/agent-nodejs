@@ -9,6 +9,7 @@ import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
 import normalizeName from './normalize-name';
 import { extractSpecifiedFields, parseQuery } from './parse-query';
+import { getSourceReferences } from '../unidentified-import';
 
 const SEARCHABLE_THROUGH = ['OneToMany', 'ManyToOne', 'OneToOne'];
 
@@ -89,11 +90,14 @@ export function crossesCollection(collection: Collection, path: string, names: s
 
   if (index === -1) {
     const field = collection.schema.fields[path];
-    const relations = field?.type === 'Column' ? field.importedFrom?.relations ?? [] : [];
+    const importedFrom = field?.type === 'Column' && field.importedFrom;
 
-    return [...SchemaUtils.getReferences(collection.schema, path), ...relations].some(
-      ({ foreignCollection }) => names.includes(foreignCollection),
-    );
+    return [
+      ...SchemaUtils.getReferences(collection.schema, path),
+      ...(importedFrom
+        ? [...importedFrom.relations, ...getSourceReferences(collection, importedFrom)]
+        : []),
+    ].some(({ foreignCollection }) => names.includes(foreignCollection));
   }
 
   const relation = SchemaUtils.getRelation(
