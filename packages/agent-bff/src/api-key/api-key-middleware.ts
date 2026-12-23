@@ -2,8 +2,12 @@ import type { ApiKeyAuthenticator, AuthenticatedApiKey } from './api-key-authent
 import type { Logger } from '../ports/logger-port';
 import type { Context, Middleware } from 'koa';
 
+import { EndUserRefusedError } from '@forestadmin/agent-client';
+
 import { fingerprintApiKey } from './api-key';
 import { ApiKeyError } from './api-key-error';
+import endUserErrorOf from '../end-user/end-user-error';
+import readEndUser from '../end-user/read-end-user';
 import { ambiguousCredentials } from '../http/bff-http-error';
 
 export const GATEWAY_KEY_HEADER = 'X-Forest-Gateway-Key';
@@ -46,10 +50,21 @@ export default function createApiKeyMiddleware({
     }
 
     let authenticated: AuthenticatedApiKey;
+    let endUserId: string | undefined;
 
     try {
-      authenticated = await authenticator.authenticate(rawKey);
+      endUserId = readEndUser(ctx, { acceptsEndUser: true });
+      authenticated = await authenticator.authenticate(rawKey, endUserId);
     } catch (error) {
+      if (error instanceof EndUserRefusedError) {
+        logger('Warn', 'Request for an end user refused', {
+          keyHash: fingerprintApiKey(rawKey),
+          reason: error.reason,
+        });
+
+        throw endUserErrorOf(error);
+      }
+
       if (error instanceof ApiKeyError) {
         logger('Warn', 'BFF API key rejected', {
           keyHash: fingerprintApiKey(rawKey),
@@ -73,6 +88,7 @@ export default function createApiKeyMiddleware({
     ctx.state.invalidateApiKeyIdentity = invalidateIdentity;
     ctx.state.agentToken = authenticated.agentToken;
     ctx.state.apiKeyIdentity = authenticated.identity;
+    ctx.state.endUserId = endUserId;
     ctx.state.forestServerToken = authenticated.forestServerToken;
     ctx.set('Cache-Control', 'no-store');
     logger('Info', 'Resolved BFF API key', {

@@ -5,6 +5,7 @@ import {
   END_USER_ID_TAG,
   EndUserRefusedError,
   createRemoteAgentClient,
+  endUserHeaderOf,
   resolveEndUser,
   withEndUserTags,
 } from '../src/index';
@@ -100,6 +101,54 @@ describe('resolveEndUser', () => {
       expect(refusal).toBeInstanceOf(EndUserRefusedError);
       expect(refusal.reason).toBe('not-accepted');
     });
+  });
+});
+
+describe('endUserHeaderOf', () => {
+  it('returns no value when the request carries no header', () => {
+    expect(endUserHeaderOf({ headers: {}, headersDistinct: {} })).toEqual({
+      values: undefined,
+      agrees: true,
+    });
+  });
+
+  it('returns the value received when the host left the header alone', () => {
+    const request = {
+      headers: { [END_USER_HEADER]: 'user-1' },
+      headersDistinct: { [END_USER_HEADER]: ['user-1'] },
+    };
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1'], agrees: true });
+  });
+
+  it('returns each value of a repeated header, which Node joins in headers', () => {
+    const request = {
+      headers: { [END_USER_HEADER]: 'user-1, user-2' },
+      headersDistinct: { [END_USER_HEADER]: ['user-1', 'user-2'] },
+    };
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1', 'user-2'], agrees: true });
+  });
+
+  it.each([
+    ['sets', 'user-1', undefined],
+    ['replaces', 'user-2', ['user-1']],
+    ['deletes', undefined, ['user-1']],
+  ])('disagrees when the host %s the header', (_, parsed, received) => {
+    const request = {
+      headers: { [END_USER_HEADER]: parsed },
+      headersDistinct: { [END_USER_HEADER]: received },
+    };
+
+    expect(endUserHeaderOf(request)).toMatchObject({ agrees: false });
+  });
+
+  it('reads headers alone on an injected request, which has no headersDistinct', () => {
+    expect(endUserHeaderOf({ headers: { [END_USER_HEADER]: 'user-1' } })).toEqual({
+      values: ['user-1'],
+      agrees: true,
+    });
+    expect(endUserHeaderOf({ headers: {} })).toEqual({ values: undefined, agrees: true });
   });
 });
 

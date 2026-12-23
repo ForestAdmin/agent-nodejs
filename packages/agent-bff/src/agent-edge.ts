@@ -11,6 +11,7 @@ import type ReadModelStore from './read-model/read-model-store';
 import type { AiConfiguration } from '@forestadmin/ai-proxy';
 import type { Middleware } from 'koa';
 
+import { EndUserScopeWarner } from '@forestadmin/agent-client';
 import { AiClient } from '@forestadmin/ai-proxy';
 
 import createActionRoutesMiddleware from './action/action-routes-middleware';
@@ -27,6 +28,8 @@ import createForestServerTokenMiddleware from './auth/forest-server-token-middle
 import createContextRoutesMiddleware from './context/context-routes-middleware';
 import createPerKeyOriginMiddleware from './cors/per-key-origin';
 import createDataRoutesMiddleware from './data/data-routes-middleware';
+import createEndUserGateMiddleware from './end-user/end-user-gate-middleware';
+import createWarnForEndUserRead from './end-user/warn-for-end-user-read';
 import createFilterOperatorsRoutesMiddleware from './filter-operators/filter-operators-routes-middleware';
 import { tolerateEnvironmentIdFailure } from './oauth/environment-id';
 import createOpenApiRoutes from './openapi/openapi-routes';
@@ -169,17 +172,32 @@ function buildAgentRouteMiddlewares(
     return { middlewares: [permissionsMiddleware, createAgentStubMiddleware()] };
   }
 
-  const { forestServerUrl } = apiKeyConfig;
+  const { forestServerUrl, forestEnvSecret } = apiKeyConfig;
+  const warnForEndUserRead = createWarnForEndUserRead(
+    new EndUserScopeWarner({
+      envSecret: forestEnvSecret,
+      forestServerUrl,
+      fetchCollections: async () => (await store.getSchemaSnapshot()).collections,
+      logger,
+    }),
+  );
 
   return {
     middlewares: [
       permissionsMiddleware,
-      createDataRoutesMiddleware({ store, transport, logger, forestServerUrl }),
+      createDataRoutesMiddleware({
+        store,
+        transport,
+        logger,
+        forestServerUrl,
+        warnForEndUserRead,
+      }),
       createActionRoutesMiddleware({
         store,
         transport,
         logger,
         forestServerUrl,
+        warnForEndUserRead,
         actionTimeoutMs,
       }),
     ],
@@ -286,6 +304,7 @@ export function buildAgentMiddlewares(
       serverAllowedOrigins: config.allowedOrigins,
       allowedOriginsLabel,
     }),
+    createEndUserGateMiddleware({ transport, logger }),
     createOpenApiRoutes({
       version,
       enabled: config.openapiEnabled,

@@ -187,20 +187,30 @@ await activityLogger.run({ action: 'describeCollection', collectionName: 'custom
 ## Acting for an end user
 
 ```ts
-const endUserId = resolveEndUser({
-  acceptsEndUser: true,
-  headerValues: req.headersDistinct[END_USER_HEADER],
-});
+const { values, agrees } = endUserHeaderOf(req); // agrees: no host middleware changed it
+const endUserId = resolveEndUser({ acceptsEndUser: true, headerValues: values });
+if (!agrees) throw new EndUserRefusedError('invalid');
 const tags = withEndUserTags(userTags, endUserId);
 const client = createRemoteAgentClient({
   agent: { url },
   token: signAgentToken(toAgentTokenClaims({ ...user, tags })), // signAgentToken is yours
 });
 if (endUserId) await client.assertResolvesEndUserScopes();
+
+// Once per server: it remembers what it warned about.
+const warner = new EndUserScopeWarner({ envSecret, forestServerUrl, fetchCollections, logger });
+if (endUserId) {
+  void warner.warnForRead(renderingId, {
+    operation: 'list',
+    collection: 'orders',
+    projection: 'to-one', // no field named: the agent answers every to-one relation
+  });
+}
 ```
 
 - Without the header, `resolveEndUser` returns `undefined`: the request runs as the service account.
 - `resolveEndUser` and `assertResolvesEndUserScopes` refuse with `EndUserRefusedError`, whose `reason` says why.
+- `EndUserScopeWarner` logs one `Warn` per collection read without a scope naming `$currentUser.tags.endUser.id`. Its promise never rejects, so do not wait for it.
 
 ## Without a client
 
