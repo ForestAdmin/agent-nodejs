@@ -1,3 +1,4 @@
+import addCaseFlags from './actions/case-flags';
 import { addDemoFeed } from './actions/demo-feed';
 import { addLanguageOnCase, customizeKycCases as addOnboardingActions } from './actions/onboarding';
 import { addPartnerActions } from './actions/partner';
@@ -19,6 +20,7 @@ export default function customizeKycCases(
   addLanguageOnCase(collection);
   addPartnerActions(collection, { partnerPortalOrigins });
   addCaseFile(collection);
+  addCaseFlags(collection);
   addRobotResults(collection);
   addDemoFeed(collection);
   addShowcaseReset(collection);
