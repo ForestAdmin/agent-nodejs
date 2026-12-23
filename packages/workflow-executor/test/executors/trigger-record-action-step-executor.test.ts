@@ -1072,7 +1072,7 @@ describe('TriggerRecordActionStepExecutor', () => {
             invalidValues: [],
             skippedFields: [],
           })
-          .mockResolvedValueOnce({
+          .mockResolvedValue({
             fields: [
               {
                 name: 'amount',
@@ -1134,6 +1134,45 @@ describe('TriggerRecordActionStepExecutor', () => {
             }),
           }),
         );
+      });
+
+      it('stores the label of a submitted field the form only revealed during the fill', async () => {
+        const agentPort = makeMockAgentPort();
+        mockLabelledForm(agentPort);
+        (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: { success: 'ok' } });
+        const runStore = makeMockRunStore();
+        const values = { amount: 50, note: 'Damaged item' };
+
+        await new TriggerRecordActionStepExecutor({
+          ...fullAiContext(agentPort, runStore),
+          model: makeMockModel({ values }, 'fill_action_form').model,
+        }).execute();
+
+        expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+          'run-1',
+          expect.objectContaining({
+            executionResult: expect.objectContaining({
+              submittedValues: values,
+              actionResult: {
+                success: 'ok',
+                fieldLabels: { amount: 'Refund amount', note: 'Internal note' },
+              },
+            }),
+          }),
+        );
+      });
+
+      it('keeps a file result untouched instead of spreading its bytes', async () => {
+        const agentPort = makeMockAgentPort();
+        mockLabelledForm(agentPort);
+        const file = Buffer.from('%PDF-1.4');
+        (agentPort.executeAction as jest.Mock).mockResolvedValue({ result: file });
+        const runStore = makeMockRunStore();
+
+        await new TriggerRecordActionStepExecutor(fullAiContext(agentPort, runStore)).execute();
+
+        const [, saved] = (runStore.saveStepExecution as jest.Mock).mock.calls.at(-1);
+        expect(saved.executionResult.actionResult).toBe(file);
       });
 
       it('keeps the result of the action as is when the agent gave no label', async () => {
