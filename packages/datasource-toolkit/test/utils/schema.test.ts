@@ -380,7 +380,7 @@ describe('SchemaUtils', () => {
     test('should return those a column declares, and itself as a foreign key', () => {
       expect(SchemaUtils.getReferences(schema, 'ownerId')).toEqual([
         toBooks,
-        { path: [], foreignCollection: 'people', foreignKeyTarget: 'code' },
+        { path: [], foreignCollection: 'people', foreignKeyTarget: 'code', isForeignKey: true },
       ]);
     });
 

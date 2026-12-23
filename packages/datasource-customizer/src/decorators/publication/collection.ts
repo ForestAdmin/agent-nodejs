@@ -2,6 +2,7 @@ import type PublicationDataSourceDecorator from './datasource';
 import type {
   Caller,
   CollectionSchema,
+  ColumnSchema,
   FieldSchema,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
@@ -70,7 +71,28 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
       field.importedFrom.relations.every(relation => isPublished(relation.foreignCollection)) &&
       isImportedThrough(this.childCollection, field.importedFrom);
 
-    return isReachable ? field : withUnidentifiedImport(field, isPublished);
+    return isReachable
+      ? this.withSourceReferences(field)
+      : withUnidentifiedImport(field, isPublished);
+  }
+
+  /**
+   * The column a field is imported from may have become a foreign key since. What else it holds is
+   * left out: the field may be only a part of it, once flattened.
+   */
+  private withSourceReferences(field: ColumnSchema): ColumnSchema {
+    const { relations, column } = field.importedFrom;
+    const source = relations.length
+      ? this.childCollection.dataSource.getCollection(
+          relations[relations.length - 1].foreignCollection,
+        )
+      : this.childCollection;
+    const known = new Set((field.references ?? []).map(one => JSON.stringify(one)));
+    const added = SchemaUtils.getReferences(source.schema, column).filter(
+      one => one.isForeignKey && !known.has(JSON.stringify(one)),
+    );
+
+    return added.length ? { ...field, references: [...(field.references ?? []), ...added] } : field;
   }
 
   private withPublishedReferences(field: FieldSchema): FieldSchema {
@@ -105,7 +127,7 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
       const column = fields[foreignKey];
       if (column?.type !== 'Column' || !this.dataSource.isPublished(foreignCollection)) return;
 
-      const reference = { path: [], foreignCollection, foreignKeyTarget };
+      const reference = { path: [], foreignCollection, foreignKeyTarget, isForeignKey: true };
       fields[foreignKey] = { ...column, references: [...(column.references ?? []), reference] };
     });
   }

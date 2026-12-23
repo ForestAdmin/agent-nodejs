@@ -272,6 +272,7 @@ describe('LazyJoinDecorator', () => {
         spy.mockResolvedValue([
           { value: 1824.11, group: { user_id: 1 } },
           { value: 824, group: { user_id: 2 } },
+          { value: 12, group: { user_id: 0 } },
         ]);
 
         const caller = factories.caller.build();
@@ -301,6 +302,7 @@ describe('LazyJoinDecorator', () => {
         expect(results).toStrictEqual([
           { value: 1824.11, group: { 'user:id': 1 } },
           { value: 824, group: { 'user:id': 2 } },
+          { value: 12, group: { 'user:id': 0 } },
         ]);
       });
     });

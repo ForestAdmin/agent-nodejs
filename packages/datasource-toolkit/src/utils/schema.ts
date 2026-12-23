@@ -158,6 +158,7 @@ export default class SchemaUtils {
               path: [],
               foreignCollection: relation.foreignCollection,
               foreignKeyTarget: relation.foreignKeyTarget,
+              isForeignKey: true,
             },
           ]
         : [],

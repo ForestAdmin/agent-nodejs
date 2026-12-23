@@ -459,8 +459,12 @@ export default class AuthorizationService {
     );
     const places = new Map<string, ReferenceScope>();
 
-    held.forEach(({ field, path, foreignCollection, foreignKeyTarget }) => {
-      const place = JSON.stringify([field, path]);
+    held.forEach(({ field, path, foreignCollection, foreignKeyTarget, isForeignKey }) => {
+      // A foreign key is hidden once any of the records it leads to is: each one is a place.
+      const place = JSON.stringify([
+        ...[field, path],
+        ...(isForeignKey ? [foreignCollection, foreignKeyTarget] : []),
+      ]);
       if (!places.has(place)) places.set(place, { field, path, targets: [] });
       places.get(place).targets.push({
         collection: collection.dataSource.getCollection(foreignCollection),

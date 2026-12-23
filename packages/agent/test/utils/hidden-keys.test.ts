@@ -67,10 +67,15 @@ describe('hidden keys', () => {
     const restore = (sent: object[]) =>
       restoreHiddenKeys(stored, stored.map(hidden), sent) as typeof stored;
 
-    it('should follow the elements around those removed', () => {
-      const kept = stored.filter((_, index) => index !== 1 && index !== 1201);
+    it.each([
+      ['removed far apart', [1, 2401], []],
+      ['removed first and last', [0, 2499], []],
+      ['removed, others being added', [1, 700, 2401], [3, 1500]],
+    ])('should follow the elements around those %s', (_name, removed, added) => {
+      const expected: object[] = stored.filter((_, index) => !removed.includes(index));
+      added.forEach(at => expected.splice(at, 0, { label: `new${at}`, owner: null }));
 
-      expect(restore(kept.map(hidden))).toEqual(kept);
+      expect(restore(expected.map(hidden))).toEqual(expected);
     });
 
     it('should put back only the keys of the elements the request tells apart', () => {

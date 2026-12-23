@@ -20,8 +20,7 @@ type Score = { index: number; at: number; weight: number; share: number; isClose
 // A value more elements than this hold does not tell which of them one is.
 const MAX_HOLDERS = 20;
 
-// Beyond this many comparisons, only what both lists start and end with and the texts each holds
-// once are matched.
+// Beyond this many comparisons, two lists are matched only when few of their elements changed.
 const MAX_COMPARISONS = 4e6;
 
 const isNil = (value: unknown) => value === null || value === undefined;
@@ -137,23 +136,6 @@ function getLikenesses(from: Description[], to: Description[]): Score[] {
   }));
 }
 
-/** The ranks of the texts two lists start and end with. */
-function getCommonEnds(texts: string[], others: string[]): Array<[number, number]> {
-  const length = Math.min(texts.length, others.length);
-  let start = 0;
-  while (start < length && texts[start] === others[start]) start += 1;
-  let end = 0;
-  while (end < length - start && texts.at(-1 - end) === others.at(-1 - end)) end += 1;
-
-  return [
-    ...Array.from({ length: start }, (_, rank): [number, number] => [rank, rank]),
-    ...Array.from({ length: end }, (_, rank): [number, number] => [
-      texts.length - 1 - rank,
-      others.length - 1 - rank,
-    ]),
-  ];
-}
-
 /**
  * The ranks of the longest sequence of texts two lists have in common, in order. Undefined when it
  * takes too many comparisons.
@@ -200,12 +182,78 @@ function getLongestCommon(texts: string[], others: string[]): Array<[number, num
 }
 
 /**
+ * The same, whatever the length of the lists as long as few of their texts differ, by the algorithm
+ * of Myers: how far the paths of each number of changes go, then the shortest one followed back.
+ * Undefined past the number of changes that takes as many comparisons.
+ */
+function getCommonOfClose(texts: string[], others: string[]): Array<[number, number]> | undefined {
+  const most = Math.min(Math.sqrt(MAX_COMPARISONS), texts.length + others.length);
+  // For each diagonal, a rank in the first list less the one in the other, the furthest rank.
+  const furthest = new Int32Array(2 * most + 3);
+  const middle = most + 1;
+  const steps: Int32Array[] = [];
+
+  const previousOf = (reached: Int32Array, center: number, diagonal: number, changes: number) => {
+    const isAdded =
+      diagonal === -changes ||
+      (diagonal !== changes && reached[center + diagonal - 1] < reached[center + diagonal + 1]);
+
+    return isAdded ? diagonal + 1 : diagonal - 1;
+  };
+
+  const follow = (last: number) => {
+    const common: Array<[number, number]> = [];
+    let rank = texts.length;
+    let other = others.length;
+
+    for (let changes = last; changes >= 0; changes -= 1) {
+      const reached = steps[changes];
+      const previous = previousOf(reached, changes + 1, rank - other, changes);
+      const start = reached[changes + 1 + previous];
+
+      while (rank > start && other > start - previous) {
+        rank -= 1;
+        other -= 1;
+        common.push([rank, other]);
+      }
+
+      rank = start;
+      other = start - previous;
+    }
+
+    return common.reverse();
+  };
+
+  for (let changes = 0; changes <= most; changes += 1) {
+    steps.push(furthest.slice(middle - changes - 1, middle + changes + 2));
+
+    for (let diagonal = -changes; diagonal <= changes; diagonal += 2) {
+      const previous = previousOf(furthest, middle, diagonal, changes);
+      let rank = furthest[middle + previous] + (previous < diagonal ? 1 : 0);
+
+      while (
+        rank < texts.length &&
+        rank - diagonal < others.length &&
+        texts[rank] === others[rank - diagonal]
+      ) {
+        rank += 1;
+      }
+
+      furthest[middle + diagonal] = rank;
+      if (rank >= texts.length && rank - diagonal >= others.length) return follow(changes);
+    }
+  }
+
+  return undefined;
+}
+
+/**
  * Pairs the elements of a list that have no id. In this order, an element sent is:
  * 1. one unchanged, at the same place first, or in the same order when the length changed;
  * 2. the one most of whose values it shares, when no other comes as close;
  * 3. one edited in place, when as many were sent as served between two paired ones;
  * 4. the only one there with the same fields filled, when it is not closer to another.
- * In a list too long to compare, elements alike are paired only before and after all that changed.
+ * In a list too long and too changed to compare, elements alike are left unpaired.
  * Any other is left unpaired: a key is not put back where the request does not tell whose it is.
  */
 function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): Map<number, number> {
@@ -244,22 +292,13 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
         if (textIn(element) === textIn(to[index])) pair(index, index);
       });
     } else if (isOrderKnown) {
-      const pairIn = (match: typeof getCommonEnds | typeof getLongestCommon) => {
-        const ones = [...left];
-        const others = [...free];
-        const common = match(
-          ones.map(index => textIn(from[index])),
-          others.map(at => textIn(to[at])),
-        );
-        common?.forEach(([rank, otherRank]) => pair(ones[rank], others[otherRank]));
-
-        return Boolean(common);
-      };
-
-      if (!pairIn(getLongestCommon)) {
-        pairIn(getCommonEnds);
-        isOrderKnown = pairIn(getLongestCommon);
-      }
+      const ones = [...left];
+      const others = [...free];
+      const texts = ones.map(index => textIn(from[index]));
+      const otherTexts = others.map(at => textIn(to[at]));
+      const common = getLongestCommon(texts, otherTexts) ?? getCommonOfClose(texts, otherTexts);
+      common?.forEach(([rank, otherRank]) => pair(ones[rank], others[otherRank]));
+      isOrderKnown = Boolean(common);
     }
 
     const places = groupBy([...free], at => textIn(to[at]));

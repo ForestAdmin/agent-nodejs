@@ -534,6 +534,35 @@ describe('scopes on the collections a field is imported from', () => {
       ]);
     });
 
+    it.each<[string, (customizer: DataSourceCustomizer) => void]>([
+      ['are published', () => {}],
+      [
+        'are both removed',
+        customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders.removeField('customer', 'firm'),
+          ),
+      ],
+    ])(
+      'should be hidden once one of its two relations hides it, when they %s',
+      async (_name, customize) => {
+        const { read } = await setup({
+          customize: customizer => {
+            customizer.customizeCollection('orders', orders =>
+              orders.importField('copy', { path: 'customerId' }),
+            );
+            customize(customizer);
+          },
+        });
+
+        expect(await read('customerId,copy')).toEqual([
+          { customerId: 1, copy: 1 },
+          { customerId: null, copy: null },
+          { customerId: null, copy: null },
+        ]);
+      },
+    );
+
     it('should be kept when other fields are saved', async () => {
       const { update, orders } = await setup({ customize: removeBuyer });
       orders.rows[1].buyerId = 2;

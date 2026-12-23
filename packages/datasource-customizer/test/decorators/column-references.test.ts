@@ -124,7 +124,9 @@ describe('column references across the decorator stack', () => {
         orders.removeField('owner').renameField('ownerId', 'sellerId'),
       );
 
-      expect(await referencesOf('sellerId')).toEqual([{ ...toPeople, foreignKeyTarget: 'code' }]);
+      expect(await referencesOf('sellerId')).toEqual([
+        { ...toPeople, foreignKeyTarget: 'code', isForeignKey: true },
+      ]);
     });
 
     it('should refer to nothing more while another relation leads to the same records', async () => {
@@ -161,14 +163,39 @@ describe('column references across the decorator stack', () => {
   });
 
   it.each([
-    ['a column holding references', 'friends'],
-    ['a foreign key', 'ownerId'],
-    ['the key of a related record', 'owner:id'],
-  ])('should declare what an imported field copies from %s', async (_name, path) => {
+    ['a column holding references', 'friends', toPeople],
+    ['a foreign key', 'ownerId', { ...toPeople, isForeignKey: true }],
+    ['the key of a related record', 'owner:id', toPeople],
+  ])('should declare what an imported field copies from %s', async (_name, path, expected) => {
     const { customizer, referencesOf } = setup();
     customizer.customizeCollection('orders', orders => orders.importField('copy', { path }));
 
-    expect(await referencesOf('copy')).toEqual([toPeople]);
+    expect(await referencesOf('copy')).toEqual([expected]);
+  });
+
+  it('should declare on an imported field the relation its column is given later', async () => {
+    const { customizer, referencesOf } = setup();
+    customizer.customizeCollection('orders', orders =>
+      orders
+        .importField('copy', { path: 'title' })
+        .addManyToOneRelation('author', 'people', { foreignKey: 'title' }),
+    );
+
+    expect(await referencesOf('copy')).toEqual([{ ...toPeople, isForeignKey: true }]);
+  });
+
+  it('should not declare on a part of an imported column what the rest of it holds', async () => {
+    const { customizer, referencesOf } = setup();
+    customizer.customizeCollection('orders', orders =>
+      orders.addField('count', {
+        columnType: 'Number',
+        dependencies: ['friends'],
+        importedFrom: { relations: [], column: 'friends' },
+        getValues: records => records.map(record => record.friends.length),
+      }),
+    );
+
+    expect(await referencesOf('count')).toBeUndefined();
   });
 
   it('should declare nothing on an imported field that holds no key', async () => {
