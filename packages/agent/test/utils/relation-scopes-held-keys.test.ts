@@ -1,5 +1,6 @@
 import type { RecordData } from '@forestadmin/datasource-toolkit';
 
+import { DataSourceCustomizer } from '@forestadmin/datasource-customizer';
 import { ConditionTreeLeaf, Filter, Projection } from '@forestadmin/datasource-toolkit';
 
 import RelationScopes from '../../src/utils/relation-scopes';
@@ -178,3 +179,68 @@ describe('a key serving several relations', () => {
     expect(records).toEqual([{ sharedId: shown }, { sharedId: null }]);
   });
 });
+
+it('should hide only the keys a hidden record may be written as', async () => {
+  const people = collectionOf('people', async filter =>
+    filter.conditionTree.projection.includes('country') ? [] : [{ id: 'stra\u00dfe' }],
+  );
+  const tags = collectionOf('tags', async () =>
+    ['stra\u00dfe', 'strasse', 'red', 'blue', '\u0440\u0435\u0434'].map(id => ({ id })),
+  );
+  const scope = new ConditionTreeLeaf('country', 'Equal', 'FR');
+  const scopes = new RelationScopes([], undefined, [
+    {
+      field: 'sharedId',
+      path: [],
+      isForeignKey: true,
+      targets: [
+        { collection: people, key: 'id', scope },
+        { collection: tags, key: 'id', scope: null },
+      ],
+    },
+  ]);
+  const records = ['stra\u00dfe', 'strasse', 'red', 'blue'].map(sharedId => ({ sharedId }));
+  await scopes.redactHeldKeys(records, factories.caller.build());
+
+  expect(records.map(({ sharedId }) => sharedId)).toEqual([null, null, 'red', 'blue']);
+});
+
+it.each(['hex' as const, 'datauri' as const])(
+  'should look a foreign key up in a binary column served as %s',
+  async mode => {
+    const bytes = Buffer.from('0aff', 'hex');
+    const list = jest.fn().mockImplementation(async () => [{ id: 1, code: bytes }]);
+    const customizer = new DataSourceCustomizer();
+    customizer
+      .addDataSource(async () =>
+        factories.dataSource.buildWithCollections([
+          factories.collection.build({
+            name: 'people',
+            schema: factories.collectionSchema.build({
+              fields: {
+                id: factories.columnSchema.numericPrimaryKey().build(),
+                code: factories.columnSchema.build({
+                  columnType: 'Binary',
+                  filterOperators: new Set(['In', 'Equal']),
+                }),
+              },
+            }),
+            list,
+          }),
+        ]),
+      )
+      .customizeCollection('people', people => people.replaceFieldBinaryMode('code', mode));
+    const people = (await customizer.getDataSource(() => {})).getCollection('people');
+    const scopes = new RelationScopes([], undefined, [
+      { field: 'ownerCode', path: [], targets: [{ collection: people, key: 'code', scope: null }] },
+    ]);
+    const records = ['0aff', '0bff'].map(ownerCode => ({ ownerCode }));
+
+    await scopes.redactHeldKeys(records, factories.caller.build());
+
+    expect(records).toEqual([{ ownerCode: '0aff' }, { ownerCode: null }]);
+    expect(list.mock.calls[0][1].conditionTree).toEqual(
+      new ConditionTreeLeaf('code', 'In', [bytes, Buffer.from('0bff', 'hex')]),
+    );
+  },
+);

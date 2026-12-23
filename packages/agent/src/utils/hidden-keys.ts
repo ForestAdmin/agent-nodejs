@@ -20,9 +20,6 @@ type Score = { index: number; at: number; weight: number; share: number; isClose
 // A value more elements than this hold does not tell which of them one is.
 const MAX_HOLDERS = 20;
 
-// Beyond this many comparisons, two lists are matched only when few of their elements changed.
-const MAX_COMPARISONS = 4e6;
-
 const isNil = (value: unknown) => value === null || value === undefined;
 const isObject = (value: unknown): value is Holder => typeof value === 'object' && value !== null;
 
@@ -136,141 +133,40 @@ function getLikenesses(from: Description[], to: Description[]): Score[] {
   }));
 }
 
-/**
- * The ranks of the longest sequence of texts two lists have in common, in order. Undefined when it
- * takes too many comparisons.
- */
-function getLongestCommon(texts: string[], others: string[]): Array<[number, number]> | undefined {
-  const known = new Set(texts);
-  const otherKnown = new Set(others);
-  const rows = [...texts.keys()].filter(rank => otherKnown.has(texts[rank]));
-  const columns = [...others.keys()].filter(rank => known.has(others[rank]));
-  if (rows.length * columns.length > MAX_COMPARISONS) return undefined;
+/** Among pairs of places, those of the longest sequence that is in the same order in both lists. */
+function getInOrder(pairs: Array<[number, number]>): Array<[number, number]> {
+  const sorted = [...pairs].sort(([one], [other]) => one - other);
+  // By length, the rank of the pair ending the sequence of that length that ends the earliest.
+  const ends: number[] = [];
+  const previous = sorted.map(([, at], rank) => {
+    let [low, high] = [0, ends.length];
 
-  const isSame = (row: number, column: number) => texts[rows[row]] === others[columns[column]];
-  // The length of the longest one from each pair of ranks on.
-  const lengths = Array.from(
-    { length: rows.length + 1 },
-    () => new Uint32Array(columns.length + 1),
-  );
-
-  for (let row = rows.length - 1; row >= 0; row -= 1) {
-    for (let column = columns.length - 1; column >= 0; column -= 1) {
-      lengths[row][column] = isSame(row, column)
-        ? lengths[row + 1][column + 1] + 1
-        : Math.max(lengths[row + 1][column], lengths[row][column + 1]);
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (sorted[ends[middle]][1] < at) low = middle + 1;
+      else high = middle;
     }
+
+    ends[low] = rank;
+
+    return ends[low - 1];
+  });
+
+  const inOrder: Array<[number, number]> = [];
+
+  for (let rank = ends.at(-1); rank !== undefined; rank = previous[rank]) {
+    inOrder.push(sorted[rank]);
   }
 
-  const common: Array<[number, number]> = [];
-  let row = 0;
-  let column = 0;
-
-  while (row < rows.length && column < columns.length) {
-    if (isSame(row, column)) {
-      common.push([rows[row], columns[column]]);
-      row += 1;
-      column += 1;
-    } else if (lengths[row + 1][column] >= lengths[row][column + 1]) {
-      row += 1;
-    } else {
-      column += 1;
-    }
-  }
-
-  return common;
-}
-
-/**
- * The same, whatever the length of the lists as long as few of their texts differ, by the algorithm
- * of Myers: how far the paths of each number of changes go, then the shortest one followed back.
- * Undefined past the number of changes that takes as many comparisons.
- */
-function getCommonOfClose(texts: string[], others: string[]): Array<[number, number]> | undefined {
-  const most = Math.min(Math.sqrt(MAX_COMPARISONS), texts.length + others.length);
-  // For each diagonal, a rank in the first list less the one in the other, the furthest rank.
-  const furthest = new Int32Array(2 * most + 3);
-  const middle = most + 1;
-  const steps: Int32Array[] = [];
-
-  const previousOf = (reached: Int32Array, center: number, diagonal: number, changes: number) => {
-    const isAdded =
-      diagonal === -changes ||
-      (diagonal !== changes && reached[center + diagonal - 1] < reached[center + diagonal + 1]);
-
-    return isAdded ? diagonal + 1 : diagonal - 1;
-  };
-
-  const follow = (last: number) => {
-    const common: Array<[number, number]> = [];
-    let rank = texts.length;
-    let other = others.length;
-
-    for (let changes = last; changes >= 0; changes -= 1) {
-      const reached = steps[changes];
-      const previous = previousOf(reached, changes + 1, rank - other, changes);
-      const start = reached[changes + 1 + previous];
-
-      while (rank > start && other > start - previous) {
-        rank -= 1;
-        other -= 1;
-        common.push([rank, other]);
-      }
-
-      rank = start;
-      other = start - previous;
-    }
-
-    return common.reverse();
-  };
-
-  for (let changes = 0; changes <= most; changes += 1) {
-    steps.push(furthest.slice(middle - changes - 1, middle + changes + 2));
-
-    for (let diagonal = -changes; diagonal <= changes; diagonal += 2) {
-      const previous = previousOf(furthest, middle, diagonal, changes);
-      let rank = furthest[middle + previous] + (previous < diagonal ? 1 : 0);
-
-      while (
-        rank < texts.length &&
-        rank - diagonal < others.length &&
-        texts[rank] === others[rank - diagonal]
-      ) {
-        rank += 1;
-      }
-
-      furthest[middle + diagonal] = rank;
-      if (rank >= texts.length && rank - diagonal >= others.length) return follow(changes);
-    }
-  }
-
-  return undefined;
-}
-
-/** The ranks of the texts two lists start and end with. */
-function getCommonEnds(texts: string[], others: string[]): Array<[number, number]> {
-  const length = Math.min(texts.length, others.length);
-  let start = 0;
-  while (start < length && texts[start] === others[start]) start += 1;
-  let end = 0;
-  while (end < length - start && texts.at(-1 - end) === others.at(-1 - end)) end += 1;
-
-  return [
-    ...Array.from({ length: start }, (_, rank): [number, number] => [rank, rank]),
-    ...Array.from({ length: end }, (_, rank): [number, number] => [
-      texts.length - 1 - rank,
-      others.length - 1 - rank,
-    ]),
-  ];
+  return inOrder.reverse();
 }
 
 /**
  * Pairs the elements of a list that have no id. In this order, an element sent is:
- * 1. one unchanged, at the same place first, or in the same order when the length changed;
+ * 1. one unchanged that no other is alike, or as many alike sent as served between two of those;
  * 2. the one most of whose values it shares, when no other comes as close;
  * 3. one edited in place, when as many were sent as served between two paired ones;
  * 4. the only one there with the same fields filled, when it is not closer to another.
- * In a list too long and too changed to compare, elements alike are paired only before and after all that changed.
  * Any other is left unpaired: a key is not put back where the request does not tell whose it is.
  */
 function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): Map<number, number> {
@@ -300,36 +196,47 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
     if (emptied[index].every(name => to[at].names.has(name))) pair(index, at);
   };
 
-  // False once a list is too long to tell which of the elements alike is which.
-  let isOrderKnown = true;
+  // The elements between the same two paired ones on both sides are in the same gap.
+  const gapsBetweenPaired = () => {
+    const inOrder = getInOrder([...pairs].map(([at, index]) => [index, at]));
+
+    const gapsOf = (length: number, side: 0 | 1) => {
+      let gap = 0;
+
+      return Array.from({ length }, (_, place) => {
+        if (inOrder[gap]?.[side] === place) gap += 1;
+
+        return gap;
+      });
+    };
+
+    return { served: gapsOf(from.length, 0), sent: gapsOf(to.length, 1) };
+  };
 
   const pairSame = (textIn: (description: Description) => string) => {
-    if (from.length === to.length) {
-      from.forEach((element, index) => {
-        if (textIn(element) === textIn(to[index])) pair(index, index);
-      });
-    } else if (isOrderKnown) {
-      const ones = [...left];
-      const others = [...free];
-      const texts = ones.map(index => textIn(from[index]));
-      const otherTexts = others.map(at => textIn(to[at]));
-      const common = getLongestCommon(texts, otherTexts) ?? getCommonOfClose(texts, otherTexts);
-      (common ?? getCommonEnds(texts, otherTexts)).forEach(([rank, otherRank]) =>
-        pair(ones[rank], others[otherRank]),
-      );
-      isOrderKnown = Boolean(common);
-    }
+    const texts = from.map(textIn);
+    const sentTexts = to.map(textIn);
+    const places = groupBy([...to.keys()], at => sentTexts[at]);
+    groupBy([...from.keys()], index => texts[index]).forEach(([index, ...others], text) => {
+      const [at, ...othersAt] = places.get(text) ?? [];
+      if (at !== undefined && !others.length && !othersAt.length) pair(index, at);
+    });
 
-    const places = groupBy([...free], at => textIn(to[at]));
-    groupBy([...left], index => textIn(from[index])).forEach((indexes, text) => {
-      const alike = places.get(text) ?? [];
-      if (!isOrderKnown && (indexes.length > 1 || alike.length > 1)) return;
+    // Elements alike are told apart by the ones they are between.
+    const gaps = gapsBetweenPaired();
+    const sentGroups = groupBy([...free], at => `${gaps.sent[at]}:${sentTexts[at]}`);
+    groupBy([...left], index => `${gaps.served[index]}:${texts[index]}`).forEach((alike, group) => {
+      const alikeSent = sentGroups.get(group) ?? [];
+      const isSame = () => new Set(alike.map(index => stringify(stored[index]))).size === 1;
 
-      indexes.slice(0, alike.length).forEach((index, rank) => pair(index, alike[rank]));
+      if (alike.length === alikeSent.length || (alike.length > alikeSent.length && isSame())) {
+        alikeSent.forEach((at, rank) => pair(alike[rank], at));
+      }
     });
   };
 
   pairSame(({ whole }) => whole);
+  // One sent with every value served is the same: not every client sends the empty fields back.
   pairSame(({ filled }) => filled.join());
   if (!left.size || !free.size) return pairs;
 
@@ -338,25 +245,11 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
     .filter(({ share, isClosest }) => isMore(share, 1 / 2) && isClosest)
     .forEach(({ index, at }) => pairEdited(index, at));
 
-  if (!isOrderKnown) return pairs;
-
-  // What follows the same paired element on both sides is in the same gap.
-  const gapsOf = (length: number, pairedWith: (place: number) => number | undefined) => {
-    let last = -1;
-
-    return Array.from({ length }, (_, place) => {
-      last = pairedWith(place) ?? last;
-
-      return last;
-    });
-  };
-
-  const servedGaps = gapsOf(from.length, index => (left.has(index) ? undefined : index));
-  const sentGaps = gapsOf(to.length, at => pairs.get(at));
-  const freeByGap = groupBy([...free], at => sentGaps[at]);
+  const gaps = gapsBetweenPaired();
+  const freeByGap = groupBy([...free], at => gaps.sent[at]);
   const scoresBySent = groupBy(scores, ({ at }) => at);
 
-  groupBy([...left], index => servedGaps[index]).forEach((indexes, gap) => {
+  groupBy([...left], index => gaps.served[index]).forEach((indexes, gap) => {
     const places = freeByGap.get(gap) ?? [];
 
     if (indexes.length === places.length) {
@@ -498,7 +391,12 @@ function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   // A binary is written out as a data URI or in hexadecimal.
   if (!isObject(value) || Buffer.isBuffer(value)) return [String(value), textOf(value)];
 
-  if (value instanceof Date) return [String(value), String(value.toJSON())];
+  if (value instanceof Date) {
+    const iso = String(value.toJSON());
+
+    // PostgreSQL writes a space for the `T`, and only the decimals there are.
+    return [String(value), iso, iso.slice(0, 19).replace('T', ' ')];
+  }
 
   crossed.add(value);
 

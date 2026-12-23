@@ -2,6 +2,7 @@ import type {
   Caller,
   Collection,
   ConditionTree,
+  FieldSchema,
   Operator,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
@@ -252,13 +253,15 @@ export default class RelationScopes {
             others.map(([, other]) => other),
             null,
           );
-          const isAsked = new Set(others.map(([text]) => RelationScopes.loosely(text)));
+          const asked = [...new Set(others.map(([text]) => RelationScopes.loosely(text)))];
           const matched = [...found].map(RelationScopes.loosely);
-          // One written in a way nothing here can compare may be any of them, and any of them it.
-          const isKnown = matched.every(text => isAsked.has(text) && RelationScopes.isPlain(text));
-          const outOfScope = [...isAsked].filter(
-            text => !isKnown || matched.includes(text) || !RelationScopes.isPlain(text),
+          const isMatched = (text: string) =>
+            matched.some(one => RelationScopes.mayMatch(text, one));
+          // One matching none of those asked for in a way known here may be any of them.
+          const isKnown = matched.every(one =>
+            asked.some(text => RelationScopes.mayMatch(text, one)),
           );
+          const outOfScope = asked.filter(text => !isKnown || isMatched(text));
           if (matched.length) outOfScope.forEach(text => lookup.outOfScope.add(text));
         }
       }),
@@ -318,7 +321,25 @@ export default class RelationScopes {
     // Captured before the column became a text, which not every database compares with a number.
     if (type === 'String' && typeof key === 'number') return String(key);
 
-    return asQueried(key);
+    const queried = asQueried(key);
+    if (Buffer.isBuffer(queried) || !RelationScopes.isDataUri(field)) return queried;
+
+    // A foreign key is served in hexadecimal, whatever the column it leads to is served as.
+    return /^([\da-f]{2})+$/i.test(String(key)) ? Buffer.from(String(key), 'hex') : undefined;
+  }
+
+  /** A binary column is served as a text, in hexadecimal or as a data URI: its validation tells. */
+  private static isDataUri(field: FieldSchema): boolean {
+    const accepts = (text: string) => (value: unknown) =>
+      value instanceof RegExp && value.test(text);
+    const patterns =
+      field.type === 'Column'
+        ? (field.validation ?? []).filter(({ operator }) => operator === 'Match')
+        : [];
+
+    return patterns.some(
+      ({ value }) => accepts('data:;base64,AA==')(value) && !accepts('00')(value),
+    );
   }
 
   /** A key held as a text may be a number where it leads, and not every database converts it. */
@@ -347,9 +368,30 @@ export default class RelationScopes {
       : text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trimEnd();
   }
 
-  /** Whether a text made loose has no letter a database may match with others, as `ß` with `ss`. */
-  private static isPlain(text: string): boolean {
-    return /^[\x20-\x7e]*$/.test(text);
+  /**
+   * Whether a database may match two texts made loose. A letter outside of ASCII may be written
+   * with others, as `ß` with `ss`, except by a text of another alphabet.
+   */
+  private static mayMatch(text: string, other: string): boolean {
+    const isPlain = (one: string) => /^[\x20-\x7e]*$/.test(one);
+    if (text === other) return true;
+    if (isPlain(text) && isPlain(other)) return false;
+    if (!isPlain(text) && !isPlain(other)) return true;
+
+    const [plain, special] = isPlain(text) ? [text, other] : [other, text];
+
+    if (/[^\P{L}\p{Script=Latin}]/u.test(special) || plain.length > 3 * special.length) {
+      return false;
+    }
+
+    // What it has in ASCII is found in the other, in the same order.
+    let place = 0;
+
+    return [...special].filter(isPlain).every(letter => {
+      place = plain.indexOf(letter, place) + 1;
+
+      return place > 0;
+    });
   }
 
   /** Whether any of the records reads one its reader is not served. */

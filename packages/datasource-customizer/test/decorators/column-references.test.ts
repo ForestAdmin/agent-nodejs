@@ -162,6 +162,48 @@ describe('column references across the decorator stack', () => {
     });
   });
 
+  describe('a foreign key whose relation is defined again', () => {
+    const toFormer = { ...toPeople, isForeignKey: true };
+
+    it.each<[string, string, (customizer: DataSourceCustomizer) => void]>([
+      [
+        'of the datasource',
+        'ownerId',
+        customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders.addManyToOneRelation('owner', 'stores', { foreignKey: 'ownerId' }),
+          ),
+      ],
+      [
+        'added before',
+        'title',
+        customizer =>
+          customizer.customizeCollection('orders', orders =>
+            orders
+              .addManyToOneRelation('author', 'people', { foreignKey: 'title' })
+              .addManyToOneRelation('author', 'stores', { foreignKey: 'title' }),
+          ),
+      ],
+    ])('should still refer to the records one %s led to', async (_name, key, customize) => {
+      const { customizer, dataSource, referencesOf } = setup();
+      addStores(dataSource);
+      customize(customizer);
+      customizer.customizeCollection('orders', orders => orders.importField('copy', { path: key }));
+
+      expect(await referencesOf(key)).toEqual([toFormer]);
+      expect(await referencesOf('copy')).toEqual(expect.arrayContaining([toFormer]));
+    });
+
+    it('should refer to nothing more when it leads to the same records', async () => {
+      const { customizer, referencesOf } = setup();
+      customizer.customizeCollection('orders', orders =>
+        orders.addManyToOneRelation('owner', 'people', { foreignKey: 'ownerId' }),
+      );
+
+      expect(await referencesOf('ownerId')).toBeUndefined();
+    });
+  });
+
   it('should expose the references a computed field declares', async () => {
     const { customizer, referencesOf } = setup();
     customizer.customizeCollection('orders', orders =>

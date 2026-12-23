@@ -57,7 +57,62 @@ describe('hidden keys', () => {
     ]);
   });
 
-  describe('in a list too long for every element to be compared with every other', () => {
+  describe('among elements alike', () => {
+    const rowsOf = (text: string) =>
+      text
+        .split(' ')
+        .filter(Boolean)
+        .map(row => {
+          const [label, owner = null] = row.split('/');
+
+          return { label, owner };
+        });
+
+    const restore = (before: string, sent: string) => {
+      const stored = rowsOf(before);
+
+      return (
+        restoreHiddenKeys(
+          stored,
+          stored.map(row => ({ ...row, owner: null })),
+          rowsOf(sent),
+        ) as Array<{ label: string; owner: string | null }>
+      ).map(({ label, owner }) => (owner ? `${label}/${owner}` : label));
+    };
+
+    it.each([
+      ['one removed and one added', 'same/A u/B same/C', 'u same new', 'u/B same/C new'],
+      ['one of several in a row removed', 'same/A same/C u/B', 'same u new', 'same u/B new'],
+      ['one of several in a row removed only', 'same/A same/C u/B', 'same u', 'same u/B'],
+      ['one of several holding the same key removed', 'same/A same/A u/B', 'same u', 'same/A u/B'],
+      ['another one moved', 'same/A u/B same/C v/D', 'same same v u', 'same/A same/C v/D u/B'],
+      ['one moved past others', 'same/A u/B same/C v/D', 'u same v same', 'u/B same/C v/D same'],
+      ['one edited in place', 'same/A same/B same/C', 'same new same', 'same/A new/B same/C'],
+      ['one added alike', 'same/A u/B', 'same u same', 'same/A u/B same'],
+    ])('should follow those the request tells apart: %s', (_name, before, sent, expected) => {
+      expect(restore(before, sent)).toEqual(expected.split(' '));
+    });
+
+    it('should never put a key back on another one when a block moves in a long list', () => {
+      const stored = Array.from({ length: 2500 }, (_, index) => ({
+        label: index % 2 ? 'same' : `l${index}`,
+        owner: `o${index}`,
+      }));
+      const hidden = (row: object) => ({ ...row, owner: null });
+      const moved = [...stored.slice(401, 2400), ...stored.slice(2401), ...stored.slice(0, 401)];
+
+      const restored = restoreHiddenKeys(
+        stored,
+        stored.map(hidden),
+        moved.map(hidden),
+      ) as typeof stored;
+
+      restored.forEach(({ owner }, at) => expect([null, moved[at].owner]).toContain(owner));
+      expect(restored.filter(({ owner }) => !owner).length).toBeLessThan(420);
+    });
+  });
+
+  describe('in a long list', () => {
     const hidden = (element: object) => ({ ...element, owner: null });
     // Every other one has the same label.
     const stored = Array.from({ length: 2500 }, (_, index) => ({
@@ -131,6 +186,10 @@ describe('hidden keys', () => {
 
   it.each([
     ['message', (key: Date) => new BusinessError(`Refused for ${key.toISOString()}`)],
+    [
+      'message, as PostgreSQL writes it,',
+      () => new BusinessError('Refused for {"2026-01-02 03:04:05.678+00"}'),
+    ],
     ['data', (key: Date) => new BusinessError('Refused', { key })],
   ])('should not name in its %s a key that is a date', async (_part, errorOn) => {
     const key = new Date('2026-01-02T03:04:05.678Z');

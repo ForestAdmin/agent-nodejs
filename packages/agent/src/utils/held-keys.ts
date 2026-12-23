@@ -41,7 +41,11 @@ export function asQueried(key: unknown): unknown {
   return data === undefined ? key : Buffer.from(data, 'base64');
 }
 
-/** Keys compare once written out: a number is stored as a text by some of the records naming it. */
+/**
+ * Keys compare once written out: a number is stored as a text by some of the records naming it. A
+ * collection of texts could hold the data URI and the hexadecimal of the same bytes as two keys,
+ * read as one here: whoever creates the second must already know the first.
+ */
 export function textOf(key: unknown): string {
   const queried = asQueried(key);
 
