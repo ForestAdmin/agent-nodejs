@@ -163,9 +163,10 @@ function getInOrder(pairs: Array<[number, number]>): Array<[number, number]> {
 
 /**
  * Pairs the elements of a list that have no id. In this order, an element sent is:
- * 1. one unchanged that no other is alike, or those alike: any when all hold the same keys, else
- *    those between two of those, unless some were removed. The first ones served are paired when
- *    more were sent, since nothing tells those sent apart;
+ * 1. one unchanged that no other is alike, or those alike: as many between two of those, or any
+ *    when all are stored alike. When every element served came back, the list only gained or moved
+ *    some: those alike are then paired wherever they are, the first ones when more were sent. Else
+ *    one may have been edited to read as another;
  * 2. the one most of whose values it shares, when no other comes as close;
  * 3. one edited in place, when as many were sent as served between two paired ones;
  * 4. the only one there with the same fields filled, when it is not closer to another.
@@ -220,6 +221,9 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
     const sentTexts = to.map(textIn);
     const places = groupBy([...to.keys()], at => sentTexts[at]);
     const servedByText = groupBy([...from.keys()], index => texts[index]);
+    const isAllBack = [...servedByText].every(
+      ([text, alike]) => alike.length <= (places.get(text)?.length ?? 0),
+    );
     servedByText.forEach(([index, ...others], text) => {
       const [at, ...othersAt] = places.get(text) ?? [];
       if (at !== undefined && !others.length && !othersAt.length) pair(index, at);
@@ -234,36 +238,31 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
 
     // Elements alike are told apart by the ones they are between.
     const gaps = gapsBetweenPaired();
-    const leftIn = groupBy([...left], index => gaps.served[index]);
-    const freeIn = groupBy([...free], at => gaps.sent[at]);
-    // With as many sent as served there, one was edited to read as another.
-    const isAdded = (gap: number) => freeIn.get(gap).length > (leftIn.get(gap)?.length ?? 0);
 
     const sentByText = groupBy([...free], at => sentTexts[at]);
     groupBy([...left], index => texts[index]).forEach((alike, text) => {
       const alikeSent = sentByText.get(text) ?? [];
       const sentGroups = groupBy(alikeSent, at => gaps.sent[at]);
       const groups = [...groupBy(alike, index => gaps.served[index])].map(([gap, inGap]) => ({
-        gap,
         inGap,
         sentInGap: sentGroups.get(gap) ?? [],
       }));
-      const isNoneRemoved = groups.every(
-        ({ inGap, sentInGap }) => inGap.length <= sentInGap.length,
-      );
+      const isNoneMoved = groups.every(({ inGap, sentInGap }) => inGap.length <= sentInGap.length);
 
-      groups.forEach(({ gap, inGap, sentInGap }) => {
+      groups.forEach(({ inGap, sentInGap }) => {
         const isTold =
           inGap.length > sentInGap.length
             ? isSameStored(inGap)
-            : isNoneRemoved && isAdded(gap) && isSameSent(sentInGap);
+            : isAllBack && isNoneMoved && isSameSent(sentInGap);
         if (inGap.length === sentInGap.length || isTold) pairInOrder(inGap, sentInGap);
       });
 
-      // One moved past others alike is any of those holding the same keys.
+      const isAsMany = alikeSent.length === alike.length;
+
       if (
+        isAllBack &&
         isSameStored(servedByText.get(text)) &&
-        (alikeSent.length <= alike.length || [...sentGroups.keys()].every(isAdded))
+        (isAsMany || isSameSent(alikeSent))
       ) {
         pairInOrder(
           alike.filter(index => left.has(index)),

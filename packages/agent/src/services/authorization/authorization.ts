@@ -355,7 +355,7 @@ export default class AuthorizationService {
   ): Promise<RelationScopes> {
     const [scopes, referenceScopes] = await Promise.all([
       this.collectRelationScopes(context, collection, projection),
-      this.collectReferenceScopes(context, collection, projection),
+      this.collectReferenceScopes(context, collection, projection, { withRelations: true }),
     ]);
 
     return new RelationScopes(scopes, undefined, referenceScopes);
@@ -473,11 +473,16 @@ export default class AuthorizationService {
     );
   }
 
-  /** The keys held inside the projected columns, where the caller has a scope on their records. */
+  /**
+   * The keys held inside the projected columns, where the caller has a scope on their records. With
+   * the relations of a foreign key that led elsewhere before, its key may be that of a record they
+   * lead to now: a query needs none, since it already leaves out the records these relations hide.
+   */
   private async collectReferenceScopes(
     context: Context,
     collection: Collection,
     projection: Projection,
+    { withRelations = false } = {},
   ): Promise<ReferenceScope[]> {
     const held = projection.flatMap(field => {
       const column = FieldPathUtils.getColumn(collection, field);
@@ -485,13 +490,14 @@ export default class AuthorizationService {
       // A key that is part of an id is served as stored: the id must stay whole.
       if (!column?.references || column.isPrimaryKey) return [];
 
-      // One that led elsewhere before may be that of a record its relations lead to now.
-      const references = column.references.some(({ isForeignKey }) => isForeignKey)
-        ? SchemaUtils.getReferences(
-            FieldPathUtils.getLeafCollection(collection, field).schema,
-            field.substring(field.lastIndexOf(':') + 1),
-          )
-        : column.references;
+      const isForeignKey = column.references.some(reference => reference.isForeignKey);
+      const references =
+        withRelations && isForeignKey
+          ? SchemaUtils.getReferences(
+              FieldPathUtils.getLeafCollection(collection, field).schema,
+              field.substring(field.lastIndexOf(':') + 1),
+            )
+          : column.references;
 
       return references.map(reference => ({ field, ...reference }));
     });

@@ -124,6 +124,7 @@ describe('a key serving several relations', () => {
     ['a letter written as two', 'strasse', 'stra\u00dfe'],
     ['two letters written as one', 'stra\u00dfe', 'strasse'],
     ['a space at its end', 'eve', 'eve '],
+    ['a rare letter MySQL matches with any other', '\u{20000}', '\u{20001}'],
   ])('should be hidden beside the hidden one it differs from by %s', async (_name, key, stored) => {
     // The database matches both, and holds one.
     const people = collectionOf('people', async filter =>

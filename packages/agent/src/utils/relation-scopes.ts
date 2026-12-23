@@ -371,10 +371,16 @@ export default class RelationScopes {
    * written with others, as `ß` with `ss`: what else one has is then found in the other, in order.
    */
   private static mayMatch(text: string, other: string): boolean {
+    const isPlain = (one: string) => /^[\x20-\x7e]*$/.test(one);
+    if (text === other) return true;
+    // Most keys, and a page may compare a million pairs of them.
+    if (isPlain(text) && isPlain(other)) return false;
     // It also matches letters of one alphabet written in two ways, as in Japanese.
-    if (text === other || ANY_CASE_OR_ACCENT.compare(text, other) === 0) return true;
+    if (ANY_CASE_OR_ACCENT.compare(text, other) === 0) return true;
 
-    const isFixed = (letter: string) => /[\x20-\x7e]|[^\P{L}\p{Script=Latin}]/u.test(letter);
+    // MySQL may match any two letters that take two units, as rare Chinese ones do.
+    const isFixed = (letter: string) =>
+      letter.length === 1 && /[\x20-\x7e]|[^\P{L}\p{Script=Latin}]/u.test(letter);
 
     const mayBeWrittenAs = (one: string, another: string) => {
       const fixed = [...one].filter(isFixed);

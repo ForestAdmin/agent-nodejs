@@ -293,6 +293,22 @@ describe('scopes on the collections a column holds keys of', () => {
       });
     });
 
+    it('should still filter on a foreign key whose former relation led to a collection without scope', async () => {
+      const { services, dataSource, context } = setup({ order: { ownerCopy: ANN } });
+      const { fields } = dataSource.getCollection('orders').schema;
+      (fields.ownerCopy as ColumnSchema).references = [{ ...to('tags'), isForeignKey: true }];
+      fields.owner = factories.manyToOneSchema.build({
+        foreignCollection: 'people',
+        foreignKey: 'ownerCopy',
+      });
+      const filters = JSON.stringify({ field: 'ownerCopy', operator: 'equal', value: ANN });
+      const ctx = context({ query: { 'fields[orders]': 'id,ownerCopy', filters } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { ownerCopy: ANN } }] });
+    });
+
     it('should serve a primary key that is a reference as it is stored', async () => {
       const { services, dataSource, context } = setup();
       const { fields } = dataSource.getCollection('orders').schema;

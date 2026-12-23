@@ -93,6 +93,14 @@ describe('hidden keys', () => {
       ['one repeated', 'x/A u/B', 'x x u', 'x/A x u/B'],
       ['one removed, another repeated', 'x/A u/B x/C', 'u x x', 'u/B x x'],
       ['one edited to read as the next', 'x/A y/B', 'y y', 'y/A y/B'],
+      [
+        'one removed, another edited to read as it',
+        'x/A x/A b/Q y/C c/R',
+        'x b x c',
+        'x/A b/Q x/C c/R',
+      ],
+      ['one added, the next edited to read as the last', 'y/C w/B', 'n w w', 'n w w'],
+      ['one repeated, another edited to read as the last', 'x/B v/C u/A', 'x x u u', 'x x u u'],
     ])('should follow those the request tells apart: %s', (_name, before, sent, expected) => {
       expect(restore(before, sent)).toEqual(expected.split(' '));
     });
