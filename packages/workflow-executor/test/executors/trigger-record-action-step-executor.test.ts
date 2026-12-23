@@ -1162,7 +1162,7 @@ describe('TriggerRecordActionStepExecutor', () => {
         );
       });
 
-      it('keeps a file result untouched instead of spreading its bytes', async () => {
+      it('stores the field labels beside a file result without spreading its bytes', async () => {
         const agentPort = makeMockAgentPort();
         mockLabelledForm(agentPort);
         const file = Buffer.from('%PDF-1.4');
@@ -1172,7 +1172,11 @@ describe('TriggerRecordActionStepExecutor', () => {
         await new TriggerRecordActionStepExecutor(fullAiContext(agentPort, runStore)).execute();
 
         const [, saved] = (runStore.saveStepExecution as jest.Mock).mock.calls.at(-1);
-        expect(saved.executionResult.actionResult).toBe(file);
+        expect(saved.executionResult.actionResult).toEqual({
+          type: 'Buffer',
+          data: [...file],
+          fieldLabels: { amount: 'Refund amount' },
+        });
       });
 
       it('keeps the result of the action as is when the agent gave no label', async () => {

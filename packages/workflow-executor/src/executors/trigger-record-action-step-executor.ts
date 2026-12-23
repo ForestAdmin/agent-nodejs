@@ -100,8 +100,9 @@ function labelsOf(
 function withFieldLabels(result: unknown, fieldLabels?: Record<string, string>): unknown {
   if (!fieldLabels) return result;
   if (result === undefined || result === null) return { fieldLabels };
-  // A file result is a Buffer: spreading it makes one key per byte and throws past some 10 MB.
-  if (typeof result !== 'object' || Array.isArray(result) || Buffer.isBuffer(result)) return result;
+  if (typeof result !== 'object' || Array.isArray(result)) return result;
+  // Spreading a file's Buffer makes one key per byte and throws past some 10 MB: spread its JSON form.
+  if (Buffer.isBuffer(result)) return { ...result.toJSON(), fieldLabels };
 
   return { ...result, fieldLabels };
 }
