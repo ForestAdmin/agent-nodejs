@@ -1,3 +1,10 @@
+# @forestadmin/agent-client [1.28.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.27.0...@forestadmin/agent-client@1.28.0) (2026-12-23)
+
+
+### Features
+
+* **agent-bff:** act for the end user named by an optional X-Forest-End-User ([#2182](https://github.com/ForestAdmin/agent-nodejs/issues/2182)) ([a64f3f3](https://github.com/ForestAdmin/agent-nodejs/commit/a64f3f37e8346857622978630eef5ab98fa3c979))
+
 # @forestadmin/agent-client [1.27.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.26.0...@forestadmin/agent-client@1.27.0) (2026-12-23)
 
 
