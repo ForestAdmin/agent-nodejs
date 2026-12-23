@@ -1,3 +1,5 @@
+import { IncomingMessage } from 'http';
+import { Socket } from 'net';
 import nock from 'nock';
 
 import {
@@ -5,6 +7,7 @@ import {
   END_USER_ID_TAG,
   EndUserRefusedError,
   createRemoteAgentClient,
+  endUserHeaderOf,
   resolveEndUser,
   withEndUserTags,
 } from '../src/index';
@@ -29,15 +32,11 @@ describe('resolveEndUser', () => {
   };
 
   describe('on an identity that accepts an end user', () => {
-    const accepted = (headerValues: string[] | string | undefined) =>
-      resolveEndUser({ acceptsEndUser: true, headerValues });
+    const accepted = (values: string[] | undefined) =>
+      resolveEndUser({ acceptsEndUser: true, header: { values, agrees: true } });
 
     it('returns the id the header names', () => {
       expect(accepted(['user-42'])).toBe('user-42');
-    });
-
-    it('accepts a header given as a plain string', () => {
-      expect(accepted('user-42')).toBe('user-42');
     });
 
     it('accepts an id of exactly 255 characters', () => {
@@ -53,8 +52,23 @@ describe('resolveEndUser', () => {
     it.each([
       ['no header', undefined],
       ['an empty list', []],
-    ])('returns undefined for %s, served as the identity itself', (_, headerValues) => {
-      expect(accepted(headerValues)).toBeUndefined();
+    ])('returns undefined for %s, served as the identity itself', (_, values) => {
+      expect(accepted(values)).toBeUndefined();
+    });
+
+    it('throws, rather than naming no end user, for a caller that passes no header', () => {
+      const outdated = { acceptsEndUser: true, headerValues: ['user-42'] } as never;
+
+      expect(() => resolveEndUser(outdated)).toThrow(TypeError);
+    });
+
+    it('refuses a well-formed id when a host middleware changed the header', () => {
+      const refusal = refusalOf(() =>
+        resolveEndUser({ acceptsEndUser: true, header: { values: ['user-42'], agrees: false } }),
+      );
+
+      expect(refusal).toBeInstanceOf(EndUserRefusedError);
+      expect(refusal.reason).toBe('invalid');
     });
 
     it.each([
@@ -68,8 +82,8 @@ describe('resolveEndUser', () => {
       ['a comma, as a proxy merging a repeated header writes it', ['user-1, user-2']],
       ['the header sent twice', ['user-1', 'user-2']],
       ['an empty value sent twice', ['', '']],
-    ])('refuses %s as invalid', (_, headerValues) => {
-      const refusal = refusalOf(() => accepted(headerValues));
+    ])('refuses %s as invalid', (_, values) => {
+      const refusal = refusalOf(() => accepted(values));
 
       expect(refusal).toBeInstanceOf(EndUserRefusedError);
       expect(refusal.reason).toBe('invalid');
@@ -84,22 +98,90 @@ describe('resolveEndUser', () => {
 
   describe('on an identity that does not accept an end user', () => {
     it('returns undefined when no header is sent', () => {
-      expect(resolveEndUser({ acceptsEndUser: false, headerValues: undefined })).toBeUndefined();
+      expect(
+        resolveEndUser({ acceptsEndUser: false, header: { values: undefined, agrees: true } }),
+      ).toBeUndefined();
     });
 
     it('returns undefined for an empty list of values', () => {
-      expect(resolveEndUser({ acceptsEndUser: false, headerValues: [] })).toBeUndefined();
+      const header = { values: [], agrees: true };
+
+      expect(resolveEndUser({ acceptsEndUser: false, header })).toBeUndefined();
     });
 
     it.each([
-      ['a valid id', ['user-42']],
-      ['an empty value', ['']],
-    ])('refuses a header carrying %s as not accepted', (_, headerValues) => {
-      const refusal = refusalOf(() => resolveEndUser({ acceptsEndUser: false, headerValues }));
+      ['a valid id', { values: ['user-42'], agrees: true }],
+      ['an empty value', { values: [''], agrees: true }],
+      ['an id a host middleware changed', { values: ['user-42'], agrees: false }],
+    ])('refuses a header carrying %s as not accepted', (_, header) => {
+      const refusal = refusalOf(() => resolveEndUser({ acceptsEndUser: false, header }));
 
       expect(refusal).toBeInstanceOf(EndUserRefusedError);
       expect(refusal.reason).toBe('not-accepted');
     });
+  });
+});
+
+describe('endUserHeaderOf', () => {
+  it('returns no value when the request carries no header', () => {
+    expect(endUserHeaderOf({ headers: {}, headersDistinct: {} })).toEqual({
+      values: undefined,
+      agrees: true,
+    });
+  });
+
+  it('returns the value received when the host left the header alone', () => {
+    const request = {
+      headers: { [END_USER_HEADER]: 'user-1' },
+      headersDistinct: { [END_USER_HEADER]: ['user-1'] },
+    };
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1'], agrees: true });
+  });
+
+  it('returns each value of a repeated header, which Node joins in headers', () => {
+    const request = {
+      headers: { [END_USER_HEADER]: 'user-1, user-2' },
+      headersDistinct: { [END_USER_HEADER]: ['user-1', 'user-2'] },
+    };
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1', 'user-2'], agrees: true });
+  });
+
+  it.each([
+    ['sets', 'user-1', undefined],
+    ['replaces', 'user-2', ['user-1']],
+    ['deletes', undefined, ['user-1']],
+  ])('disagrees when the host %s the header', (_, parsed, received) => {
+    const request = {
+      headers: { [END_USER_HEADER]: parsed },
+      headersDistinct: { [END_USER_HEADER]: received },
+    };
+
+    expect(endUserHeaderOf(request)).toMatchObject({ agrees: false });
+  });
+
+  it('reads headers alone on an injected request, which has no headersDistinct', () => {
+    expect(endUserHeaderOf({ headers: { [END_USER_HEADER]: 'user-1' } })).toEqual({
+      values: ['user-1'],
+      agrees: true,
+    });
+    expect(endUserHeaderOf({ headers: {} })).toEqual({ values: undefined, agrees: true });
+  });
+
+  it('reads headers alone when an adapter built the request without raw headers', () => {
+    const request = new IncomingMessage(new Socket());
+    request.headers = { [END_USER_HEADER]: 'user-1' };
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1'], agrees: true });
+  });
+
+  it('disagrees when the host sets the header on a request received with raw headers', () => {
+    const request = new IncomingMessage(new Socket());
+    request.rawHeaders = ['Host', 'example.com'];
+    request.headers[END_USER_HEADER] = 'user-1';
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1'], agrees: false });
   });
 });
 

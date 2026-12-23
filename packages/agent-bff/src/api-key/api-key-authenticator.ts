@@ -31,7 +31,8 @@ export interface AuthenticatedApiKey {
 }
 
 export interface ApiKeyAuthenticator {
-  authenticate(rawKey: string): Promise<AuthenticatedApiKey>;
+  /** `endUserId` goes in the token of this call alone, never in what is cached for the key. */
+  authenticate(rawKey: string, endUserId?: string): Promise<AuthenticatedApiKey>;
   /**
    * Forgets what a key resolved to, so the next request resolves it against the Forest server
    * again. The resolution carries a short-lived server token the BFF caches with the identity:
@@ -67,16 +68,16 @@ export default function createApiKeyAuthenticator({
   cache,
   authSecret,
 }: ApiKeyAuthenticatorOptions): ApiKeyAuthenticator {
-  function mint(identity: ResolvedApiKeyIdentity): AuthenticatedApiKey {
+  function mint(identity: ResolvedApiKeyIdentity, endUserId?: string): AuthenticatedApiKey {
     return {
-      agentToken: issueAgentToken({ identity, authSecret }),
+      agentToken: issueAgentToken({ identity, authSecret, endUserId }),
       identity,
       forestServerToken: identity.saasAccessToken,
     };
   }
 
   return {
-    async authenticate(rawKey) {
+    async authenticate(rawKey, endUserId) {
       const parsed = parseApiKey(rawKey);
 
       if (!parsed) throw invalidApiKey();
@@ -84,7 +85,7 @@ export default function createApiKeyAuthenticator({
       const hash = hashApiKey(parsed.keyId, parsed.secret);
 
       const cachedIdentity = cache.getPositive(hash);
-      if (cachedIdentity) return mint(cachedIdentity);
+      if (cachedIdentity) return mint(cachedIdentity, endUserId);
 
       const cachedError = cache.getNegative(hash);
       if (cachedError) throw cachedError;
@@ -104,7 +105,7 @@ export default function createApiKeyAuthenticator({
         throw error;
       }
 
-      const authenticated = mint(identity);
+      const authenticated = mint(identity, endUserId);
       cache.setPositive(hash, identity);
 
       return authenticated;

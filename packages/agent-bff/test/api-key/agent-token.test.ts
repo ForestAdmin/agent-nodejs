@@ -71,6 +71,25 @@ describe('issueAgentToken', () => {
     });
   });
 
+  it('should name the end user in the reserved tag, dropping any reserved tag of the user', () => {
+    const user = {
+      ...IDENTITY.user,
+      tags: [...IDENTITY.user.tags, { key: 'ENDUSER.id', value: 'from-the-user' }],
+    };
+    const token = issueAgentToken({
+      identity: { ...IDENTITY, user },
+      authSecret: AUTH_SECRET,
+      endUserId: 'user-1',
+    });
+
+    expect(jsonwebtoken.verify(token, AUTH_SECRET)).toMatchObject({
+      tags: [
+        { key: 'region', value: 'eu' },
+        { key: 'endUser.id', value: 'user-1' },
+      ],
+    });
+  });
+
   it('should include snake_case aliases for non-Node agents', () => {
     const token = issueAgentToken({ identity: IDENTITY, authSecret: AUTH_SECRET });
 
@@ -116,6 +135,17 @@ describe('issueAgentTokenFromPrincipal', () => {
 
   it('should sign the principal tags as the key/value array Ruby agents read', () => {
     const token = issueAgentTokenFromPrincipal({ principal: PRINCIPAL, authSecret: AUTH_SECRET });
+
+    expect(jsonwebtoken.verify(token, AUTH_SECRET)).toMatchObject({
+      tags: [{ key: 'region', value: 'eu' }],
+    });
+  });
+
+  it('should drop the reserved end-user tags of the session user', () => {
+    const token = issueAgentTokenFromPrincipal({
+      principal: { ...PRINCIPAL, tags: { region: 'eu', 'endUser.id': 'from-the-user' } },
+      authSecret: AUTH_SECRET,
+    });
 
     expect(jsonwebtoken.verify(token, AUTH_SECRET)).toMatchObject({
       tags: [{ key: 'region', value: 'eu' }],

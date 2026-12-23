@@ -1,11 +1,14 @@
 import type { BffAccessTokenPayload } from '../oauth/bff-token';
-import type { Middleware } from 'koa';
+import type { Context, Middleware } from 'koa';
 
+import { EndUserRefusedError } from '@forestadmin/agent-client';
 import jsonwebtoken from 'jsonwebtoken';
 
 import { extractBearerToken, resolveAuthMode } from './auth-mode';
 import { issueAgentTokenFromPrincipal } from '../api-key/agent-token';
 import { readApiKey } from '../api-key/api-key-middleware';
+import endUserErrorOf from '../end-user/end-user-error';
+import readEndUser from '../end-user/read-end-user';
 import { sessionExpired, unauthorized } from '../http/bff-http-error';
 import { BFF_ACCESS_TOKEN_TYPE } from '../oauth/bff-token';
 
@@ -61,6 +64,15 @@ function verifyBffAccess(
   return decoded;
 }
 
+/** Ignoring the header would serve the session's whole reach to a caller who believes it bounded. */
+function assertNamesNoEndUser(ctx: Context): void {
+  try {
+    readEndUser(ctx, { acceptsEndUser: false });
+  } catch (error) {
+    throw error instanceof EndUserRefusedError ? endUserErrorOf(error) : error;
+  }
+}
+
 export default function createAuthModeMiddleware(options: AuthModeMiddlewareOptions): Middleware {
   const { authSecret } = options;
 
@@ -74,6 +86,7 @@ export default function createAuthModeMiddleware(options: AuthModeMiddlewareOpti
 
     if (mode === 'oauth') {
       const principal = verifyBffAccess(bearer as string, options);
+      assertNamesNoEndUser(ctx);
       ctx.state.principal = principal;
       ctx.state.agentToken = issueAgentTokenFromPrincipal({ principal, authSecret });
       ctx.set('Cache-Control', 'no-store');

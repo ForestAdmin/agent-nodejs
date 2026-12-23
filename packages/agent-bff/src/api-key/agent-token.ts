@@ -1,7 +1,7 @@
 import type { ResolvedApiKeyIdentity } from './api-key-client';
 import type { BffAccessTokenPayload } from '../oauth/bff-token';
 
-import { toAgentTokenClaims } from '@forestadmin/agent-client';
+import { toAgentTokenClaims, withEndUserTags } from '@forestadmin/agent-client';
 import jsonwebtoken from 'jsonwebtoken';
 
 import { requireRenderingId } from '../auth/auth-mode';
@@ -11,6 +11,8 @@ export const AGENT_TOKEN_EXPIRES_IN = '5m';
 export interface IssueAgentTokenParams {
   identity: ResolvedApiKeyIdentity;
   authSecret: string;
+  /** The end user the request acts for, which the agent's scopes read from the token. */
+  endUserId?: string;
 }
 
 export interface IssueAgentTokenFromPrincipalParams {
@@ -49,7 +51,11 @@ function signWithSnakeCaseAliasesForRubyAndPythonAgents(
   );
 }
 
-export function issueAgentToken({ identity, authSecret }: IssueAgentTokenParams): string {
+export function issueAgentToken({
+  identity,
+  authSecret,
+  endUserId,
+}: IssueAgentTokenParams): string {
   const { user, renderingId } = identity;
 
   return signWithSnakeCaseAliasesForRubyAndPythonAgents(
@@ -60,7 +66,7 @@ export function issueAgentToken({ identity, authSecret }: IssueAgentTokenParams)
       lastName: user.lastName,
       team: user.team,
       renderingId,
-      tags: tagsToRecord(user.tags),
+      tags: withEndUserTags(tagsToRecord(user.tags), endUserId),
       permissionLevel: user.permissionLevel,
     },
     authSecret,
@@ -81,7 +87,7 @@ export function issueAgentTokenFromPrincipal({
       lastName: principal.last_name,
       team: principal.team,
       renderingId,
-      tags: principal.tags ?? {},
+      tags: withEndUserTags(principal.tags ?? {}),
       permissionLevel: principal.permission_level,
       role: principal.role,
     },
