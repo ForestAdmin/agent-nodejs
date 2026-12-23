@@ -413,8 +413,11 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
 
   // The outcome carries the answer too, for a run store that has no row for the Task.
   private readSelectedOptionIds(sourceStep: Step, stepExecutions: StepExecutionData[]): string[] {
-    const execution = this.resolveStepExecution(sourceStep, stepExecutions);
     const { stepOutcome } = sourceStep;
+    // A timed-out Task keeps running and can save its answer after the operator skipped it.
+    if (stepOutcome.status === 'error') return [];
+
+    const execution = this.resolveStepExecution(sourceStep, stepExecutions);
     const stored =
       execution?.type === 'guidance' ? execution.executionResult?.selectedOptions : undefined;
     const reported = stepOutcome.type === 'guidance' ? stepOutcome.selectedOptions : undefined;

@@ -1899,6 +1899,34 @@ describe('ConditionStepExecutor', () => {
       expect(selectedOption).toBe('Matched');
     });
 
+    it('ignores an answer saved late by a Task that ended in error', async () => {
+      const { selectedOption, conditions } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a'], { generatedByAi: true })],
+        {
+          previousSteps: [
+            makeTaskStep(1, {
+              outcome: { status: 'error', error: 'Timed out' },
+              manuallyCompleted: true,
+            }),
+          ],
+        },
+      );
+
+      expect(selectedOption).toBe('Other');
+      expect(conditions).toEqual([{ index: 0, met: null, reason: 'field-not-loaded' }]);
+    });
+
+    it('reads the answer of a successful Task a person then marked as done', async () => {
+      const { selectedOption } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a'])],
+        { previousSteps: [makeTaskStep(1, { manuallyCompleted: true })] },
+      );
+
+      expect(selectedOption).toBe('Matched');
+    });
+
     it('compares the id, never the label', async () => {
       const { selectedOption } = await decide(taskArgs('selectedOption', 'equal', 'Label of a'), [
         makeTaskExecution(1, ['a']),
