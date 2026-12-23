@@ -1,3 +1,24 @@
+# @forestadmin/forestadmin-client [1.52.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.51.0...@forestadmin/forestadmin-client@1.52.0) (2026-12-22)
+
+
+### Features
+
+* **forestadmin-client:** resolve end-user tags in scopes from the caller's token ([#2167](https://github.com/ForestAdmin/agent-nodejs/issues/2167)) ([55f73c6](https://github.com/ForestAdmin/agent-nodejs/commit/55f73c604729195784bb8f9e7542aa02df409913))
+
+# @forestadmin/forestadmin-client [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.50.1...@forestadmin/forestadmin-client@1.51.0) (2026-12-22)
+
+
+### Features
+
+* **agent-client:** read the audit trail and log opening a history and exporting a CSV ([#2159](https://github.com/ForestAdmin/agent-nodejs/issues/2159)) ([8563e9e](https://github.com/ForestAdmin/agent-nodejs/commit/8563e9efb9e0db905c46d58a9787285b99facf7c))
+
+## @forestadmin/forestadmin-client [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.50.0...@forestadmin/forestadmin-client@1.50.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **agent-client:** link a created record to its activity log ([#2133](https://github.com/ForestAdmin/agent-nodejs/issues/2133)) ([8ce0b5c](https://github.com/ForestAdmin/agent-nodejs/commit/8ce0b5cbf4d7a67e39732f6479ac5371b60c4788))
+
 # @forestadmin/forestadmin-client [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.49.1...@forestadmin/forestadmin-client@1.50.0) (2026-12-08)
 
 

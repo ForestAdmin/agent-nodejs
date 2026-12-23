@@ -26,6 +26,30 @@ const VALID_ENV = {
 } satisfies NodeJS.ProcessEnv;
 
 describe('parseConfig', () => {
+  describe('absolute session lifetime', () => {
+    it.each([
+      [undefined, 86400],
+      ['', 86400],
+      ['  ', 86400],
+      ['1', 1],
+      ['172800', 172800],
+      ['691200', 691200],
+    ] as const)('should parse %s in seconds', (value, expected) => {
+      expect(parseConfig({ ...VALID_ENV, BFF_SESSION_TTL_SECONDS: value })).toMatchObject({
+        sessionTtlSeconds: expected,
+      });
+    });
+
+    it.each(['0', '-1', '1.2', '1e3', 'NaN', 'Infinity', '691201'])(
+      'should reject %s outside the session contract',
+      value => {
+        expect(() => parseConfig({ ...VALID_ENV, BFF_SESSION_TTL_SECONDS: value })).toThrow(
+          'BFF_SESSION_TTL_SECONDS must be an integer between 1 and 691200',
+        );
+      },
+    );
+  });
+
   describe('when the agent runs in the same process', () => {
     const withoutAgentUrl = { ...VALID_ENV, AGENT_URL: undefined };
 

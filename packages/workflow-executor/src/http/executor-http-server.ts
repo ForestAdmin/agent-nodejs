@@ -20,6 +20,7 @@ import {
   NotFoundHttpError,
   ServiceUnavailableHttpError,
   UnauthorizedHttpError,
+  bodyParserHttpError,
   toHttpError,
 } from './http-errors';
 import {
@@ -28,6 +29,7 @@ import {
 } from './mcp-oauth-credentials';
 import serializeStepForWire from './step-serializer';
 import createConsoleLogger from '../adapters/console-logger';
+import { MAX_REQUEST_BODY_SIZE } from '../defaults';
 import {
   ExecutorEncryptionKeyMissingError,
   OAuthReauthRequiredError,
@@ -122,8 +124,6 @@ export default class ExecutorHttpServer {
       await next();
     });
 
-    this.app.use(bodyParser());
-
     // JWT middleware — validates Bearer token using authSecret
     // tokenKey: 'rawToken' exposes the raw token string on ctx.state.rawToken for downstream use
     this.app.use(
@@ -152,6 +152,16 @@ export default class ExecutorHttpServer {
 
       await next();
     });
+
+    // After authentication, so the body of a request without a valid token is never read.
+    this.app.use(
+      bodyParser({
+        jsonLimit: MAX_REQUEST_BODY_SIZE,
+        onError: err => {
+          throw bodyParserHttpError(err) ?? err;
+        },
+      }),
+    );
 
     const router = new Router();
 

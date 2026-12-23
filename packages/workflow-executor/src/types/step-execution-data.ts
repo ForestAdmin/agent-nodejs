@@ -30,7 +30,11 @@ export interface WithUserConfirmation<T extends Record<string, unknown> = Record
 
 // A code rather than a sentence: executionParams is replayed into the AI context of later steps,
 // and the run view is what words this for the operator.
-export type ConditionNotLoadedReason = 'source-step-not-reached' | 'field-not-loaded';
+// 'record-not-found': a record source's step loaded no record, or its relation path led to none.
+export type ConditionNotLoadedReason =
+  | 'source-step-not-reached'
+  | 'field-not-loaded'
+  | 'record-not-found';
 
 /**
  * `index` is the position in the definition's conditions at the same level. `met: null` = the
@@ -119,7 +123,8 @@ export interface ReadRecordStepExecutionData extends BaseStepExecutionData {
   type: 'read-record';
   executionParams: { fields: FieldRef[] };
   executionResult: { fields: FieldReadResult[] };
-  selectedRecordRef: RecordRef;
+  // Absent when a relation path led to no record: no record was read.
+  selectedRecordRef?: RecordRef;
 }
 
 // -- Update Record --
@@ -207,6 +212,8 @@ export interface TriggerRecordActionStepExecutionData
     | { skipped: true; selectedOption?: ApprovalOutcome };
   pendingData?: TriggerActionPendingData;
   selectedRecordRef: RecordRef;
+  // A Bulk action run once on every record of a Multiple step: all of them, selectedRecordRef the first.
+  selectedRecordRefs?: RecordRef[];
 }
 
 // -- Mcp --
@@ -280,17 +287,41 @@ export interface LoadRelatedRecordStepExecutionData
   executionResult?:
     | { relation: RelationRef; record: RecordRef }
     | { relation: RelationRef; records: RecordRef[] }
-    | { skipped: true };
+    // emptySourceStepIndex: set on one record's run of a load running once per record that loaded
+    // nothing for that record.
+    | { skipped: true; emptySourceStepIndex?: number };
+  // What a step left empty by its relation path was to load, when its relation was pinned.
+  loadedCollectionName?: string;
 }
 
 // -- Guidance --
 
 export interface GuidanceStepExecutionData extends BaseStepExecutionData {
   type: 'guidance';
-  // aiGenerated → front shows the "AI" badge until first edit. Empty {} marks an AI degrade: field
+  // aiGenerated → front shows the "AI" badge until first edit. aiFallback marks an AI degrade: field
   // opens empty, no badge, AI not retried on re-dispatch.
-  pendingData?: { userInput?: string; aiGenerated?: boolean };
-  executionResult?: { userInput?: string; generatedByAi?: boolean };
+  pendingData?: {
+    userInput?: string;
+    aiGenerated?: boolean;
+    suggestedOptions?: GuidanceSelectedOption[];
+    reasoning?: string;
+    aiFallback?: GuidanceAiFallback;
+  };
+  executionResult?: {
+    userInput?: string;
+    generatedByAi?: boolean;
+    selectedOptions?: GuidanceSelectedOption[];
+    reasoning?: string;
+  };
+}
+
+export interface GuidanceAiFallback {
+  reason: 'ai-unavailable' | 'no-usable-answer' | 'record-not-loaded';
+}
+
+export interface GuidanceSelectedOption {
+  id: string;
+  label: string;
 }
 
 // -- A step running once per record --
@@ -339,6 +370,34 @@ export interface PerRecordStepExecutionData extends BaseStepExecutionData {
   idempotencyPhase?: undefined;
 }
 
+// A step skipped because the load it reads loaded no record (PRD-2790): it ran on no
+// record, so it holds only the load that came back empty, which the run view names.
+export interface SkippedForNoRecordStepExecutionData extends BaseStepExecutionData {
+  type: PerRecordExecution['type'];
+  executionResult: { skipped: true; emptySourceStepIndex: number };
+  iterations?: undefined;
+  loadedCollectionName?: undefined;
+  selectedRecordRef?: undefined;
+  executionParams?: undefined;
+  pendingData?: undefined;
+  userConfirmation?: undefined;
+  idempotencyPhase?: undefined;
+}
+
+// The empty load a step or record skipped for names, by index (PRD-2790).
+export function emptySourceStepIndexOf(result: unknown): number | undefined {
+  const index = (result as { emptySourceStepIndex?: unknown } | null | undefined)
+    ?.emptySourceStepIndex;
+
+  return typeof index === 'number' ? index : undefined;
+}
+
+export function isSkippedForNoRecord(
+  execution: StepExecutionData | undefined,
+): execution is SkippedForNoRecordStepExecutionData {
+  return emptySourceStepIndexOf(execution?.executionResult) !== undefined;
+}
+
 export function isPerRecordExecution(
   execution: StepExecutionData | undefined,
 ): execution is PerRecordStepExecutionData {
@@ -360,6 +419,7 @@ export type StepExecutionData =
   | LoadRelatedRecordStepExecutionData
   | McpStepExecutionData
   | GuidanceStepExecutionData
-  | PerRecordStepExecutionData;
+  | PerRecordStepExecutionData
+  | SkippedForNoRecordStepExecutionData;
 
 export type ExecutedStepExecutionData = StepExecutionData;

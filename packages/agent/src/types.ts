@@ -17,8 +17,9 @@ export type AuditTrailConfig = {
   /** Defaults to `audit_logs`. */
   tableName?: string;
   /**
-   * Fields to mask, keyed by collection name. Redacted fields still produce an audit entry when
-   * they change, but their value is replaced with a sentinel instead of being stored.
+   * Fields to mask, keyed by collection name, under their names before `renameField`. Redacted
+   * fields still produce an audit entry when they change, but their value is replaced with a
+   * sentinel instead of being stored.
    */
   redact?: Record<string, string[]>;
   /**
@@ -225,6 +226,8 @@ export type McpEmbedOptions = {
 };
 
 export type GatewayApiOptions = BffEmbedOptions & {
+  /** Absolute lifetime of new OAuth sessions in seconds, from 1 to 691200. Defaults to 86400. */
+  sessionTtlSeconds?: number;
   /**
    * The AI provider answering the Zendesk app's AI queries instead of Forest's AI server, in the
    * shape `addWorkflowExecutor({ ai })` takes. Omitted, the API uses the embedded runtime's `ai`

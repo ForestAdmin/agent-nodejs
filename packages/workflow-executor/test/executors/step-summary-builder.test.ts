@@ -125,6 +125,28 @@ describe('StepSummaryBuilder', () => {
       expect(result).toContain('"error":"AI could not match an option"');
     });
 
+    it('shows a reported guidance choice in History when no execution data is provided', () => {
+      const step: StepDefinition = {
+        type: StepType.Guidance,
+        executionType: StepExecutionMode.FullyAutomated,
+        prompt: 'Which documents are missing?',
+      };
+      const outcome: StepOutcome = {
+        type: 'guidance',
+        stepId: 'guidance-1',
+        stepIndex: 0,
+        status: 'success',
+        selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+        generatedByAi: true,
+      };
+
+      const result = StepSummaryBuilder.build(step, outcome, undefined);
+
+      expect(result).toContain(
+        'History: {"status":"success","selectedOptions":[{"id":"opt-rib","label":"RIB"}],"generatedByAi":true}',
+      );
+    });
+
     it('omits History type field and includes status for record steps', () => {
       const step: StepDefinition = {
         type: StepType.ReadRecord,
@@ -193,7 +215,7 @@ describe('StepSummaryBuilder', () => {
       expect(result).not.toContain('Input:');
     });
 
-    it('uses Pending for trigger-action step with pendingData', () => {
+    it('says a trigger-action step with pendingData awaits the user', () => {
       const step: StepDefinition = {
         type: StepType.TriggerAction,
         executionType: StepExecutionMode.AutomatedWithConfirmation,
@@ -214,10 +236,9 @@ describe('StepSummaryBuilder', () => {
 
       const result = StepSummaryBuilder.build(step, outcome, execution);
 
-      expect(result).toContain('Pending:');
-      expect(result).toContain('"displayName":"Archive Customer"');
-      expect(result).toContain('"name":"archive"');
-      expect(result).not.toContain('Input:');
+      expect(result).toContain(
+        'Action "Archive Customer" is AWAITING THE USER and has NOT been executed.',
+      );
     });
 
     it('renders load-related-record completed as Loaded: (no Input: or Output:)', () => {
@@ -276,6 +297,37 @@ describe('StepSummaryBuilder', () => {
 
       expect(result).toContain('Output: {"skipped":true}');
       expect(result).not.toContain('Loaded:');
+    });
+
+    // PRD-2790: an AI step reading a skipped step is told which load was empty, not a raw marker.
+    it('says a step skipped for an empty load did nothing, naming the load by index', () => {
+      const step: StepDefinition = {
+        type: StepType.ReadRecord,
+        executionType: StepExecutionMode.FullyAutomated,
+        prompt: 'Read the UBO',
+      };
+      const outcome: StepOutcome = {
+        type: 'record',
+        stepId: 'read-ubo',
+        stepIndex: 3,
+        status: 'success',
+        skippedForNoRecord: true,
+      };
+      const execution: StepExecutionData = {
+        type: 'read-record',
+        stepIndex: 3,
+        executionResult: { skipped: true, emptySourceStepIndex: 1 },
+      };
+
+      const result = StepSummaryBuilder.build(step, outcome, execution);
+
+      expect(result).toBe(
+        [
+          'Step "read-ubo" (index 3):',
+          '  Prompt: Read the UBO',
+          '  Skipped: the load at index 1 loaded no record, so this step did nothing.',
+        ].join('\n'),
+      );
     });
 
     it('renders load-related-record pending state with Pending: line', () => {
@@ -361,8 +413,7 @@ describe('StepSummaryBuilder', () => {
 
         const result = StepSummaryBuilder.build(step, outcome, execution);
 
-        expect(result).toContain('Proposed:');
-        expect(result).toContain('"displayName":"Archive Customer"');
+        expect(result).toContain('Proposed action "Archive Customer".');
         expect(result).toContain('handled this step manually');
       });
 
@@ -667,6 +718,12 @@ describe('StepSummaryBuilder', () => {
           { sourceRecordRef: ubo(2), attempt: 1, error: 'boom' },
           { sourceRecordRef: ubo(3), attempt: 1, pendingData: { value: 1 } },
           { sourceRecordRef: ubo(4), attempt: 1 },
+          // PRD-2790: a record whose own load found nothing names that load, not the raw marker.
+          {
+            sourceRecordRef: ubo(5),
+            attempt: 1,
+            executionResult: { skipped: true, emptySourceStepIndex: 1 },
+          },
         ],
       } as unknown as StepExecutionData;
 
@@ -681,6 +738,7 @@ describe('StepSummaryBuilder', () => {
           '  - ubos #2: failed: boom',
           '  - ubos #3: awaiting input: {"value":1}',
           '  - ubos #4: not run',
+          '  - ubos #5: skipped: the load at index 1 loaded no record',
         ].join('\n'),
       );
     });

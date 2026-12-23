@@ -8,7 +8,9 @@ import type {
   GetActionFormQuery,
   GetRecordQuery,
   GetRelatedDataQuery,
+  GetRelatedRecordIdQuery,
   GetSingleRelatedDataQuery,
+  Id,
   ResolvePolymorphicTypeQuery,
   UpdateRecordQuery,
 } from '../ports/agent-port';
@@ -25,11 +27,7 @@ import type {
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import {
-  ActionOutcomeUnknownError,
   AgentHttpError,
-  ActionFormValidationError as ClientActionFormValidationError,
-  ActionRequiresApprovalError as ClientActionRequiresApprovalError,
-  ApprovalRequestCreationError as ClientApprovalRequestCreationError,
   RecordNotFoundError as ClientRecordNotFoundError,
   UnknownActionFieldError,
   createRemoteAgentClient,
@@ -38,56 +36,17 @@ import {
 } from '@forestadmin/agent-client';
 import { ActivityLogBlockedError } from '@forestadmin/forestadmin-client';
 
-import { agentPortError, flattenAgentMessage } from './agent-errors';
+import { agentPortError, backendRefusalMessage, mapActionExecutionError } from './agent-errors';
 import { mintStepToken } from './step-user';
 import {
   ActionFormValidationError,
-  ActionMayHaveRunError,
-  ActionRequiresApprovalError,
   ActivityLogCreationError,
   AgentProbeError,
-  ApprovalRequestCreationError,
   RecordNotFoundError,
   WorkflowExecutorError,
   extractErrorMessage,
 } from '../errors';
 import { deserializeRecordId, serializeRecordId } from '../record-id';
-
-// agent-client keeps the agent's own wording as the message only when the body had one; otherwise
-// the message is its generic fallback and unstructuredCause holds the raw response.
-function backendRefusalMessage(cause: unknown): string | undefined {
-  let detail: string | undefined;
-
-  if (cause instanceof ClientActionFormValidationError) {
-    detail = cause.unstructuredCause ? undefined : cause.message;
-  } else if (cause instanceof AgentHttpError) {
-    detail = cause.detail;
-  }
-
-  return detail ? flattenAgentMessage(detail) : undefined;
-}
-
-// Re-wrap agent-client's semantic action error into the executor's domain error (carries userMessage
-// + drives the step fallback). Anything else stays raw → AgentPortError = step error.
-function mapActionExecutionError(action: string, cause: unknown): unknown {
-  if (cause instanceof ClientActionRequiresApprovalError) {
-    return new ActionRequiresApprovalError(action, cause.roleIdsAllowedToApprove);
-  }
-
-  if (cause instanceof ClientActionFormValidationError) {
-    return new ActionFormValidationError(action, cause, backendRefusalMessage(cause));
-  }
-
-  if (cause instanceof ClientApprovalRequestCreationError) {
-    return new ApprovalRequestCreationError(action, cause);
-  }
-
-  if (cause instanceof ActionOutcomeUnknownError) {
-    return new ActionMayHaveRunError(action, cause);
-  }
-
-  return cause;
-}
 
 function restoreFieldNames(
   values: Record<string, unknown>,
@@ -102,6 +61,13 @@ function restoreFieldNames(
   }
 
   return Object.fromEntries(Object.entries(values).map(([k, v]) => [camelToOriginal[k] ?? k, v]));
+}
+
+// No id for a global action, one for a record, several for a Bulk action run once on all of them.
+function toRecordIds(id: RecordId | undefined, ids: RecordId[] | undefined): RecordId[] {
+  if (ids) return ids;
+
+  return id?.length ? [id] : [];
 }
 
 const RICH_TEXT_WIDGET = 'rich text';
@@ -297,8 +263,38 @@ export default class AgentClientAgentPort implements AgentPort {
     });
   }
 
+  async getRelatedRecordId(
+    { collection, id, relation, relatedSchema }: GetRelatedRecordIdQuery,
+    user: StepUser,
+    audit?: AgentAudit,
+  ): Promise<Id[] | null> {
+    serializeRecordId(id);
+
+    return this.callAgent('getRelatedRecordId', async () => {
+      const { collectionName, primaryKeyFields } = relatedSchema;
+      const target = await this.createClient(user, audit, relatedSchema)
+        .collection(collection)
+        .relation(relation, id, { listedCollection: collectionName })
+        .target(primaryKeyFields[0])
+        .catch(error => rethrowNotFound(error, collection, id));
+
+      if (!target) return null;
+
+      // A pipe in a single-key value is data, not packing.
+      return primaryKeyFields.length > 1 ? deserializeRecordId(target.id) : [target.id];
+    });
+  }
+
   async executeAction(
-    { collection, action, id, values, approvalMessage, skipApprovalRequest }: ExecuteActionQuery,
+    {
+      collection,
+      action,
+      id,
+      ids,
+      values,
+      approvalMessage,
+      skipApprovalRequest,
+    }: ExecuteActionQuery,
     user: StepUser,
     audit?: AgentAudit,
   ): Promise<ExecuteActionResult> {
@@ -306,7 +302,7 @@ export default class AgentClientAgentPort implements AgentPort {
       const client = this.createClient(user, audit);
       const form = await client
         .collection(collection)
-        .action(action, { recordIds: id?.length ? [id] : [] });
+        .action(action, { recordIds: toRecordIds(id, ids) });
 
       if (values) {
         try {
@@ -348,13 +344,14 @@ export default class AgentClientAgentPort implements AgentPort {
   }
 
   async getActionForm(
-    { collection, action, id, values }: GetActionFormQuery,
+    { collection, action, id, ids, values }: GetActionFormQuery,
     user: StepUser,
   ): Promise<ActionForm> {
     return this.callAgent('getActionForm', async () => {
       const client = this.createClient(user);
-      const recordIds = id?.length ? [id] : [];
-      const act = await client.collection(collection).action(action, { recordIds });
+      const act = await client
+        .collection(collection)
+        .action(action, { recordIds: toRecordIds(id, ids) });
 
       // Soft-apply so dependent fields are revealed by change hooks; unknown fields (dropped by a
       // prior hook) come back in skippedFields rather than throwing (mirrors MCP get-action-form).

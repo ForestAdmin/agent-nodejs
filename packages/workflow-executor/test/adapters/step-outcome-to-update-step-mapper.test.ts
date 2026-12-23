@@ -153,6 +153,42 @@ describe('toUpdateStepRequest', () => {
     });
   });
 
+  // PRD-2790: a count of zero is what makes the orchestrator skip a Sub-workflow on the load.
+  it('sends a count of zero for a load that loaded no record', () => {
+    const outcome: StepOutcome = {
+      type: 'record',
+      stepId: 'load-ubos',
+      stepIndex: 1,
+      status: 'success',
+      loadedRecordCount: 0,
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes.context).toEqual({
+      status: 'success',
+      loadedRecordCount: 0,
+    });
+  });
+
+  // PRD-2790: the orchestrator carries a skipped step on without waiting for a confirmation.
+  it('marks a step skipped for an empty load in the context', () => {
+    const outcome: StepOutcome = {
+      type: 'record',
+      stepId: 'get-ubo',
+      stepIndex: 2,
+      status: 'success',
+      skippedForNoRecord: true,
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes).toEqual({
+      done: true,
+      context: { status: 'success', skippedForNoRecord: true },
+    });
+  });
+
   it('reports a pause on approval requests with its reason and the requests it waits for', () => {
     const outcome: StepOutcome = {
       type: 'record',
@@ -242,6 +278,69 @@ describe('toUpdateStepRequest', () => {
       context: { status: 'success' },
     });
     expect(body.executionStatus).toEqual({ type: 'success' });
+  });
+
+  it('reports the options chosen on a guidance success', () => {
+    const outcome: StepOutcome = {
+      type: 'guidance',
+      stepId: 'step-1',
+      stepIndex: 0,
+      status: 'success',
+      selectedOptions: [
+        { id: 'opt-passport', label: 'Passport' },
+        { id: 'opt-rib', label: 'RIB' },
+      ],
+      generatedByAi: false,
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes).toEqual({
+      done: true,
+      context: {
+        status: 'success',
+        selectedOptions: [
+          { id: 'opt-passport', label: 'Passport' },
+          { id: 'opt-rib', label: 'RIB' },
+        ],
+        generatedByAi: false,
+      },
+    });
+  });
+
+  it('reports a guidance choice the AI made', () => {
+    const outcome: StepOutcome = {
+      type: 'guidance',
+      stepId: 'step-1',
+      stepIndex: 0,
+      status: 'success',
+      selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+      generatedByAi: true,
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes.context).toEqual({
+      status: 'success',
+      selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+      generatedByAi: true,
+    });
+  });
+
+  it('reports no selected options on a guidance step awaiting input', () => {
+    const outcome: StepOutcome = {
+      type: 'guidance',
+      stepId: 'step-1',
+      stepIndex: 0,
+      status: 'awaiting-input',
+    };
+
+    const body = toUpdateStepRequest('42', outcome);
+
+    expect(body.stepUpdate.attributes).toEqual({
+      done: false,
+      context: { status: 'awaiting-input' },
+    });
   });
 
   it('converts the runId string to a number', () => {

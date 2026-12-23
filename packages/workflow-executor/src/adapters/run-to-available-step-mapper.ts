@@ -4,6 +4,8 @@ import type {
   ServerStepHistory,
   ServerUserProfile,
 } from './server-types';
+import type { Logger } from '../ports/logger-port';
+import type { StepDefinition } from '../types/validated/step-definition';
 import type {
   ConditionStepOutcome,
   GuidanceStepOutcome,
@@ -39,8 +41,23 @@ import {
   ApprovalOutcomeSchema,
   ErrorKindSchema,
   ErrorSourceStepIndexSchema,
+  GuidanceSelectedOptionSchema,
   stepTypeToOutcomeType,
 } from '../types/validated/step-outcome';
+
+const ReportedOptionsSchema = z.array(GuidanceSelectedOptionSchema.strip()).min(1);
+
+function toReportedSelection(
+  ctx: Record<string, unknown>,
+): Pick<GuidanceStepOutcome, 'selectedOptions' | 'generatedByAi'> {
+  const selectedOptions = ReportedOptionsSchema.safeParse(ctx.selectedOptions);
+  if (!selectedOptions.success) return {};
+
+  return {
+    selectedOptions: selectedOptions.data,
+    ...(typeof ctx.generatedByAi === 'boolean' && { generatedByAi: ctx.generatedByAi }),
+  };
+}
 
 function toRecordStatus(ctxStatus: unknown): RecordStepOutcome['status'] {
   if (ctxStatus === 'error') return 'error';
@@ -52,8 +69,7 @@ function toRecordStatus(ctxStatus: unknown): RecordStepOutcome['status'] {
 // `context` may come from the executor (our StepOutcome, stored verbatim) or the legacy frontend
 // (free-form). We whitelist known fields per type to avoid leaking legacy ones back to the
 // orchestrator and to enforce the discriminated-union shape.
-function toStepOutcome(s: ServerStepHistory): StepOutcome {
-  const stepDef = toStepDefinition(s.stepDefinition);
+function toStepOutcome(s: ServerStepHistory, stepDef: StepDefinition): StepOutcome {
   const outcomeType = stepTypeToOutcomeType(stepDef.type);
   const ctx = (s.context ?? {}) as Record<string, unknown>;
 
@@ -85,7 +101,12 @@ function toStepOutcome(s: ServerStepHistory): StepOutcome {
   if (outcomeType === 'guidance') {
     const status: GuidanceStepOutcome['status'] = ctx.status === 'error' ? 'error' : 'success';
 
-    return { type: 'guidance', ...baseFromCtx, status };
+    return {
+      type: 'guidance',
+      ...baseFromCtx,
+      status,
+      ...(status === 'success' && toReportedSelection(ctx)),
+    };
   }
 
   const status = toRecordStatus(ctx.status);
@@ -129,10 +150,16 @@ function toApprovalRequestReviews(context: unknown): ApprovalRequestReview[] | u
 
 function tryMapStep(s: ServerStepHistory): Step | null {
   try {
+    const stepDefinition = toStepDefinition(s.stepDefinition, { fromHistory: true });
+
     return {
-      stepDefinition: toStepDefinition(s.stepDefinition),
-      stepOutcome: toStepOutcome(s),
+      stepDefinition,
+      stepOutcome: toStepOutcome(s, stepDefinition),
       ...(s.originalStepIndex !== undefined && { originalStepIndex: s.originalStepIndex }),
+      // A load that reported records before a person completed it is not empty: the orchestrator
+      // reads it the same way, so both sides run the steps using it.
+      ...(s.context?.manuallyCompleted === true &&
+        !s.context.loadedRecordCount && { manuallyCompleted: true as const }),
     };
   } catch (err) {
     // Sub-workflow navigation steps (start-sub-workflow, close-sub-workflow) are not
@@ -185,6 +212,8 @@ interface Call {
 interface CallStackWalk {
   openCalls: Call[];
   closedCalls: Array<{ call: Call; endStepId: string }>;
+  // Sub-workflow steps the orchestrator skipped because their load was empty: no call, no End.
+  skippedCalls: Array<{ stepId: string; stepIndex: number; frameOpenedAt: number }>;
   // Tracked per step rather than as a range, because a frame's steps resume after each nested call.
   frameOfStep: Map<number, number>;
   stepNameOf: Map<number, string>;
@@ -195,13 +224,24 @@ interface CallStackWalk {
 function walkCallStack(history: ServerStepHistory[], pending: ServerStepHistory): CallStackWalk {
   const openCalls: Call[] = [];
   const closedCalls: CallStackWalk['closedCalls'] = [];
+  const skippedCalls: CallStackWalk['skippedCalls'] = [];
   const frameOfStep = new Map<number, number>();
   const stepNameOf = new Map<number, string>();
 
   history.forEach(entry => {
     if (entry.revised || entry.cancelled || entry.stepIndex >= pending.stepIndex) return;
-
     const frameOpenedAt = openCalls.at(-1)?.stepIndex ?? ROOT_FRAME;
+
+    // A Sub-workflow the orchestrator skipped because its load was empty opened no call. Any other
+    // step carrying the mark was skipped by the runtime and stays a step of its frame.
+    if (
+      entry.stepDefinition.type === ServerStepTypeEnum.StartSubWorkflow &&
+      entry.context?.skippedForNoRecord === true
+    ) {
+      skippedCalls.push({ stepId: entry.stepName, stepIndex: entry.stepIndex, frameOpenedAt });
+
+      return;
+    }
 
     if (entry.stepDefinition.type === ServerStepTypeEnum.StartSubWorkflow) {
       openCalls.push({
@@ -227,7 +267,7 @@ function walkCallStack(history: ServerStepHistory[], pending: ServerStepHistory)
     }
   });
 
-  return { openCalls, closedCalls, frameOfStep, stepNameOf };
+  return { openCalls, closedCalls, skippedCalls, frameOfStep, stepNameOf };
 }
 
 // Undefined for a step of a called workflow while no call is open, a history with no frame to read.
@@ -247,22 +287,33 @@ function toSubWorkflowEnds(
   pending: ServerStepHistory,
 ): SubWorkflowEnd[] | undefined {
   const frame = frameOfPending(walk, pending);
-  const latestEndOf = new Map<string, SubWorkflowEnd>();
+  // A pass skipped for no record reached no End, so it hides the End an earlier pass reached.
+  const latestEndOf = new Map<string, { stepIndex: number; end: SubWorkflowEnd | null }>();
+
+  const keepLatest = (stepId: string, stepIndex: number, end: SubWorkflowEnd | null) => {
+    if ((latestEndOf.get(stepId)?.stepIndex ?? -1) < stepIndex) {
+      latestEndOf.set(stepId, { stepIndex, end });
+    }
+  };
 
   walk.closedCalls
     .filter(({ call, endStepId }) => call.frameOpenedAt === frame && call.stepId && endStepId)
     .forEach(({ call, endStepId }) =>
-      latestEndOf.set(
+      keepLatest(
         call.stepId,
+        call.stepIndex,
         call.callRecordIndex !== undefined
           ? { stepId: call.stepId, perRecord: true }
           : { stepId: call.stepId, endStepId },
       ),
     );
+  walk.skippedCalls
+    .filter(skipped => skipped.frameOpenedAt === frame)
+    .forEach(skipped => keepLatest(skipped.stepId, skipped.stepIndex, null));
 
-  if (latestEndOf.size === 0) return undefined;
+  const ends = [...latestEndOf.values()].flatMap(({ end }) => (end ? [end] : []));
 
-  return [...latestEndOf.values()];
+  return ends.length > 0 ? ends : undefined;
 }
 
 // excludedStepIndexes: inside calls opened once per record, the steps of every closed call opened
@@ -400,6 +451,7 @@ function carriesError(pending: ServerStepHistory): boolean {
 // userProfile) or an unmappable step definition.
 export default function toAvailableStepExecution(
   run: ServerHydratedWorkflowRun,
+  logger?: Logger,
 ): AvailableStepExecution | null {
   if (!run.collectionName) {
     throw new InvalidStepDefinitionError(
@@ -439,7 +491,17 @@ export default function toAvailableStepExecution(
       recordId: deserializeRecordId(run.selectedRecordId),
       stepIndex: 0,
     },
-    stepDefinition: toStepDefinition(pending.stepDefinition),
+    stepDefinition: toStepDefinition(pending.stepDefinition, {
+      logger:
+        logger &&
+        ((level, message, context) =>
+          logger(level, message, {
+            runId: String(run.id),
+            stepId: pending.stepName,
+            stepIndex: pending.stepIndex,
+            ...context,
+          })),
+    }),
     previousSteps: toPreviousSteps(run.workflowHistory, pending.stepIndex, excludedStepIndexes),
     user: toStepUser(run.id, run.userProfile),
     // UTC when the project has none set, when the orchestrator is too old to send one, and when

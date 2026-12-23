@@ -1,4 +1,5 @@
 import type ActionCollectionDecorator from './actions/collection';
+import type { AuditRecorder, AuditedChange } from './actions/types/audit-trail';
 import type BinaryCollectionDecorator from './binary/collection';
 import type ChartDataSourceDecorator from './chart/datasource';
 import type ComputedCollectionDecorator from './computed/collection';
@@ -14,7 +15,12 @@ import type SegmentCollectionDecorator from './segment/collection';
 import type SortEmulateCollectionDecorator from './sort-emulate/collection';
 import type ValidationCollectionDecorator from './validation/collection';
 import type WriteDataSourceDecorator from './write/datasource';
-import type { DataSource, DataSourceDecorator, Logger } from '@forestadmin/datasource-toolkit';
+import type {
+  Caller,
+  DataSource,
+  DataSourceDecorator,
+  Logger,
+} from '@forestadmin/datasource-toolkit';
 
 import { MissingSchemaElementError } from '@forestadmin/datasource-toolkit';
 
@@ -25,8 +31,11 @@ export type Options = {
 export default abstract class DecoratorsStackBase {
   protected customizations: Array<(logger: Logger) => Promise<void>> = [];
   private options: Required<Options>;
+  private logger: Logger | null = null;
 
   public dataSource: DataSource;
+
+  auditRecorder: AuditRecorder | null = null;
 
   action: DataSourceDecorator<ActionCollectionDecorator>;
   binary: DataSourceDecorator<BinaryCollectionDecorator>;
@@ -53,6 +62,34 @@ export default abstract class DecoratorsStackBase {
       ignoreMissingSchemaElementErrors: false,
       ...(options || {}),
     };
+  }
+
+  // The layer is the one of the stack running the action: a restart replaces the one of `this`
+  // before the customizations are applied again.
+  protected async recordChange(
+    publication: PublicationDataSourceDecorator,
+    caller: Caller,
+    change: AuditedChange,
+  ): Promise<void> {
+    if (!this.auditRecorder) {
+      this.logger?.(
+        'Warn',
+        'context.auditTrail.record() is ignored: it only works in actions defined on the agent.',
+      );
+
+      return;
+    }
+
+    if (change && !publication.isPublished(change.collection)) {
+      this.logger?.(
+        'Warn',
+        `context.auditTrail.record() is ignored: the collection "${change.collection}" was removed.`,
+      );
+
+      return;
+    }
+
+    await this.auditRecorder(caller, change);
   }
 
   abstract buildStack(dataSource: DataSource): void;
@@ -116,6 +153,7 @@ export default abstract class DecoratorsStackBase {
    */
   async applyQueuedCustomizations(logger: Logger, dataSource: DataSource): Promise<void> {
     const isFirstStack = !!this.dataSource;
+    this.logger = logger;
 
     // backup customization, stack and last datasource
     const customizationsBackup = Array.from(this.customizations);

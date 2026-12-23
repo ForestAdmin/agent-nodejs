@@ -315,6 +315,32 @@ describe('a step running once per record', () => {
       );
     });
 
+    it('follows its relation path from each record in turn', async () => {
+      const agentPort = makeAgentPort({
+        getRelatedRecordId: jest.fn(async ({ id }) => [`addr-${id[0]}`]),
+      });
+      const { run, row } = await setup({
+        stepDefinition: readUbos({ relationPath: ['address'], fieldNames: ['city'] }),
+        agentPort,
+      });
+
+      const result = await run();
+
+      expect(result.stepOutcome.status).toBe('success');
+      expect(agentPort.getRelatedRecordId.mock.calls.map(([query]) => query.id)).toStrictEqual([
+        [1],
+        [2],
+        [3],
+      ]);
+      expect((await row()).iterations?.map(iteration => iteration.selectedRecordRef)).toStrictEqual(
+        [1, 2, 3].map(id => ({
+          collectionName: 'addresses',
+          recordId: [`addr-${id}`],
+          stepIndex: ubo(id).stepIndex,
+        })),
+      );
+    });
+
     it('lists every record when the step starts, before the first one has run', async () => {
       let rowSeenOnFirstRead: StepIteration[] | undefined;
       const agentPort = makeAgentPort();
@@ -334,7 +360,8 @@ describe('a step running once per record', () => {
       ]);
     });
 
-    it('stops with the empty-source error naming the Multiple step when it loaded nothing', async () => {
+    // PRD-2790: an empty Multiple load skips what uses it instead of stopping the run.
+    it('is skipped, without reading a record, when the Multiple step loaded nothing', async () => {
       const { run, agentPort } = await setup({
         stepDefinition: readUbos(),
         stored: [
@@ -350,12 +377,7 @@ describe('a step running once per record', () => {
 
       const result = await run();
 
-      expect(result.stepOutcome).toMatchObject({
-        status: 'error',
-        errorKind: 'empty-source',
-        errorSourceStepIndex: 1,
-        error: expect.stringMatching(/^".+" loaded no UBOs, so this step has none to run for\.$/),
-      });
+      expect(result.stepOutcome).toMatchObject({ status: 'success', skippedForNoRecord: true });
       expect(agentPort.getRecord).not.toHaveBeenCalled();
     });
 
@@ -1114,6 +1136,61 @@ describe('a step running once per record', () => {
         executionResult: { skipped: true },
       });
       expect(iterations?.[1]).not.toHaveProperty('selectedRecordRef');
+    });
+
+    it('names the empty load on a record it skips, when the record was skipped for a load that found nothing', async () => {
+      const emptyForUbo2 = {
+        ...addressRow,
+        iterations: (addressRow as { iterations: object[] }).iterations.map((iteration, i) =>
+          i === 1
+            ? { ...iteration, executionResult: { skipped: true, emptySourceStepIndex: 7 } }
+            : iteration,
+        ),
+      } as unknown as StepExecutionData;
+      const { run, row } = await setup({
+        stepDefinition: {
+          type: StepType.ReadRecord,
+          executionType: StepExecutionMode.FullyAutomated,
+          preRecordedArgs: { selectedRecordStepId: 'load-address', fieldNames: ['city'] },
+        },
+        stored: [loadedUbos(), emptyForUbo2],
+        previousSteps: [LOAD_UBOS, LOAD_ADDRESS],
+      });
+
+      await run();
+
+      const { iterations } = await row();
+      expect(iterations?.[1].executionResult).toStrictEqual({
+        skipped: true,
+        emptySourceStepIndex: 7,
+      });
+      expect(iterations?.[0].executionResult).not.toHaveProperty('skipped');
+    });
+
+    it('names the load on a record it skips, when the operator declined that record on the load', async () => {
+      const declinedForUbo2 = {
+        ...addressRow,
+        iterations: (addressRow as { iterations: object[] }).iterations.map((iteration, i) =>
+          i === 1 ? { ...iteration, executionResult: { skipped: true } } : iteration,
+        ),
+      } as unknown as StepExecutionData;
+      const { run, row } = await setup({
+        stepDefinition: {
+          type: StepType.ReadRecord,
+          executionType: StepExecutionMode.FullyAutomated,
+          preRecordedArgs: { selectedRecordStepId: 'load-address', fieldNames: ['city'] },
+        },
+        stored: [loadedUbos(), declinedForUbo2],
+        previousSteps: [LOAD_UBOS, LOAD_ADDRESS],
+      });
+
+      await run();
+
+      const { iterations } = await row();
+      expect(iterations?.[1].executionResult).toStrictEqual({
+        skipped: true,
+        emptySourceStepIndex: 2,
+      });
     });
 
     it("shows each record's AI call only that record's earlier per-record results, and names the record", async () => {

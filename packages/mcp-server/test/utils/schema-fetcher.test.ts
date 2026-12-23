@@ -37,6 +37,26 @@ describe('schema-fetcher', () => {
       expect(result.collections[1].name).toBe('products');
     });
 
+    it('shares one request between callers on a cold cache, and asks again after it fails', async () => {
+      mockForestServerClient.fetchSchema
+        .mockRejectedValueOnce(new Error('unreachable'))
+        .mockResolvedValue(mockCollections as any);
+
+      const failed = await Promise.allSettled([
+        fetchForestSchema(mockForestServerClient),
+        fetchForestSchema(mockForestServerClient),
+      ]);
+      const [first, second] = await Promise.all([
+        fetchForestSchema(mockForestServerClient),
+        fetchForestSchema(mockForestServerClient),
+      ]);
+
+      expect(failed.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+      expect(mockForestServerClient.fetchSchema).toHaveBeenCalledTimes(2);
+      expect(first.collections).toEqual(mockCollections);
+      expect(second).toBe(first);
+    });
+
     it('should use cached schema on subsequent calls', async () => {
       mockForestServerClient.fetchSchema.mockResolvedValue(mockCollections as any);
 

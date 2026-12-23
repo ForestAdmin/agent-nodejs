@@ -2,9 +2,12 @@ import {
   ConditionStepDefinitionSchema,
   GuidanceStepDefinitionSchema,
   LoadRelatedRecordStepDefinitionSchema,
+  ReadRecordStepDefinitionSchema,
   StepExecutionMode,
   StepType,
+  TriggerActionStepDefinitionSchema,
   UpdateRecordStepDefinitionSchema,
+  isChoiceGuidanceStep,
 } from '../../src/types/validated/step-definition';
 
 describe('ConditionStepDefinitionSchema executionType', () => {
@@ -566,6 +569,86 @@ describe('GuidanceStepDefinitionSchema executionType', () => {
   });
 });
 
+describe('GuidanceStepDefinitionSchema input type', () => {
+  const base = { type: StepType.Guidance as const };
+  const options = [
+    { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+    { id: 'opt-rib', label: 'RIB', color: null },
+  ];
+
+  it('keeps a definition without inputType or options as today', () => {
+    const step = GuidanceStepDefinitionSchema.parse({ ...base, inputType: null, options: null });
+
+    expect(step.inputType).toBeUndefined();
+    expect(step.options).toBeUndefined();
+    expect(isChoiceGuidanceStep(step)).toBe(false);
+  });
+
+  it('keeps a free-text definition, which is not a choice step', () => {
+    const step = GuidanceStepDefinitionSchema.parse({ ...base, inputType: 'free-text' });
+
+    expect(step.inputType).toBe('free-text');
+    expect(isChoiceGuidanceStep(step)).toBe(false);
+  });
+
+  it.each(['single-choice', 'multiple-choice'])('parses a %s definition with its options', type => {
+    const step = GuidanceStepDefinitionSchema.parse({ ...base, inputType: type, options });
+
+    expect(step).toMatchObject({
+      inputType: type,
+      options: [
+        { id: 'opt-passport', label: 'Passport', color: '#00ff00' },
+        { id: 'opt-rib', label: 'RIB', color: undefined },
+      ],
+    });
+    expect(isChoiceGuidanceStep(step)).toBe(true);
+  });
+
+  it.each([[undefined], [null], [[]]])('rejects a choice definition with options=%p', value => {
+    const result = GuidanceStepDefinitionSchema.safeParse({
+      ...base,
+      inputType: 'single-choice',
+      options: value,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]).toMatchObject({
+      path: ['options'],
+      message: 'a single-choice step needs at least one option',
+    });
+  });
+
+  it('rejects a choice definition whose option ids repeat', () => {
+    const result = GuidanceStepDefinitionSchema.safeParse({
+      ...base,
+      inputType: 'multiple-choice',
+      options: [
+        { id: 'opt-1', label: 'A' },
+        { id: 'opt-1', label: 'B' },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toBe('option ids must be unique');
+  });
+
+  it('rejects an option with a blank label', () => {
+    const result = GuidanceStepDefinitionSchema.safeParse({
+      ...base,
+      inputType: 'single-choice',
+      options: [{ id: 'opt-1', label: '   ' }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejects an unknown inputType instead of running it as free text', () => {
+    expect(GuidanceStepDefinitionSchema.safeParse({ ...base, inputType: 'date' }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe('ConditionStepDefinitionSchema condition groups', () => {
   const base = { type: StepType.Condition as const, options: ['Escalate', 'Otherwise'] };
   const risk = { sourceStepId: 'get-kyc', fieldName: 'risk', operator: 'equal', value: 'high' };
@@ -709,6 +792,19 @@ describe('the Multiple flag and the condition quantifier', () => {
     expect(parsed.preRecordedArgs?.multiple).toBe(true);
   });
 
+  // PRD-2790: a load saved while PRD-2399's Skip/Stop setting was drafted still parses.
+  it.each([['skip'], ['stop'], [null], ['later']])(
+    'drops the no-record setting %p a load was saved with',
+    value => {
+      const parsed = LoadRelatedRecordStepDefinitionSchema.parse({
+        type: StepType.LoadRelatedRecord,
+        preRecordedArgs: { relationName: 'ubos', ifNoRecords: value },
+      });
+
+      expect(parsed.preRecordedArgs).toEqual({ relationName: 'ubos' });
+    },
+  );
+
   const conditionWith = (quantifier: unknown) => ({
     type: StepType.Condition,
     options: ['Escalate', 'Approve'],
@@ -734,5 +830,47 @@ describe('the Multiple flag and the condition quantifier', () => {
 
   it('refuses a quantifier outside any, every and none', () => {
     expect(ConditionStepDefinitionSchema.safeParse(conditionWith('some')).success).toBe(false);
+  });
+});
+
+describe('the relation path of a record step', () => {
+  describe.each([
+    ['Get Data', ReadRecordStepDefinitionSchema, StepType.ReadRecord],
+    ['Update Data', UpdateRecordStepDefinitionSchema, StepType.UpdateRecord],
+    ['Trigger Action', TriggerActionStepDefinitionSchema, StepType.TriggerAction],
+    ['Load Related Record', LoadRelatedRecordStepDefinitionSchema, StepType.LoadRelatedRecord],
+  ])('on %s', (_label, schema, type) => {
+    const parse = (preRecordedArgs: Record<string, unknown>) =>
+      schema.safeParse({ type, preRecordedArgs });
+
+    it('keeps a path of up to three relations', () => {
+      const result = parse({
+        selectedRecordStepId: 'workflow-start',
+        relationPath: ['claim', 'card', 'initiator'],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.data?.preRecordedArgs).toMatchObject({
+        relationPath: ['claim', 'card', 'initiator'],
+      });
+    });
+
+    it.each([
+      ['more than three relations', ['a', 'b', 'c', 'd']],
+      ['no relation', []],
+      ['an empty relation name', ['customer', '']],
+    ])('refuses a path with %s', (_case, relationPath) => {
+      expect(parse({ selectedRecordStepId: 'workflow-start', relationPath }).success).toBe(false);
+    });
+
+    it('refuses a path without a record to start from', () => {
+      const result = parse({ relationPath: ['customer'] });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]).toMatchObject({
+        path: ['preRecordedArgs', 'relationPath'],
+        message: 'a relation path needs a selectedRecordStepId to start from',
+      });
+    });
   });
 });

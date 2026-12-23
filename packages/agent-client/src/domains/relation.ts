@@ -1,7 +1,7 @@
-import type { CallOptions } from '../activity-log';
+import type { CallLogger, CallOptions } from '../activity-log';
 import type HttpRequester from '../http-requester';
 import type { RecordId, SelectOptions } from '../types';
-import type { ActivityLogEntry, ActivityLogger } from '@forestadmin/forestadmin-client';
+import type { ActivityLogEntry } from '@forestadmin/forestadmin-client';
 
 import runLogged from '../activity-log';
 import toCount from '../count-response';
@@ -62,7 +62,7 @@ export default class Relation {
   private readonly collectionName: string;
   private readonly parentId: string;
   private readonly httpRequester: HttpRequester;
-  private readonly activityLogger?: ActivityLogger;
+  private readonly activityLogger?: CallLogger;
   private readonly listedCollectionName: string;
   private readonly relatedCollection?: string;
   private readonly relatedPrimaryKeys: string[];
@@ -84,7 +84,7 @@ export default class Relation {
     collectionName: string;
     parentId: RecordId;
     httpRequester: HttpRequester;
-    activityLogger?: ActivityLogger;
+    activityLogger?: CallLogger;
     relatedPrimaryKeys?: string[];
     displayName?: string;
   } & RelationOptions) {

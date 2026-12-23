@@ -67,6 +67,20 @@ describe('ContextVariablesInjector', () => {
         expect(replaceFunction).toHaveBeenCalledWith('siths.selectedRecord.power');
         expect(replaceFunction).toHaveBeenCalledWith('siths.selectedRecord.rank');
       });
+
+      test.each([
+        ['a$$', 'a$$'],
+        ["a$'", "a$'"],
+        ['a$&', 'a$&'],
+        ['a{{siths.selectedRecord.rank}}', 'a{{siths.selectedRecord.rank}}'],
+      ])('it should insert the value %s as it is', (inserted, expected) => {
+        const result = ContextVariablesInjector.injectContextInValueCustom(
+          '{{siths.selectedRecord.power}}-{{siths.selectedRecord.rank}}',
+          key => (key === 'siths.selectedRecord.power' ? inserted : '3'),
+        );
+
+        expect(result).toStrictEqual(`${expected}-3`);
+      });
     });
   });
 
@@ -128,6 +142,21 @@ describe('ContextVariablesInjector', () => {
   });
 
   describe('injectContextInFilter', () => {
+    test('it should keep a null condition for the agent to refuse', () => {
+      const filter = {
+        aggregator: 'and',
+        conditions: [
+          null,
+          { field: 'planet', operator: 'equal', value: '{{currentUser.tags.planet}}' },
+        ],
+      } as RawTree;
+
+      expect(ContextVariablesInjector.injectContextInFilter(filter, contextVariables)).toEqual({
+        aggregator: 'and',
+        conditions: [null, { field: 'planet', operator: 'equal', value: 'Death Star' }],
+      });
+    });
+
     describe('with a leaf', () => {
       it.each([42, [42, 43], ['foo', 'bar'], null, '42'])(
         'should not modify the value %s when not related to the user',

@@ -7,7 +7,9 @@ import type {
   GetActionFormQuery,
   GetRecordQuery,
   GetRelatedDataQuery,
+  GetRelatedRecordIdQuery,
   GetSingleRelatedDataQuery,
+  Id,
   ResolvePolymorphicTypeQuery,
   UpdateRecordQuery,
 } from '../ports/agent-port';
@@ -48,6 +50,12 @@ export default class AgentWithLog {
 
   getSingleRelatedData(query: GetSingleRelatedDataQuery): Promise<RecordData | null> {
     return this.agentPort.getSingleRelatedData(query, this.user, {
+      activityLogger: this.activityLogger,
+    });
+  }
+
+  getRelatedRecordId(query: GetRelatedRecordIdQuery): Promise<Id[] | null> {
+    return this.agentPort.getRelatedRecordId(query, this.user, {
       activityLogger: this.activityLogger,
     });
   }

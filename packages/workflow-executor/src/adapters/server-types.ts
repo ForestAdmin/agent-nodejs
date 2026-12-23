@@ -62,14 +62,19 @@ export interface ServerWorkflowTaskGuideline extends ServerWorkflowTaskBase {
   // AI modes only for a user-input guidance; simple-completion is always Manual (parser-enforced).
   executionType: ServerStepExecutionTypeEnum;
   completionType: 'simple' | 'user-input';
-  inputType?: 'free-text';
+  inputType?: 'free-text' | 'single-choice' | 'multiple-choice' | null;
+  options?: { id: string; label: string; color?: string | null }[] | null;
   automaticCompletion: false;
 }
 
 interface ServerWorkflowTaskGetData extends ServerWorkflowTaskBase {
   taskType: ServerTaskTypeEnum.GetData;
   executionType: ServerStepExecutionTypeEnum.FullyAutomated;
-  preRecordedArgs?: { selectedRecordStepId?: string; fieldNames?: string[] };
+  preRecordedArgs?: {
+    selectedRecordStepId?: string;
+    relationPath?: string[];
+    fieldNames?: string[];
+  };
 }
 
 interface ServerWorkflowTaskUpdateData extends ServerWorkflowTaskBase {
@@ -79,6 +84,7 @@ interface ServerWorkflowTaskUpdateData extends ServerWorkflowTaskBase {
     | ServerStepExecutionTypeEnum.AutomatedWithConfirmation;
   preRecordedArgs?: {
     selectedRecordStepId?: string;
+    relationPath?: string[];
     fieldName?: string;
     value?: unknown;
     fieldNames?: string[];
@@ -93,7 +99,7 @@ interface ServerWorkflowTaskTriggerAction extends ServerWorkflowTaskBase {
     | ServerStepExecutionTypeEnum.Manual
     | ServerStepExecutionTypeEnum.FullyAutomated
     | ServerStepExecutionTypeEnum.AutomatedWithConfirmation;
-  preRecordedArgs?: { selectedRecordStepId?: string; actionName?: string };
+  preRecordedArgs?: { selectedRecordStepId?: string; relationPath?: string[]; actionName?: string };
   approvalOutcomes?: boolean | null;
 }
 
@@ -103,7 +109,11 @@ interface ServerWorkflowTaskLoadRelatedRecord extends ServerWorkflowTaskBase {
     | ServerStepExecutionTypeEnum.FullyAutomated
     | ServerStepExecutionTypeEnum.AutomatedWithConfirmation;
   // Validated by the step-definition schema.
-  preRecordedArgs?: { selectedRecordStepId?: string; relationName?: string };
+  preRecordedArgs?: {
+    selectedRecordStepId?: string;
+    relationPath?: string[];
+    relationName?: string;
+  };
 }
 
 export interface ServerWorkflowTaskMcpServer extends ServerWorkflowTaskBase {
@@ -135,6 +145,7 @@ export type ServerWorkflowConditionNode =
   | {
       sourceType?: string | null;
       sourceStepId: string;
+      relationPath?: string[];
       fieldName: string;
       operator: string;
       value?: unknown;

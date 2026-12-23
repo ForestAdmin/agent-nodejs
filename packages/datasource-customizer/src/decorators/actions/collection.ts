@@ -1,3 +1,4 @@
+import type ActionDataSourceDecorator from './datasource';
 import type { ActionBulk, ActionDefinition, ActionGlobal, ActionSingle } from './types/actions';
 import type {
   DynamicField,
@@ -178,7 +179,15 @@ export default class ActionCollectionDecorator extends CollectionDecorator {
       Global: ActionContext,
       Bulk: ActionContext,
       Single: ActionContextSingle,
-    }[action.scope](this, caller, formValues, filter as unknown as PlainFilter, used, changedField);
+    }[action.scope](
+      this,
+      caller,
+      formValues,
+      filter as unknown as PlainFilter,
+      used,
+      changedField,
+      (this.dataSource as ActionDataSourceDecorator).recordChange,
+    );
   }
 
   private getSearchedField(element: DynamicFormElementOrPage, search: string): DynamicField | null {

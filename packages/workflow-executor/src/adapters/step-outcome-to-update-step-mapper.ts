@@ -48,6 +48,11 @@ export default function toUpdateStepRequest(
     context.selectedOption = outcome.selectedOption;
   }
 
+  if (outcome.type === 'guidance' && outcome.selectedOptions !== undefined) {
+    context.selectedOptions = outcome.selectedOptions;
+    context.generatedByAi = outcome.generatedByAi;
+  }
+
   if (outcome.type === 'record') {
     const {
       approvalRequest,
@@ -68,6 +73,10 @@ export default function toUpdateStepRequest(
 
   if (outcome.type === 'record' && outcome.loadedRecordCount !== undefined) {
     context.loadedRecordCount = outcome.loadedRecordCount;
+  }
+
+  if (outcome.type === 'record' && outcome.skippedForNoRecord) {
+    context.skippedForNoRecord = true;
   }
 
   if (outcome.type === 'mcp' && outcome.awaitingInputReason !== undefined) {

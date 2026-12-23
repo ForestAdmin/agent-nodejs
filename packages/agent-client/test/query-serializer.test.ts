@@ -17,6 +17,18 @@ describe('QuerySerializer', () => {
       expect(result.search).toBe('john');
     });
 
+    it('sends each field an entry names between commas, once and trimmed', () => {
+      const result = QuerySerializer.serialize(
+        { fields: ['id, name', 'name', 'country@@@name, capital:name'] },
+        'users',
+      );
+
+      expect(result).toEqual({
+        'fields[users]': 'id,name,country',
+        'fields[country]': 'name,capital:name',
+      });
+    });
+
     describe('search', () => {
       it('should trim the search', () => {
         const result = QuerySerializer.serialize({ search: ' john ' }, 'users');

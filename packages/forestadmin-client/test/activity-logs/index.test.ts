@@ -368,6 +368,46 @@ describe('ActivityLogsService', () => {
       );
     });
 
+    it('should send the record ids as records with the status', async () => {
+      mockForestAdminServerInterface.updateActivityLogStatus.mockResolvedValue(undefined);
+
+      const service = new ActivityLogsService(mockForestAdminServerInterface, options);
+
+      await service.updateActivityLogStatus({
+        forestServerToken: 'test-token',
+        activityLog: { id: 'log-123', attributes: { index: 'idx-456' } },
+        status: 'completed',
+        recordIds: ['7'],
+      });
+
+      expect(mockForestAdminServerInterface.updateActivityLogStatus).toHaveBeenCalledWith(
+        expect.anything(),
+        'idx-456',
+        'log-123',
+        { status: 'completed', records: ['7'] },
+      );
+    });
+
+    it('should send no records for an empty list of record ids', async () => {
+      mockForestAdminServerInterface.updateActivityLogStatus.mockResolvedValue(undefined);
+
+      const service = new ActivityLogsService(mockForestAdminServerInterface, options);
+
+      await service.updateActivityLogStatus({
+        forestServerToken: 'test-token',
+        activityLog: { id: 'log-123', attributes: { index: 'idx-456' } },
+        status: 'completed',
+        recordIds: [],
+      });
+
+      expect(mockForestAdminServerInterface.updateActivityLogStatus).toHaveBeenCalledWith(
+        expect.anything(),
+        'idx-456',
+        'log-123',
+        { status: 'completed' },
+      );
+    });
+
     it('should update activity log status to failed', async () => {
       mockForestAdminServerInterface.updateActivityLogStatus.mockResolvedValue(undefined);
 

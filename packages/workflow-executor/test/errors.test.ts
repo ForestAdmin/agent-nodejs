@@ -1,12 +1,13 @@
 import type { WorkflowExecutorError } from '../src/errors';
 
-import { AgentHttpError } from '@forestadmin/agent-client';
+import { ActionOutcomeUnknownError, AgentHttpError } from '@forestadmin/agent-client';
 
 import {
   ActionFormValidationError,
   ActionNotFoundError,
   ActionRequiresApprovalError,
   AgentPortError,
+  AiChoiceOutsideOptionsError,
   AiModelPortError,
   ApprovalBranchesMissingError,
   CallRecordNotLoadedError,
@@ -210,6 +211,22 @@ describe('AgentPortError', () => {
 
     expect(err.userMessage).toBe('An error occurred while accessing your data. Please try again.');
   });
+
+  it('reads the HTTP status an agent call error carries, a wrapped one included', () => {
+    const cause = new ActionOutcomeUnknownError(new AgentHttpError(504, {}, ''));
+
+    expect(new AgentPortError('executeAction', cause).httpStatus).toBe(504);
+  });
+
+  it('carries no HTTP status for an agent error that never got a valid one', () => {
+    expect(
+      new AgentPortError('getRecord', new AgentHttpError(0, {}, '')).httpStatus,
+    ).toBeUndefined();
+  });
+
+  it('carries no HTTP status for a cause that is not an agent call error', () => {
+    expect(new AgentPortError('getRecord', { status: 403 }).httpStatus).toBeUndefined();
+  });
 });
 
 describe('PendingDataNotFoundError', () => {
@@ -369,5 +386,16 @@ describe.each([
 ])('%s without a source step title', (_name, build, named) => {
   it('names "a step" in its message', () => {
     expect(build().userMessage).toContain(named);
+  });
+});
+
+describe('AiChoiceOutsideOptionsError', () => {
+  it('keeps the reason in the technical message and tells the operator to choose', () => {
+    const err = new AiChoiceOutsideOptionsError('no option selected');
+
+    expect(err.message).toBe('AI choice not usable: no option selected');
+    expect(err.userMessage).toBe(
+      "The AI's choice did not match the step's options. Choose the options yourself.",
+    );
   });
 });

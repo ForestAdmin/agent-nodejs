@@ -135,11 +135,17 @@ export default async function resolveUploadedFileValues(
     throw new Error('Cannot resolve uploaded files without an authenticated user');
   }
 
+  const endUserId = authInfo?.extra?.endUserId as string | undefined;
+
   // Verified before acquiring a download slot: it is pure CPU, and it gates everything
   // expensive, so a batch of forged handles is rejected instead of queueing behind the limit.
   const verified = [...references].map(([reference, { field, handle }]) => {
     try {
-      return { field, reference, claims: verifyUploadHandle(handle, userId, uploads.authSecret) };
+      return {
+        field,
+        reference,
+        claims: verifyUploadHandle(handle, userId, uploads.authSecret, endUserId),
+      };
     } catch (error) {
       // Reaching the model as a bare "jwt expired" names no field, and with several file fields in
       // one form it names none of them.

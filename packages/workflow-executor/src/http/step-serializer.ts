@@ -8,7 +8,7 @@ import type {
 import type { RecordRef } from '../types/validated/collection';
 
 import { serializeRecordId } from '../record-id';
-import { isPerRecordExecution } from '../types/step-execution-data';
+import { isPerRecordExecution, isSkippedForNoRecord } from '../types/step-execution-data';
 
 function serializeRecordRef(ref: RecordRef): unknown {
   return { ...ref, recordId: serializeRecordId(ref.recordId) };
@@ -76,11 +76,31 @@ export default function serializeStepForWire(step: StepExecutionData): unknown {
     };
   }
 
+  // A step skipped because its load was empty ran on no record, so there is none to serialize.
+  if (isSkippedForNoRecord(step)) return step;
+
   switch (step.type) {
-    case 'read-record':
     case 'update-record':
-    case 'trigger-action':
       return { ...step, selectedRecordRef: serializeRecordRef(step.selectedRecordRef) };
+
+    case 'trigger-action':
+      // A Bulk action run once on all the records lists each of them, which the front confirms.
+      return {
+        ...step,
+        selectedRecordRef: serializeRecordRef(step.selectedRecordRef),
+        ...(step.selectedRecordRefs && {
+          selectedRecordRefs: step.selectedRecordRefs.map(serializeRecordRef),
+        }),
+      };
+
+    case 'read-record':
+      // A Get Data whose relation path led to no record read none.
+      return {
+        ...step,
+        ...(step.selectedRecordRef && {
+          selectedRecordRef: serializeRecordRef(step.selectedRecordRef),
+        }),
+      };
 
     case 'load-related-record':
       // Omit selectedRecordRef when absent — serializing undefined throws.

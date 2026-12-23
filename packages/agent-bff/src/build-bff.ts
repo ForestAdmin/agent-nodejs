@@ -21,7 +21,7 @@ import {
 } from './agent-edge';
 import { AI_QUERY_ROUTE } from './ai/ai-routes-middleware';
 import normalizeBasePath from './base-path';
-import { labeler } from './config/env-config';
+import { DEFAULT_SESSION_TTL_SECONDS, labeler } from './config/env-config';
 import warnMissingConfig from './config/missing-config-warning';
 import createCorsMiddleware from './cors/cors-middleware';
 import createDocsRoutes from './docs/docs-routes';
@@ -99,8 +99,6 @@ export interface Bff {
   drainActivityLogs?: (timeoutMs?: number) => Promise<string[]>;
   health(): BffHealth;
 }
-
-const SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
@@ -202,7 +200,7 @@ function buildOAuthMiddlewares(
   const accessTokenKey = deriveBffAccessKey(tokenEncryptionKey);
   const sessionTokens = createSessionTokenCodec(createTokenCipher(tokenEncryptionKey), {
     now,
-    sessionTtlSeconds: SESSION_TTL_SECONDS,
+    sessionTtlSeconds: config.sessionTtlSeconds ?? DEFAULT_SESSION_TTL_SECONDS,
     logger,
   });
 

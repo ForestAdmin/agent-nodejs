@@ -75,6 +75,19 @@ auditTrail: {
 },
 ```
 
+Use the collection name the agent exposes, and the field names before `renameField`: if `ssn` is
+renamed to `socialNumber`, redact `ssn`. Only top-level fields can be redacted. Smart action forms use the list of the action's collection, matched on the form
+field names.
+
+A name which matches no field is reported by a warning when the agent starts, and nothing is masked
+for it. The warning can be ignored when the name is the one of a smart action form field.
+
+A field or a collection removed from the agent (`removeField`, `removeCollection`) is never stored.
+
+Fields are stored under their names before `renameField`, and the agent renames them when it serves
+the entries: a rename covers the whole history. Entries stored by an agent which kept the renamed
+names are served as they were stored.
+
 ## What gets stored
 
 The `forest.audit_logs` table has one row per audited change:
@@ -107,9 +120,11 @@ just that leaf rather than the whole document. A key present on only one side (a
 was added, or one that was removed) is simply **omitted** from the other side — never written as a
 placeholder — so `'key' in previousValues` is itself the signal that the key didn't exist before.
 
-Writes initiated from inside a smart action are audited too — `context.collection.update` /
-`create` / `delete` calls go through the internal hook decorator and produce rows under the same
-correlation key as the action.
+Writes initiated from inside a smart action or a hook are audited too — `context.collection` and
+`context.dataSource` calls go through the internal hook decorator and produce rows under the same
+correlation key as the request. With `critical: true`, they are refused like any other write when
+their entry can't be recorded. Writes made from an override (`overrideCreate`, `overrideUpdate`,
+`overrideDelete`) are not seen: only the overridden operation is.
 
 The action invocation itself is also recorded — one row per targeted record, or one row attached to
 no record (`record_id: ''`) for a global action or a select-all bulk run. This is the only way a
@@ -131,6 +146,64 @@ up through the `create`/`update`/`delete` rows it produced under the same correl
 
 Which action ran **is** recorded here, in `action_name` (unlike a create/update/delete row, where
 it's always `null`).
+
+## Recording a change made outside Forest
+
+When a smart action changes data through an API rather than through Forest, no hook sees the change.
+The action declares it with `context.auditTrail.record()`, once per impacted record:
+
+```ts
+collection.addAction('Suspend', {
+  scope: 'Single',
+  execute: async (context, resultBuilder) => {
+    const before = await context.getRecord(['id', 'status', 'limit']);
+    await api.suspendAccount(before.id);
+    const account = await api.getAccount(before.id);
+
+    await context.auditTrail.record({
+      collection: 'accounts',
+      recordId: before.id,
+      before,
+      after: { id: account.id, status: account.status, limit: account.limit },
+    });
+
+    return resultBuilder.success('Account suspended');
+  },
+});
+```
+
+| field        | description                                                                          |
+| ------------ | ------------------------------------------------------------------------------------ |
+| `collection` | collection whose history gets the entry; not necessarily the one of the action       |
+| `recordId`   | primary key, as an array in the order of the key columns when it is composite        |
+| `before`     | state before the change, `null` when the change created the record                   |
+| `after`      | state after the change, `null` when the change deleted the record                    |
+
+`before` and `after` are both required: `undefined` is logged as an error and stores nothing, rather
+than being taken for a creation or a deletion.
+
+Don't call it for a write made through `context.collection` or `context.dataSource`: that write is
+already audited, and the change would be stored twice.
+
+The agent computes the diff, applies `redact`, and fills in the user and the correlation key, so the
+entry is grouped with the action that made it. Use the same field names as in the rest of the
+action: the names before `renameField`.
+
+- **Give the same fields on both sides.** A field missing (or `undefined`) on one side of an update
+  is ignored with a warning, as it can't be told apart from a field really added or removed.
+- **Give the values in the same format on both sides.** They are compared as they are: a date
+  written `2026-01-01T00:00:00Z` before and `2026-01-01T00:00:00.000Z` after is a change.
+- Fields which are not columns of the collection are ignored with a warning. A collection the agent
+  does not expose is recorded as given, with a warning: this is expected on an RPC agent recording
+  for a collection only its gateway knows.
+- A change on a collection hidden with `removeCollection` is not stored, and logs a warning.
+- **Give the whole record when it is created or deleted**: `/state` rebuilds the record from that
+  entry, so a field left out is missing from its past states.
+- It works in the actions defined on the agent, not in those of a `DataSourceCustomizer` passed as a
+  data source: there, the call only logs a warning.
+- Nothing is stored when no field changed.
+- **It is best effort, even with `critical: true`**: the change already happened, so a failure is
+  logged and the action goes on. Without the `auditTrail` option, the call only logs a warning.
 
 ## Write protocol
 

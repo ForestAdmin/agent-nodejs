@@ -37,10 +37,14 @@ export type GetSingleRelatedDataQuery = {
   fields?: string[];
 };
 
+export type GetRelatedRecordIdQuery = Omit<GetSingleRelatedDataQuery, 'fields'>;
+
 export type ExecuteActionQuery = {
   collection: string;
   action: string;
   id?: Id[];
+  // Several records, one composite id each: a Bulk action run once on all of them. Wins over `id`.
+  ids?: Id[][];
   // Pre-filled form values. Set on the form before execution, going through the agent's
   // normal server-side validation — no bypass. Omitted for formless actions.
   values?: Record<string, unknown>;
@@ -54,6 +58,7 @@ export type GetActionFormQuery = {
   action: string;
   // Omitted for global actions (no record context), like ExecuteActionQuery.
   id?: Id[];
+  ids?: Id[][];
   // Optional values to apply before reading the form back (fires the change hooks so dependent
   // fields appear/update). Soft-applied: unknown fields are reported in `skippedFields`.
   values?: Record<string, unknown>;
@@ -112,6 +117,13 @@ export interface AgentPort {
     user: StepUser,
     audit?: AgentAudit,
   ): Promise<RecordData | null>;
+  // Reads only the linkage of a to-one relation: the target itself is not read, so its readability
+  // is the caller's to check. Returns null when the parent links no record.
+  getRelatedRecordId(
+    query: GetRelatedRecordIdQuery,
+    user: StepUser,
+    audit?: AgentAudit,
+  ): Promise<Id[] | null>;
   // Returns null when the record has no linked target.
   resolvePolymorphicType(
     query: ResolvePolymorphicTypeQuery,

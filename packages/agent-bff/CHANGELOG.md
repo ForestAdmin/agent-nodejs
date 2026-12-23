@@ -1,3 +1,63 @@
+## @forestadmin/agent-bff [1.50.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.2...@forestadmin/agent-bff@1.50.3) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.25.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.52.0
+
+## @forestadmin/agent-bff [1.50.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.1...@forestadmin/agent-bff@1.50.2) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.25.0
+
+## @forestadmin/agent-bff [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.0...@forestadmin/agent-bff@1.50.1) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.24.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+
+# @forestadmin/agent-bff [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.2...@forestadmin/agent-bff@1.50.0) (2026-12-18)
+
+
+### Features
+
+* **agent-bff:** configure the absolute session lifetime ([#2150](https://github.com/ForestAdmin/agent-nodejs/issues/2150)) ([aff64e2](https://github.com/ForestAdmin/agent-nodejs/commit/aff64e2ec8b8a3cc51653a769c20a718fafb7fa1))
+
+## @forestadmin/agent-bff [1.49.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.1...@forestadmin/agent-bff@1.49.2) (2026-12-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.23.0
+
+## @forestadmin/agent-bff [1.49.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.0...@forestadmin/agent-bff@1.49.1) (2026-12-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.22.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.1
+
 # @forestadmin/agent-bff [1.49.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.48.1...@forestadmin/agent-bff@1.49.0) (2026-12-08)
 
 

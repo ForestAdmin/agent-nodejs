@@ -1,3 +1,96 @@
+## @forestadmin/workflow-executor [1.51.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.2...@forestadmin/workflow-executor@1.51.3) (2026-12-22)
+
+
+### Bug Fixes
+
+* **workflow-executor:** bound and align the Trigger Action context given to later AI steps [PRD-763] ([#2176](https://github.com/ForestAdmin/agent-nodejs/issues/2176)) ([7721617](https://github.com/ForestAdmin/agent-nodejs/commit/77216176d852fe998fedf5d8117a5e3322f99ea9))
+
+## @forestadmin/workflow-executor [1.51.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.1...@forestadmin/workflow-executor@1.51.2) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.25.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.52.0
+
+## @forestadmin/workflow-executor [1.51.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.0...@forestadmin/workflow-executor@1.51.1) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.25.0
+
+# @forestadmin/workflow-executor [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.50.1...@forestadmin/workflow-executor@1.51.0) (2026-12-22)
+
+
+### Features
+
+* **workflow-executor:** run single and multiple choice input on guidance steps ([#2161](https://github.com/ForestAdmin/agent-nodejs/issues/2161)) ([f45d35f](https://github.com/ForestAdmin/agent-nodejs/commit/f45d35fbc2633459ed071bb699ad98a989329355)), closes [#2158](https://github.com/ForestAdmin/agent-nodejs/issues/2158) [#2165](https://github.com/ForestAdmin/agent-nodejs/issues/2165)
+
+## @forestadmin/workflow-executor [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.50.0...@forestadmin/workflow-executor@1.50.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **workflow-executor:** accept step reports up to the agent's 50 MB body limit ([#2164](https://github.com/ForestAdmin/agent-nodejs/issues/2164)) ([471f652](https://github.com/ForestAdmin/agent-nodejs/commit/471f65288a6fb261741e8b47ed3bf705d55f3b74))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.24.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+
+# @forestadmin/workflow-executor [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.49.0...@forestadmin/workflow-executor@1.50.0) (2026-12-18)
+
+
+### Features
+
+* **workflow-executor:** run a Bulk action once on every record a Multiple step loaded ([#2152](https://github.com/ForestAdmin/agent-nodejs/issues/2152)) ([fea2312](https://github.com/ForestAdmin/agent-nodejs/commit/fea23127f630c31e613793a42a24d453e8926a74))
+
+# @forestadmin/workflow-executor [1.49.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.2...@forestadmin/workflow-executor@1.49.0) (2026-12-18)
+
+
+### Features
+
+* **workflow-executor:** skip the steps using any empty load, and tell the orchestrator ([#2121](https://github.com/ForestAdmin/agent-nodejs/issues/2121)) ([109c16f](https://github.com/ForestAdmin/agent-nodejs/commit/109c16f65e38bd1c4f8cf7bca4828274026335ea))
+
+## @forestadmin/workflow-executor [1.48.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.1...@forestadmin/workflow-executor@1.48.2) (2026-12-17)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.23.0
+
+## @forestadmin/workflow-executor [1.48.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.48.0...@forestadmin/workflow-executor@1.48.1) (2026-12-15)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.22.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.50.1
+
+# @forestadmin/workflow-executor [1.48.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.47.0...@forestadmin/workflow-executor@1.48.0) (2026-12-14)
+
+
+### Features
+
+* **workflow-executor:** run steps and Decisions on a record reached through to-one relations ([#2124](https://github.com/ForestAdmin/agent-nodejs/issues/2124)) ([80ac562](https://github.com/ForestAdmin/agent-nodejs/commit/80ac562b765b6cd3454cdc437b9bf90c0e62e981))
+
 # @forestadmin/workflow-executor [1.47.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.46.1...@forestadmin/workflow-executor@1.47.0) (2026-12-08)
 
 

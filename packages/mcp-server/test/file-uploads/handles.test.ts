@@ -81,3 +81,37 @@ describe('upload handles', () => {
     expect(() => verifyUploadHandle(forged, 42, AUTH_SECRET)).toThrow('Malformed upload handle');
   });
 });
+
+describe('upload handles of a service account acting for an end user', () => {
+  it('round-trips for the end user it was issued to', () => {
+    const handle = signUploadHandle({ ...claims, endUserId: 'user-1' }, AUTH_SECRET, 60);
+
+    expect(verifyUploadHandle(handle, 42, AUTH_SECRET, 'user-1').key).toBe(
+      'mcp-uploads/uuid/report.pdf',
+    );
+  });
+
+  it('rejects a handle redeemed for another end user of the same service account', () => {
+    const handle = signUploadHandle({ ...claims, endUserId: 'user-1' }, AUTH_SECRET, 60);
+
+    expect(() => verifyUploadHandle(handle, 42, AUTH_SECRET, 'user-2')).toThrow(
+      'Handle was issued to another user',
+    );
+  });
+
+  it('rejects a handle issued for an end user redeemed without one', () => {
+    const handle = signUploadHandle({ ...claims, endUserId: 'user-1' }, AUTH_SECRET, 60);
+
+    expect(() => verifyUploadHandle(handle, 42, AUTH_SECRET)).toThrow(
+      'Handle was issued to another user',
+    );
+  });
+
+  it('rejects a handle issued without an end user redeemed for one', () => {
+    const handle = signUploadHandle(claims, AUTH_SECRET, 60);
+
+    expect(() => verifyUploadHandle(handle, 42, AUTH_SECRET, 'user-1')).toThrow(
+      'Handle was issued to another user',
+    );
+  });
+});

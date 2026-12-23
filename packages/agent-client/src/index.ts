@@ -4,44 +4,17 @@ import type {
   PermissionsOverride,
   SmartActionPermissionsOverride,
 } from './domains/remote-agent-client';
-import type { AgentToken } from './http-requester';
 import type { AgentDispatcher } from './in-process-http-requester';
-import type { SchemaCollection } from './schema/agent-schema';
+import type { ClientOptions } from './types';
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 
 import makeCreateApprovalRequest from './approval-request-creator';
-import RemoteAgentClient from './domains/remote-agent-client';
-import AgentHttpError, {
-  ActionFormValidationError,
-  ActionOutcomeUnknownError,
-  ActionRequiresApprovalError,
-  ActionValuesNotExecutableError,
-  AgentCallError,
-  AgentTimeoutError,
-  AgentUnreachableError,
-  ApprovalRequestCreationError,
-  InvalidActionFileValueError,
-  UnknownActionFieldError,
-} from './errors';
+import remoteAgentClientOf from './client-factory';
 import HttpRequester from './http-requester';
 import InProcessHttpRequester from './in-process-http-requester';
-import agentSchemaOf from './schema/agent-schema';
 
-export {
-  RemoteAgentClient,
-  HttpRequester,
-  AgentHttpError,
-  ActionRequiresApprovalError,
-  ActionFormValidationError,
-  ActionOutcomeUnknownError,
-  ActionValuesNotExecutableError,
-  AgentCallError,
-  AgentTimeoutError,
-  AgentUnreachableError,
-  ApprovalRequestCreationError,
-  InvalidActionFileValueError,
-  UnknownActionFieldError,
-};
+export * from './shared-exports';
+export { HttpRequester };
 export type {
   ActionEndpointsByCollection,
   CollectionPermissionsOverride,
@@ -53,75 +26,41 @@ export type AgentConnection =
   | { url: string; dispatcher?: never }
   | { dispatcher: AgentDispatcher; url?: never };
 
-function requesterOf(params: {
-  agent: AgentConnection;
-  token?: AgentToken;
-  timeoutMs?: number;
-  timezone?: string;
-}): HttpRequester {
-  const { agent, token, timeoutMs, timezone } = params;
+export function createRemoteAgentClient(
+  params: ClientOptions & {
+    agent: AgentConnection;
+    overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
+    /**
+     * Logs each call to the Forest server it was built for, which approval requests are also filed
+     * with. Without it, nothing is logged and an action that needs an approval cannot request one.
+     */
+    activityLogger?: ActivityLogger;
+  },
+) {
+  const { agent } = params;
+  const forestServer = params.activityLogger?.forestServer;
 
-  if (agent?.dispatcher) {
-    return new InProcessHttpRequester(token, agent.dispatcher, {
-      timezone,
-      defaultTimeoutMs: timeoutMs,
-    });
-  }
-
-  if (!agent?.url) {
+  if (!agent?.dispatcher && !agent?.url) {
     throw new Error('An agent client needs `agent: { url }` or `agent: { dispatcher }`');
   }
 
-  return new HttpRequester(token, { url: agent.url, timezone, defaultTimeoutMs: timeoutMs });
-}
-
-export function createRemoteAgentClient(params: {
-  agent: AgentConnection;
-  overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
-  schema?: readonly SchemaCollection[];
-  token?: AgentToken;
-  timeoutMs?: number;
-  actionTimeoutMs?: number;
-  /** Default timezone sent on every agent request. Defaults to `Europe/Paris`. */
-  timezone?: string;
-  /**
-   * Logs each call to the Forest server it was built for, which approval requests are also filed
-   * with. Without it, nothing is logged and an action that needs an approval cannot request one.
-   */
-  activityLogger?: ActivityLogger;
-}) {
-  const { activityLogger } = params;
-  const forestServer = activityLogger?.forestServer;
-
-  return new RemoteAgentClient({
-    schema: params.schema && agentSchemaOf(params.schema),
-    httpRequester: requesterOf(params),
-    overridePermissions: params.overridePermissions,
-    activityLogger,
-    actionTimeoutMs: params.actionTimeoutMs,
+  return remoteAgentClientOf(params, {
+    requesterOf: (token, options) =>
+      agent.dispatcher
+        ? new InProcessHttpRequester(token, agent.dispatcher, options)
+        : new HttpRequester(token, { ...options, url: agent.url }),
     createApprovalRequest: forestServer ? makeCreateApprovalRequest(forestServer) : undefined,
   });
 }
 
 export { default as toAgentTokenClaims } from './agent-token-claims';
+export { END_USER_HEADER, END_USER_ID_TAG, resolveEndUser, withEndUserTags } from './end-user';
+export { isSearchExtended, projectedFieldsOf } from './query-serializer';
 export { AGENT_DISPATCH_TIMEOUT_CODE } from './in-process-http-requester';
-export { InProcessStreamingUnsupportedError, RecordNotFoundError } from './errors';
+export { InProcessStreamingUnsupportedError } from './errors';
 export type {
   AgentDispatcher,
   AgentDispatchRequest,
   AgentDispatchResponse,
 } from './in-process-http-requester';
-export type { AgentErrorPayload } from './errors';
-export type { AgentSchema, SchemaCollection } from './schema/agent-schema';
-export type { SchemaAction, SchemaCollectionWithActions } from './schema/action-endpoints';
-export { default as serializeRecordId, deserializeRecordId } from './record-id';
-export * as schemaHelpers from './schema/helpers';
-export type { PublishedRecordKey } from './record-key';
-export type { SelectOptions } from './types';
-export type { ActionExecuteResult } from './domains/action';
-export type { FieldType, PrimitiveShape } from './schema/field-type';
-export type { ActionFormDescription } from './action-fields/form-description';
-export type { default as Action } from './domains/action';
-export { isApprovalRequested } from './approval-requested';
-export type { ApprovalRequestedResult } from './approval-requested';
 export type { File } from '@forestadmin/datasource-toolkit';

@@ -28,6 +28,11 @@ export default class CountRelatedRoute extends RelationRoute {
         'filter',
         'search',
       ]);
+      await this.services.authorization.assertRecordInScope(
+        context,
+        this.collection,
+        context.params.parentId,
+      );
 
       const parentId = IdUtils.unpackId(this.collection.schema, context.params.parentId);
       const scope = await this.services.authorization.getScope(this.foreignCollection, context);

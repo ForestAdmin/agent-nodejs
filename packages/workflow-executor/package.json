@@ -1,6 +1,6 @@
 {
   "name": "@forestadmin/workflow-executor",
-  "version": "1.47.0",
+  "version": "1.51.3",
   "main": "dist/index.js",
   "bin": {
     "forest-workflow-executor": "dist/cli.js"
@@ -29,11 +29,12 @@
     "test": "jest"
   },
   "dependencies": {
-    "@forestadmin/agent-client": "1.22.0",
+    "@forestadmin/agent-client": "1.25.1",
     "@forestadmin/ai-proxy": "1.18.1",
-    "@forestadmin/forestadmin-client": "1.50.0",
+    "@forestadmin/forestadmin-client": "1.52.0",
     "@koa/bodyparser": "^6.1.0",
     "@koa/router": "^15.6.0",
+    "htmlparser2": "^10.1",
     "jsonwebtoken": "^9.0.3",
     "koa": "^3.0.1",
     "koa-jwt": "^4.0.4",

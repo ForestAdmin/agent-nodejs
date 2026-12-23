@@ -27,7 +27,8 @@ import Router from '@koa/router';
 import { readFile, writeFile } from 'fs/promises';
 import stringify from 'json-stringify-pretty-compact';
 
-import { installAuditTrailHooks } from './audit-trail';
+import { buildChangeRecorder, installAuditTrailHooks } from './audit-trail';
+import exposeStoredNames from './audit-trail/exposed-names';
 import EmbeddedServices from './embedded-services';
 import EmbeddedWorkflowExecutor from './embedded-workflow-executor';
 import FrameworkMounter from './framework-mounter';
@@ -69,6 +70,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
    * startup fails, which leaves nothing mounted and makes the agent configurable once more.
    */
   private startupBegun = false;
+  private auditTrailQueued = false;
 
   /**
    * Create a new Agent Builder.
@@ -114,6 +116,15 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     let mounted = false;
     this.startupBegun = true;
     this.isStopped = false;
+
+    // Queued once, after the customizations made so far: each build replays the queue, so queueing
+    // again on a later start() would install the hooks twice on the datasources added before.
+    if (this.options.auditTrail && !this.auditTrailQueued) {
+      this.auditTrailQueued = true;
+      const { store } = this.options.auditTrail;
+      this.customizer.use(async () => store.init?.());
+      this.installAuditTrail();
+    }
 
     try {
       // First, before anything is mounted or subscribed: everything it validates is what the caller
@@ -251,6 +262,14 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
    * @see {@link https://docs.forestadmin.com/developer-guide-agents-nodejs/data-sources/connection Documentation Link}
    */
   addDataSource(factory: DataSourceFactory, options?: DataSourceOptions): this {
+    if (this.auditTrailQueued) {
+      this.options.logger(
+        'Warn',
+        'Audit trail: a datasource added after agent.start() is not audited. ' +
+          'Add every datasource before agent.start(), and restart the process to audit this one.',
+      );
+    }
+
     this.customizer.addDataSource(factory, options, this.restart.bind(this));
 
     return this;
@@ -452,7 +471,16 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
   }
 
   protected getRoutes(dataSource: DataSource, services: ForestAdminHttpDriverServices) {
-    return makeRoutes(dataSource, this.options, services);
+    const { auditTrail } = this.options;
+    const store =
+      auditTrail &&
+      exposeStoredNames(auditTrail.store, name => this.getExposedCollection(name)?.exposedNames);
+
+    return makeRoutes(
+      dataSource,
+      { ...this.options, auditTrail: auditTrail && { ...auditTrail, store } },
+      services,
+    );
   }
 
   /**
@@ -501,10 +529,11 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     return { router, mcp };
   }
 
-  // `installAuditTrail: false` skips wiring the audit hooks (and, with them, the store's DB
-  // connection/migration) — used by `generateSchemaOnly()`, which only needs the collection
-  // structure and must not depend on the audit database being reachable.
-  private async buildNoCodeDataSource({ installAuditTrail = true } = {}): Promise<DataSource> {
+  private getExposedCollection(name: string) {
+    return this.customizer.collections.find(c => c.name === name)?.getExposedCollection();
+  }
+
+  private async buildNoCodeDataSource(): Promise<DataSource> {
     // It allows to rebuild the full customization stack with no code customizations
     this.nocodeCustomizer = new DataSourceCustomizer<S>({
       ignoreMissingSchemaElementErrors: this.options.ignoreMissingSchemaElementErrors || false,
@@ -513,17 +542,27 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     this.nocodeCustomizer.addDataSource(this.customizer.getFactory());
     this.nocodeCustomizer.use(this.customizationService.addCustomizations);
 
-    if (installAuditTrail && this.options.auditTrail) {
-      const { store, redact, critical } = this.options.auditTrail;
-      this.nocodeCustomizer.use(installAuditTrailHooks, {
-        store,
-        redact,
-        critical,
-        logger: this.options.logger,
-      });
-    }
+    const dataSource = await this.nocodeCustomizer.getDataSource(this.options.logger);
+    this.customizer.setAuditRecorder(
+      buildChangeRecorder(
+        this.options.auditTrail,
+        name => this.getExposedCollection(name)?.schema,
+        this.options.logger,
+      ),
+    );
 
-    return this.nocodeCustomizer.getDataSource(this.options.logger);
+    return dataSource;
+  }
+
+  // Overridden by the RPC agent, whose writes are already audited by the agent calling it.
+  protected installAuditTrail(): void {
+    const { store, redact, critical } = this.options.auditTrail;
+    this.customizer.use(installAuditTrailHooks, {
+      store,
+      redact,
+      critical,
+      logger: this.options.logger,
+    });
   }
 
   private buildSchemaMeta(): ForestSchema['meta'] {
@@ -617,7 +656,7 @@ export default class Agent<S extends TSchema = TSchema> extends FrameworkMounter
     const { logger, schemaPath, typingsPath, typingsMaxDepth } = this.options;
 
     try {
-      const dataSource = await this.buildNoCodeDataSource({ installAuditTrail: false });
+      const dataSource = await this.buildNoCodeDataSource();
       const schema = await this.schemaGenerator.buildSchema(dataSource);
       const meta = this.buildSchemaMeta();
 

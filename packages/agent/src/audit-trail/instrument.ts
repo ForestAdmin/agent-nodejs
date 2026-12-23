@@ -8,6 +8,7 @@ import type {
 import type {
   CollectionCustomizer,
   DataSourceCustomizer,
+  ExposedCollection,
   HookAfterCreateContext,
   HookBeforeCreateContext,
   HookBeforeDeleteContext,
@@ -131,7 +132,7 @@ const toPackedRecordId = (record: RecordData, primaryKeys: string[]): string => 
   return primaryKeys.map(pk => String(record[pk])).join('|');
 };
 
-const pickColumns = (record: RecordData, columns: string[]): Record<string, unknown> =>
+export const pickColumns = (record: RecordData, columns: string[]): Record<string, unknown> =>
   Object.fromEntries(columns.map(column => [column, toJsonSafe(record[column]) ?? null]));
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -192,7 +193,7 @@ const diff = (before: unknown, after: unknown): Delta | null => {
 
 // Diffs against the record actually persisted by the write (`after`), not the requested patch, so
 // the log reflects normalization/coercion/side effects applied by the datasource or a decorator.
-const changedValues = (
+export const changedValues = (
   before: RecordData,
   after: RecordData,
   columns: string[],
@@ -214,7 +215,7 @@ const changedValues = (
 
 export const REDACTED = '[redacted]';
 
-const redactValues = (
+export const redactValues = (
   values: Record<string, unknown>,
   redactedFields: string[],
 ): Record<string, unknown> => {
@@ -324,20 +325,43 @@ export function buildRecorder(
   };
 }
 
+export const buildPendingRecord = (
+  caller: Caller,
+  collection: string,
+  redactedFields: string[],
+  entry: Pick<PendingAuditRecord, 'operation' | 'recordId' | 'previousValues' | 'newValues'>,
+): PendingAuditRecord => ({
+  timestamp: new Date().toISOString(),
+  collection,
+  userId: caller.id,
+  userFirstName: caller.firstName,
+  userLastName: caller.lastName,
+  userEmail: caller.email,
+  actionName: null,
+  correlationKey: caller.requestId,
+  ...entry,
+  previousValues: redactValues(entry.previousValues, redactedFields),
+  newValues: redactValues(entry.newValues, redactedFields),
+});
+
+// The hooks run below the renames, the removals and the binary conversion. Fields are stored under
+// the names the hooks read, and renamed only when sent to the UI, so a later rename covers the whole
+// history.
 function instrumentCollection(
   collection: CollectionCustomizer,
+  { schema: exposedSchema, exposeValues }: ExposedCollection,
   recorder: Recorder,
   redactedFields: string[],
   logger: Logger | undefined,
   critical: boolean,
 ): void {
   const { schema } = collection;
-  const writableColumns = Object.keys(schema.fields).filter(name => {
-    const field = schema.fields[name];
+  const writableColumns = Object.keys(exposedSchema.fields).filter(name => {
+    const field = exposedSchema.fields[name];
 
     return field.type === 'Column' && !field.isReadOnly;
   });
-  const primaryKeys = SchemaUtils.getPrimaryKeys(schema);
+  const primaryKeys = SchemaUtils.getPrimaryKeys(exposedSchema);
   // PKs may be read-only, but they are required to build the packed recordId; the diff itself
   // stays restricted to writableColumns.
   const readProjection = [...new Set([...primaryKeys, ...writableColumns])];
@@ -346,19 +370,7 @@ function instrumentCollection(
   const buildRecord = (
     caller: Caller,
     entry: Pick<PendingAuditRecord, 'operation' | 'recordId' | 'previousValues' | 'newValues'>,
-  ): PendingAuditRecord => ({
-    timestamp: new Date().toISOString(),
-    collection: name,
-    userId: caller.id,
-    userFirstName: caller.firstName,
-    userLastName: caller.lastName,
-    userEmail: caller.email,
-    actionName: null,
-    correlationKey: caller.requestId,
-    ...entry,
-    previousValues: redactValues(entry.previousValues, redactedFields),
-    newValues: redactValues(entry.newValues, redactedFields),
-  });
+  ): PendingAuditRecord => buildPendingRecord(caller, name, redactedFields, entry);
 
   // Requests one more than the cap: fetching exactly `MAX_SNAPSHOT_RECORDS` can never distinguish
   // "matched exactly the cap" (nothing lost) from "matched more than it" (truncated) — the extra
@@ -408,7 +420,7 @@ function instrumentCollection(
     pendingIdsByData.delete(context.data);
 
     await Promise.all(
-      context.records.map((record, index) =>
+      context.records.map(exposeValues).map((record, index) =>
         recorder.confirm(pendingIds[index] ?? null, {
           operation: 'create',
           recordId: toPackedRecordId(record, primaryKeys),
@@ -432,7 +444,7 @@ function instrumentCollection(
     enforceSnapshotCap('update', truncated);
     const before = truncated ? fetched.slice(0, MAX_SNAPSHOT_RECORDS) : fetched;
 
-    const pendingRecords = before.map(record =>
+    const pendingRecords = before.map(exposeValues).map(record =>
       buildRecord(context.caller, {
         operation: 'update',
         recordId: toPackedRecordId(record, primaryKeys),
@@ -462,16 +474,26 @@ function instrumentCollection(
       { conditionTree: ConditionTreeFactory.matchIds(schema, expectedIds) } as never,
       readProjection as never[],
     )) as RecordData[];
-    const afterById = new Map(after.map(record => [toPackedRecordId(record, primaryKeys), record]));
+    const afterById = new Map(
+      after
+        .map(exposeValues)
+        .map(record => [toPackedRecordId(record, primaryKeys), record] as const),
+    );
 
     await Promise.all(
       before.map((record, index) => {
-        const updated = afterById.get(toPackedRecordId(expectedRecords[index], primaryKeys));
+        const updated = afterById.get(
+          toPackedRecordId(exposeValues(expectedRecords[index]), primaryKeys),
+        );
         const pendingId = pendingIds[index] ?? null;
 
         if (!updated) return undefined;
 
-        const { previousValues, newValues } = changedValues(record, updated, writableColumns);
+        const { previousValues, newValues } = changedValues(
+          exposeValues(record),
+          updated,
+          writableColumns,
+        );
 
         // Confirmed even when empty: the write still ran and resolved, so leaving the pending row
         // unconfirmed would misrepresent a completed no-op write as one that never landed.
@@ -500,7 +522,7 @@ function instrumentCollection(
     enforceSnapshotCap('delete', truncated);
     const before = truncated ? fetched.slice(0, MAX_SNAPSHOT_RECORDS) : fetched;
 
-    const pendingRecords = before.map(record =>
+    const pendingRecords = before.map(exposeValues).map(record =>
       buildRecord(context.caller, {
         operation: 'delete',
         recordId: toPackedRecordId(record, primaryKeys),
@@ -520,7 +542,7 @@ function instrumentCollection(
     const { before, pendingIds } = snapshot;
 
     await Promise.all(
-      before.map((record, index) =>
+      before.map(exposeValues).map((record, index) =>
         recorder.confirm(pendingIds[index] ?? null, {
           operation: 'delete',
           recordId: toPackedRecordId(record, primaryKeys),
@@ -532,28 +554,54 @@ function instrumentCollection(
   });
 }
 
+// A name which matches nothing would leave the values in clear silently.
+function warnUnknownRedactedFields(
+  collections: CollectionCustomizer[],
+  redact: Record<string, string[]>,
+  logger: Logger | undefined,
+): void {
+  for (const [collectionName, fieldNames] of Object.entries(redact)) {
+    const names = collections
+      .find(({ name }) => name === collectionName)
+      ?.getExposedCollection()?.exposedNames;
+
+    for (const fieldName of fieldNames.filter(name => !names?.has(name))) {
+      logger?.(
+        'Warn',
+        `[ForestAdmin] Audit trail: "redact" names "${fieldName}" of "${collectionName}", which is ` +
+          'not one of its columns under their names before renameField. Ignore this if it is a ' +
+          'field of a smart action form.',
+      );
+    }
+  }
+}
+
 export default function installAuditTrailHooks(
   dataSourceCustomizer: DataSourceCustomizer,
   _collectionCustomizer: CollectionCustomizer | null,
   options?: AuditTrailInstrumentOptions,
-): Promise<void> | void {
+): void {
   const { sink, store, redact, critical = false, logger } = options ?? {};
   const recorder = buildRecorder(store, sink, critical, logger);
 
-  for (const collection of dataSourceCustomizer.collections) {
+  const { collections } = dataSourceCustomizer;
+
+  warnUnknownRedactedFields(collections, redact ?? {}, logger);
+
+  for (const collection of collections) {
+    const exposed = collection.getExposedCollection();
+
     // toPackedRecordId throws for a collection with no primary key — there is nothing to key an
     // audit entry on, so skip instrumenting it entirely rather than installing hooks that would
     // throw on the collection's first write.
-    if (SchemaUtils.getPrimaryKeys(collection.schema).length === 0) {
+    if (exposed && SchemaUtils.getPrimaryKeys(collection.schema).length === 0) {
       logger?.(
         'Warn',
         `[ForestAdmin] Audit trail: skipping "${collection.name}" — it has no primary key.`,
       );
-    } else {
-      instrumentCollection(collection, recorder, redact?.[collection.name] ?? [], logger, critical);
+    } else if (exposed) {
+      const redactedFields = redact?.[collection.name] ?? [];
+      instrumentCollection(collection, exposed, recorder, redactedFields, logger, critical);
     }
   }
-
-  // Returned so a broken bootstrap fails agent.start() instead of the first write.
-  return store?.init?.();
 }

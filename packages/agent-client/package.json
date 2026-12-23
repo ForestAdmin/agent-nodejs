@@ -1,7 +1,36 @@
 {
   "name": "@forestadmin/agent-client",
-  "version": "1.22.0",
+  "version": "1.25.1",
   "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "browser": {
+        "import": "./dist/browser.mjs",
+        "require": "./dist/browser.cjs"
+      },
+      "import": "./dist/browser.mjs",
+      "require": "./dist/browser.js"
+    },
+    "./dist/*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "browser": [
+        "dist/browser.d.ts"
+      ]
+    }
+  },
   "license": "Apache-2.0",
   "publishConfig": {
     "access": "public"
@@ -13,21 +42,24 @@
   },
   "dependencies": {
     "@forestadmin/datasource-toolkit": "1.59.0",
-    "@forestadmin/forestadmin-client": "1.50.0",
+    "@forestadmin/forestadmin-client": "1.52.0",
     "inflected": "^1.1.6",
     "jsonapi-serializer": "^3.6.9",
     "superagent": "^10.3.0"
   },
   "files": [
     "dist/**/*.js",
+    "dist/**/*.mjs",
+    "dist/**/*.cjs",
     "dist/**/*.d.ts"
   ],
   "scripts": {
-    "build": "tsc",
-    "build:watch": "tsc --watch",
+    "build": "tsc && yarn build:browser",
+    "build:watch": "tsc --watch & yarn build:browser --watch",
     "clean": "rm -rf coverage dist",
     "lint": "eslint src test",
-    "test": "jest"
+    "test": "jest",
+    "build:browser": "node scripts/build-browser.js"
   },
   "devDependencies": {
     "@koa/router": "^13.1.0",
@@ -35,6 +67,7 @@
     "@types/koa": "^2.13.5",
     "@types/koa__router": "^12.0.4",
     "@types/superagent": "^8.1.9",
+    "esbuild": "~0.28.0",
     "koa": "^3.0.1",
     "light-my-request": "^5.14.0"
   }

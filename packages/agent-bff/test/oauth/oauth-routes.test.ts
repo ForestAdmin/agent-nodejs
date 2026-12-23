@@ -26,11 +26,11 @@ const KEY = Buffer.alloc(32, 5).toString('base64');
 const ACCESS_TOKEN_KEY = deriveBffAccessKey(KEY);
 const SESSION_TTL_SECONDS = 3600;
 
-function routeOptions(key: string = KEY) {
+function routeOptions(key: string = KEY, sessionTtlSeconds = SESSION_TTL_SECONDS) {
   return {
     sessionTokens: createSessionTokenCodec(createTokenCipher(key), {
       now: () => Date.now(),
-      sessionTtlSeconds: SESSION_TTL_SECONDS,
+      sessionTtlSeconds,
       logger: () => undefined,
     }),
     authorizationCodes: createAuthorizationCodeClaims({ now: () => Date.now() }),
@@ -103,6 +103,7 @@ function buildApp(
   resolveEnvironmentId: () => Promise<number> = async () => 99,
   allowedOAuthClients?: string[],
   key: string = KEY,
+  sessionTtlSeconds = SESSION_TTL_SECONDS,
 ) {
   const logs: LogLine[] = [];
 
@@ -110,7 +111,7 @@ function buildApp(
     logs.push({ level, message, context });
   };
 
-  const options = routeOptions(key);
+  const options = routeOptions(key, sessionTtlSeconds);
 
   const app = new Koa();
   app.use(bodyParser());
@@ -631,7 +632,61 @@ describe('oauth-routes POST /oauth/token', () => {
 
   describe('when the SaaS access token is already expired at exchange', () => {
     it('should reject with invalid_grant rather than mint a born-dead token', async () => {
-      const { app } = buildApp(stubServerClient({ exchangeCode: async () => serverTokens(-10) }));
+      const getUserInfo = jest.fn().mockRejectedValue(new Error('expired'));
+      const { app } = buildApp(
+        stubServerClient({ exchangeCode: async () => serverTokens(-10), getUserInfo }),
+      );
+
+      const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe('invalid_grant');
+      expect(getUserInfo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when a deadline is reached during sign-in', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('should reject a session with no time left to issue the access token', async () => {
+      const now = Date.now();
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      const { app, sessionTokens } = buildApp(stubServerClient());
+      jest.spyOn(sessionTokens, 'newSessionExpiresAt').mockReturnValue(now);
+
+      const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: 'invalid_grant',
+        error_description: 'The session expired during sign-in',
+      });
+    });
+
+    it('should not round 1.5 s left up to 2 s when sign-in starts 700 ms into a second', async () => {
+      const now = Math.floor(Date.now() / 1000) * 1000 + 700;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      const { app, sessionTokens } = buildApp(stubServerClient());
+      jest.spyOn(sessionTokens, 'newSessionExpiresAt').mockReturnValue(now + 1500);
+
+      const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
+
+      expect(response.status).toBe(200);
+      expect(response.body.expires_in).toBe(1);
+    });
+
+    it('should reject a Forest access token that expires during identity lookup', async () => {
+      const tokens = serverTokens();
+      const { app } = buildApp(
+        stubServerClient({
+          exchangeCode: async () => tokens,
+          getUserInfo: async () => {
+            jest.spyOn(Date, 'now').mockReturnValue(tokens.expiresAt * 1000);
+
+            return USER;
+          },
+        }),
+      );
 
       const response = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
 
@@ -1218,6 +1273,42 @@ describe('oauth-routes POST /oauth/token refresh_token grant', () => {
 
   describe('when the session is refreshed shortly before its absolute expiry', () => {
     afterEach(() => jest.restoreAllMocks());
+
+    it('should cap the first access token and keep the original deadline on refresh', async () => {
+      const now = Date.now();
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      const { app, sessionTokens } = buildApp(
+        stubServerClient(),
+        APP_URL,
+        undefined,
+        undefined,
+        undefined,
+        KEY,
+        60,
+      );
+
+      const first = await request(app.callback()).post('/oauth/token').send(TOKEN_BODY);
+      expect(first.status).toBe(200);
+      expect(first.body.expires_in).toBe(60);
+      clock.mockReturnValue(now + 20000);
+      // Cross a second boundary between computing the lifetime and signing.
+      const seal = sessionTokens.sealServerAccess;
+      jest.spyOn(sessionTokens, 'sealServerAccess').mockImplementation((...args) => {
+        clock.mockReturnValue(now + 21000);
+
+        return seal(...args);
+      });
+
+      const second = await refresh(app, first.body.refresh_token);
+      expect(second.status).toBe(200);
+      expect(second.body.expires_in).toBe(40);
+
+      for (const { body } of [first, second]) {
+        const { exp } = jsonwebtoken.decode(body.access_token) as { exp: number };
+        expect(exp * 1000).toBeLessThanOrEqual(now + 60000);
+        expect(sessionTokens.openRefreshToken(body.refresh_token)?.expiresAt).toBe(now + 60000);
+      }
+    });
 
     it('should not issue an access token that outlives the session', async () => {
       const { app, sessionTokens } = buildApp(stubServerClient());

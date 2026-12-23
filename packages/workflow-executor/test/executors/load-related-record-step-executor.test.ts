@@ -342,7 +342,9 @@ describe('LoadRelatedRecordStepExecutor', () => {
       );
     });
 
-    it('reports no record count for a Single step', async () => {
+    // The orchestrator reads a load completed by hand with no count as one that loaded nothing, so
+    // a Single step that found its record says so.
+    it('reports a count of one for a Single step that loaded its record', async () => {
       const context = makeContext({
         model: makeMockModel({
           relation: relationOption({
@@ -357,8 +359,9 @@ describe('LoadRelatedRecordStepExecutor', () => {
 
       const result = await new LoadRelatedRecordStepExecutor(context).execute();
 
-      expect(result.stepOutcome.status).toBe('success');
-      expect(result.stepOutcome).not.toHaveProperty('loadedRecordCount');
+      expect(result.stepOutcome).toEqual(
+        expect.objectContaining({ status: 'success', loadedRecordCount: 1 }),
+      );
     });
   });
 
@@ -5290,7 +5293,7 @@ describe('LoadRelatedRecordStepExecutor', () => {
       const result = await new LoadRelatedRecordStepExecutor(context).execute();
 
       expect(result.stepOutcome.status).toBe('success');
-      expect(result.stepOutcome).not.toHaveProperty('loadedRecordCount');
+      expect(result.stepOutcome).toEqual(expect.objectContaining({ loadedRecordCount: 0 }));
       expect(runStore.saveStepExecution).toHaveBeenCalledWith(
         'run-1',
         expect.objectContaining({ executionResult: { skipped: true } }),
@@ -5386,11 +5389,11 @@ describe('LoadRelatedRecordStepExecutor', () => {
         expect(result.stepOutcome).toMatchObject({ status: 'success', loadedRecordCount: 2 });
       });
 
-      it('reports no record count when the confirmation declines', async () => {
+      it('reports a count of 0 when the confirmation declines', async () => {
         const { result } = await confirm({ userConfirmed: false });
 
         expect(result.stepOutcome.status).toBe('success');
-        expect(result.stepOutcome).not.toHaveProperty('loadedRecordCount');
+        expect(result.stepOutcome).toEqual(expect.objectContaining({ loadedRecordCount: 0 }));
       });
 
       it('loads none when the confirmation declines', async () => {
@@ -5575,4 +5578,259 @@ describe('LoadRelatedRecordStepExecutor inside a Sub-workflow call', () => {
     );
     expect(agentPort.getRelatedData).not.toHaveBeenCalled();
   });
+});
+
+// PRD-2790: the orchestrator skips a Sub-workflow pinned to an empty load on a count of 0.
+describe('empty load: what the orchestrator is told, and the skip', () => {
+  const pendingSingle = (userConfirmation: Record<string, unknown>) =>
+    ({
+      type: 'load-related-record',
+      stepIndex: 0,
+      pendingData: {
+        availableFields: [{ name: 'order', displayName: 'Order' }],
+        suggestedField: { name: 'order', displayName: 'Order' },
+        availableRecordIds: [cand([99])],
+        suggestedRecord: cand([99]),
+      },
+      selectedRecordRef: makeRecordRef(),
+      userConfirmation,
+    } as LoadRelatedRecordStepExecutionData);
+
+  it('reports a count of 0 when Full AI finds no record to load', async () => {
+    const runStore = makeMockRunStore();
+    const context = makeContext({
+      agentPort: makeMockAgentPort([]),
+      runStore,
+      stepDefinition: makeStep({ executionType: StepExecutionMode.FullyAutomated }),
+    });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual({
+      type: 'record',
+      stepId: 'load-1',
+      stepIndex: 0,
+      status: 'success',
+      loadedRecordCount: 0,
+    });
+  });
+
+  it('reports a count of 0 when the operator declines every record offered', async () => {
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest.fn().mockResolvedValue([pendingSingle({ userConfirmed: false })]),
+    });
+    const context = makeContext({ agentPort: makeMockAgentPort(), runStore });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual({
+      type: 'record',
+      stepId: 'load-1',
+      stepIndex: 0,
+      status: 'success',
+      loadedRecordCount: 0,
+    });
+  });
+
+  it('reports a count of one when a confirmed Single step loads its record', async () => {
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest
+        .fn()
+        .mockResolvedValue([pendingSingle({ userConfirmed: true, selectedRecordId: [99] })]),
+    });
+    const context = makeContext({ agentPort: makeMockAgentPort(), runStore });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual({
+      type: 'record',
+      stepId: 'load-1',
+      stepIndex: 0,
+      status: 'success',
+      loadedRecordCount: 1,
+    });
+  });
+
+  it.each([StepExecutionMode.Manual, StepExecutionMode.AutomatedWithConfirmation])(
+    'carries on without pausing in %s mode when it finds no record',
+    async executionType => {
+      const runStore = makeMockRunStore();
+      const context = makeContext({
+        agentPort: makeMockAgentPort([]),
+        runStore,
+        stepDefinition: makeStep({
+          executionType,
+          preRecordedArgs: { relationName: 'order' },
+        }),
+      });
+
+      const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+      expect(result.stepOutcome).toEqual({
+        type: 'record',
+        stepId: 'load-1',
+        stepIndex: 0,
+        status: 'success',
+        loadedRecordCount: 0,
+      });
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'load-related-record',
+        stepIndex: 0,
+        executionParams: { name: 'order', displayName: 'Order' },
+        executionResult: { skipped: true },
+        selectedRecordRef: makeRecordRef(),
+      });
+    },
+  );
+
+  it('names itself as the empty load on one record of a load running once per record', async () => {
+    const runStore = makeMockRunStore();
+    const context = makeContext({
+      agentPort: makeMockAgentPort([]),
+      runStore,
+      perRecordLabel: 'Customers #1',
+      stepDefinition: makeStep({
+        executionType: StepExecutionMode.Manual,
+        preRecordedArgs: { relationName: 'order' },
+      }),
+    });
+
+    await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+      type: 'load-related-record',
+      stepIndex: 0,
+      executionParams: { name: 'order', displayName: 'Order' },
+      executionResult: { skipped: true, emptySourceStepIndex: 0 },
+      selectedRecordRef: makeRecordRef(),
+    });
+  });
+
+  // The run view shows the records the operator turned down; the steps after it name this load.
+  it('keeps a bare skip when the operator declines on one record of a load running once per record', async () => {
+    const execution = makePendingExecution({
+      pendingData: {
+        availableFields: [{ name: 'order', displayName: 'Order' }],
+        suggestedField: { name: 'order', displayName: 'Order' },
+        availableRecordIds: [cand([99])],
+        suggestedRecord: cand([99]),
+      },
+      userConfirmation: { userConfirmed: false },
+    });
+    const runStore = makeMockRunStore({
+      getStepExecutions: jest.fn().mockResolvedValue([execution]),
+    });
+    const context = makeContext({ runStore, perRecordLabel: 'Customers #1' });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual(
+      expect.objectContaining({ status: 'success', loadedRecordCount: 0 }),
+    );
+    expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+      'run-1',
+      expect.objectContaining({ executionResult: { skipped: true } }),
+    );
+  });
+
+  // PRD-2790: a load saved while PRD-2399's Skip/Stop setting was drafted carries on like any other.
+  it('carries on without pausing when the empty load was saved with the dropped Stop setting', async () => {
+    const runStore = makeMockRunStore();
+    const context = makeContext({
+      agentPort: makeMockAgentPort([]),
+      runStore,
+      stepDefinition: makeStep({
+        executionType: StepExecutionMode.Manual,
+        preRecordedArgs: { relationName: 'order', ...{ ifNoRecords: 'stop' } },
+      }),
+    });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual({
+      type: 'record',
+      stepId: 'load-1',
+      stepIndex: 0,
+      status: 'success',
+      loadedRecordCount: 0,
+    });
+  });
+
+  it('still pauses on a load that has records to offer', async () => {
+    const runStore = makeMockRunStore();
+    const context = makeContext({
+      agentPort: makeMockAgentPort(),
+      runStore,
+      stepDefinition: makeStep({
+        executionType: StepExecutionMode.Manual,
+        preRecordedArgs: { relationName: 'order' },
+      }),
+    });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual({
+      type: 'record',
+      stepId: 'load-1',
+      stepIndex: 0,
+      status: 'awaiting-input',
+    });
+  });
+
+  it('still pauses on an empty load whose relation is not pinned, so the operator can switch relation', async () => {
+    const runStore = makeMockRunStore();
+    const context = makeContext({
+      agentPort: makeMockAgentPort([]),
+      runStore,
+      stepDefinition: makeStep({
+        executionType: StepExecutionMode.Manual,
+        preRecordedArgs: {},
+      }),
+    });
+
+    const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+    expect(result.stepOutcome).toEqual({
+      type: 'record',
+      stepId: 'load-1',
+      stepIndex: 0,
+      status: 'awaiting-input',
+    });
+  });
+
+  it.each([
+    [StepExecutionMode.Manual, 'order'],
+    [StepExecutionMode.AutomatedWithConfirmation, 'order'],
+    [StepExecutionMode.Manual, undefined],
+  ])(
+    'carries on without pausing in %s mode when a Multiple load finds no record (relation pinned: %s)',
+    async (executionType, relationName) => {
+      const runStore = makeMockRunStore();
+      const context = makeContext({
+        agentPort: makeMockAgentPort([]),
+        runStore,
+        stepDefinition: makeStep({
+          executionType,
+          preRecordedArgs: { relationName, multiple: true },
+        }),
+      });
+
+      const result = await new LoadRelatedRecordStepExecutor(context).execute();
+
+      expect(result.stepOutcome).toEqual({
+        type: 'record',
+        stepId: 'load-1',
+        stepIndex: 0,
+        status: 'success',
+        loadedRecordCount: 0,
+      });
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith('run-1', {
+        type: 'load-related-record',
+        stepIndex: 0,
+        executionParams: { name: 'order', displayName: 'Order' },
+        executionResult: { skipped: true },
+        selectedRecordRef: makeRecordRef(),
+      });
+    },
+  );
 });
