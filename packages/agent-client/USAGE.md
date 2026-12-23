@@ -115,8 +115,8 @@ if (isApprovalRequested(result)) console.log(result.approvalRequest?.id);
 ```
 
 - `execute` refuses a form with an empty required field or an invalid value (`ActionValuesNotExecutableError`), and sends nothing. A `signedApprovalRequest` skips that check.
-- An action that needs an approval files the request and returns it. With `skipApprovalRequest`, or without a logger, it throws `ActionRequiresApprovalError`. When the request cannot be filed, it throws `ApprovalRequestCreationError`: the action did not run and nobody was asked.
-- `ActionOutcomeUnknownError` means that the action may have run: a timeout, a cut connection, a 502 or a 504. An agent that was never reached throws `AgentUnreachableError` or a 503 instead, and the action did not run.
+- An action that needs an approval files the request and returns it. With `skipApprovalRequest`, or without a logger, it throws `ActionRequiresApprovalError`. When the request cannot be filed, it throws `ApprovalRequestCreationError`: the action did not run. After a timeout the request may still have been filed, so check before you retry.
+- `ActionOutcomeUnknownError` means that the action may have run: a timeout, a cut connection, a 502 or a 504. After a 503, or on a server a refused connection, the original error is thrown and the action did not run. A page cannot tell a refused connection from a cut one, so it gets `ActionOutcomeUnknownError` for both.
 
 ## Charts
 
@@ -156,7 +156,7 @@ await client.auditTrail().list({ sort: 'asc' }); // every collection the caller 
 ```
 
 - Pass the cursor alone: it carries the filters and the page size. It is `null` on the last page.
-- `AuditTrailUnavailableError` means that the agent has no audit trail, or cannot sort the project's oldest first. A record that is missing, or that the caller cannot see, throws `RecordNotFoundError`.
+- `AuditTrailUnavailableError` means that the agent has no audit trail, or cannot sort the project's oldest first. A record outside the caller's scope throws `RecordNotFoundError`. A deleted record still has its trail.
 - The project's trail leaves out, without a sign, a collection the caller cannot read or reads through a scope.
 - Every page read is logged, pages read with a cursor included. The admin UI logs only the opening: that is a bug of the front, do not copy it.
 
@@ -180,7 +180,7 @@ await activityLogger.run({ action: 'describeCollection', collectionName: 'custom
 
 - A write whose entry cannot be created does not run (`ActivityLogBlockedError`). A read still runs, unless the Forest server refuses the credentials. A server imports that error from `@forestadmin/forestadmin-client`, a page from `@forestadmin/agent-client/browser`.
 - An action sent for approval ends `canceled`, and a second entry, `createApproval`, is written.
-- `beforeCall` runs after the entry is created and before the agent is called, even with logging off. It goes in the last argument, but in `getOne(id, { activityLog: { beforeCall } })`. `search`, `exportCsv` and the audit trails do not take it.
+- `beforeCall` runs after the entry is created and before the agent is called, even with logging off. It goes in the last argument, but `getOne` nests it: `getOne(id, undefined, { activityLog: { beforeCall } })`. `search`, `exportCsv` and the audit trails do not take it.
 - `activityLogger.run` logs an operation that is not one agent call. A page cannot do that yet.
 - Statuses are sent in the background: call `drainActivityLogs()` from forestadmin-client on shutdown and in tests.
 
@@ -194,7 +194,7 @@ const endUserId = resolveEndUser({
 const tags = withEndUserTags(userTags, endUserId);
 const client = createRemoteAgentClient({
   agent: { url },
-  token: signAgentToken(toAgentTokenClaims({ ...user, tags })), // the tags carry the end user
+  token: signAgentToken(toAgentTokenClaims({ ...user, tags })), // signAgentToken is yours
 });
 if (endUserId) await client.assertResolvesEndUserScopes();
 ```
