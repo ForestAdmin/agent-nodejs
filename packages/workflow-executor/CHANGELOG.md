@@ -1,3 +1,10 @@
+## @forestadmin/workflow-executor [1.51.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.4...@forestadmin/workflow-executor@1.51.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **workflow-executor:** leave the refresh list out of the trigger action context [PRD-763] ([#2180](https://github.com/ForestAdmin/agent-nodejs/issues/2180)) ([9bd76f2](https://github.com/ForestAdmin/agent-nodejs/commit/9bd76f23849109e50ba8cee666021490db751a8e))
+
 ## @forestadmin/workflow-executor [1.51.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.51.3...@forestadmin/workflow-executor@1.51.4) (2026-12-23)
 
 
