@@ -210,8 +210,17 @@ function formatResult(actionResult: unknown): string {
   }
 
   // The front repeats the values in the result; the status already says a bare success.
-  const { html, submittedValues, fieldLabels, refresh, success, webhook, redirectTo, ...others } =
-    asObject(actionResult);
+  const {
+    html,
+    submittedValues,
+    fieldLabels,
+    refresh,
+    refreshInfo,
+    success,
+    webhook,
+    redirectTo,
+    ...others
+  } = asObject(actionResult);
   const details = {
     ...(success !== undefined && success !== true && { success }),
     ...(webhook !== undefined && { webhook: webhookOf(webhook) }),
