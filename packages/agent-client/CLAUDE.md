@@ -18,6 +18,8 @@ Before you add a method:
 2. If something is missing, add a general option to an existing method.
 3. Only if no method fits, add one. Name it after the agent's concept, never after the caller or its use case.
 
+A method that only one service calls today is fine when nothing exported can do the same, as long as it holds no business rule of that service.
+
 Examples from the code:
 
 - **In:** `action.describeForm()` lists the fields of a form, the required ones left empty and the invalid values. The Gateway, the MCP server and the workflow executor all need that same answer.
@@ -25,8 +27,8 @@ Examples from the code:
 
 **Reviewer's test**, for each new method or option:
 
-- Can you guess which service asked for it from its name, its options or its description? Then it belongs in that service.
 - Can you write the same call with what is already exported? Then it is not needed.
+- Does its name, its options or its description hold one service's business rule? Then that rule belongs in the service.
 
 One exception is decided: the browser entry names its caller (`forestServer.source: 'front'`), because a page must log as the admin UI does ([ADR](../../docs/adr/2026-12-16-the-forest-ui-reaches-the-agent-through-agent-client-s-browser-entry-w.md)).
 
