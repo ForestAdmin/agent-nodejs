@@ -57,6 +57,18 @@ describe('describeActionForm', () => {
     ]);
   });
 
+  it('should give the label the agent sent for a field', async () => {
+    const action = await actionWithFields([field({ field: 'amount_id', label: 'Refund amount' })]);
+
+    expect(describeActionForm(action).fields[0].label).toBe('Refund amount');
+  });
+
+  it('should give no label when the agent sent none', async () => {
+    const action = await actionWithFields([field({ field: 'amount' })]);
+
+    expect(describeActionForm(action).fields[0]).not.toHaveProperty('label');
+  });
+
   it.each([
     ['an Enum', 'Enum'],
     ['an Enum list', ['Enum']],

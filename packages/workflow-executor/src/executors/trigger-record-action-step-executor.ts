@@ -84,6 +84,29 @@ export function runsOnAllRecords(row: StepExecutionData): boolean {
   return 'selectedRecordRefs' in row;
 }
 
+function labelsOf(
+  fields: ActionFormField[],
+  values: Record<string, unknown>,
+): Record<string, string> | undefined {
+  const labelled = fields.filter(
+    ({ name, label }) => label && Object.prototype.hasOwnProperty.call(values, name),
+  );
+
+  return labelled.length
+    ? Object.fromEntries(labelled.map(({ name, label }) => [name, label as string]))
+    : undefined;
+}
+
+function withFieldLabels(result: unknown, fieldLabels?: Record<string, string>): unknown {
+  if (!fieldLabels) return result;
+  if (result === undefined || result === null) return { fieldLabels };
+  if (typeof result !== 'object' || Array.isArray(result)) return result;
+  // Spreading a file's Buffer makes one key per byte and throws past some 10 MB: spread its JSON form.
+  if (Buffer.isBuffer(result)) return { ...result.toJSON(), fieldLabels };
+
+  return { ...result, fieldLabels };
+}
+
 function sameRecords(refs: RecordRef[], recordIds: string[]): boolean {
   const listed = new Set(refs.map(ref => serializeRecordId(ref.recordId)));
   const confirmed = new Set(recordIds);
@@ -328,7 +351,11 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     const values = Object.fromEntries(aiFilledValues.map(v => [v.field, v.value]));
 
     try {
-      return await this.executeOnExecutor(target, { values, aiFilledValues });
+      return await this.executeOnExecutor(target, {
+        values,
+        aiFilledValues,
+        fieldLabels: labelsOf(filledForm.fields, values),
+      });
     } catch (error) {
       // Validation rejection or an approval-gated action → not a hard failure: pause as
       // AI-assisted so a human can finish/submit natively. Plain permission 403, infra errors,
@@ -486,7 +513,11 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     target: ActionTarget,
     // Form submission (Full AI): the AI-filled values to submit + the ordered prefill for
     // the audit trail. Omitted for a formless action (executor just triggers it).
-    form?: { values: Record<string, unknown>; aiFilledValues: AiFilledFormValue[] },
+    form?: {
+      values: Record<string, unknown>;
+      aiFilledValues: AiFilledFormValue[];
+      fieldLabels?: Record<string, string>;
+    },
   ): Promise<StepExecutionResult> {
     const { selectedRecordRef, selectedRecordRefs, displayName, name } = target;
     const allRecords = selectedRecordRefs && { selectedRecordRefs };
@@ -549,6 +580,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
           success: true,
           submissionOutcome: 'pending-approval',
           ...(submission || { submittedBy: 'ai' as const }),
+          ...(form?.fieldLabels && { actionResult: { fieldLabels: form.fieldLabels } }),
           ...(outcome.approvalRequest && { approvalRequest: outcome.approvalRequest }),
         },
         selectedRecordRef,
@@ -568,7 +600,7 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       executionParams: { displayName, name },
       executionResult: {
         success: true,
-        actionResult: outcome.result,
+        actionResult: withFieldLabels(outcome.result, form?.fieldLabels),
         // Form-bearing Full AI: record what the executor submitted.
         ...(submission && { submissionOutcome: 'executed', ...submission }),
       },
@@ -606,6 +638,8 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
     const submissionOutcome = confirmation?.submissionOutcome ?? 'executed';
     const approvalRequest = confirmation?.approvalRequest;
     const aiFilledValues = existingExecution.pendingData?.form?.aiFilledValues;
+    const reportedLabels = (confirmation?.actionResult as { fieldLabels?: unknown } | undefined)
+      ?.fieldLabels;
     const pausesOnApproval = this.approvals.hasOutcomes && submissionOutcome === 'pending-approval';
 
     if (pausesOnApproval && !approvalRequest) throw new ApprovalRequestUntrackedError(name);
@@ -617,8 +651,10 @@ export default class TriggerRecordActionStepExecutor extends RecordStepExecutor<
       executionParams: { displayName, name },
       executionResult: {
         success: true,
-        // No action result exists yet when the submission only created an approval request.
         ...(submissionOutcome === 'executed' && { actionResult: confirmation?.actionResult }),
+        // A submission that only created an approval request has no result, at most the labels.
+        ...(submissionOutcome === 'pending-approval' &&
+          reportedLabels && { actionResult: { fieldLabels: reportedLabels } }),
         submissionOutcome,
         // AI-assisted = the human submitted natively (audit).
         submittedBy: 'user',

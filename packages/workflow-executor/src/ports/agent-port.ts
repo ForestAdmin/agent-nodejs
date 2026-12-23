@@ -68,6 +68,7 @@ export type GetActionFormQuery = {
 // get-action-form tool's field shape.
 export type ActionFormField = {
   name: string;
+  label?: string;
   /** Verbatim from the agent, so a list type is `['String']` rather than `'StringList'`. */
   type: string | [string];
   value?: unknown;
