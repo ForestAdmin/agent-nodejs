@@ -1,6 +1,6 @@
-import type { Filter, RecordData } from '@forestadmin/datasource-toolkit';
+import type { RecordData } from '@forestadmin/datasource-toolkit';
 
-import { ConditionTreeLeaf } from '@forestadmin/datasource-toolkit';
+import { ConditionTreeLeaf, Filter, Projection } from '@forestadmin/datasource-toolkit';
 
 import RelationScopes from '../../src/utils/relation-scopes';
 import * as factories from '../__factories__';
@@ -51,18 +51,44 @@ it('should send as numbers the texts an integer column may refuse, and the other
     { field: 'ids', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
   ]);
   const ids = ['3000000000', '1.5', 7, '42', '9007199254740993'];
-  await scopes.redactHeldKeys([{ ids }], factories.caller.build());
+  const caller = factories.caller.build();
+  await scopes.redactHeldKeys([{ ids }], caller);
 
-  expect((people.list as jest.Mock).mock.calls[0][1].conditionTree).toEqual(
-    new ConditionTreeLeaf('id', 'In', [3000000000, 1.5, 7, '42', 42, '9007199254740993']),
+  expect(people.list).toHaveBeenCalledWith(
+    caller,
+    new Filter({
+      conditionTree: new ConditionTreeLeaf('id', 'In', [
+        ...[3000000000, 1.5, 7, '42', 42],
+        '9007199254740993',
+      ]),
+    }),
+    new Projection('id'),
   );
+});
+
+it('should look a number up as a text in a column of texts', async () => {
+  const people = collectionOf('people', async () => [{ id: '5' }]);
+  const scopes = new RelationScopes([], undefined, [
+    { field: 'ids', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
+  ]);
+  const records = [{ ids: ['ann', 5] }];
+  const caller = factories.caller.build();
+  await scopes.redactHeldKeys(records, caller);
+
+  expect(people.list).toHaveBeenCalledWith(
+    caller,
+    new Filter({ conditionTree: new ConditionTreeLeaf('id', 'In', ['ann', '5']) }),
+    new Projection('id'),
+  );
+  expect(records).toEqual([{ ids: [5] }]);
 });
 
 describe('a key serving several relations', () => {
   it.each([
     ['in another case', 'ANN', 'ann'],
     ['with decimals', '12', '12.00'],
-    ['in a way nothing here can compare', 'eve', '\u00e9ve'],
+    ['with an accent', 'eve', '\u00e9ve'],
+    ['in a way nothing here can compare', 'strasse', 'stra\u00dfe'],
     ['alike', 'eve', 'eve'],
     ['in a column that may refuse it', '12.00', 12, 'Number' as const],
     ['in a column that is not served', 'eve', 'eve', null],
@@ -90,6 +116,33 @@ describe('a key serving several relations', () => {
     await scopes.redactHeldKeys(records, factories.caller.build());
 
     expect(records).toEqual([{ sharedId: null }]);
+  });
+
+  it('should be hidden beside the hidden one it differs from by an accent only', async () => {
+    // The database matches both, and holds the one with the accent.
+    const people = collectionOf('people', async filter =>
+      filter.conditionTree.projection.includes('country') ? [] : [{ id: '\u00e9ve' }],
+    );
+    const tags = collectionOf('tags', async () => [{ id: 'eve' }]);
+    const scopes = new RelationScopes([], undefined, [
+      {
+        field: 'sharedId',
+        path: [],
+        isForeignKey: true,
+        targets: [
+          {
+            collection: people,
+            key: 'id',
+            scope: new ConditionTreeLeaf('country', 'Equal', 'FR'),
+          },
+          { collection: tags, key: 'id', scope: null },
+        ],
+      },
+    ]);
+    const records = [{ sharedId: 'eve' }, { sharedId: '\u00e9ve' }];
+    await scopes.redactHeldKeys(records, factories.caller.build());
+
+    expect(records).toEqual([{ sharedId: null }, { sharedId: null }]);
   });
 
   it.each([

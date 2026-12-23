@@ -663,6 +663,21 @@ describe('record history and the scopes on the collections a record refers to', 
       expect(oldest.data.map(({ id }) => id)).toEqual([1]);
     });
 
+    it.each(['timestamp', '-timestamp'])(
+      'should end a search by %s at its end date',
+      async sort => {
+        const changes = ['2026-01-01', '2026-01-03'].map(day => ({
+          previous: {},
+          next: { note: 'eve' },
+          timestamp: `${day}T12:00:00.000Z`,
+        }));
+
+        const { data } = await timeline(changes, { search: EVE, sort, endDate: '2026-01-02' });
+
+        expect(data.map(({ id }) => id)).toEqual([1]);
+      },
+    );
+
     it('should list the authors matching the other filters of a search', async () => {
       const changes = [1, 2].map(userId => ({ previous: { ownerId: EVE }, next: {}, userId }));
 

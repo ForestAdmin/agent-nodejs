@@ -312,6 +312,9 @@ export default class RelationScopes {
       return /^-?\d{1,19}$/.test(String(key)) ? key : undefined;
     }
 
+    // Captured before the column became a text, which not every database compares with a number.
+    if (type === 'String' && typeof key === 'number') return String(key);
+
     return asQueried(key);
   }
 
@@ -330,13 +333,15 @@ export default class RelationScopes {
     );
   }
 
-  /** A database may match keys whatever their case or their decimals. */
+  /** A database may match keys whatever their case, their accents or their decimals. */
   private static loosely(text: string): string {
     if (/^-?\d+$/.test(text)) return String(BigInt(text));
 
     const isNumber = text.trim() !== '' && Number.isFinite(Number(text));
 
-    return isNumber ? String(Number(text)) : text.toLowerCase();
+    return isNumber
+      ? String(Number(text))
+      : text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
   }
 
   /** Whether any of the records reads one its reader is not served. */

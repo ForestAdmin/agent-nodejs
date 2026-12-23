@@ -24,4 +24,20 @@ export {
 } from './value-filters';
 export { default as buildChangeRecorder } from './record-change';
 export { default as revertRecord } from './revert';
-export * from './types';
+export { isActionRow } from './types';
+export type {
+  AuditCorrelationQuery,
+  AuditCorrelationsQuery,
+  AuditHistoryQuery,
+  AuditOperation,
+  AuditRecord,
+  AuditRecordConfirmation,
+  AuditSink,
+  AuditStatus,
+  AuditStorageOptions,
+  AuditStore,
+  AuditTimelineQuery,
+  AuditTrailInstrumentOptions,
+  AuditUserSummary,
+  PendingAuditRecord,
+} from './types';
