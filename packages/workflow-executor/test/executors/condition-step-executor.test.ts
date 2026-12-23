@@ -4,7 +4,10 @@ import type { WorkflowPort } from '../../src/ports/workflow-port';
 import type { ExecutionContext, Step } from '../../src/types/execution-context';
 import type { FieldReadResult, StepExecutionData } from '../../src/types/step-execution-data';
 import type { RecordRef } from '../../src/types/validated/collection';
-import type { ConditionStepDefinition } from '../../src/types/validated/step-definition';
+import type {
+  ConditionOperator,
+  ConditionStepDefinition,
+} from '../../src/types/validated/step-definition';
 import type { ConditionStepOutcome } from '../../src/types/validated/step-outcome';
 import type { ActivityLogger } from '@forestadmin/forestadmin-client';
 import type { z } from 'zod';
@@ -1753,6 +1756,327 @@ describe('ConditionStepExecutor', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('deterministic evaluation of the options selected on a Task', () => {
+    type TaskOutcome = Extract<Step['stepOutcome'], { type: 'guidance' }>;
+
+    const toOptions = (ids: string[]) => ids.map(id => ({ id, label: `Label of ${id}` }));
+
+    function taskArgs(
+      fieldName: 'selectedOption' | 'selectedOptions',
+      operator: ConditionOperator,
+      value: unknown,
+    ): ConditionPreRecordedArgs {
+      return {
+        optionConditions: [
+          {
+            option: 'Matched',
+            aggregator: 'and',
+            conditions: [
+              { sourceType: 'task', sourceStepId: 'task-1', fieldName, operator, value },
+            ],
+          },
+        ],
+        fallbackOption: 'Other',
+      };
+    }
+
+    function makeTaskStep(
+      stepIndex: number,
+      { outcome, ...overrides }: Partial<Step> & { outcome?: Partial<TaskOutcome> } = {},
+    ): Step {
+      return {
+        stepDefinition: { type: StepType.Guidance, executionType: StepExecutionMode.Manual },
+        stepOutcome: {
+          type: 'guidance',
+          stepId: 'task-1',
+          stepIndex,
+          status: 'success',
+          ...outcome,
+        },
+        ...overrides,
+      };
+    }
+
+    function makeTaskExecution(
+      stepIndex: number,
+      ids: string[],
+      result: { generatedByAi?: boolean; reasoning?: string } = {},
+    ): StepExecutionData {
+      return {
+        type: 'guidance',
+        stepIndex,
+        executionResult: { selectedOptions: toOptions(ids), ...result },
+      };
+    }
+
+    async function decide(
+      preRecordedArgs: ConditionPreRecordedArgs,
+      executions: StepExecutionData[],
+      overrides: Partial<ExecutionContext<ConditionStepDefinition>> = {},
+    ) {
+      const runStore = makeMockRunStore({
+        getStepExecutions: jest.fn().mockResolvedValue(executions),
+      });
+      const context = makeContext({
+        stepIndex: 9,
+        runStore,
+        stepDefinition: makeDeterministicStep(preRecordedArgs),
+        previousSteps: [makeTaskStep(1)],
+        ...overrides,
+      });
+
+      const { stepOutcome } = await new ConditionStepExecutor(context).execute();
+      const saved = (runStore.saveStepExecution as jest.Mock).mock.calls[0]?.[1];
+
+      return {
+        status: stepOutcome.status,
+        selectedOption: (stepOutcome as ConditionStepOutcome).selectedOption,
+        conditions: saved?.executionParams.evaluations[0].conditions,
+      };
+    }
+
+    const EVERY_OPERATOR = [
+      ['selectedOption', 'equal', 'a'],
+      ['selectedOption', 'not_equal', 'a'],
+      ['selectedOption', 'in', ['a']],
+      ['selectedOption', 'not_in', ['a']],
+      ['selectedOptions', 'includes', 'a'],
+      ['selectedOptions', 'not_includes', 'a'],
+      ['selectedOptions', 'includes_any', ['a']],
+      ['selectedOptions', 'includes_all', ['a']],
+    ] as const;
+
+    it.each([
+      ['equal', 'a', 'Matched'],
+      ['equal', 'b', 'Other'],
+      ['not_equal', 'b', 'Matched'],
+      ['not_equal', 'a', 'Other'],
+      ['in', ['b', 'a'], 'Matched'],
+      ['in', ['b', 'c'], 'Other'],
+      ['not_in', ['b', 'c'], 'Matched'],
+      ['not_in', ['b', 'a'], 'Other'],
+    ] as const)(
+      'with %s %j on a single choice answered "a", selects %s',
+      async (operator, value, expected) => {
+        const { status, selectedOption } = await decide(
+          taskArgs('selectedOption', operator, value),
+          [makeTaskExecution(1, ['a'])],
+        );
+
+        expect({ status, selectedOption }).toEqual({ status: 'success', selectedOption: expected });
+      },
+    );
+
+    it.each([
+      ['includes', 'a', 'Matched'],
+      ['includes', 'c', 'Other'],
+      ['not_includes', 'c', 'Matched'],
+      ['not_includes', 'a', 'Other'],
+      ['includes_any', ['c', 'b'], 'Matched'],
+      ['includes_any', ['c', 'd'], 'Other'],
+      ['includes_all', ['a'], 'Matched'],
+      ['includes_all', ['a', 'c'], 'Other'],
+    ] as const)(
+      'with %s %j on a multiple choice answered "a" and "b", selects %s',
+      async (operator, value, expected) => {
+        const { status, selectedOption } = await decide(
+          taskArgs('selectedOptions', operator, value),
+          [makeTaskExecution(1, ['a', 'b'])],
+        );
+
+        expect({ status, selectedOption }).toEqual({ status: 'success', selectedOption: expected });
+      },
+    );
+
+    it('reads an answer the AI gave as one a person gave', async () => {
+      const { selectedOption } = await decide(taskArgs('selectedOption', 'equal', 'a'), [
+        makeTaskExecution(1, ['a'], { generatedByAi: true, reasoning: 'Because.' }),
+      ]);
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it('ignores an answer saved late by a Task that ended in error', async () => {
+      const { selectedOption, conditions } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a'], { generatedByAi: true })],
+        {
+          previousSteps: [
+            makeTaskStep(1, {
+              outcome: { status: 'error', error: 'Timed out' },
+              manuallyCompleted: true,
+            }),
+          ],
+        },
+      );
+
+      expect(selectedOption).toBe('Other');
+      expect(conditions).toEqual([{ index: 0, met: null, reason: 'field-not-loaded' }]);
+    });
+
+    it('reads the answer of a successful Task a person then marked as done', async () => {
+      const { selectedOption } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a'])],
+        { previousSteps: [makeTaskStep(1, { manuallyCompleted: true })] },
+      );
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it('compares the id, never the label', async () => {
+      const { selectedOption } = await decide(taskArgs('selectedOption', 'equal', 'Label of a'), [
+        makeTaskExecution(1, ['a']),
+      ]);
+
+      expect(selectedOption).toBe('Other');
+    });
+
+    it.each(EVERY_OPERATOR)(
+      'counts %s %s as not met when the Task was not reached',
+      async (fieldName, operator, value) => {
+        const { selectedOption, conditions } = await decide(
+          taskArgs(fieldName, operator, value),
+          [],
+          { previousSteps: [] },
+        );
+
+        expect(selectedOption).toBe('Other');
+        expect(conditions).toEqual([{ index: 0, met: null, reason: 'source-step-not-reached' }]);
+      },
+    );
+
+    it.each(EVERY_OPERATOR)(
+      'counts %s %s as not met when the Task ended without a selected option',
+      async (fieldName, operator, value) => {
+        const { selectedOption, conditions } = await decide(taskArgs(fieldName, operator, value), [
+          {
+            type: 'guidance',
+            stepIndex: 1,
+            pendingData: { suggestedOptions: toOptions(['a']), aiGenerated: true },
+          },
+        ]);
+
+        expect(selectedOption).toBe('Other');
+        expect(conditions).toEqual([{ index: 0, met: null, reason: 'field-not-loaded' }]);
+      },
+    );
+
+    it('does not read several selected options as one', async () => {
+      const { selectedOption, conditions } = await decide(
+        taskArgs('selectedOption', 'not_equal', 'c'),
+        [makeTaskExecution(1, ['a', 'b'])],
+      );
+
+      expect(selectedOption).toBe('Other');
+      expect(conditions).toEqual([{ index: 0, met: null, reason: 'field-not-loaded' }]);
+    });
+
+    it('reads the most recent answer in a loop', async () => {
+      const { selectedOption } = await decide(
+        taskArgs('selectedOption', 'equal', 'b'),
+        [makeTaskExecution(1, ['a']), makeTaskExecution(2, ['b'])],
+        { previousSteps: [makeTaskStep(1), makeTaskStep(2)] },
+      );
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it('does not borrow the answer of an earlier loop when the latest one has none', async () => {
+      const { conditions } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a'])],
+        { previousSteps: [makeTaskStep(1), makeTaskStep(2)] },
+      );
+
+      expect(conditions).toEqual([{ index: 0, met: null, reason: 'field-not-loaded' }]);
+    });
+
+    it('reads the revised answer, not the one it replaced', async () => {
+      const { selectedOption } = await decide(
+        taskArgs('selectedOption', 'equal', 'b'),
+        [makeTaskExecution(1, ['a']), makeTaskExecution(4, ['b'])],
+        { previousSteps: [makeTaskStep(4)] },
+      );
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it('reads the answer of a Task kept by the revision of another step', async () => {
+      const { selectedOption } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a'])],
+        { previousSteps: [makeTaskStep(4, { originalStepIndex: 1 })] },
+      );
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it('reads the reported answer when the run store has no row for the Task', async () => {
+      const { selectedOption } = await decide(taskArgs('selectedOption', 'equal', 'a'), [], {
+        previousSteps: [
+          makeTaskStep(1, { outcome: { selectedOptions: toOptions(['a']), generatedByAi: false } }),
+        ],
+      });
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it("reads the current call's own Task inside a Sub-workflow", async () => {
+      const { selectedOption } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a']), makeTaskExecution(2, ['b'])],
+        {
+          previousSteps: [makeTaskStep(1), makeTaskStep(2)],
+          callScope: { currentFrameStepIndexes: [1] },
+        },
+      );
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it("counts another call's Task as not reached", async () => {
+      const { conditions } = await decide(
+        taskArgs('selectedOption', 'equal', 'a'),
+        [makeTaskExecution(1, ['a'])],
+        { callScope: { currentFrameStepIndexes: [] } },
+      );
+
+      expect(conditions).toEqual([{ index: 0, met: null, reason: 'source-step-not-reached' }]);
+    });
+
+    it('evaluates a Task condition inside a group', async () => {
+      const [single] = taskArgs('selectedOption', 'equal', 'b').optionConditions[0].conditions;
+      const [other] = taskArgs('selectedOption', 'equal', 'a').optionConditions[0].conditions;
+
+      const { selectedOption, conditions } = await decide(
+        {
+          optionConditions: [
+            {
+              option: 'Matched',
+              aggregator: 'and',
+              conditions: [{ aggregator: 'or', conditions: [single, other] }],
+            },
+          ],
+          fallbackOption: 'Other',
+        },
+        [makeTaskExecution(1, ['a'])],
+      );
+
+      expect(selectedOption).toBe('Matched');
+      expect(conditions).toEqual([
+        {
+          index: 0,
+          met: true,
+          conditions: [
+            { index: 0, met: false },
+            { index: 1, met: true },
+          ],
+        },
+      ]);
     });
   });
 

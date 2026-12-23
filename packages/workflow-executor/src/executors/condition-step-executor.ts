@@ -8,6 +8,7 @@ import type {
   PausedConditionExecutionParams,
   StepExecutionData,
 } from '../types/step-execution-data';
+import type { Step } from '../types/validated/execution';
 import type {
   ConditionStepDefinition,
   DeterministicCondition,
@@ -33,6 +34,7 @@ import { isPerRecordExecution, isSkippedForNoRecord } from '../types/step-execut
 import {
   StepExecutionMode,
   StepType,
+  TASK_SELECTED_OPTIONS_FIELD_NAME,
   isDeterministicConditionStep,
 } from '../types/validated/step-definition';
 
@@ -308,6 +310,9 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       case 'sub-workflow':
         return this.resolveSubWorkflowEndValue(option, condition);
 
+      case 'task':
+        return this.resolveTaskValue(condition, stepExecutions);
+
       case 'record':
         return ConditionStepExecutor.toConditionValue(
           await readRecordSource(condition),
@@ -379,6 +384,45 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     }
 
     return { found: true, value: call.endStepId };
+  }
+
+  private resolveTaskValue(
+    condition: DeterministicCondition,
+    stepExecutions: StepExecutionData[],
+  ): ResolvedConditionValue {
+    // Inside a call, only this call's own steps: another call of the workflow repeats the id.
+    const sourceStep = findLatestStepInFrame(
+      this.context.previousSteps,
+      StepType.Guidance,
+      condition.sourceStepId,
+      this.context.callScope?.currentFrameStepIndexes,
+    );
+    if (!sourceStep) return { found: false, reason: 'source-step-not-reached' };
+
+    const optionIds = this.readSelectedOptionIds(sourceStep, stepExecutions);
+    if (!optionIds.length) return { found: false, reason: 'field-not-loaded' };
+
+    if (condition.fieldName === TASK_SELECTED_OPTIONS_FIELD_NAME) {
+      return { found: true, value: optionIds };
+    }
+
+    return optionIds.length === 1
+      ? { found: true, value: optionIds[0] }
+      : { found: false, reason: 'field-not-loaded' };
+  }
+
+  // The outcome carries the answer too, for a run store that has no row for the Task.
+  private readSelectedOptionIds(sourceStep: Step, stepExecutions: StepExecutionData[]): string[] {
+    const { stepOutcome } = sourceStep;
+    // A timed-out Task keeps running and can save its answer after the operator skipped it.
+    if (stepOutcome.status === 'error') return [];
+
+    const execution = this.resolveStepExecution(sourceStep, stepExecutions);
+    const stored =
+      execution?.type === 'guidance' ? execution.executionResult?.selectedOptions : undefined;
+    const reported = stepOutcome.type === 'guidance' ? stepOutcome.selectedOptions : undefined;
+
+    return (stored ?? reported ?? []).map(({ id }) => id);
   }
 
   private static toConditionValue(

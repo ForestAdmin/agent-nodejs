@@ -42,8 +42,8 @@ const { Manual, AutomatedWithConfirmation, FullyAutomated } = StepExecutionMode;
 
 // Wire-final operator names (PRD-472 cross-repo contract). An unknown operator is rejected here,
 // at the schema boundary, so a run never reaches evaluation with a comparison it cannot honor.
-// The set a list view filter offers, no more: every name here has a Filters operator in the front
-// (which is what the builder can render) and a translation in the orchestrator's parser.
+// The set a list view filter offers, plus the three a Task source alone takes
+// (TASK_ONLY_OPERATORS): every name here has a translation in the orchestrator's parser.
 export const CONDITION_OPERATORS = [
   'equal',
   'not_equal',
@@ -54,6 +54,9 @@ export const CONDITION_OPERATORS = [
   'in',
   'not_in',
   'includes_all',
+  'includes',
+  'not_includes',
+  'includes_any',
   'contains',
   'not_contains',
   'starts_with',
@@ -108,7 +111,7 @@ const RelationPathSchema = z
   .max(MAX_RELATION_PATH_LENGTH)
   .optional();
 
-export const CONDITION_SOURCE_TYPES = ['get-data', 'sub-workflow', 'record'] as const;
+export const CONDITION_SOURCE_TYPES = ['get-data', 'sub-workflow', 'record', 'task'] as const;
 export type ConditionSourceType = (typeof CONDITION_SOURCE_TYPES)[number];
 
 const SUB_WORKFLOW_END_FIELD_NAME = 'end';
@@ -176,6 +179,72 @@ function checkSubWorkflowEndCondition(
   }
 }
 
+const TASK_SELECTED_OPTION_FIELD_NAME = 'selectedOption';
+export const TASK_SELECTED_OPTIONS_FIELD_NAME = 'selectedOptions';
+const TASK_OPERATORS_BY_FIELD: ReadonlyMap<string, readonly ConditionOperator[]> = new Map([
+  [TASK_SELECTED_OPTION_FIELD_NAME, ['equal', 'not_equal', 'in', 'not_in']],
+  [TASK_SELECTED_OPTIONS_FIELD_NAME, ['includes', 'not_includes', 'includes_any', 'includes_all']],
+]);
+const TASK_LIST_OPERATORS: readonly ConditionOperator[] = [
+  'in',
+  'not_in',
+  'includes_any',
+  'includes_all',
+];
+const TASK_ONLY_OPERATORS: readonly ConditionOperator[] = [
+  'includes',
+  'not_includes',
+  'includes_any',
+];
+
+const isOptionId = (value: unknown): boolean => typeof value === 'string' && value.length > 0;
+
+function checkTaskCondition(
+  condition: {
+    fieldName: string;
+    operator: ConditionOperator;
+    value?: unknown;
+    quantifier?: ConditionQuantifier;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const { fieldName, operator, value, quantifier } = condition;
+  const addIssue = (path: string, message: string) =>
+    ctx.addIssue({ code: 'custom', path: [path], message });
+
+  if (quantifier !== undefined) addIssue('quantifier', 'a task source takes no quantifier');
+
+  const operators = TASK_OPERATORS_BY_FIELD.get(fieldName);
+
+  if (!operators) {
+    addIssue(
+      'fieldName',
+      `a task source only exposes the "${TASK_SELECTED_OPTION_FIELD_NAME}" and "${TASK_SELECTED_OPTIONS_FIELD_NAME}" fields`,
+    );
+
+    return;
+  }
+
+  if (!operators.includes(operator)) {
+    addIssue(
+      'operator',
+      `the "${operator}" operator does not apply to the "${fieldName}" field of a task`,
+    );
+
+    return;
+  }
+
+  if (value === undefined) return;
+
+  if (TASK_LIST_OPERATORS.includes(operator)) {
+    if (!Array.isArray(value) || value.length === 0 || !value.every(isOptionId)) {
+      addIssue('value', `the "${operator}" operator takes a non-empty list of option ids`);
+    }
+  } else if (!isOptionId(value)) {
+    addIssue('value', `the "${operator}" operator takes an option id`);
+  }
+}
+
 const DeterministicConditionSchema = z
   .object({
     sourceType: z
@@ -204,6 +273,18 @@ const DeterministicConditionSchema = z
     }
 
     if (condition.sourceType === 'sub-workflow') checkSubWorkflowEndCondition(condition, ctx);
+
+    if (condition.sourceType === 'task') checkTaskCondition(condition, ctx);
+
+    const isFieldSource = condition.sourceType === 'get-data' || condition.sourceType === 'record';
+
+    if (isFieldSource && TASK_ONLY_OPERATORS.includes(condition.operator)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['operator'],
+        message: `the "${condition.operator}" operator only applies to a task source`,
+      });
+    }
 
     if (condition.relationPath !== undefined && condition.sourceType !== 'record') {
       ctx.addIssue({
