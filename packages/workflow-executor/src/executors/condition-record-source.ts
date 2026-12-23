@@ -37,8 +37,16 @@ export type RecordSourceRead =
 
 export type RecordSourceReader = (condition: DeterministicCondition) => Promise<RecordSourceRead>;
 
-const recordSourceKey = ({ sourceStepId, relationPath }: DeterministicCondition): string =>
-  JSON.stringify([sourceStepId, relationPath ?? []]);
+// Whether a step loaded a record, and how many, is what the run recorded: no agent call answers it.
+const readsRunHistoryOnly = ({ fieldName, relationPath }: DeterministicCondition): boolean =>
+  fieldName === undefined && !relationPath?.length;
+
+const recordSourceKey = (condition: DeterministicCondition): string =>
+  JSON.stringify([
+    condition.sourceStepId,
+    condition.relationPath ?? [],
+    readsRunHistoryOnly(condition),
+  ]);
 
 function collectRecordConditions(
   nodes: DeterministicConditionGroup['conditions'],
@@ -99,17 +107,20 @@ async function readAlongPath(
 // what a Load Related Record step loaded. Several loaded records give one value per record.
 async function readRecordSource(
   context: ExecutionContext,
-  { sourceStepId, relationPath }: DeterministicCondition,
+  condition: DeterministicCondition,
   fields: string[],
   stepExecutions: StepExecutionData[],
 ): Promise<RecordSourceRead> {
-  if (sourceStepId === WORKFLOW_START_STEP_ID) {
-    const root = await resolveWorkflowStartRoot(context);
+  const { sourceStepId, relationPath } = condition;
 
-    return {
-      kind: 'single',
-      values: root ? await readAlongPath(context, root, relationPath, fields) : null,
-    };
+  const readRoot = async (root: RecordRef | undefined) => {
+    if (!root) return null;
+
+    return readsRunHistoryOnly(condition) ? {} : readAlongPath(context, root, relationPath, fields);
+  };
+
+  if (sourceStepId === WORKFLOW_START_STEP_ID) {
+    return { kind: 'single', values: await readRoot(await resolveWorkflowStartRoot(context)) };
   }
 
   // Inside a call, only this call's own steps: another call of the workflow repeats the id.
@@ -119,6 +130,8 @@ async function readRecordSource(
     context.callScope?.currentFrameStepIndexes,
   );
   if (!sourceStep) return { kind: 'not-reached' };
+  // Completed by hand, it loaded nothing whatever a timed-out run saved late.
+  if (sourceStep.manuallyCompleted === true) return { kind: 'single', values: null };
 
   const execution = findStepExecution(sourceStep, stepExecutions);
   const roots = loadedRecordsBySource(execution);
@@ -126,10 +139,7 @@ async function readRecordSource(
   if (!roots) {
     const [root] = loadedRecordsOf(execution);
 
-    return {
-      kind: 'single',
-      values: root ? await readAlongPath(context, root, relationPath, fields) : null,
-    };
+    return { kind: 'single', values: await readRoot(root) };
   }
 
   const records: Array<{ recordId: string; values: Record<string, unknown> | null }> = [];
@@ -138,7 +148,7 @@ async function readRecordSource(
     records.push({
       recordId,
       // eslint-disable-next-line no-await-in-loop
-      values: root ? await readAlongPath(context, root, relationPath, fields) : null,
+      values: await readRoot(root),
     });
   }
 

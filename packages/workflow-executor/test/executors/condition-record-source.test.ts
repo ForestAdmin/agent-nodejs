@@ -817,10 +817,15 @@ describe('a decision on whether a Load Related Record step loaded records', () =
   const recordCount = (overrides: ConditionInput = {}): ConditionInput =>
     loadedRecord({ quantifier: 'count', operator: 'greater_than', value: 0, ...overrides });
 
-  const decide = async (condition: ConditionInput, runStore: jest.Mocked<RunStore>, agentPort?) => {
+  const decide = async (
+    condition: ConditionInput,
+    runStore: jest.Mocked<RunStore>,
+    agentPort = makeAgentPort(),
+    previousSteps = [loadStep()],
+  ) => {
     const context = makeContext(makeStep([option('A', condition)]), {
-      ...(agentPort && { agentPort }),
-      previousSteps: [loadStep()],
+      agentPort,
+      previousSteps,
       runStore,
     });
 
@@ -846,17 +851,29 @@ describe('a decision on whether a Load Related Record step loaded records', () =
       expect(await decide(loadedRecord({ operator }), runStore)).toBe(expected);
     });
 
-    it('reads the loaded record by its primary key only', async () => {
+    it('answers from the run without asking the agent', async () => {
       const agentPort = makeAgentPort();
       const runStore = makeRunStore([loadExecution({ relation, record: customer('12') })]);
 
-      await decide(loadedRecord(), runStore, agentPort);
+      expect(await decide(loadedRecord(), runStore, agentPort)).toBe('A');
+      expect(agentPort.getRecord).not.toHaveBeenCalled();
+    });
 
-      expect(agentPort.getRecord).toHaveBeenCalledWith(
-        { collection: 'customers', id: ['12'], fields: ['id'] },
-        expect.anything(),
-        expect.anything(),
+    it('still reads the field another condition compares on the same record', async () => {
+      const agentPort = makeAgentPort(DEFAULT_LINKS, { 'customers/12': { name: 'Ada' } });
+      const runStore = makeRunStore([loadExecution({ relation, record: customer('12') })]);
+      const context = makeContext(
+        makeStep([
+          option('A', loadedRecord(), {
+            ...loadedRecord({ operator: 'equal', value: 'Ada' }),
+            fieldName: 'name',
+          }),
+        ]),
+        { agentPort, previousSteps: [loadStep()], runStore },
       );
+
+      expect((await run(context)).selectedOption).toBe('A');
+      expect(agentPort.getRecord).toHaveBeenCalledTimes(1);
     });
 
     it('finds no record when the relation path leads nowhere', async () => {
@@ -909,6 +926,33 @@ describe('a decision on whether a Load Related Record step loaded records', () =
     });
   });
 
+  describe('on a step completed by hand after a timed-out run saved its records late', () => {
+    const completedByHand = (): Step => ({ ...loadStep(), manuallyCompleted: true });
+    const oneSaved = loadExecution({ relation, record: customer('12') });
+    const onePerRecordSaved = {
+      type: 'load-related-record',
+      stepIndex: 1,
+      iterations: [
+        {
+          sourceRecordRef: { collectionName: 'claims', recordId: [3], stepIndex: 0 },
+          executionResult: { relation, record: customer('12') },
+        },
+      ],
+    } as unknown as StepExecutionData;
+
+    it.each([
+      ['was found', loadedRecord(), oneSaved, 'Other'],
+      ['was not found', loadedRecord({ operator: 'blank' }), oneSaved, 'A'],
+      ['a count of 0', recordCount({ operator: 'equal', value: 0 }), onePerRecordSaved, 'A'],
+    ])('answers "%s" as if nothing was loaded', async (_, condition, execution, expected) => {
+      const selected = await decide(condition, makeRunStore([execution]), makeAgentPort(), [
+        completedByHand(),
+      ]);
+
+      expect(selected).toBe(expected);
+    });
+  });
+
   describe('number of records', () => {
     const twoLoaded = () =>
       makeRunStore([loadExecution({ relation, records: [customer('12'), customer('13')] })]);
@@ -930,18 +974,34 @@ describe('a decision on whether a Load Related Record step loaded records', () =
       expect(await decide(recordCount({ operator: 'equal', value: 0 }), runStore)).toBe('A');
     });
 
-    it('leaves out a loaded record the agent no longer finds', async () => {
+    it('counts what the step loaded without asking the agent', async () => {
       const agentPort = makeAgentPort(DEFAULT_LINKS, {
         'customers/13': new RecordNotFoundError('customers', ['13']),
       });
 
       const selected = await decide(
-        recordCount({ operator: 'equal', value: 1 }),
+        recordCount({ operator: 'equal', value: 2 }),
         twoLoaded(),
         agentPort,
       );
 
       expect(selected).toBe('A');
+      expect(agentPort.getRecord).not.toHaveBeenCalled();
+    });
+
+    it('counts a record twice when two runs of a step running once per record loaded it', async () => {
+      const runStore = makeRunStore([
+        {
+          type: 'load-related-record',
+          stepIndex: 1,
+          iterations: [3, 4].map(claimId => ({
+            sourceRecordRef: { collectionName: 'claims', recordId: [claimId], stepIndex: 0 },
+            executionResult: { relation, record: customer('12') },
+          })),
+        } as unknown as StepExecutionData,
+      ]);
+
+      expect(await decide(recordCount({ operator: 'equal', value: 2 }), runStore)).toBe('A');
     });
 
     it('counts the record each run of a step running once per record loaded', async () => {
