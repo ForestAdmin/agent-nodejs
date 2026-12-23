@@ -43,6 +43,19 @@ describe('hidden keys', () => {
     ).toEqual([{ label: 'edited', note: 'other', owner: 'bob' }]);
   });
 
+  it.each([
+    ['another one', { label: 'b', owner: null }, null],
+    ['the same one edited', { label: 'a', note: 'n', owner: null }, 'eve'],
+  ])('should tell whether the only element sent without its id is %s', (_name, sent, owner) => {
+    expect(
+      restoreHiddenKeys(
+        [{ _id: 1, label: 'a', owner: 'eve' }],
+        [{ _id: 1, label: 'a', owner: null }],
+        [sent],
+      ),
+    ).toEqual([{ ...sent, owner }]);
+  });
+
   it('should follow elements in their order when one alike was added before them', () => {
     const [first, second] = [
       { label: 'a', owner: 'eve' },

@@ -282,6 +282,14 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
     .filter(({ share, isClosest }) => isMore(share, 1 / 2) && isClosest)
     .forEach(({ index, at }) => pairEdited(index, at));
 
+  // One stored with an id and sent without any may be new: it has to share a value with it.
+  const isSharing = new Set(scores.map(({ index, at }) => `${index}:${at}`));
+
+  const pairInPlace = (index: number, at: number) => {
+    const isIdDropped = hasId(served[index]) && !hasId(sent[at]);
+    if (!isIdDropped || isSharing.has(`${index}:${at}`)) pairEdited(index, at);
+  };
+
   const gaps = gapsBetweenPaired();
   const freeByGap = groupBy([...free], at => gaps.sent[at]);
   const scoresBySent = groupBy(scores, ({ at }) => at);
@@ -290,7 +298,7 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
     const places = freeByGap.get(gap) ?? [];
 
     if (indexes.length === places.length) {
-      indexes.forEach((index, rank) => pairEdited(index, places[rank]));
+      indexes.forEach((index, rank) => pairInPlace(index, places[rank]));
 
       return;
     }
@@ -306,7 +314,7 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
       const own = candidates.find(score => score.index === index)?.weight ?? 0;
       const others = candidates.filter(score => score.index !== index).map(({ weight }) => weight);
 
-      if (!others.length || isMore(own, Math.max(...others))) pairEdited(index, at);
+      if (!others.length || isMore(own, Math.max(...others))) pairInPlace(index, at);
     });
   });
 
