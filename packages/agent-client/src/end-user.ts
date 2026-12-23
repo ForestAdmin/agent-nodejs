@@ -20,15 +20,19 @@ export interface EndUserHeader {
 /**
  * The end-user header as the request carried it, and whether `req.headers` still says the same: a
  * host middleware that sets, replaces or deletes the header must never choose the end user in
- * silence. A request injected without a socket has no `headersDistinct`: `headers` is all it says.
+ * silence. A request injected without a socket has no `headersDistinct`, and a serverless adapter
+ * builds one with no `rawHeaders`: `headers` is then all it says.
  */
 export function endUserHeaderOf(
-  req: Pick<IncomingMessage, 'headers'> & Partial<Pick<IncomingMessage, 'headersDistinct'>>,
+  req: Pick<IncomingMessage, 'headers'> &
+    Partial<Pick<IncomingMessage, 'headersDistinct' | 'rawHeaders'>>,
 ): EndUserHeader {
   const parsed = req.headers[END_USER_HEADER];
   const parsedValues = parsed === undefined ? undefined : ([] as string[]).concat(parsed);
 
-  if (!req.headersDistinct) return { values: parsedValues, agrees: true };
+  if (!req.headersDistinct || req.rawHeaders?.length === 0) {
+    return { values: parsedValues, agrees: true };
+  }
 
   const received = req.headersDistinct[END_USER_HEADER];
 

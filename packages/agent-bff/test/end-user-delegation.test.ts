@@ -433,12 +433,16 @@ describe('acting for the end user X-Forest-End-User names', () => {
       beforeEach(() => {
         fetchSchema.mockResolvedValue({
           collections: [
-            collection('books', [
-              column('id'),
-              column('title'),
-              relation('author', 'BelongsTo', 'authors.id'),
-              relation('reviews', 'HasMany', 'reviews.id'),
-            ]),
+            collection(
+              'books',
+              [
+                column('id'),
+                column('title'),
+                relation('author', 'BelongsTo', 'authors.id'),
+                relation('reviews', 'HasMany', 'reviews.id'),
+              ],
+              [action('Archive', '/forest/_actions/books/0/archive')],
+            ),
             collection('authors', [column('id')]),
             collection('reviews', [column('id'), relation('reader', 'BelongsTo', 'readers.id')]),
             collection('readers', [column('id')]),
@@ -470,6 +474,7 @@ describe('acting for the end user X-Forest-End-User names', () => {
           { parentId: '1' },
           ['books', 'reviews'],
         ],
+        ['an action', 'books/actions/Archive/form', { recordIds: ['1'] }, ['books']],
       ])('names each collection %s reads', async (_, path, body, expected) => {
         const agent = agentAnswering(() => ({
           status: 200,

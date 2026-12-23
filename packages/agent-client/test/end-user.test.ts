@@ -1,3 +1,5 @@
+import { IncomingMessage } from 'http';
+import { Socket } from 'net';
 import nock from 'nock';
 
 import {
@@ -165,6 +167,21 @@ describe('endUserHeaderOf', () => {
       agrees: true,
     });
     expect(endUserHeaderOf({ headers: {} })).toEqual({ values: undefined, agrees: true });
+  });
+
+  it('reads headers alone when an adapter built the request without raw headers', () => {
+    const request = new IncomingMessage(new Socket());
+    request.headers = { [END_USER_HEADER]: 'user-1' };
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1'], agrees: true });
+  });
+
+  it('disagrees when the host sets the header on a request received with raw headers', () => {
+    const request = new IncomingMessage(new Socket());
+    request.rawHeaders = ['Host', 'example.com'];
+    request.headers[END_USER_HEADER] = 'user-1';
+
+    expect(endUserHeaderOf(request)).toEqual({ values: ['user-1'], agrees: false });
   });
 });
 
