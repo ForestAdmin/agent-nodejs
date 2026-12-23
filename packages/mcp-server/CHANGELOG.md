@@ -1,3 +1,19 @@
+# @forestadmin/mcp-server [1.33.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/mcp-server@1.32.5...@forestadmin/mcp-server@1.33.0) (2026-12-23)
+
+
+### Features
+
+* **mcp-server:** act for the end user named by an optional X-Forest-End-User ([#2169](https://github.com/ForestAdmin/agent-nodejs/issues/2169)) ([370afbb](https://github.com/ForestAdmin/agent-nodejs/commit/370afbb767640decb9a98fa3905ab69c991109f8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.26.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.53.0
+
 ## @forestadmin/mcp-server [1.32.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/mcp-server@1.32.4...@forestadmin/mcp-server@1.32.5) (2026-12-22)
 
 
