@@ -32,9 +32,9 @@ Examples from the code:
 
 One exception is decided: the browser entry names its caller (`forestServer.source: 'front'`), because a page must log as the admin UI does ([ADR](../../docs/adr/2026-12-16-the-forest-ui-reaches-the-agent-through-agent-client-s-browser-entry-w.md)).
 
-## Public API
+## Public API: developer experience first
 
-Other teams call this package. A pull request that makes its API harder to use is not merged.
+This is a public library: developers outside our team call it, with only its types and its docs to go by. A pull request that makes its API harder to use is not merged.
 
 - The library absorbs as much complexity as it can, but only the protocol's and what all callers share: a version check, a retry, a mapping, or the filters to carry from one page to the next. It never absorbs one caller's business logic.
 - The caller never handles the agent's version or capabilities, even when it knows them.
