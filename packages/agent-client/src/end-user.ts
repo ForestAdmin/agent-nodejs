@@ -36,16 +36,19 @@ export function resolveEndUser({
 }
 
 /**
- * The tags of an agent token acting for `endUserId`: every user tag in the reserved `endUser.`
- * namespace is dropped, whatever its case, so only the Gateway names the end user.
+ * The tags of an agent token, acting for `endUserId` when there is one: every user tag in the
+ * reserved `endUser.` namespace is dropped, whatever its case, so only the header names an end user.
  */
 export function withEndUserTags(
   tags: Readonly<Record<string, string>>,
-  endUserId: string,
+  endUserId?: string,
 ): Record<string, string> {
   const kept = Object.entries(tags).filter(
     ([key]) => !key.toLowerCase().startsWith(END_USER_TAG_PREFIX),
   );
 
-  return { ...Object.fromEntries(kept), [END_USER_ID_TAG]: endUserId };
+  return {
+    ...Object.fromEntries(kept),
+    ...(endUserId !== undefined && { [END_USER_ID_TAG]: endUserId }),
+  };
 }

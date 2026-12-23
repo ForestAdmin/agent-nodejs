@@ -613,6 +613,20 @@ describe('EndUserScopeWarner', () => {
     ]);
   });
 
+  it('reads the scopes once for 10 minutes, then again', async () => {
+    const call = { name: 'list', arguments: { collectionName: 'cities' } };
+
+    await warner.warnForToolCall(1, call);
+    clock = 10 * 60 * 1000 - 1;
+    await warner.warnForToolCall(1, call);
+    expect(getRenderingPermissions).toHaveBeenCalledTimes(1);
+
+    clock = 10 * 60 * 1000;
+    await warner.warnForToolCall(1, call);
+
+    expect(getRenderingPermissions).toHaveBeenCalledTimes(2);
+  });
+
   it('resolves and logs the rendering and the tool when the schema cannot be read', async () => {
     forestServerClient.fetchSchema.mockRejectedValueOnce(new Error('unreachable'));
 

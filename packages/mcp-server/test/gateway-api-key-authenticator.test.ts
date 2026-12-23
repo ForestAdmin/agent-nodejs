@@ -318,16 +318,13 @@ describe('GatewayApiKeyAuthenticator acting for an end user', () => {
     expect(endUserId).toBe('user-42');
   });
 
-  it('serves a request without the header as the service account, its user tags kept', async () => {
+  it('serves a request without the header as the service account, naming no end user', async () => {
     const { resolve, authenticator } = setup();
     resolve.mockResolvedValue(TAGGED);
 
     const { agentToken, endUserId } = await authenticator.authenticate(PARSED, {});
 
     expect(endUserId).toBeUndefined();
-    expect(tagsOf(agentToken)).toEqual([
-      { key: 'region', value: 'eu' },
-      { key: 'endUser.id', value: 'forged' },
-    ]);
+    expect(tagsOf(agentToken)).toEqual([{ key: 'region', value: 'eu' }]);
   });
 });

@@ -107,15 +107,15 @@ describe('a service account request naming an end user', () => {
     }),
   };
 
-  async function connect(headers: () => Record<string, string>): Promise<Client> {
+  async function connect(headers: () => Record<string, string>, url = mcpUrl): Promise<Client> {
     const client = new Client({ name: 'end-user-test', version: '1.0.0' });
     await client.connect(
-      new StreamableHTTPClientTransport(mcpUrl, {
-        fetch: (url, init) => {
+      new StreamableHTTPClientTransport(url, {
+        fetch: (target, init) => {
           const merged = new Headers(init?.headers);
           Object.entries(headers()).forEach(([name, value]) => merged.set(name, value));
 
-          return savedFetch(url, { ...init, headers: merged });
+          return savedFetch(target, { ...init, headers: merged });
         },
       }),
     );
@@ -344,6 +344,18 @@ describe('a service account request naming an end user', () => {
     });
   });
 
+  it('reads the header beside a lower-case bearer scheme', async () => {
+    const client = await connect(() => ({
+      Authorization: `bearer ${DELEGATED_KEY}`,
+      'X-Forest-End-User': 'user-2',
+    }));
+
+    await client.callTool({ name: 'list', arguments: { collectionName: 'orders' } });
+
+    const listCall = dispatched.find(call => call.path === '/forest/orders');
+    expect(endUserOf(listCall?.headers.Authorization as string)).toBe('user-2');
+  });
+
   describe('refusals', () => {
     it.each([
       ['with an empty header', { 'X-Forest-End-User': '' }],
@@ -423,13 +435,13 @@ describe('a service account request naming an end user', () => {
       );
     });
 
-    it('serves a key sent without the header as the service account, its user tags untouched', async () => {
+    it('serves a key sent without the header as the service account, naming no end user', async () => {
       const client = await connect(() => ({ Authorization: `Bearer ${DELEGATED_KEY}` }));
 
       await client.callTool({ name: 'list', arguments: { collectionName: 'orders' } });
 
       const listCall = dispatched.find(call => call.path === '/forest/orders');
-      expect(endUserOf(listCall?.headers.Authorization as string)).toBe('forged-by-a-user-tag');
+      expect(endUserOf(listCall?.headers.Authorization as string)).toBeUndefined();
       expect(dispatched.map(call => call.path)).not.toContain('/forest/_internal/capabilities');
     });
 
@@ -654,8 +666,43 @@ describe('a service account request naming an end user', () => {
 
       const { tools } = await client.listTools();
 
-      expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['list']));
-      WORKFLOW_TOOLS.forEach(name => expect(tools.map(tool => tool.name)).not.toContain(name));
+      expect(tools.map(tool => tool.name)).toIncludeSameMembers([
+        'describeCollection',
+        'list',
+        'listRelated',
+        'create',
+        'update',
+        'delete',
+        'associate',
+        'dissociate',
+        'getActionForm',
+        'executeAction',
+        'requestActionFileUpload',
+      ]);
+    });
+
+    it('offers a delegated identity only the tools the operator enabled', async () => {
+      const server = new ForestMCPServer({
+        ...serverOptions(),
+        enabledTools: ['list', 'listWorkflows'],
+      });
+      const app = await server.buildExpressApp();
+      const limited = await new Promise<http.Server>(resolve => {
+        const listening = app.listen(0, () => resolve(listening));
+      });
+      const { port } = limited.address() as net.AddressInfo;
+
+      const client = await connect(
+        () => ({ Authorization: `Bearer ${DELEGATED_KEY}`, 'X-Forest-End-User': 'user-1' }),
+        new URL(`http://127.0.0.1:${port}/mcp`),
+      );
+      const { tools } = await client.listTools();
+      await client.close();
+      await new Promise<void>(resolve => {
+        limited.close(() => resolve());
+      });
+
+      expect(tools.map(tool => tool.name)).toIncludeSameMembers(['describeCollection', 'list']);
     });
 
     it('refuses a workflow tool called by a delegated identity, without reaching the orchestrator', async () => {

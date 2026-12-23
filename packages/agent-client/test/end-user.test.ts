@@ -111,6 +111,12 @@ describe('withEndUserTags', () => {
     });
   });
 
+  it('drops the endUser namespace and names no end user when there is none', () => {
+    expect(withEndUserTags({ team: 'support', 'EndUser.id': '1', 'endUser.plan': 'pro' })).toEqual({
+      team: 'support',
+    });
+  });
+
   it('drops every user tag in the endUser namespace, whatever its case', () => {
     expect(
       withEndUserTags(

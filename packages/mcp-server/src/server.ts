@@ -98,12 +98,26 @@ function logErrorWithStack(logger: Logger, message: string, err: Error): void {
 
 const DEFAULT_PORT = 3931;
 
-/** The orchestrator runs a workflow as the service account, with no end user to scope it to. */
-const WORKFLOW_TOOLS: ReadonlySet<ToolName> = new Set([
-  'listWorkflows',
-  'triggerWorkflow',
-  'getWorkflowRun',
-]);
+/**
+ * Whether a request made for an end user gets the tool. The workflow ones are withheld: the
+ * orchestrator runs a workflow as the service account, with no end user to scope it to.
+ */
+const SERVED_TO_END_USERS: Readonly<Record<ToolName, boolean>> = {
+  describeCollection: true,
+  list: true,
+  listRelated: true,
+  create: true,
+  update: true,
+  delete: true,
+  associate: true,
+  dissociate: true,
+  getActionForm: true,
+  executeAction: true,
+  requestActionFileUpload: true,
+  listWorkflows: false,
+  triggerWorkflow: false,
+  getWorkflowRun: false,
+};
 
 function endUserIdOf(authInfo: AuthInfo | undefined): string | undefined {
   const endUserId = authInfo?.extra?.endUserId;
@@ -339,7 +353,7 @@ export default class ForestMCPServer {
   private enabledToolsFor(authInfo: AuthInfo | undefined): Set<ToolName> {
     if (endUserIdOf(authInfo) === undefined) return this.enabledTools;
 
-    return new Set([...this.enabledTools].filter(name => !WORKFLOW_TOOLS.has(name)));
+    return new Set([...this.enabledTools].filter(name => SERVED_TO_END_USERS[name]));
   }
 
   private createMcpServer(authInfo?: AuthInfo): McpServer {

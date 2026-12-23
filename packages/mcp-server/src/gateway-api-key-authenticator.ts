@@ -155,7 +155,7 @@ export default class GatewayApiKeyAuthenticator {
           lastName: user.lastName ?? '',
           team: user.team,
           renderingId,
-          tags: endUserId === undefined ? userTags : withEndUserTags(userTags, endUserId),
+          tags: withEndUserTags(userTags, endUserId),
           permissionLevel: user.permissionLevel,
         }),
         exp: expiresAt,
