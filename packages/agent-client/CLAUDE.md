@@ -43,7 +43,7 @@ This is a public library: developers outside our team call it, with only its typ
 - Types guide the caller: the return type follows from the arguments, like a chart's value from its `type`.
 - A failure the caller handles at run time throws a typed error exported from the package. A mistake in the caller's code, such as a wrong argument, may throw a plain `Error`.
 - No code for an agent too old for any customer to still run it in production.
-- An export that no package imports is removed.
+- An export is removed when no package imports it, `USAGE.md` does not name it, and it is not a type or an error of a public method.
 - A new public method comes with a call example in `USAGE.md`, and a test that calls it as a caller does: through `createRemoteAgentClient`, against the agent's HTTP answer.
 
 ## Code rules
