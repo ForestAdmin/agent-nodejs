@@ -78,6 +78,18 @@ describe('hidden keys', () => {
       expect(restore(expected.map(hidden))).toEqual(expected);
     });
 
+    it('should follow those before and after all that changed, however much did', () => {
+      const alike = (length: number, owner: string) =>
+        Array.from({ length }, (_, index) => ({ label: 'same', owner: `${owner}${index}` }));
+      const distinct = (length: number, label: string) =>
+        Array.from({ length }, (_, index) => ({ label: `${label}${index}`, owner: null }));
+      const [start, end] = [alike(1500, 's'), alike(1500, 'e')];
+      const long = [...start, ...distinct(1000, 'old'), ...end];
+      const expected = [...start, ...distinct(1050, 'new'), ...end];
+
+      expect(restoreHiddenKeys(long, long.map(hidden), expected.map(hidden))).toEqual(expected);
+    });
+
     it('should put back only the keys of the elements the request tells apart', () => {
       const moved = [...stored].reverse().slice(1);
       const restored = restore(moved.map(hidden));

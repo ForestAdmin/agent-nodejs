@@ -247,13 +247,30 @@ function getCommonOfClose(texts: string[], others: string[]): Array<[number, num
   return undefined;
 }
 
+/** The ranks of the texts two lists start and end with. */
+function getCommonEnds(texts: string[], others: string[]): Array<[number, number]> {
+  const length = Math.min(texts.length, others.length);
+  let start = 0;
+  while (start < length && texts[start] === others[start]) start += 1;
+  let end = 0;
+  while (end < length - start && texts.at(-1 - end) === others.at(-1 - end)) end += 1;
+
+  return [
+    ...Array.from({ length: start }, (_, rank): [number, number] => [rank, rank]),
+    ...Array.from({ length: end }, (_, rank): [number, number] => [
+      texts.length - 1 - rank,
+      others.length - 1 - rank,
+    ]),
+  ];
+}
+
 /**
  * Pairs the elements of a list that have no id. In this order, an element sent is:
  * 1. one unchanged, at the same place first, or in the same order when the length changed;
  * 2. the one most of whose values it shares, when no other comes as close;
  * 3. one edited in place, when as many were sent as served between two paired ones;
  * 4. the only one there with the same fields filled, when it is not closer to another.
- * In a list too long and too changed to compare, elements alike are left unpaired.
+ * In a list too long and too changed to compare, elements alike are paired only before and after all that changed.
  * Any other is left unpaired: a key is not put back where the request does not tell whose it is.
  */
 function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): Map<number, number> {
@@ -297,7 +314,9 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
       const texts = ones.map(index => textIn(from[index]));
       const otherTexts = others.map(at => textIn(to[at]));
       const common = getLongestCommon(texts, otherTexts) ?? getCommonOfClose(texts, otherTexts);
-      common?.forEach(([rank, otherRank]) => pair(ones[rank], others[otherRank]));
+      (common ?? getCommonEnds(texts, otherTexts)).forEach(([rank, otherRank]) =>
+        pair(ones[rank], others[otherRank]),
+      );
       isOrderKnown = Boolean(common);
     }
 

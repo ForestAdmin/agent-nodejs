@@ -71,9 +71,9 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
       field.importedFrom.relations.every(relation => isPublished(relation.foreignCollection)) &&
       isImportedThrough(this.childCollection, field.importedFrom);
 
-    return isReachable
-      ? this.withSourceReferences(field)
-      : withUnidentifiedImport(field, isPublished);
+    const known = this.withSourceReferences(field);
+
+    return isReachable ? known : withUnidentifiedImport(known, isPublished);
   }
 
   /**

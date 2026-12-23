@@ -184,6 +184,45 @@ describe('column references across the decorator stack', () => {
     expect(await referencesOf('copy')).toEqual([{ ...toPeople, isForeignKey: true }]);
   });
 
+  it.each<[string, (customizer: DataSourceCustomizer) => void]>([
+    ['removed', customizer => customizer.removeCollection('stores')],
+    [
+      'no longer reached by the same relation',
+      customizer =>
+        customizer.customizeCollection('orders', orders =>
+          orders.addManyToOneRelation('store', 'stores', { foreignKey: 'title' }),
+        ),
+    ],
+  ])(
+    'should declare it too when the collection it is imported from is %s',
+    async (_name, customize) => {
+      const { customizer, dataSource, referencesOf } = setup();
+      dataSource.collections.push(
+        factories.collection.build({
+          name: 'stores',
+          dataSource,
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: factories.columnSchema.build({ isPrimaryKey: true, filterOperators: operators }),
+              managerId: factories.columnSchema.build({ filterOperators: operators }),
+            },
+          }),
+        }),
+      );
+      customizer.customizeCollection('orders', orders =>
+        orders
+          .addManyToOneRelation('store', 'stores', { foreignKey: 'ownerId' })
+          .importField('copy', { path: 'store:managerId' }),
+      );
+      customizer.customizeCollection('stores', stores =>
+        stores.addManyToOneRelation('manager', 'people', { foreignKey: 'managerId' }),
+      );
+      customize(customizer);
+
+      expect(await referencesOf('copy')).toContainEqual({ ...toPeople, isForeignKey: true });
+    },
+  );
+
   it('should not declare on a part of an imported column what the rest of it holds', async () => {
     const { customizer, referencesOf } = setup();
     customizer.customizeCollection('orders', orders =>
