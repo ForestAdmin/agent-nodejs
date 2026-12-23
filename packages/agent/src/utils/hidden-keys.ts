@@ -162,7 +162,8 @@ function getInOrder(pairs: Array<[number, number]>): Array<[number, number]> {
 }
 
 /**
- * Pairs the elements of a list that have no id. In this order, an element sent is:
+ * Pairs the elements of a list that have no id. Where at most one of as many changed, each is the
+ * one at its place. Otherwise, in this order, an element sent is:
  * 1. one unchanged that no other is alike, or those alike: as many between two of those, or any
  *    when all are stored alike. When every element served came back, the list only gained or moved
  *    some: those alike are then paired wherever they are, the first ones when more were sent. Else
@@ -215,6 +216,28 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
 
     return { served: gapsOf(from.length, 0), sent: gapsOf(to.length, 1) };
   };
+
+  // One stored with an id and sent without any may be new: it has to share a value with it.
+  const pairInPlace = (index: number, at: number) => {
+    const isIdDropped = hasId(served[index]) && !hasId(sent[at]);
+    const isSharing = from[index].filled.some(entry => to[at].filled.includes(entry));
+    if (!isIdDropped || isSharing) pairEdited(index, at);
+  };
+
+  if (from.length === to.length) {
+    const [changed, ...others] = [...from.keys()].filter(
+      index => !isDeepStrictEqual(from[index].filled, to[index].filled),
+    );
+
+    if (!others.length) {
+      from.forEach((_element, index) => index !== changed && pair(index, index));
+      // The others lost their ids too: the request leaves them out.
+      if (from.length > 1 && changed !== undefined) pairEdited(changed, changed);
+      else if (changed !== undefined) pairInPlace(changed, changed);
+
+      return pairs;
+    }
+  }
 
   const pairSame = (textIn: (description: Description) => string) => {
     const texts = from.map(textIn);
@@ -281,14 +304,6 @@ function pairByContent(stored: unknown[], served: unknown[], sent: unknown[]): M
   scores
     .filter(({ share, isClosest }) => isMore(share, 1 / 2) && isClosest)
     .forEach(({ index, at }) => pairEdited(index, at));
-
-  // One stored with an id and sent without any may be new: it has to share a value with it.
-  const isSharing = new Set(scores.map(({ index, at }) => `${index}:${at}`));
-
-  const pairInPlace = (index: number, at: number) => {
-    const isIdDropped = hasId(served[index]) && !hasId(sent[at]);
-    if (!isIdDropped || isSharing.has(`${index}:${at}`)) pairEdited(index, at);
-  };
 
   const gaps = gapsBetweenPaired();
   const freeByGap = groupBy([...free], at => gaps.sent[at]);
@@ -434,7 +449,10 @@ export function restoreHiddenKeysAt(
 function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   if (isNil(value) || crossed.has(value)) return [];
   // A binary is written out as a data URI or in hexadecimal.
-  if (!isObject(value) || Buffer.isBuffer(value)) return [String(value), textOf(value)];
+  if (Buffer.isBuffer(value)) return [String(value), textOf(value), value.toString('base64')];
+  // An error quoting the value sent may write it as JSON.
+  if (typeof value === 'string') return [value, textOf(value), JSON.stringify(value).slice(1, -1)];
+  if (!isObject(value)) return [String(value), textOf(value)];
 
   if (value instanceof Date) {
     const iso = String(value.toJSON());

@@ -56,6 +56,28 @@ describe('hidden keys', () => {
     ).toEqual([{ ...sent, owner }]);
   });
 
+  it('should follow an element sent without its id that shares what every other holds', () => {
+    const stored = ['eve', 'bob', 'ann'].map((owner, index) => ({
+      _id: index + 1,
+      label: `l${index}`,
+      status: 'open',
+      owner,
+    }));
+    const sent = ['new', 'other', 'l2'].map(label => ({ label, status: 'open', owner: null }));
+
+    expect(
+      restoreHiddenKeys(
+        stored,
+        stored.map(element => ({ ...element, owner: null })),
+        sent,
+      ),
+    ).toEqual([
+      { ...sent[0], owner: 'eve' },
+      { ...sent[1], owner: 'bob' },
+      { ...sent[2], owner: 'ann' },
+    ]);
+  });
+
   it('should follow elements in their order when one alike was added before them', () => {
     const [first, second] = [
       { label: 'a', owner: 'eve' },
@@ -106,6 +128,8 @@ describe('hidden keys', () => {
       ['one repeated', 'x/A u/B', 'x x u', 'x/A x u/B'],
       ['one removed, another repeated', 'x/A u/B x/C', 'u x x', 'u/B x x'],
       ['one edited to read as the next', 'x/A y/B', 'y y', 'y/A y/B'],
+      ['one edited to read as the one before', 'x/A y/B y/C', 'x x y', 'x/A x/B y/C'],
+      ['one edited to read as the last', 'x/A y/B x/C', 'y y x', 'y/A y/B x/C'],
       [
         'one removed, another edited to read as it',
         'x/A x/A b/Q y/C c/R',
@@ -251,6 +275,8 @@ describe('hidden keys', () => {
     ['a data URI', 'data:image/png;base64,Cv8=', 'data:image/png;base64,Cv8='],
     ['a data URI, in hexadecimal', 'data:image/png;base64,Cv8=', '0aff'],
     ['a binary', Buffer.from('0aff', 'hex'), '0aff'],
+    ['a binary, in base64', Buffer.from('0aff', 'hex'), 'data:image/png;base64,Cv8='],
+    ['a text, as JSON', 'a"b', JSON.stringify({ key: 'a"b' })],
   ])('should not name %s', async (_name, key, text) => {
     const save = () => Promise.reject(new Error(`Refused ${text} here`));
 
