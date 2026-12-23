@@ -60,6 +60,29 @@ describe('EndUserScopeWarner', () => {
       ['orders', 'customers (related)'],
     ],
     ['the records of a relation', { projection: 'none', relation: 'lines' }, ['orders', 'lines']],
+    [
+      'a field of a relation',
+      { projection: ['id', 'customer@@@name'] },
+      ['orders', 'customers (related)'],
+    ],
+    [
+      'a nested filter on a relation',
+      { filters: { conditions: [{ field: 'id' }, { conditions: [{ field: 'customer:name' }] }] } },
+      ['orders', 'customers (related)'],
+    ],
+    [
+      'a filter on a relation sent as JSON',
+      { filters: '{"field":"customer:name"}' },
+      ['orders', 'customers (related)'],
+    ],
+    ['a malformed filter', { filters: '{"field":' }, ['orders']],
+    [
+      'a sort on a relation',
+      { sort: { field: 'customer:name' } },
+      ['orders', 'customers (related)'],
+    ],
+    ['a filter on an unknown relation', { filters: { field: 'unknown:name' } }, ['orders']],
+    ['an unknown collection', { collection: 'unknown' }, []],
   ])('warns about what a read of %s reaches', async (_, read, expected) => {
     await warnerWith().warnForRead(RENDERING_ID, {
       operation: 'list',
@@ -83,6 +106,56 @@ describe('EndUserScopeWarner', () => {
     });
 
     expect(warnedCollections()).toEqual(['customers (related)']);
+  });
+
+  it('warns again on the next read when the logger failed to write the warning', async () => {
+    const warner = warnerWith();
+    const read = { operation: 'list', collection: 'orders', projection: 'none' } as const;
+    logger.mockImplementationOnce(() => {
+      throw new Error('logger down');
+    });
+
+    await warner.warnForRead(RENDERING_ID, read);
+    logger.mockClear();
+    await warner.warnForRead(RENDERING_ID, read);
+
+    expect(warnedCollections()).toEqual(['orders']);
+  });
+
+  it('reads the scopes again 30 seconds after a failure, even when logging it failed', async () => {
+    let now = 0;
+    const warner = warnerWith({ now: () => now });
+    const read = { operation: 'list', collection: 'orders', projection: 'none' } as const;
+    getRenderingPermissions.mockRejectedValueOnce(new Error('server down'));
+    logger.mockImplementationOnce(() => {
+      throw new Error('logger down');
+    });
+
+    await warner.warnForRead(RENDERING_ID, read);
+    now = 29_999;
+    await warner.warnForRead(RENDERING_ID, read);
+    expect(getRenderingPermissions).toHaveBeenCalledTimes(1);
+
+    now = 30_000;
+    await warner.warnForRead(RENDERING_ID, read);
+
+    expect(getRenderingPermissions).toHaveBeenCalledTimes(2);
+    expect(warnedCollections()).toEqual(['orders']);
+  });
+
+  it('says that nothing isolates the end users of a collection it warns about', async () => {
+    await warnerWith().warnForRead(RENDERING_ID, {
+      operation: 'list',
+      collection: 'orders',
+      projection: 'none',
+    });
+
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      'Collection "orders" is read for an end user without a scope on ' +
+        '$currentUser.tags.endUser.id: nothing there isolates the end users of this service ' +
+        'account from one another.',
+    );
   });
 
   it('resolves when the schema cannot be read and the logger throws', async () => {

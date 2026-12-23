@@ -57,7 +57,7 @@ function unscopedWarning({ collection, related }: Reach): string {
 
   return (
     `Collection "${collection}" is read ${reached}for an end user without ${scope}: ` +
-    'every end user of this service account can read all of it.'
+    'nothing there isolates the end users of this service account from one another.'
   );
 }
 
@@ -163,8 +163,8 @@ function projectedRelations(
 
 /**
  * Warns once per rendering and collection that a service account acting for end users reaches
- * without a scope naming `$currentUser.tags.endUser.id`: every end user of the key then reads all
- * of it. It only warns: a caller does not wait for it, and its promise never rejects.
+ * without a scope naming `$currentUser.tags.endUser.id`: nothing then isolates the end users of
+ * the key from one another. It only warns: a caller does not wait for it, and its promise never rejects.
  */
 export default class EndUserScopeWarner {
   private readonly warned = new Set<string>();
@@ -196,8 +196,8 @@ export default class EndUserScopeWarner {
         .filter(reach => !this.warned.has(warnedKey(renderingId, reach)))
         .filter(reach => !this.namesEndUser(permissions, reach))
         .forEach(reach => {
-          this.warned.add(warnedKey(renderingId, reach));
           this.options.logger('Warn', unscopedWarning(reach));
+          this.warned.add(warnedKey(renderingId, reach));
         });
     } catch (error) {
       // Best effort: the call goes on unwarned, even when the logger itself is what failed.
@@ -288,9 +288,9 @@ export default class EndUserScopeWarner {
     entry.value = new ForestHttpApi()
       .getRenderingPermissions(renderingId, { envSecret, forestServerUrl })
       .catch(error => {
-        logger('Warn', `Could not read the scopes of rendering ${renderingId}: ${error}`);
         // A failure is not an answer: this entry, and only this one, is read again soon.
         entry.expiresAt = (this.options.now ?? Date.now)() + PERMISSIONS_RETRY_MS;
+        logger('Warn', `Could not read the scopes of rendering ${renderingId}: ${error}`);
 
         return undefined;
       });

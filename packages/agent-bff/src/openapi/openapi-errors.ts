@@ -200,7 +200,7 @@ const AI_RELAYED_OR_ENVELOPE =
   'same status. A consumer must accept either shape.';
 
 const AI_DUAL_SHAPED_ERRORS: Record<string, string> = {
-  400: `The Gateway API could not parse the body as JSON, or the Forest AI proxy rejected the query. ${AI_RELAYED_OR_ENVELOPE}`,
+  400: `The Gateway API could not parse the body as JSON, the request carried X-Forest-End-User, which a session does not accept, or the Forest AI proxy rejected the query. ${AI_RELAYED_OR_ENVELOPE}`,
   401: `The Gateway API session is missing, invalid or expired, or the Forest server refused the access token this route forwards. ${AI_RELAYED_OR_ENVELOPE}`,
   403: `The request presented an API key instead of a session (type oauth_required), or the Forest server refused the query. ${AI_RELAYED_OR_ENVELOPE}`,
   413: `The request body exceeds the AI query limit of ${AI_BODY_LIMIT}, or the Forest AI proxy refused it as too large. ${AI_RELAYED_OR_ENVELOPE}`,

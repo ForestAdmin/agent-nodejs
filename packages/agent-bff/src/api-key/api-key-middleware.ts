@@ -51,10 +51,19 @@ export default function createApiKeyMiddleware({
 
     let authenticated: AuthenticatedApiKey;
     let endUserId: string | undefined;
+    let headerRefusal: unknown;
 
     try {
       endUserId = readEndUser(ctx, { acceptsEndUser: true });
+    } catch (error) {
+      headerRefusal = error;
+    }
+
+    try {
       authenticated = await authenticator.authenticate(rawKey, endUserId);
+
+      // Thrown only now: a caller whose key is refused must learn that first.
+      if (headerRefusal) throw headerRefusal;
     } catch (error) {
       if (error instanceof EndUserRefusedError) {
         logger('Warn', 'Request for an end user refused', {

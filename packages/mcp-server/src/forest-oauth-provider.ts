@@ -1,5 +1,6 @@
 import type { Logger } from './server';
 import type { TokenTtlOptions } from './utils/token-ttl';
+import type { EndUserHeader } from '@forestadmin/agent-client';
 import type { ForestAdminClient, ParsedGatewayApiKey } from '@forestadmin/forestadmin-client';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type {
@@ -543,13 +544,13 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
    */
   async verifyAccessToken(
     token: string,
-    { endUserHeader }: { endUserHeader?: readonly string[] | string } = {},
+    { endUserHeader }: { endUserHeader?: EndUserHeader } = {},
   ): Promise<AuthInfo> {
     const parsedApiKey = parseGatewayApiKey(token);
 
     if (parsedApiKey) return this.verifyGatewayApiKey(parsedApiKey, endUserHeader);
 
-    resolveEndUser({ acceptsEndUser: false, headerValues: endUserHeader });
+    resolveEndUser({ acceptsEndUser: false, header: endUserHeader });
 
     try {
       const verified = jsonwebtoken.verify(token, this.authSecret, { algorithms: ['HS256'] });
@@ -603,7 +604,7 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
 
   private async verifyGatewayApiKey(
     parsedApiKey: ParsedGatewayApiKey,
-    endUserHeader: readonly string[] | string | undefined,
+    endUserHeader: EndUserHeader | undefined,
   ): Promise<AuthInfo> {
     try {
       const { identity, agentToken, expiresAt, endUserId } =

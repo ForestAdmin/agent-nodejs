@@ -338,8 +338,8 @@ carries the cause. All the end users of a key share its rate-limit budget: size
 `BFF_RATE_LIMIT_MAX_REQUESTS` for them together.
 
 The first time such a request reads a collection whose scope does not name
-`{{currentUser.tags.endUser.id}}`, the Gateway API logs one `Warn`: every end user can read all of
-that collection. It refuses nothing, since some collections are shared on purpose.
+`{{currentUser.tags.endUser.id}}`, the Gateway API logs one `Warn`: nothing there isolates one
+end user from another. It refuses nothing, since some collections are shared on purpose.
 
 ### CORS
 

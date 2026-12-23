@@ -4,11 +4,12 @@ import { ForestHttpApi } from '@forestadmin/forestadmin-client';
 import jsonwebtoken from 'jsonwebtoken';
 import request from 'supertest';
 
+import { fingerprintApiKey } from '../src/api-key/api-key';
 import buildBff from '../src/build-bff';
 import { fakeActivityLogsService, useActivityLogsService } from './helpers/activity-log';
 import { ACCESS_TOKEN_KEY, TOKEN_ENCRYPTION_KEY } from './helpers/bff-access';
 import { restoreFetchAfterEach } from './helpers/fetch-stub';
-import { action, collection, column } from './read-model/fixtures';
+import { action, collection, column, relation } from './read-model/fixtures';
 import { parseConfig } from '../src/config/env-config';
 import { issueBffAccessToken } from '../src/oauth/bff-token';
 
@@ -225,6 +226,43 @@ describe('acting for the end user X-Forest-End-User names', () => {
         message: expect.stringContaining('X-Forest-End-User'),
       });
       expect(agent.request).not.toHaveBeenCalled();
+      expect(linesOf('Warn')).toContainEqual([
+        'Warn',
+        'Request for an end user refused',
+        { keyHash: fingerprintApiKey(RAW_KEY), reason: 'invalid' },
+      ]);
+    });
+
+    it.each([
+      ['sets', undefined, 'user-1'],
+      ['replaces', 'user-1', 'user-2'],
+      ['deletes', 'user-1', undefined],
+    ])('answers 400 when a host middleware %s the header', async (_, sent, parsed) => {
+      const agent = agentAnswering(() => ({ status: 200, body: ADVERTISED }));
+      const callback = await gateway(agent);
+
+      const host: Callback = (req, res) => {
+        if (parsed === undefined) delete req.headers['x-forest-end-user'];
+        else req.headers['x-forest-end-user'] = parsed;
+
+        return callback(req, res);
+      };
+
+      const response = await post(host, '/agent/v1/books/list', sent).send({});
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.type).toBe('invalid_request');
+      expect(agent.request).not.toHaveBeenCalled();
+    });
+
+    it('answers 401, not 400, to an invalid key sent with a malformed header', async () => {
+      const response = await request(await gateway())
+        .post('/agent/v1/books/list')
+        .set('X-Forest-Gateway-Key', 'not-a-key')
+        .set('X-Forest-End-User', ' ')
+        .send({});
+
+      expect(response.status).toBe(401);
     });
 
     it('serves the key again after a refused header', async () => {
@@ -293,6 +331,15 @@ describe('acting for the end user X-Forest-End-User names', () => {
 
       expect(response.status).toBe(403);
       expect(response.body.error.type).toBe('end_user_not_supported');
+      expect(linesOf('Warn')).toContainEqual([
+        'Warn',
+        'Request for an end user refused',
+        {
+          renderingId: RENDERING_ID,
+          reason: 'agent-cannot-enforce',
+          cause: 'no agent is configured',
+        },
+      ]);
     });
 
     it('logs why the agent could not enforce the scopes, and never the end user', async () => {
@@ -313,12 +360,17 @@ describe('acting for the end user X-Forest-End-User names', () => {
     });
 
     it.each([
-      ['a body field', '/agent/v1/books/list', { endUser: 'user-2' }],
-      ['an action body field', '/agent/v1/books/actions/Archive/form', { endUser: 'user-2' }],
+      ['a list body', '/agent/v1/books/list', {}],
+      ['a count body', '/agent/v1/books/count', {}],
+      ['an action body', '/agent/v1/books/actions/Archive/form', { recordIds: ['1'] }],
     ])('refuses %s naming an end user', async (_, path, body) => {
-      const response = await post(await gateway(), path, 'user-1').send({ recordIds: [], ...body });
+      const response = await post(await gateway(), path, 'user-1').send({
+        ...body,
+        endUser: 'user-2',
+      });
 
       expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body.error)).toContain('endUser');
     });
 
     it('ignores a query parameter naming an end user', async () => {
@@ -365,6 +417,81 @@ describe('acting for the end user X-Forest-End-User names', () => {
       await new Promise(setImmediate);
 
       expect(unscopedWarnings()).toEqual([expect.stringContaining('Collection "books"')]);
+    });
+
+    it('is logged for a caller that only counts', async () => {
+      await post(await gateway(), '/agent/v1/books/count', 'user-1').send({});
+      await new Promise(setImmediate);
+
+      expect(unscopedWarnings()).toEqual([expect.stringContaining('Collection "books"')]);
+    });
+
+    describe('on a collection with relations', () => {
+      const warnedCollections = () =>
+        unscopedWarnings().map(message => /^Collection "([^"]+)"/.exec(message)?.[1]);
+
+      beforeEach(() => {
+        fetchSchema.mockResolvedValue({
+          collections: [
+            collection('books', [
+              column('id'),
+              column('title'),
+              relation('author', 'BelongsTo', 'authors.id'),
+              relation('reviews', 'HasMany', 'reviews.id'),
+            ]),
+            collection('authors', [column('id')]),
+            collection('reviews', [column('id'), relation('reader', 'BelongsTo', 'readers.id')]),
+            collection('readers', [column('id')]),
+          ],
+          meta: {},
+        });
+      });
+
+      it.each([
+        ['a list naming no field', 'books/list', {}, ['books', 'authors']],
+        ['a list naming its fields', 'books/list', { projection: ['title'] }, ['books']],
+        ['a count', 'books/count', {}, ['books']],
+        ['a search', 'books/count', { search: 'ada' }, ['books']],
+        [
+          'an extended search',
+          'books/count',
+          { search: 'ada', searchExtended: true },
+          ['books', 'authors'],
+        ],
+        [
+          'a relation list',
+          'books/relations/reviews/list',
+          { parentId: '1' },
+          ['books', 'reviews', 'readers'],
+        ],
+        [
+          'a relation count',
+          'books/relations/reviews/count',
+          { parentId: '1' },
+          ['books', 'reviews'],
+        ],
+      ])('names each collection %s reads', async (_, path, body, expected) => {
+        const agent = agentAnswering(() => ({
+          status: 200,
+          body: {
+            ...ADVERTISED,
+            collections: ['books', 'reviews'].map(name => ({
+              name,
+              fields: ['id', 'title'].map(field => ({
+                name: field,
+                type: 'String',
+                operators: ['Equal'],
+              })),
+            })),
+          },
+        }));
+
+        const response = await post(await gateway(agent), `/agent/v1/${path}`, 'user-1').send(body);
+        await new Promise(setImmediate);
+
+        expect(response.status).toBe(200);
+        expect(warnedCollections()).toEqual(expected);
+      });
     });
 
     it('is not logged when the scope names the end user', async () => {

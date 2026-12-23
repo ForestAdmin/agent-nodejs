@@ -260,6 +260,8 @@ describe('GatewayApiKeyAuthenticator acting for an end user', () => {
     },
   };
 
+  const named = (values: string[]) => ({ values, agrees: true });
+
   const tagsOf = (agentToken: string) =>
     (jsonwebtoken.verify(agentToken, AUTH_SECRET, { ignoreExpiration: true }) as { tags: unknown })
       .tags;
@@ -269,7 +271,7 @@ describe('GatewayApiKeyAuthenticator acting for an end user', () => {
     resolve.mockResolvedValue(TAGGED);
 
     const { agentToken, endUserId } = await authenticator.authenticate(PARSED, {
-      endUserHeader: ['user-42'],
+      endUserHeader: named(['user-42']),
     });
 
     expect(endUserId).toBe('user-42');
@@ -283,8 +285,8 @@ describe('GatewayApiKeyAuthenticator acting for an end user', () => {
     const { resolve, authenticator } = setup();
     resolve.mockResolvedValue(TAGGED);
 
-    const first = await authenticator.authenticate(PARSED, { endUserHeader: ['user-1'] });
-    const second = await authenticator.authenticate(PARSED, { endUserHeader: ['user-2'] });
+    const first = await authenticator.authenticate(PARSED, { endUserHeader: named(['user-1']) });
+    const second = await authenticator.authenticate(PARSED, { endUserHeader: named(['user-2']) });
 
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(tagsOf(first.agentToken)).toContainEqual({ key: 'endUser.id', value: 'user-1' });
@@ -296,11 +298,13 @@ describe('GatewayApiKeyAuthenticator acting for an end user', () => {
     ['a blank header', ['  ']],
     ['a header over 255 characters', ['a'.repeat(256)]],
     ['a control character', ['user\u000142']],
-  ])('refuses %s', async (_, endUserHeader) => {
+  ])('refuses %s', async (_, values) => {
     const { resolve, authenticator } = setup();
     resolve.mockResolvedValue(TAGGED);
 
-    await expect(authenticator.authenticate(PARSED, { endUserHeader })).rejects.toMatchObject({
+    await expect(
+      authenticator.authenticate(PARSED, { endUserHeader: named(values) }),
+    ).rejects.toMatchObject({
       name: 'EndUserRefusedError',
       reason: 'invalid',
     });
@@ -310,10 +314,12 @@ describe('GatewayApiKeyAuthenticator acting for an end user', () => {
     const { resolve, authenticator } = setup();
     resolve.mockResolvedValue(TAGGED);
 
-    await expect(authenticator.authenticate(PARSED, { endUserHeader: [''] })).rejects.toMatchObject(
-      { reason: 'invalid' },
-    );
-    const { endUserId } = await authenticator.authenticate(PARSED, { endUserHeader: ['user-42'] });
+    await expect(
+      authenticator.authenticate(PARSED, { endUserHeader: named(['']) }),
+    ).rejects.toMatchObject({ reason: 'invalid' });
+    const { endUserId } = await authenticator.authenticate(PARSED, {
+      endUserHeader: named(['user-42']),
+    });
 
     expect(endUserId).toBe('user-42');
   });

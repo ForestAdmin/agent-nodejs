@@ -61,6 +61,7 @@ export {
   resolveEndUser,
   withEndUserTags,
 } from './end-user';
+export type { EndUserHeader } from './end-user';
 export { default as EndUserScopeWarner } from './end-user-scope-warner';
 export type { EndUserRead } from './end-user-scope-warner';
 export { isSearchExtended, projectedFieldsOf } from './query-serializer';

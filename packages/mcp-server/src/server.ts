@@ -549,13 +549,9 @@ export default class ForestMCPServer {
       let outcome: Promise<AuthInfo>;
 
       try {
-        const endUserHeader = endUserHeaderOf(req);
-        // Verified first, so a credential that accepts no end user still answers 400.
         const authInfo = await oauthProvider.verifyAccessToken(token, {
-          endUserHeader: endUserHeader.values,
+          endUserHeader: endUserHeaderOf(req),
         });
-
-        if (!endUserHeader.agrees) throw new EndUserRefusedError('invalid');
 
         outcome = Promise.resolve(authInfo);
       } catch (error) {

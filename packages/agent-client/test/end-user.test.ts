@@ -30,15 +30,11 @@ describe('resolveEndUser', () => {
   };
 
   describe('on an identity that accepts an end user', () => {
-    const accepted = (headerValues: string[] | string | undefined) =>
-      resolveEndUser({ acceptsEndUser: true, headerValues });
+    const accepted = (values: string[] | undefined) =>
+      resolveEndUser({ acceptsEndUser: true, header: { values, agrees: true } });
 
     it('returns the id the header names', () => {
       expect(accepted(['user-42'])).toBe('user-42');
-    });
-
-    it('accepts a header given as a plain string', () => {
-      expect(accepted('user-42')).toBe('user-42');
     });
 
     it('accepts an id of exactly 255 characters', () => {
@@ -54,8 +50,17 @@ describe('resolveEndUser', () => {
     it.each([
       ['no header', undefined],
       ['an empty list', []],
-    ])('returns undefined for %s, served as the identity itself', (_, headerValues) => {
-      expect(accepted(headerValues)).toBeUndefined();
+    ])('returns undefined for %s, served as the identity itself', (_, values) => {
+      expect(accepted(values)).toBeUndefined();
+    });
+
+    it('refuses a well-formed id when a host middleware changed the header', () => {
+      const refusal = refusalOf(() =>
+        resolveEndUser({ acceptsEndUser: true, header: { values: ['user-42'], agrees: false } }),
+      );
+
+      expect(refusal).toBeInstanceOf(EndUserRefusedError);
+      expect(refusal.reason).toBe('invalid');
     });
 
     it.each([
@@ -69,8 +74,8 @@ describe('resolveEndUser', () => {
       ['a comma, as a proxy merging a repeated header writes it', ['user-1, user-2']],
       ['the header sent twice', ['user-1', 'user-2']],
       ['an empty value sent twice', ['', '']],
-    ])('refuses %s as invalid', (_, headerValues) => {
-      const refusal = refusalOf(() => accepted(headerValues));
+    ])('refuses %s as invalid', (_, values) => {
+      const refusal = refusalOf(() => accepted(values));
 
       expect(refusal).toBeInstanceOf(EndUserRefusedError);
       expect(refusal.reason).toBe('invalid');
@@ -85,18 +90,21 @@ describe('resolveEndUser', () => {
 
   describe('on an identity that does not accept an end user', () => {
     it('returns undefined when no header is sent', () => {
-      expect(resolveEndUser({ acceptsEndUser: false, headerValues: undefined })).toBeUndefined();
+      expect(resolveEndUser({ acceptsEndUser: false, header: undefined })).toBeUndefined();
     });
 
     it('returns undefined for an empty list of values', () => {
-      expect(resolveEndUser({ acceptsEndUser: false, headerValues: [] })).toBeUndefined();
+      const header = { values: [], agrees: true };
+
+      expect(resolveEndUser({ acceptsEndUser: false, header })).toBeUndefined();
     });
 
     it.each([
-      ['a valid id', ['user-42']],
-      ['an empty value', ['']],
-    ])('refuses a header carrying %s as not accepted', (_, headerValues) => {
-      const refusal = refusalOf(() => resolveEndUser({ acceptsEndUser: false, headerValues }));
+      ['a valid id', { values: ['user-42'], agrees: true }],
+      ['an empty value', { values: [''], agrees: true }],
+      ['an id a host middleware changed', { values: ['user-42'], agrees: false }],
+    ])('refuses a header carrying %s as not accepted', (_, header) => {
+      const refusal = refusalOf(() => resolveEndUser({ acceptsEndUser: false, header }));
 
       expect(refusal).toBeInstanceOf(EndUserRefusedError);
       expect(refusal.reason).toBe('not-accepted');

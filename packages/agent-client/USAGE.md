@@ -187,9 +187,7 @@ await activityLogger.run({ action: 'describeCollection', collectionName: 'custom
 ## Acting for an end user
 
 ```ts
-const { values, agrees } = endUserHeaderOf(req); // agrees: no host middleware changed it
-const endUserId = resolveEndUser({ acceptsEndUser: true, headerValues: values });
-if (!agrees) throw new EndUserRefusedError('invalid');
+const endUserId = resolveEndUser({ acceptsEndUser: true, header: endUserHeaderOf(req) });
 const tags = withEndUserTags(userTags, endUserId);
 const client = createRemoteAgentClient({
   agent: { url },
@@ -209,6 +207,7 @@ if (endUserId) {
 ```
 
 - Without the header, `resolveEndUser` returns `undefined`: the request runs as the service account.
+- A header that a host middleware set, replaced or deleted is refused, like a malformed one.
 - `resolveEndUser` and `assertResolvesEndUserScopes` refuse with `EndUserRefusedError`, whose `reason` says why.
 - `EndUserScopeWarner` logs one `Warn` per collection read without a scope naming `$currentUser.tags.endUser.id`. Its promise never rejects, so do not wait for it.
 
