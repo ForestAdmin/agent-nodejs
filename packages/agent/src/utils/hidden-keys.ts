@@ -498,6 +498,8 @@ function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   // A binary is written out as a data URI or in hexadecimal.
   if (!isObject(value) || Buffer.isBuffer(value)) return [String(value), textOf(value)];
 
+  if (value instanceof Date) return [String(value), String(value.toJSON())];
+
   crossed.add(value);
 
   return Object.entries(value).flatMap(([name, held]) => [

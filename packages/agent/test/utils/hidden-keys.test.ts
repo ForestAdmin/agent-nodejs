@@ -129,6 +129,19 @@ describe('hidden keys', () => {
     expect(thrown).toMatchObject({ name: 'Error', cause: error });
   });
 
+  it.each([
+    ['message', (key: Date) => new BusinessError(`Refused for ${key.toISOString()}`)],
+    ['data', (key: Date) => new BusinessError('Refused', { key })],
+  ])('should not name in its %s a key that is a date', async (_part, errorOn) => {
+    const key = new Date('2026-01-02T03:04:05.678Z');
+
+    await expect(
+      saveWithoutNamingHiddenKeys({ keys: [key] }, { keys: [] }, () =>
+        Promise.reject(errorOn(key)),
+      ),
+    ).rejects.toMatchObject({ message: expect.not.stringContaining('2026'), data: undefined });
+  });
+
   it('should not read the data of an error that computes it', async () => {
     class ComputedError extends BusinessError {
       private readonly own = { key: 'eve' };
