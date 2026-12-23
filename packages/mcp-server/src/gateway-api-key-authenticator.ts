@@ -89,7 +89,8 @@ export default class GatewayApiKeyAuthenticator {
     { endUserHeader }: AuthenticateOptions = {},
   ): Promise<AuthenticatedGatewayApiKey> {
     const identity = await this.resolveIdentity(parsedKey);
-    const endUserId = resolveEndUser({ acceptsEndUser: true, header: endUserHeader });
+    const endUserId =
+      endUserHeader && resolveEndUser({ acceptsEndUser: true, header: endUserHeader });
 
     return this.mint(identity, endUserId);
   }

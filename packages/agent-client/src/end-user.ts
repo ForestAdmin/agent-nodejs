@@ -56,9 +56,9 @@ export function resolveEndUser({
   header,
 }: {
   acceptsEndUser: boolean;
-  header: EndUserHeader | undefined;
+  header: EndUserHeader;
 }): string | undefined {
-  if (!header || (header.agrees && !header.values?.length)) return undefined;
+  if (header.agrees && !header.values?.length) return undefined;
   if (!acceptsEndUser) throw new EndUserRefusedError('not-accepted');
   if (!header.agrees) throw new EndUserRefusedError('invalid');
 

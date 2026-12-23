@@ -54,6 +54,12 @@ describe('resolveEndUser', () => {
       expect(accepted(values)).toBeUndefined();
     });
 
+    it('throws, rather than naming no end user, for a caller that passes no header', () => {
+      const outdated = { acceptsEndUser: true, headerValues: ['user-42'] } as never;
+
+      expect(() => resolveEndUser(outdated)).toThrow(TypeError);
+    });
+
     it('refuses a well-formed id when a host middleware changed the header', () => {
       const refusal = refusalOf(() =>
         resolveEndUser({ acceptsEndUser: true, header: { values: ['user-42'], agrees: false } }),
@@ -90,7 +96,9 @@ describe('resolveEndUser', () => {
 
   describe('on an identity that does not accept an end user', () => {
     it('returns undefined when no header is sent', () => {
-      expect(resolveEndUser({ acceptsEndUser: false, header: undefined })).toBeUndefined();
+      expect(
+        resolveEndUser({ acceptsEndUser: false, header: { values: undefined, agrees: true } }),
+      ).toBeUndefined();
     });
 
     it('returns undefined for an empty list of values', () => {

@@ -550,7 +550,7 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
 
     if (parsedApiKey) return this.verifyGatewayApiKey(parsedApiKey, endUserHeader);
 
-    resolveEndUser({ acceptsEndUser: false, header: endUserHeader });
+    if (endUserHeader) resolveEndUser({ acceptsEndUser: false, header: endUserHeader });
 
     try {
       const verified = jsonwebtoken.verify(token, this.authSecret, { algorithms: ['HS256'] });
