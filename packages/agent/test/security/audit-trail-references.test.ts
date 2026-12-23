@@ -98,6 +98,16 @@ describe('record history and the scopes on the collections a record refers to', 
                 factories.manyToOneSchema.build({ foreignCollection, foreignKey: 'sharedId' }),
               ]),
             ),
+            // Its two relations are removed.
+            formerId: column.build({
+              columnType: 'String',
+              references: ['people', 'tags'].map(foreignCollection => ({
+                path: [],
+                foreignCollection,
+                foreignKeyTarget: 'id',
+                isForeignKey: true,
+              })),
+            }),
             aliasId: column.build({ columnType: 'String' }),
             ...Object.fromEntries(
               ['id', 'nick'].map(foreignKeyTarget => [
@@ -368,22 +378,30 @@ describe('record history and the scopes on the collections a record refers to', 
       },
     );
 
-    it('should hide a key as soon as one of the relations it serves is out of scope', async () => {
-      const changes = [{ previous: { sharedId: EVE }, next: { sharedId: ANN } }];
+    it.each([
+      ['serves', 'sharedId'],
+      ['served before they were removed', 'formerId'],
+    ])(
+      'should hide a key as soon as one of the relations it %s is out of scope',
+      async (_name, key) => {
+        const changes = [{ previous: { [key]: EVE }, next: { [key]: ANN } }];
 
-      expect(valuesOf(await history(changes))).toEqual([[{ sharedId: null }, { sharedId: ANN }]]);
-      expect((await history(changes, { search: EVE })).meta.count).toBe(0);
-    });
+        expect(valuesOf(await history(changes))).toEqual([[{ [key]: null }, { [key]: ANN }]]);
+        expect((await history(changes, { search: EVE })).meta.count).toBe(0);
+      },
+    );
 
     it('should serve a key leading to a record in scope through one relation, and to none through the others', async () => {
       const { services, options, dataSource, context } = await setup([
         { previous: { sharedId: 'tag', aliasId: 'lou' }, next: { sharedId: 'none' } },
+        { previous: { formerId: 'tag' }, next: { formerId: 'none' } },
       ]);
       jest.spyOn(dataSource.getCollection('tags'), 'list').mockResolvedValue([{ id: 'tag' }]);
       const ctx = context({}, { id: '1' });
       await new AuditTrailRoute(services, options, dataSource, 'orders').handleHistory(ctx);
 
       expect(valuesOf(ctx.response.body as Answer)).toEqual([
+        [{ formerId: 'tag' }, { formerId: null }],
         [{ sharedId: 'tag', aliasId: 'lou' }, { sharedId: null }],
       ]);
     });

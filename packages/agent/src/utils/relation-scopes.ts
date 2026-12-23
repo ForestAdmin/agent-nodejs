@@ -254,9 +254,12 @@ export default class RelationScopes {
           );
           const isAsked = new Set(others.map(([text]) => RelationScopes.loosely(text)));
           const matched = [...found].map(RelationScopes.loosely);
-          // One written in a way nothing here can compare may be any of them.
-          const outOfScope = matched.every(text => isAsked.has(text)) ? matched : isAsked;
-          outOfScope.forEach(text => lookup.outOfScope.add(text));
+          // One written in a way nothing here can compare may be any of them, and any of them it.
+          const isKnown = matched.every(text => isAsked.has(text) && RelationScopes.isPlain(text));
+          const outOfScope = [...isAsked].filter(
+            text => !isKnown || matched.includes(text) || !RelationScopes.isPlain(text),
+          );
+          if (matched.length) outOfScope.forEach(text => lookup.outOfScope.add(text));
         }
       }),
     );
@@ -341,7 +344,12 @@ export default class RelationScopes {
 
     return isNumber
       ? String(Number(text))
-      : text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+      : text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trimEnd();
+  }
+
+  /** Whether a text made loose has no letter a database may match with others, as `ß` with `ss`. */
+  private static isPlain(text: string): boolean {
+    return /^[\x20-\x7e]*$/.test(text);
   }
 
   /** Whether any of the records reads one its reader is not served. */

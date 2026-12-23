@@ -118,12 +118,17 @@ describe('a key serving several relations', () => {
     expect(records).toEqual([{ sharedId: null }]);
   });
 
-  it('should be hidden beside the hidden one it differs from by an accent only', async () => {
-    // The database matches both, and holds the one with the accent.
+  it.each([
+    ['an accent', 'eve', '\u00e9ve'],
+    ['a letter written as two', 'strasse', 'stra\u00dfe'],
+    ['two letters written as one', 'stra\u00dfe', 'strasse'],
+    ['a space at its end', 'eve', 'eve '],
+  ])('should be hidden beside the hidden one it differs from by %s', async (_name, key, stored) => {
+    // The database matches both, and holds one.
     const people = collectionOf('people', async filter =>
-      filter.conditionTree.projection.includes('country') ? [] : [{ id: '\u00e9ve' }],
+      filter.conditionTree.projection.includes('country') ? [] : [{ id: stored }],
     );
-    const tags = collectionOf('tags', async () => [{ id: 'eve' }]);
+    const tags = collectionOf('tags', async () => [{ id: key }]);
     const scopes = new RelationScopes([], undefined, [
       {
         field: 'sharedId',
@@ -139,7 +144,7 @@ describe('a key serving several relations', () => {
         ],
       },
     ]);
-    const records = [{ sharedId: 'eve' }, { sharedId: '\u00e9ve' }];
+    const records = [{ sharedId: key }, { sharedId: stored }];
     await scopes.redactHeldKeys(records, factories.caller.build());
 
     expect(records).toEqual([{ sharedId: null }, { sharedId: null }]);

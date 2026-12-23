@@ -501,7 +501,7 @@ export default class AuthorizationService {
   private async resolveReferenceScopes(
     context: Context,
     collection: Collection,
-    held: Array<ColumnReference & { field: string; isForeignKey?: boolean }>,
+    held: Array<ColumnReference & { field: string }>,
   ): Promise<ReferenceScope[]> {
     const names = [...new Set(held.map(({ foreignCollection }) => foreignCollection))];
     const scopes = new Map(
