@@ -53,8 +53,8 @@ import declareRequestActionFileUploadTool from './tools/request-action-file-uplo
 import declareTriggerWorkflowTool from './tools/trigger-workflow';
 import declareUpdateTool from './tools/update';
 import { agentConnectionOf } from './utils/agent-caller';
+import CollectionNames from './utils/collection-names';
 import normalizeAgentUrl from './utils/normalize-agent-url';
-import { fetchForestSchema, getCollectionNames } from './utils/schema-fetcher';
 import interceptResponseForErrorLogging from './utils/sse-error-logger';
 import normalizeTokenTtl from './utils/token-ttl';
 import { NAME, VERSION } from './version';
@@ -280,7 +280,7 @@ export default class ForestMCPServer {
   private envSecret?: string;
   private authSecret?: string;
   private logger: Logger;
-  private collectionNames: string[] = [];
+  private collectionNames: CollectionNames;
   private enabledTools: Set<ToolName>;
   private basePath: string;
   private agentUrl?: string;
@@ -328,6 +328,7 @@ export default class ForestMCPServer {
 
     // Use injected forestServerClient or create default
     this.forestServerClient = options?.forestServerClient ?? this.createDefaultForestServerClient();
+    this.collectionNames = new CollectionNames(this.forestServerClient, this.logger);
   }
 
   private createDefaultForestServerClient(): ForestServerClient {
@@ -335,18 +336,6 @@ export default class ForestMCPServer {
       forestServerUrl: this.forestServerUrl,
       envSecret: this.envSecret,
     });
-  }
-
-  private async fetchCollectionNames(): Promise<void> {
-    try {
-      const schema = await fetchForestSchema(this.forestServerClient);
-      this.collectionNames = getCollectionNames(schema);
-    } catch (error) {
-      this.logger(
-        'Warn',
-        `Failed to fetch forest schema: ${error}. MCP server will operate in degraded mode without collection name validation.`,
-      );
-    }
   }
 
   /** A delegated identity gets the tools that can be scoped to its end user, read per request. */
@@ -367,7 +356,7 @@ export default class ForestMCPServer {
     const ctx: ToolContext = {
       forestServerClient: this.forestServerClient,
       logger: this.logger,
-      collectionNames: this.collectionNames,
+      collectionNames: this.collectionNames.current,
       agentDispatcher: this.agentDispatcher,
       fileUploads: this.fileUploads,
       enabledTools,
@@ -662,6 +651,8 @@ export default class ForestMCPServer {
     this.logToolCallIfPresent(req);
     interceptResponseForErrorLogging(res, this.logger);
 
+    await this.collectionNames.fetchIfMissing();
+
     // Not awaited, so the call is never delayed. The warner catches its own failures: what can
     // still reject is the injected logger throwing, which must not become an unhandled rejection.
     this.warnAboutUnscopedCollections(req).catch(() => undefined);
@@ -748,7 +739,7 @@ export default class ForestMCPServer {
       }
     }
 
-    await this.fetchCollectionNames();
+    await this.collectionNames.fetch();
 
     const app = express();
 
