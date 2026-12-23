@@ -14,6 +14,7 @@ import type { Model, SchemaType } from 'mongoose';
 
 import FilterOperatorsGenerator from './filter-operators';
 import isSchemaType from './is-schema-type';
+import ReferencesGenerator from './references';
 import MongooseSchema from '../../mongoose/schema';
 import { escape } from '../helpers';
 import VersionManager from '../version-manager';
@@ -27,13 +28,26 @@ export default class FieldsGenerator {
     const ourSchema: CollectionSchema['fields'] = {};
     const childSchema = MongooseSchema.fromModel(model).applyStack(stack);
 
+    const references = new ReferencesGenerator(model, stack[stack.length - 1], childSchema.isLeaf);
+
     // Add columns and many to one relations
     for (const [name, field] of Object.entries(childSchema.fields)) {
       if (name !== 'parent') {
-        ourSchema[name] = this.buildColumnSchema(field);
+        // Only a model given by its name makes a relation.
+        const isForeignKey = isSchemaType(field) && typeof field.options.ref === 'string';
+        // A foreign key is declared by its relation.
+        const held = references.of(name).filter(({ path }) => path.length || !isForeignKey);
 
-        if (isSchemaType(field) && field.options.ref) {
-          ourSchema[`${name}__manyToOne`] = this.buildManyToOne(field.options.ref, name);
+        ourSchema[name] = {
+          ...this.buildColumnSchema(field),
+          ...(held.length && { references: held }),
+        };
+
+        if (isForeignKey) {
+          ourSchema[`${name}__manyToOne`] = this.buildManyToOne(
+            (field as SchemaType).options.ref,
+            name,
+          );
         }
       }
     }

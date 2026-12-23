@@ -99,6 +99,8 @@ export default class ComputedCollection extends CollectionDecorator {
         isReadOnly: true,
         isSortable: false,
         isGroupable: true,
+        ...(computed.references && { references: computed.references }),
+        ...(computed.importedFrom && { importedFrom: computed.importedFrom }),
         type: 'Column',
       };
     }

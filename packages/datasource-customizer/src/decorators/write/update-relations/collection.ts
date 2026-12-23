@@ -86,8 +86,8 @@ export default class UpdateRelationCollectionDecorator extends CollectionDecorat
       | ManyToOneSchema
       | OneToOneSchema;
     const relation = this.dataSource.getCollection(schema.foreignCollection);
-    const creates = records.filter(r => r[key] === null);
-    const updates = records.filter(r => r[key] !== null);
+    const creates = records.filter(r => !r[key]);
+    const updates = records.filter(r => r[key]);
 
     if (creates.length > 0) {
       if (schema.type === 'ManyToOne') {

@@ -1,6 +1,7 @@
 import { Factory } from 'fishery';
 
 import AuthorizationService from '../../../src/services/authorization/authorization';
+import RelationScopes from '../../../src/utils/relation-scopes';
 import forestAdminClientFactory from '../forest-admin-client';
 
 export class AuthorizationsFactory extends Factory<AuthorizationService> {
@@ -20,6 +21,7 @@ export class AuthorizationsFactory extends Factory<AuthorizationService> {
       Authorizations.invalidateScopeCache = jest.fn();
       Authorizations.canRead = jest.fn().mockResolvedValue(true);
       Authorizations.assertCanReadQueryFields = jest.fn();
+      Authorizations.getHistoryScopes = jest.fn().mockResolvedValue(new RelationScopes());
       Authorizations.assertCanReadUsages = jest.fn();
       Authorizations.redactProjection = jest
         .fn()

@@ -1,10 +1,13 @@
-import type { AuditRecord } from '../../audit-trail';
+import type { AuditRecord, AuditTimelineQuery } from '../../audit-trail';
 import type { ForestAdminHttpDriverServices } from '../../services';
 import type { AgentOptionsWithDefaults } from '../../types';
-import type { Collection, DataSource } from '@forestadmin/datasource-toolkit';
+import type RelationScopes from '../../utils/relation-scopes';
+import type { Caller, Collection, DataSource } from '@forestadmin/datasource-toolkit';
 import type Router from '@koa/router';
 import type { Context } from 'koa';
 
+import { matchesServedValues } from '../../audit-trail';
+import withholdHiddenKeys, { searchedInStore } from '../../audit-trail/hidden-keys';
 import {
   parseDateBoundary,
   parseOperations,
@@ -13,7 +16,10 @@ import {
   parseUserIds,
 } from '../../audit-trail/query-params';
 import { RouteType } from '../../types';
+import QueryStringParser from '../../utils/query-string';
 import BaseRoute from '../base-route';
+
+const SCAN_BATCH_SIZE = 500;
 
 type Order = 'asc' | 'desc';
 type Cursor = { before?: string; after?: string; excludeIds: number[] };
@@ -56,16 +62,28 @@ export default class AuditTrailTimelineRoute extends BaseRoute {
 
     const collections = await this.readableCollections(context);
     const { store } = this.options.auditTrail;
+    const caller = QueryStringParser.parseCaller(context, { defaultTimezone: 'UTC' });
+    const keyScopes = await this.historyScopesOf(collections, context);
+    const { search, ...filtersOnRows } = filters;
+    const searchesHiddenKeys = Boolean(search && keyScopes.size);
 
     // Authors on the first page only, like the per-record route and Forest's activity-logs route:
     // they do not change along the walk, and later pages omit the key rather than send `[]`.
     // One row over the page: the only way to know whether a further page exists without a count.
     const [fetched, availableUsers] = await Promise.all([
       collections.length
-        ? store.listTimeline({ ...filters, ...cursor, order, collections, limit: limit + 1 })
+        ? this.listServed(
+            { ...filters, ...cursor, order, collections, limit: limit + 1 },
+            { caller, keyScopes, order, scansServedValues: searchesHiddenKeys },
+          )
         : [],
+      // Those of a search would tell whether a key left out of the rows holds the term: the list
+      // is then the one without the search.
       !cursor.before && !cursor.after && store.listTimelineUsers
-        ? store.listTimelineUsers({ ...filters, collections })
+        ? store.listTimelineUsers({
+            ...(searchesHiddenKeys ? filtersOnRows : filters),
+            collections,
+          })
         : undefined,
     ]);
     const page = fetched.slice(0, limit);
@@ -78,6 +96,90 @@ export default class AuditTrailTimelineRoute extends BaseRoute {
         ...(availableUsers && { availableUsers }),
       },
     };
+  }
+
+  /** The collections holding keys this caller may not see, with the scopes hiding them. */
+  private async historyScopesOf(
+    names: string[],
+    context: Context,
+  ): Promise<Map<string, RelationScopes>> {
+    const scopes = await Promise.all(
+      names.map(
+        async (name): Promise<[string, RelationScopes]> => [
+          name,
+          await this.services.authorization.getHistoryScopes(
+            context,
+            this.allCollections.find(collection => collection.name === name),
+          ),
+        ],
+      ),
+    );
+
+    return new Map(scopes.filter(([, { hidesCapturedValues }]) => hidesCapturedValues));
+  }
+
+  // The store matches a search on the values as captured. A row matching only by a key left out of
+  // what is served is dropped, and the walk goes on until the page is full or the rows run out.
+  private async listServed(
+    query: AuditTimelineQuery,
+    {
+      caller,
+      keyScopes,
+      order,
+      scansServedValues,
+    }: {
+      caller: Caller;
+      keyScopes: Map<string, RelationScopes>;
+      order: Order;
+      scansServedValues: boolean;
+    },
+  ): Promise<AuditRecord[]> {
+    const { store } = this.options.auditTrail;
+
+    const withhold = async (rows: AuditRecord[]) => {
+      const served = new Map<AuditRecord, AuditRecord>();
+      await Promise.all(
+        [...keyScopes].map(async ([name, scopes]) => {
+          const own = rows.filter(({ collection }) => collection === name);
+          const withheld = await withholdHiddenKeys(own, scopes, caller);
+          own.forEach((row, index) => served.set(row, withheld[index]));
+        }),
+      );
+
+      return rows.map(row => served.get(row) ?? row);
+    };
+
+    if (!scansServedValues) return withhold(await store.listTimeline(query));
+
+    const matched: AuditRecord[] = [];
+    const now = new Date().toISOString();
+    // So that rows written meanwhile cannot keep an oldest-first walk going.
+    const endTimestamp = order === 'asc' && !(query.endTimestamp < now) ? now : query.endTimestamp;
+    let cursor: Cursor | null = {
+      before: query.before,
+      after: query.after,
+      excludeIds: query.excludeIds,
+    };
+
+    while (cursor && matched.length < query.limit) {
+      // eslint-disable-next-line no-await-in-loop
+      const rows = await store.listTimeline({
+        ...query,
+        ...cursor,
+        endTimestamp,
+        search: searchedInStore(query.search),
+        limit: SCAN_BATCH_SIZE,
+      });
+      // eslint-disable-next-line no-await-in-loop
+      const served = await withhold(rows);
+      matched.push(...served.filter(row => matchesServedValues(row, { search: query.search })));
+      cursor =
+        rows.length === SCAN_BATCH_SIZE
+          ? AuditTrailTimelineRoute.nextCursor(rows, cursor, order)
+          : null;
+    }
+
+    return matched.slice(0, query.limit);
   }
 
   // Collections whose rows this caller may see at all. A record-level permission scope can't be evaluated

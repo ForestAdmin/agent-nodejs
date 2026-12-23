@@ -77,9 +77,12 @@ describe('UpdateRelationCollectionDecorator > One to one relation', () => {
     expect(books.update).toHaveBeenCalledWith(caller, filter, { title: 'New title' });
   });
 
-  test('should create the related record when it does not exists', async () => {
+  test.each([
+    ['is empty', { author: null }],
+    ['is left out', {}],
+  ])('should create the related record when it does not exist and %s', async (_name, absent) => {
     const bookList = books.list as jest.Mock;
-    bookList.mockResolvedValueOnce([{ bookPk: 1, author: null }]);
+    bookList.mockResolvedValueOnce([{ bookPk: 1, ...absent }]);
 
     await decoratedBooks.update(caller, filter, {
       title: 'New title',

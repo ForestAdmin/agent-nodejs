@@ -1,0 +1,1141 @@
+import type {
+  Collection,
+  ColumnSchema,
+  DataSource,
+  Operator,
+  RecordData,
+} from '@forestadmin/datasource-toolkit';
+
+import { BusinessError, ForbiddenError, ValidationError } from '@forestadmin/datasource-toolkit';
+import { createMockContext } from '@shopify/jest-koa-mocks';
+import { HttpError } from 'koa';
+
+import Chart from '../../src/routes/access/chart';
+import Count from '../../src/routes/access/count';
+import Get from '../../src/routes/access/get';
+import List from '../../src/routes/access/list';
+import Update from '../../src/routes/modification/update';
+import UpdateField from '../../src/routes/modification/update-field';
+import AuthorizationService from '../../src/services/authorization/authorization';
+import Serializer from '../../src/services/serializer';
+import * as factories from '../__factories__';
+
+// Ann and Carl are in the scope on people, Bob and Eve are not. Tags have no scope.
+const [ANN, BOB, CARL, EVE] = ['ann', 'bob', 'carl', 'eve'];
+const SCOPED = ['people', 'files', 'numbers'];
+
+describe('scopes on the collections a column holds keys of', () => {
+  const options = factories.forestAdminHttpDriverOptions.build();
+  const operators = new Set<Operator>(['Equal', 'In', 'Present', 'Blank', 'Missing']);
+  const to = (foreignCollection: string, ...path: string[]) => ({
+    path,
+    foreignCollection,
+    foreignKeyTarget: 'id',
+  });
+
+  const rows: Record<string, RecordData[]> = {
+    people: [
+      { id: ANN, country: 'FR' },
+      { id: BOB, country: 'DE' },
+      { id: CARL, country: 'FR' },
+      { id: EVE, country: 'DE' },
+    ],
+    tags: [{ id: 'red' }],
+    files: [
+      { id: '0aff', country: 'FR' },
+      { id: '0bff', country: 'DE' },
+    ],
+    numbers: [
+      { id: 7, country: 'FR' },
+      { id: 8, country: 'DE' },
+    ],
+  };
+
+  const setup = ({ order = {} as RecordData, scoped = true } = {}) => {
+    const column = factories.columnSchema;
+    const dataSource: DataSource = factories.dataSource.buildWithCollections([
+      factories.collection.build({
+        name: 'orders',
+        schema: factories.collectionSchema.build({
+          fields: {
+            id: column.numericPrimaryKey().build(),
+            note: column.build({ columnType: 'String', isSortable: true }),
+            friends: column.build({ columnType: ['String'], references: [to('people')] }),
+            meta: column.build({
+              columnType: { note: 'String', owner: 'String' },
+              filterOperators: operators,
+              isSortable: true,
+              references: [to('people', 'owner')],
+            }),
+            lines: column.build({
+              columnType: [{ label: 'String', owner: 'String' }],
+              references: [to('people', 'owner')],
+            }),
+            tree: column.build({
+              columnType: 'Json',
+              references: [
+                to('people', 'children', '**', 'owner'),
+                to('people', 'children', '_id'),
+              ],
+            }),
+            products: column.build({
+              columnType: [{ _id: 'String', quantity: 'Number' }],
+              references: [to('people', '_id')],
+            }),
+            files: column.build({
+              columnType: ['Binary'],
+              references: [to('files')],
+            }),
+            numbers: column.build({ columnType: ['String'], references: [to('numbers')] }),
+            roles: column.build({
+              columnType: 'Json',
+              filterOperators: operators,
+              references: [to('people', '*')],
+            }),
+            links: column.build({
+              columnType: [{ target: 'String' }],
+              references: [to('people', 'target'), to('tags', 'target')],
+            }),
+            ownerCopy: column.build({
+              columnType: 'String',
+              filterOperators: operators,
+              references: [to('people')],
+            }),
+            labels: column.build({
+              columnType: ['String'],
+              isSortable: true,
+              references: [to('tags')],
+            }),
+          },
+        }),
+      }),
+      factories.collection.build({
+        name: 'shops',
+        schema: factories.collectionSchema.build({
+          fields: {
+            id: column.numericPrimaryKey().build(),
+            orderId: column.build({ columnType: 'Number' }),
+            order: factories.manyToOneSchema.build({
+              foreignCollection: 'orders',
+              foreignKey: 'orderId',
+            }),
+          },
+        }),
+      }),
+      ...['people', 'tags', 'files', 'numbers'].map(name =>
+        factories.collection.build({
+          name,
+          schema: factories.collectionSchema.build({
+            fields: {
+              id: column.build({
+                columnType: 'String',
+                isPrimaryKey: true,
+                filterOperators: operators,
+              }),
+              country: column.build({ columnType: 'String', filterOperators: operators }),
+            },
+          }),
+        }),
+      ),
+    ]);
+
+    const orders = dataSource.getCollection('orders');
+    const stored: RecordData = { id: 1, ...order };
+    const pick = (record: RecordData, fields: string[]) =>
+      Object.fromEntries(fields.filter(name => name in record).map(name => [name, record[name]]));
+    jest
+      .spyOn(orders, 'list')
+      .mockImplementation(async (_caller, _filter, projection) => [
+        structuredClone(pick(stored, projection.columns)),
+      ]);
+    jest.spyOn(orders, 'update').mockImplementation(async (_caller, _filter, patch) => {
+      Object.assign(stored, structuredClone(patch));
+    });
+    jest.spyOn(orders, 'aggregate').mockResolvedValue([{ value: 1, group: {} }]);
+    Object.entries(rows).forEach(([name, records]) => {
+      const collection = dataSource.getCollection(name);
+      jest
+        .spyOn(collection, 'list')
+        .mockImplementation(async (caller, filter) =>
+          records.filter(
+            record => filter.conditionTree?.match(record, collection, caller.timezone) ?? true,
+          ),
+        );
+    });
+
+    const client = factories.forestAdminClient.build();
+    (client.permissionService.canOnCollection as jest.Mock).mockResolvedValue(true);
+    (client.permissionService.canExecuteChart as jest.Mock).mockResolvedValue(true);
+    (client.getScope as jest.Mock).mockImplementation(async ({ collectionName }) =>
+      SCOPED.includes(collectionName) ? { field: 'country', operator: 'equal', value: 'FR' } : null,
+    );
+    (client.scopeAppliesToRelatedRecords as jest.Mock).mockImplementation(
+      async ({ collectionName }) => scoped && SCOPED.includes(collectionName),
+    );
+    const services = factories.forestAdminHttpDriverServices.build();
+    services.authorization = new AuthorizationService(client);
+    services.serializer = new Serializer();
+
+    const context = ({ query = {}, params = {}, body = undefined as unknown }) =>
+      createMockContext({
+        requestBody: body,
+        state: { user: { id: 35, renderingId: 42, email: 'operator@domain.com' } },
+        customProperties: { params, query: { timezone: 'Europe/Paris', ...query } },
+      });
+
+    return { dataSource, orders, services, stored, context };
+  };
+
+  const list = async (order: RecordData, scoped = true) => {
+    const { services, dataSource, context } = setup({ order, scoped });
+    const ctx = context({ query: { 'fields[orders]': `id,${Object.keys(order)}` } });
+    await new List(services, options, dataSource, 'orders').handleList(ctx);
+    const { id, ...served } = (ctx.response.body as { data: RecordData[] }).data[0]
+      .attributes as RecordData;
+
+    return served;
+  };
+
+  describe('reading', () => {
+    it.each([
+      ['a list of keys', { friends: [ANN, EVE] }, { friends: [ANN] }],
+      ['an object', { meta: { note: 'n', owner: EVE } }, { meta: { note: 'n', owner: null } }],
+      [
+        'a list of objects',
+        { lines: [{ label: 'a', owner: ANN }, { label: 'b', owner: BOB }, null] },
+        { lines: [{ label: 'a', owner: ANN }, { label: 'b', owner: null }, null] },
+      ],
+      ['a map', { roles: { boss: EVE, peer: ANN } }, { roles: { boss: null, peer: ANN } }],
+      ['nested lists', { friends: [[EVE, ANN], [BOB]] }, { friends: [[ANN], []] }],
+      ['a computed column', { ownerCopy: EVE }, { ownerCopy: null }],
+      [
+        'objects holding others of their kind',
+        { tree: { children: [{ owner: ANN, children: [{ owner: EVE, sub: { owner: BOB } }] }] } },
+        { tree: { children: [{ owner: ANN, children: [{ owner: null, sub: { owner: null } }] }] } },
+      ],
+      ['the key of no record', { friends: ['gone', ANN] }, { friends: [ANN] }],
+      ['no value', { friends: null, meta: null }, { friends: null, meta: null }],
+      ['a collection with no scope', { labels: ['red', 'gone'] }, { labels: ['red', 'gone'] }],
+      [
+        'one of two collections',
+        { links: [{ target: ANN }, { target: 'red' }, { target: EVE }] },
+        { links: [{ target: ANN }, { target: 'red' }, { target: null }] },
+      ],
+    ])('should serve only the keys in scope held by %s', async (_name, order, expected) => {
+      expect(await list(order)).toEqual(expected);
+    });
+
+    it('should compare a key stored as a text with one that is a number', async () => {
+      const { services, dataSource, context } = setup({ order: { numbers: ['7', '8'] } });
+      // A database converts the text it is asked for.
+      jest.spyOn(dataSource.getCollection('numbers'), 'list').mockResolvedValue([{ id: 7 }]);
+      const ctx = context({ query: { 'fields[orders]': 'id,numbers' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { numbers: ['7'] } }] });
+    });
+
+    it.each([
+      ['hexadecimal', '0aff'],
+      ['a data URI', 'data:image/png;base64,Cv8='],
+    ])('should compare a binary key with one served as %s', async (_name, id) => {
+      const [shown, hidden] = ['Cv8=', 'C/8='].map(data => `data:application/pdf;base64,${data}`);
+      const { services, dataSource, context } = setup({ order: { files: [shown, hidden] } });
+      const files = jest
+        .spyOn(dataSource.getCollection('files'), 'list')
+        .mockResolvedValue([{ id }]);
+      const ctx = context({ query: { 'fields[orders]': 'id,files' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { files: [shown] } }] });
+      expect(files.mock.calls[0][1].conditionTree).toMatchObject({
+        conditions: [
+          {
+            field: 'id',
+            operator: 'In',
+            value: [Buffer.from('0aff', 'hex'), Buffer.from('0bff', 'hex')],
+          },
+          { field: 'country', operator: 'Equal', value: 'FR' },
+        ],
+      });
+    });
+
+    it('should compare a text key as it is with a column accepting only some texts', async () => {
+      const { services, dataSource, context } = setup({ order: { friends: [ANN, EVE] } });
+      const { fields } = dataSource.getCollection('people').schema;
+      (fields.id as ColumnSchema).validation = [{ operator: 'Match', value: /[a-z]/ }];
+      const ctx = context({ query: { 'fields[orders]': 'id,friends' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { friends: [ANN] } }] });
+    });
+
+    it.each([
+      [ANN, ANN],
+      [EVE, null],
+    ])('should serve %s as %s once its relation leads elsewhere', async (ownerCopy, expected) => {
+      const { services, dataSource, context } = setup({ order: { ownerCopy } });
+      const { fields } = dataSource.getCollection('orders').schema;
+      (fields.ownerCopy as ColumnSchema).references = [{ ...to('tags'), isForeignKey: true }];
+      fields.owner = factories.manyToOneSchema.build({
+        foreignCollection: 'people',
+        foreignKey: 'ownerCopy',
+      });
+      const ctx = context({ query: { 'fields[orders]': 'id,ownerCopy' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({
+        data: [{ attributes: { ownerCopy: expected } }],
+      });
+    });
+
+    it('should still filter on a foreign key whose former relation led to a collection without scope', async () => {
+      const { services, dataSource, context } = setup({ order: { ownerCopy: ANN } });
+      const { fields } = dataSource.getCollection('orders').schema;
+      (fields.ownerCopy as ColumnSchema).references = [{ ...to('tags'), isForeignKey: true }];
+      fields.owner = factories.manyToOneSchema.build({
+        foreignCollection: 'people',
+        foreignKey: 'ownerCopy',
+      });
+      const filters = JSON.stringify({ field: 'ownerCopy', operator: 'equal', value: ANN });
+      const ctx = context({ query: { 'fields[orders]': 'id,ownerCopy', filters } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { ownerCopy: ANN } }] });
+    });
+
+    it('should serve a primary key that is a reference as it is stored', async () => {
+      const { services, dataSource, context } = setup();
+      const { fields } = dataSource.getCollection('orders').schema;
+      (fields.id as ColumnSchema).references = [to('people')];
+      const ctx = context({ query: { 'fields[orders]': 'id' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ id: '1' }] });
+    });
+
+    it('should hide every key when the collection does not serve what they are compared with', async () => {
+      const { services, dataSource, context } = setup({ order: { friends: [ANN, EVE] } });
+      const people = dataSource.getCollection('people');
+      delete people.schema.fields.id;
+      const ctx = context({ query: { 'fields[orders]': 'id,friends' } });
+
+      await new List(services, options, dataSource, 'orders').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: [{ attributes: { friends: [] } }] });
+      expect(people.list).not.toHaveBeenCalled();
+    });
+
+    it('should serve every key when the scope does not apply to related records', async () => {
+      const order = { friends: [ANN, EVE], meta: { note: 'n', owner: EVE } };
+
+      expect(await list(order, false)).toEqual(order);
+    });
+
+    it('should serve only the keys in scope of a record read by id', async () => {
+      const { services, dataSource, context } = setup({ order: { friends: [ANN, EVE] } });
+      const ctx = context({ query: { 'fields[orders]': 'id,friends' }, params: { id: '1' } });
+
+      await new Get(services, options, dataSource, 'orders').handleGet(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: { attributes: { friends: [ANN] } } });
+    });
+
+    it('should serve only the keys in scope of a related record', async () => {
+      const { services, dataSource, context } = setup();
+      jest
+        .spyOn(dataSource.getCollection('shops'), 'list')
+        .mockResolvedValue([{ id: 9, order: { id: 1, friends: [EVE, ANN] } }]);
+      const ctx = context({ query: { 'fields[shops]': 'id,order', 'fields[order]': 'friends' } });
+
+      await new List(services, options, dataSource, 'shops').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ included: [{ attributes: { friends: [ANN] } }] });
+    });
+
+    it('should ask for the keys of a page once', async () => {
+      const { services, dataSource, context } = setup({
+        order: { friends: [ANN, EVE], meta: { owner: EVE } },
+      });
+      await new List(services, options, dataSource, 'orders').handleList(
+        context({ query: { 'fields[orders]': 'id,friends,meta' } }),
+      );
+
+      const people = dataSource.getCollection('people').list as jest.Mock;
+
+      expect(people).toHaveBeenCalledTimes(1);
+      expect(people.mock.calls[0][1].conditionTree.toPlainObject()).toEqual({
+        aggregator: 'And',
+        conditions: [
+          { field: 'id', operator: 'In', value: [ANN, EVE] },
+          { field: 'country', operator: 'Equal', value: 'FR' },
+        ],
+      });
+    });
+  });
+
+  describe('querying', () => {
+    const count = async (query: Record<string, unknown>, scoped = true) => {
+      const { services, dataSource, context, orders } = setup({ scoped });
+      await new Count(services, options, dataSource, 'orders').handleCount(context({ query }));
+
+      return orders;
+    };
+
+    const filters = (field: string, operator: string, value?: unknown) => ({
+      filters: JSON.stringify({ field, operator, value }),
+    });
+
+    it('should refuse a filter comparing a column that can hold hidden keys', async () => {
+      await expect(count(filters('roles', 'equal', { boss: EVE }))).rejects.toThrow(
+        new ForbiddenError(
+          "You cannot filter on 'roles': your scope hides some of the records it refers to.",
+        ),
+      );
+    });
+
+    const expectCountWith = (orders: Collection, leaf: Record<string, unknown>) => {
+      expect(orders.aggregate).toHaveBeenCalledTimes(1);
+      const [caller, filter, aggregation] = (orders.aggregate as jest.Mock).mock.calls[0];
+      expect(caller).toMatchObject({ id: 35, timezone: 'Europe/Paris' });
+      expect(filter.conditionTree.toPlainObject()).toEqual(leaf);
+      expect(aggregation).toMatchObject({ operation: 'Count' });
+    };
+
+    it.each([
+      ['present', 'Present'],
+      ['blank', 'Blank'],
+      ['missing', 'Missing'],
+    ])('should accept a %s filter on it', async (operator, expected) => {
+      const orders = await count(filters('ownerCopy', operator));
+
+      expectCountWith(orders, { field: 'ownerCopy', operator: expected });
+    });
+
+    it('should accept the filter when the scope does not apply to related records', async () => {
+      const orders = await count(filters('roles', 'equal', { boss: EVE }), false);
+
+      expectCountWith(orders, { field: 'roles', operator: 'Equal', value: { boss: EVE } });
+    });
+
+    it('should refuse to sort on it, and sort on a column of a collection with no scope', async () => {
+      const { services, dataSource, context } = setup();
+      const route = new List(services, options, dataSource, 'orders');
+      const sort = (field: string) =>
+        route.handleList(context({ query: { 'fields[orders]': 'id', sort: field } }));
+
+      await expect(sort('meta')).rejects.toThrow(
+        new ForbiddenError(
+          "You cannot sort on 'meta': your scope hides some of the records it refers to.",
+        ),
+      );
+      await expect(sort('labels')).resolves.toBeUndefined();
+    });
+
+    const chart = async (body: RecordData, { scoped = true, on = 'orders' } = {}) => {
+      const { services, dataSource, context, orders } = setup({ scoped });
+      (services.chartHandler.getChartWithContextInjected as jest.Mock).mockResolvedValue(body);
+      await new Chart(services, options, dataSource, on).handleChart(context({ body }));
+
+      return orders;
+    };
+
+    it.each([
+      ['grouped by the column', { type: 'Pie', aggregator: 'Count', groupByFieldName: 'friends' }],
+      ['of its highest value', { type: 'Value', aggregator: 'Max', aggregateFieldName: 'meta' }],
+      [
+        'of a path inside it',
+        { type: 'Value', aggregator: 'Max', aggregateFieldName: 'meta.owner' },
+      ],
+      [
+        'of a name that is no column',
+        { type: 'Objective', aggregator: 'Max', aggregateFieldName: 'unknown' },
+      ],
+    ])('should refuse a chart %s', async (_name, body) => {
+      await expect(chart(body)).rejects.toThrow(ForbiddenError);
+      await expect(chart(body, { scoped: false })).resolves.toBeDefined();
+    });
+
+    it('should serve a chart grouped by a column of a collection with no scope', async () => {
+      const body = { type: 'Pie', aggregator: 'Count', groupByFieldName: 'labels' };
+
+      expect((await chart(body)).aggregate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35, timezone: 'Europe/Paris' }),
+        expect.objectContaining({ conditionTree: null }),
+        expect.objectContaining({ operation: 'Count', groups: [{ field: 'labels' }] }),
+      );
+    });
+
+    it('should refuse a leaderboard labelled by the column', async () => {
+      const { services, dataSource, context } = setup();
+      dataSource.getCollection('orders').schema.fields.shops = factories.oneToManySchema.build({
+        foreignCollection: 'shops',
+        originKey: 'orderId',
+      });
+      const body = {
+        type: 'Leaderboard',
+        aggregator: 'Count',
+        relationshipFieldName: 'shops',
+        labelFieldName: 'friends',
+        limit: 5,
+      };
+      (services.chartHandler.getChartWithContextInjected as jest.Mock).mockResolvedValue(body);
+
+      await expect(
+        new Chart(services, options, dataSource, 'orders').handleChart(context({ body })),
+      ).rejects.toThrow(
+        "You cannot group a leaderboard by 'order:friends': your scope hides some of the " +
+          'records it refers to.',
+      );
+    });
+  });
+
+  describe('saving', () => {
+    const save = async (order: RecordData, attributes: RecordData, scoped = true) => {
+      const { services, dataSource, context, stored, orders } = setup({ order, scoped });
+      const ctx = context({
+        params: { id: '1' },
+        body: { data: { id: '1', type: 'orders', attributes } },
+      });
+      await new Update(services, options, dataSource, 'orders').handleUpdate(ctx);
+
+      return { stored, orders, served: ctx.response.body };
+    };
+
+    it.each([
+      [
+        'an object',
+        { meta: { note: 'n', owner: EVE } },
+        { meta: { note: 'edited', owner: null } },
+        { meta: { note: 'edited', owner: EVE } },
+      ],
+      [
+        'a list of keys, in place',
+        { friends: [EVE, ANN, BOB] },
+        { friends: [ANN, CARL] },
+        { friends: [EVE, ANN, BOB, CARL] },
+      ],
+      ['a list served empty', { friends: [EVE] }, { friends: [] }, { friends: [EVE] }],
+      ['a list emptied', { friends: [EVE, ANN] }, { friends: null }, { friends: [EVE] }],
+      [
+        'nested lists',
+        {
+          friends: [
+            [EVE, ANN],
+            [CARL, BOB],
+          ],
+        },
+        { friends: [[ANN], [CARL, ANN]] },
+        {
+          friends: [
+            [EVE, ANN],
+            [CARL, BOB, ANN],
+          ],
+        },
+      ],
+      [
+        'elements stored with an id and sent without any',
+        {
+          lines: [
+            { _id: 1, label: 'a', owner: EVE },
+            { _id: 2, label: 'b', owner: BOB },
+          ],
+        },
+        {
+          lines: [
+            { label: 'b', owner: null },
+            { label: 'a', owner: null },
+          ],
+        },
+        {
+          lines: [
+            { label: 'b', owner: BOB },
+            { label: 'a', owner: EVE },
+          ],
+        },
+      ],
+      [
+        'elements reordered, the properties of their objects too',
+        {
+          lines: [
+            { size: { x: 1, y: 1 }, owner: EVE },
+            { size: { x: 2, y: 2 }, owner: BOB },
+          ],
+        },
+        {
+          lines: [
+            { size: { y: 2, x: 2 }, owner: null },
+            { size: { y: 1, x: 1 }, owner: null },
+          ],
+        },
+        {
+          lines: [
+            { size: { x: 2, y: 2 }, owner: BOB },
+            { size: { x: 1, y: 1 }, owner: EVE },
+          ],
+        },
+      ],
+      [
+        'elements with the same id',
+        {
+          lines: [
+            { _id: 1, label: 'a', owner: EVE },
+            { _id: 1, label: 'b', owner: BOB },
+          ],
+        },
+        {
+          lines: [
+            { _id: 1, label: 'a', owner: null },
+            { _id: 1, label: 'b', owner: null },
+          ],
+        },
+        {
+          lines: [
+            { _id: 1, label: 'a', owner: EVE },
+            { _id: 1, label: 'b', owner: BOB },
+          ],
+        },
+      ],
+      [
+        'the one left of two elements with the same id',
+        {
+          lines: [
+            { _id: 1, label: 'a', owner: EVE },
+            { _id: 1, label: 'b', owner: BOB },
+          ],
+        },
+        { lines: [{ _id: 1, label: 'b', owner: null }] },
+        { lines: [{ _id: 1, label: 'b', owner: BOB }] },
+      ],
+      [
+        'an element, but not of its copy',
+        { lines: [{ _id: 1, label: 'a', owner: EVE }] },
+        {
+          lines: [
+            { _id: 1, label: 'a', owner: null },
+            { _id: 1, label: 'a', owner: null },
+          ],
+        },
+        {
+          lines: [
+            { _id: 1, label: 'a', owner: EVE },
+            { _id: 1, label: 'a', owner: null },
+          ],
+        },
+      ],
+      [
+        'an element whose id is hidden',
+        { products: [{ _id: EVE, quantity: 1 }] },
+        { products: [{ _id: null, quantity: 2 }] },
+        { products: [{ _id: EVE, quantity: 2 }] },
+      ],
+      [
+        'an edited element whose id is hidden and left out',
+        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 1 }] } },
+        { tree: { children: [{ owner: null, quantity: 2 }] } },
+        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 2 }] } },
+      ],
+      [
+        'a map',
+        { roles: { boss: EVE, peer: ANN } },
+        { roles: { boss: null, peer: CARL } },
+        { roles: { boss: EVE, peer: CARL } },
+      ],
+      [
+        'elements with an id, reordered',
+        {
+          lines: [
+            { _id: 1, owner: EVE },
+            { _id: 2, owner: BOB },
+          ],
+        },
+        {
+          lines: [
+            { _id: 2, owner: null },
+            { _id: 1, owner: null },
+          ],
+        },
+        {
+          lines: [
+            { _id: 2, owner: BOB },
+            { _id: 1, owner: EVE },
+          ],
+        },
+      ],
+      ['another field', { friends: [EVE] }, { note: 'edited' }, { friends: [EVE], note: 'edited' }],
+    ])('should keep the hidden keys of %s', async (_name, order, sent, expected) => {
+      const { stored } = await save(order, sent);
+
+      expect(stored).toEqual({ id: 1, ...expected });
+    });
+
+    it.each([
+      [
+        'a key replaced in an object',
+        { meta: { note: 'n', owner: EVE } },
+        { meta: { note: 'n', owner: ANN } },
+        { meta: { note: 'n', owner: ANN } },
+      ],
+      ['an object that is removed', { meta: { owner: EVE } }, { meta: null }, { meta: null }],
+      [
+        'a computed column that is emptied',
+        { ownerCopy: EVE },
+        { ownerCopy: null },
+        { ownerCopy: null },
+      ],
+      [
+        'an entry removed from a map',
+        { tree: { children: { one: { note: 'n', owner: EVE }, two: { note: 'm' } } } },
+        { tree: { children: { two: { note: 'm' } } } },
+        { tree: { children: { two: { note: 'm' } } } },
+      ],
+      [
+        'an object whose list is removed',
+        { tree: { children: [{ children: [{ owner: EVE, note: 'n' }], note: 'm' }] } },
+        { tree: { children: [{ note: 'm' }] } },
+        { tree: { children: [{ note: 'm' }] } },
+      ],
+      [
+        'a new element without an id in place of one whose id is hidden',
+        { products: [{ _id: EVE, quantity: 1 }] },
+        { products: [{ quantity: 9 }] },
+        { products: [{ quantity: 9 }] },
+      ],
+    ])('should save %s as it is sent', async (_name, order, sent, expected) => {
+      const { stored } = await save(order, sent);
+
+      expect(stored).toEqual({ id: 1, ...expected });
+    });
+
+    it('should serve the saved record without the keys put back', async () => {
+      const { served } = await save({ friends: [EVE, ANN] }, { friends: [ANN, CARL] });
+
+      expect(served).toMatchObject({ data: { attributes: { friends: [ANN, CARL] } } });
+    });
+
+    it('should save what is sent when the scope does not apply to related records', async () => {
+      const { orders } = await save({ friends: [EVE, ANN] }, { friends: [ANN] }, false);
+
+      expect(orders.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35, timezone: 'Europe/Paris' }),
+        expect.objectContaining({
+          conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
+        }),
+        { friends: [ANN] },
+      );
+    });
+
+    // Each element is [group, label, rank, owner], each expected one [label, owner].
+    it.each([
+      [
+        'one removed, one alike added after the others',
+        [
+          ['x', 'a', 1, EVE],
+          ['x', 'b', 1, BOB],
+        ],
+        [
+          ['x', 'b', 1, null],
+          ['x', 'new', 1, null],
+        ],
+        [
+          ['b', BOB],
+          ['new', null],
+        ],
+      ],
+      [
+        'one removed, another alike edited',
+        [
+          ['x', 'a', 1, EVE],
+          ['x', 'b', 1, BOB],
+        ],
+        [['x', 'edited', 1, null]],
+        [['edited', null]],
+      ],
+      [
+        'the last one removed, one without the reference added',
+        [
+          ['x', 'b', 1, BOB],
+          ['x', 'a', 1, EVE],
+        ],
+        [
+          ['x', 'b', 1, null],
+          ['x', 'new', 1],
+        ],
+        [
+          ['b', BOB],
+          ['new', undefined],
+        ],
+      ],
+      [
+        'each edited, one taking a value of the next',
+        [
+          ['x', 'a', 1, EVE],
+          ['x', 'b', 2, BOB],
+        ],
+        [
+          ['x', 'a2', 2, null],
+          ['x', 'b2', 3, null],
+        ],
+        [
+          ['a2', EVE],
+          ['b2', BOB],
+        ],
+      ],
+      [
+        'one removed, another edited in a single field',
+        [
+          ['x', 'a', 1, EVE],
+          ['y', 'b', 2, BOB],
+        ],
+        [['y', 'edited', 2, null]],
+        [['edited', BOB]],
+      ],
+      [
+        'one removed, another edited, a third added',
+        [
+          ['x', 'a', 1, EVE],
+          ['y', 'b', 2, BOB],
+        ],
+        [
+          ['y', 'b', 3, null],
+          ['z', 'new', 9, null],
+        ],
+        [
+          ['b', BOB],
+          ['new', null],
+        ],
+      ],
+      [
+        'a hidden one removed, a visible one emptied, a third added',
+        [
+          ['x', 'a', 1, EVE],
+          ['y', 'v', 2, CARL],
+        ],
+        [
+          ['y', 'v', 2, null],
+          ['y', 'new', 5, null],
+        ],
+        [
+          ['v', null],
+          ['new', null],
+        ],
+      ],
+      [
+        'two moved and edited',
+        [
+          ['x', 'a', 1, EVE],
+          ['y', 'b', 2, BOB],
+        ],
+        [
+          ['y', 'b', 3, null],
+          ['x', 'a', 4, null],
+        ],
+        [
+          ['b', BOB],
+          ['a', EVE],
+        ],
+      ],
+      [
+        'one edited to read as the next',
+        [
+          ['x', 'a', 1, EVE],
+          ['x', 'b', 1, BOB],
+        ],
+        [
+          ['x', 'b', 1, null],
+          ['x', 'b', 1, null],
+        ],
+        [
+          ['b', EVE],
+          ['b', BOB],
+        ],
+      ],
+      [
+        'one replaced by two, the first sharing a single value',
+        [['x', 'a', 1, EVE]],
+        [
+          ['x', 'new', 9, null],
+          ['k', 'new2', 8, null],
+        ],
+        [
+          ['new', null],
+          ['new2', null],
+        ],
+      ],
+      [
+        'the first removed, the others alike',
+        [
+          ['x', 'a', 1, EVE],
+          ['x', 'v', 1, BOB],
+          ['x', 'v', 1, EVE],
+        ],
+        [
+          ['x', 'v', 1, null],
+          ['x', 'v', 1, null],
+        ],
+        [
+          ['v', BOB],
+          ['v', EVE],
+        ],
+      ],
+      [
+        'one removed, one alike left further on, the last edited',
+        [
+          ['x', 'v', 1, BOB],
+          ['x', 'a', 1, BOB],
+          ['x', 'v', 1, EVE],
+          ['x', 'z', 1, BOB],
+        ],
+        [
+          ['x', 'a', 1, null],
+          ['x', 'v', 1, null],
+          ['x', 'z', 2, null],
+        ],
+        [
+          ['a', BOB],
+          ['v', EVE],
+          ['z', BOB],
+        ],
+      ],
+      [
+        'one removed, the only other edited keeping its shape',
+        [
+          ['x', 'a', 1, EVE],
+          ['x', 'b', 1, null],
+        ],
+        [['x', 'edited', 1, null]],
+        [['edited', null]],
+      ],
+    ])(
+      'should put a key back in a list without ids only where the request tells whose it is: %s',
+      async (_name, before, sent, expected) => {
+        const elements = (values: unknown[][]) =>
+          values.map(([group, label, rank, ...owner]) => ({
+            group,
+            label,
+            rank,
+            ...(owner.length ? { owner: owner[0] } : {}),
+          }));
+
+        const { stored } = await save({ lines: elements(before) }, { lines: elements(sent) });
+
+        expect(
+          (stored.lines as RecordData[]).map(({ label, owner }) => [label, owner]),
+        ).toStrictEqual(expected);
+      },
+    );
+
+    it('should follow edited elements that only their other values together identify', async () => {
+      const lines = Array.from({ length: 1000 }, (_value, index) => ({
+        label: `l${index}`,
+        group: `g${Math.floor(index / 20)}`,
+        rank: index % 300,
+        owner: index % 2 ? BOB : EVE,
+      }));
+
+      const { stored } = await save(
+        { lines },
+        {
+          lines: lines
+            .slice(1)
+            .map((line, index) => ({ ...line, label: `e${index}`, owner: null })),
+        },
+      );
+
+      expect((stored.lines as RecordData[]).map(({ owner }) => owner)).toEqual(
+        lines.slice(1).map(({ owner }) => owner),
+      );
+    });
+
+    describe.each([
+      ['a record', Update, { id: '1' }, { friends: ['zz'] }],
+      ['one element', UpdateField, { id: '1', field: 'friends', index: 0 }, 'zz'],
+    ])('refused for %s', (_name, Route, params, attributes) => {
+      const refuse = async (error: Error) => {
+        const { services, dataSource, context, orders } = setup({ order: { friends: [EVE, ANN] } });
+        (orders.update as jest.Mock).mockRejectedValue(error);
+
+        return new Route(services, options, dataSource, 'orders')
+          .handleUpdate(
+            context({ params, body: { data: { id: '1', type: 'orders', attributes } } }),
+          )
+          .then(
+            () => null,
+            thrown => thrown,
+          );
+      };
+
+      it.each([
+        ['message', new ValidationError(`Cast failed for value "[ '${EVE}', 'zz' ]"`)],
+        ['data', new BusinessError('Refused', { friends: [EVE] })],
+        ['property names', new BusinessError('Refused', { [EVE]: 'refused' })],
+        ['status', new ForbiddenError(`Not allowed on ${EVE}`)],
+      ])('should not name in its %s a key put back', async (_part, error) => {
+        const thrown = await refuse(error);
+
+        expect(thrown).toBeInstanceOf(error.constructor);
+        expect(thrown.message).toBe('The value of "friends" could not be saved.');
+        expect(thrown.data).toBeUndefined();
+        expect(thrown.cause).toBe(error);
+        // Written in the logs only.
+        expect(thrown.stack).toBe(error.stack);
+      });
+
+      it.each([
+        ['an HTTP error', { status: 422 }, HttpError.prototype],
+        [
+          'a business error of another copy of the toolkit',
+          { isBusinessError: true, baseBusinessErrorName: 'ForbiddenError' },
+          Error.prototype,
+        ],
+      ])('should keep what gives %s its status', async (_type, kept, prototype) => {
+        const error = Object.assign(new Error(`Refused ${EVE}`), kept);
+
+        const thrown = await refuse(Object.setPrototypeOf(error, prototype));
+
+        expect(Object.getPrototypeOf(thrown)).toBe(prototype);
+        expect(thrown).toMatchObject({
+          message: 'The value of "friends" could not be saved.',
+          ...kept,
+        });
+      });
+
+      it('should keep an error that names no key put back', async () => {
+        const error = new ValidationError('Locked by accounting');
+
+        expect(await refuse(error)).toBe(error);
+      });
+
+      it('should keep nothing else of an error that names a key put back', async () => {
+        const error = Object.freeze(
+          Object.assign(new Error(`Duplicate ${EVE}`), { keyValue: { friends: EVE } }),
+        );
+
+        const thrown = await refuse(error);
+
+        expect(thrown.message).toBe('The value of "friends" could not be saved.');
+        expect(thrown.keyValue).toBeUndefined();
+      });
+
+      it('should not fail on the data of an error that holds itself', async () => {
+        const data: RecordData = {};
+        data.self = data;
+        const error = Object.assign(new Error('Refused'), { data });
+
+        expect(await refuse(error)).toBe(error);
+      });
+
+      it('should keep a failure one, with its cause', async () => {
+        const error = new Error(`Timed out after ${EVE}`);
+
+        const thrown = await refuse(error);
+
+        expect(thrown).not.toBeInstanceOf(BusinessError);
+        expect(thrown).toMatchObject({
+          message: 'The value of "friends" could not be saved.',
+          cause: error,
+        });
+      });
+    });
+
+    it('should answer when the record is gone', async () => {
+      const { orders, services, dataSource, context } = setup();
+      jest.spyOn(orders, 'list').mockResolvedValue([]);
+      const attributes = { friends: [ANN] };
+      const ctx = context({
+        params: { id: '1' },
+        body: { data: { id: '1', type: 'orders', attributes } },
+      });
+
+      await new Update(services, options, dataSource, 'orders').handleUpdate(ctx);
+
+      expect(orders.update).toHaveBeenCalledTimes(1);
+      expect(orders.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35 }),
+        expect.anything(),
+        attributes,
+      );
+      expect(ctx.response.body).toMatchObject({ data: null });
+    });
+
+    it('should clear a binary key', async () => {
+      const { orders, services, stored, dataSource, context } = setup({
+        order: {},
+      });
+      jest
+        .spyOn(orders, 'list')
+        .mockResolvedValue([{ id: 1, ownerCopy: Buffer.from('0aff', 'hex') }]);
+      await new Update(services, options, dataSource, 'orders').handleUpdate(
+        context({
+          params: { id: '1' },
+          body: { data: { id: '1', type: 'orders', attributes: { ownerCopy: null } } },
+        }),
+      );
+
+      expect(orders.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35, timezone: 'Europe/Paris' }),
+        expect.objectContaining({
+          conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
+        }),
+        { ownerCopy: null },
+      );
+      expect(stored).toEqual({ id: 1, ownerCopy: null });
+    });
+
+    describe('one element of a list', () => {
+      const saveElement = async (
+        order: RecordData,
+        field: string,
+        index: number,
+        attributes: unknown,
+      ) => {
+        const { services, dataSource, context, stored } = setup({ order });
+        await new UpdateField(services, options, dataSource, 'orders').handleUpdate(
+          context({ params: { id: '1', field, index }, body: { data: { attributes } } }),
+        );
+
+        return stored[field];
+      };
+
+      it('should count the places of the list as it was served', async () => {
+        expect(await saveElement({ friends: [EVE, ANN, BOB] }, 'friends', 0, CARL)).toEqual([
+          EVE,
+          CARL,
+          BOB,
+        ]);
+      });
+
+      it('should keep the hidden keys of the element and of the others', async () => {
+        const lines = [
+          { label: 'a', owner: EVE },
+          { label: 'b', owner: BOB },
+        ];
+
+        expect(await saveElement({ lines }, 'lines', 1, { label: 'edited', owner: null })).toEqual([
+          { label: 'a', owner: EVE },
+          { label: 'edited', owner: BOB },
+        ]);
+      });
+
+      it('should add an element at the end of the list as it was served', async () => {
+        expect(await saveElement({ friends: [EVE, ANN] }, 'friends', 1, CARL)).toEqual([
+          EVE,
+          ANN,
+          CARL,
+        ]);
+      });
+
+      it('should refuse a place past the end of the list as it was served', async () => {
+        await expect(saveElement({ friends: [EVE, BOB] }, 'friends', 1, ANN)).rejects.toThrow(
+          "Field 'friends' is too short",
+        );
+      });
+    });
+  });
+});

@@ -4,22 +4,37 @@ import type {
   HookBeforeUpdateContext,
   TConditionTree,
 } from '@forestadmin/datasource-customizer';
-import type { ColumnType, NestedEnumColumnType, RecordData } from '@forestadmin/datasource-toolkit';
+import type {
+  ColumnImport,
+  ColumnReference,
+  ColumnType,
+  NestedEnumColumnType,
+  RecordData,
+} from '@forestadmin/datasource-toolkit';
 
 import { ConditionTreeFactory, SchemaUtils, TypeGetter } from '@forestadmin/datasource-toolkit';
 import hashRecord from 'object-hash';
 
-import { deepUpdateInPlace, getValue, unflattenPathsInPlace } from './helpers';
+import { deepUpdateInPlace, getValue, referencesBeneath, unflattenPathsInPlace } from './helpers';
 
-export function makeField(columnName: string, path: string, baseColumnType: ColumnType) {
+export function makeField(
+  columnName: string,
+  path: string,
+  baseColumnType: ColumnType,
+  baseReferences: ColumnReference[] = [],
+  importedFrom?: ColumnImport,
+) {
   const columnType = getValue({ [columnName]: baseColumnType }, path) as
     | ColumnType
     | NestedEnumColumnType;
   if (!columnType) throw new Error(`Cannot add field '${path}' (dependency not found).`);
 
+  const references = referencesBeneath(path, baseReferences);
   const base = {
     dependencies: [columnName],
     getValues: (records: RecordData[]) => records.map(r => getValue(r, path)),
+    ...(references.length && { references }),
+    ...(importedFrom && { importedFrom }),
   };
 
   if (TypeGetter.isEnumField(columnType)) {

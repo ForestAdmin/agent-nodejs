@@ -1,15 +1,18 @@
-import type { RecordData } from '@forestadmin/datasource-toolkit';
+import type { Caller, RecordData } from '@forestadmin/datasource-toolkit';
 import type Router from '@koa/router';
 import type { Context } from 'koa';
 
 import {
   ConditionTreeFactory,
   Filter,
+  Projection,
   ProjectionFactory,
   RecordValidator,
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
+import { isHolder } from '../../utils/held-keys';
+import { restoreHiddenKeys, saveWithoutNamingHiddenKeys } from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
@@ -33,10 +36,21 @@ export default class UpdateRoute extends CollectionRoute {
     );
 
     // Deserialize the record.
-    const record = this.deserializeForUpdate(context.request.body);
+    const filter = new Filter({ conditionTree });
+    const sent = this.deserializeForUpdate(context.request.body);
+    const record = await this.services.authorization.withoutHiddenImports(
+      context,
+      this.collection,
+      sent,
+      caller,
+      filter,
+    );
 
     // Perform the update and return the updated record.
-    await this.collection.update(caller, new Filter({ conditionTree }), record);
+    if (Object.keys(record).length || !Object.keys(sent).length) {
+      await this.save(context, caller, filter, record);
+    }
+
     const projection = await this.services.authorization.redactProjection(
       context,
       this.collection,
@@ -58,6 +72,39 @@ export default class UpdateRoute extends CollectionRoute {
     );
 
     context.response.body = this.services.serializer.serialize(this.collection, updateResult);
+  }
+
+  /** Columns are saved whole: those holding keys the user was not served are read first. */
+  private async save(
+    context: Context,
+    caller: Caller,
+    filter: Filter,
+    record: RecordData,
+  ): Promise<void> {
+    const columns = new Projection(...Object.keys(record));
+    const scopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.collection,
+      columns,
+    );
+    const holding = new Projection(...scopes.fieldsHoldingHiddenKeys);
+    const [stored] = holding.length ? await this.collection.list(caller, filter, holding) : [];
+
+    if (!stored) {
+      await this.collection.update(caller, filter, record);
+
+      return;
+    }
+
+    const [served] = await scopes.redact([stored], holding, caller);
+    const restored = holding
+      // A key that is the whole value is emptied by the user who sends it empty.
+      .filter(name => isHolder(stored[name]))
+      .map(name => [name, restoreHiddenKeys(stored[name], served[name], record[name])]);
+
+    await saveWithoutNamingHiddenKeys(stored, served, () =>
+      this.collection.update(caller, filter, { ...record, ...Object.fromEntries(restored) }),
+    );
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

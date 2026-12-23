@@ -10,6 +10,7 @@ import {
 } from '@forestadmin/datasource-toolkit';
 
 import { HttpCode } from '../../types';
+import { restoreHiddenKeysAt, saveWithoutNamingHiddenKeys } from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
@@ -44,17 +45,34 @@ export default class UpdateField extends CollectionRoute {
     const caller = QueryStringParser.parseCaller(context);
     const filter = new Filter({ conditionTree });
 
-    // Load & check record
-    const [record] = await this.collection.list(caller, filter, new Projection(field));
+    await this.services.authorization.withoutHiddenImports(
+      context,
+      this.collection,
+      { [field]: [subRecord] },
+      caller,
+      filter,
+    );
 
-    if (index > record[field]?.length) {
+    // Load & check record
+    const projection = new Projection(field);
+    const scopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.collection,
+      projection,
+    );
+    const [stored] = await this.collection.list(caller, filter, projection);
+    // The place is counted in the list as the user was served it.
+    const [served] = await scopes.redact([stored], projection, caller);
+
+    if (index > served[field]?.length) {
       throw new ValidationError(`Field '${field}' is too short`);
     }
 
-    record[field][index] = subRecord;
-
     // Update record
-    await this.collection.update(caller, filter, { [field]: record[field] });
+    const list = restoreHiddenKeysAt(stored[field], served[field], Number(index), subRecord);
+    await saveWithoutNamingHiddenKeys(stored, served, () =>
+      this.collection.update(caller, filter, { [field]: list }),
+    );
 
     context.response.status = HttpCode.NoContent;
   }

@@ -20,6 +20,8 @@ describe('FilterGenerator', () => {
     const schema = new Schema({
       title: String,
       publishers: [String],
+      editorIds: ['ObjectId'],
+      publishedAt: Date,
       author: { identifier: 'ObjectId', firstname: String, lastname: String },
     });
 
@@ -73,6 +75,39 @@ describe('FilterGenerator', () => {
 
         const pipeline = FilterGenerator.filter(model, stack, filter);
         expect(pipeline).toStrictEqual([{ $match: { title: { $nin: ['Foundation', 'Dune'] } } }]);
+      });
+
+      it.each([
+        ['an id', 'author:identifier', 'author.identifier'],
+        ['a list of ids', 'editorIds', 'editorIds'],
+      ])(
+        'filter should cast the ObjectIds of an In holding other values on %s',
+        (_n, field, path) => {
+          const id = '5a934e000102030405000000';
+          const filter = new PaginatedFilter({
+            conditionTree: new ConditionTreeLeaf(field, 'In', [id, 'other']),
+          });
+
+          const pipeline = FilterGenerator.filter(model, stack, filter);
+          expect(pipeline).toStrictEqual([
+            { $match: { [path]: { $in: [new mongoose.Types.ObjectId(id), 'other'] } } },
+          ]);
+        },
+      );
+
+      it.each([
+        ['In', '$in'],
+        ['NotIn', '$nin'],
+      ] as const)('filter should cast each date of a %s', (operator, expected) => {
+        const dates = ['2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z'];
+        const filter = new PaginatedFilter({
+          conditionTree: new ConditionTreeLeaf('publishedAt', operator, dates),
+        });
+
+        const pipeline = FilterGenerator.filter(model, stack, filter);
+        expect(pipeline).toStrictEqual([
+          { $match: { publishedAt: { [expected]: dates.map(date => new Date(date)) } } },
+        ]);
       });
 
       it('filter should cast the ObjectIds of a NotIn', () => {

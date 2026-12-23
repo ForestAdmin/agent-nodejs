@@ -1,11 +1,16 @@
 import type { RequestedProjection } from '../../utils/query-string';
-import type { RelationScope } from '../../utils/relation-scopes';
+import type { ReferenceScope, RelationScope } from '../../utils/relation-scopes';
 import type {
+  Caller,
   Collection,
   CollectionDecorator,
+  ColumnImport,
+  ColumnReference,
   ConditionTree,
   ManyToOneSchema,
   OneToOneSchema,
+  Operator,
+  RecordData,
 } from '@forestadmin/datasource-toolkit';
 import type { ForestAdminClient } from '@forestadmin/forestadmin-client';
 import type { Context } from 'koa';
@@ -13,6 +18,7 @@ import type { Context } from 'koa';
 import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
+  Filter,
   ForbiddenError,
   NotFoundError,
   Projection,
@@ -37,9 +43,14 @@ type FieldUsage = { action: string; path: string; collectionName: string };
 
 export type QueryComponent = 'filter' | 'sort' | 'search';
 
+/** What they answer is the same whichever keys a column holds. */
+const PRESENCE_OPERATORS: Operator[] = ['Present', 'Blank', 'Missing'];
+
 const ALL_QUERY_COMPONENTS: QueryComponent[] = ['filter', 'sort', 'search'];
 
 export default class AuthorizationService {
+  private readonly relatedScopes = new WeakMap<Context, Promise<boolean>>();
+
   constructor(
     private readonly forestAdminClient: ForestAdminClient,
     private readonly skipRelationReadPermissions = false,
@@ -357,13 +368,19 @@ export default class AuthorizationService {
     collection: Collection,
     projection: Projection,
   ): Promise<RelationScopes> {
-    return new RelationScopes(await this.collectRelationScopes(context, collection, projection));
+    const [scopes, referenceScopes] = await Promise.all([
+      this.collectRelationScopes(context, collection, projection),
+      this.collectReferenceScopes(context, collection, projection, { withRelations: true }),
+    ]);
+
+    return new RelationScopes(scopes, undefined, referenceScopes);
   }
 
   /**
    * The relation scopes a list query reads through: its filter is restricted to them, a sort
    * through one is refused since a `Sort` cannot treat a hidden record as empty, and a search
-   * leaves out every collection whose scope applies to related records.
+   * leaves out every collection whose scope applies to related records. Comparing or sorting on a
+   * column that can hold hidden keys is refused too.
    */
   public async getQueryRelationScopes(
     context: Context,
@@ -388,6 +405,12 @@ export default class AuthorizationService {
       );
     }
 
+    const usages = sort.map(({ field }) => ({ action: 'sort on', path: field }));
+    tree?.forEachLeaf(({ field, operator }) => {
+      if (!PRESENCE_OPERATORS.includes(operator)) usages.push({ action: 'filter on', path: field });
+    });
+    await this.assertHoldNoHiddenKeys(context, collection, usages);
+
     const search = consumes.includes('search')
       ? QueryStringParser.parseSearch(collection, context)
       : null;
@@ -396,6 +419,157 @@ export default class AuthorizationService {
       scopes,
       search ? await this.getCollectionsScopedForRelatedRecords(context, collection) : undefined,
     );
+  }
+
+  /**
+   * Refuses to read a column whose value cannot be redacted once queried: what a comparison, an
+   * order or an aggregation answers depends on the keys it holds. A chart may name something that
+   * is no column, such as a path inside one: nothing tells what that holds.
+   */
+  public async assertHoldNoHiddenKeys(
+    context: Context,
+    collection: Collection,
+    usages: Array<Pick<FieldUsage, 'action' | 'path'>>,
+  ): Promise<void> {
+    const paths = usages.map(({ path }) => path);
+    const unknown = paths.filter(path => !FieldPathUtils.getColumn(collection, path));
+    const [referenceScopes, scoped] = await Promise.all([
+      this.collectReferenceScopes(context, collection, new Projection(...paths)),
+      unknown.length ? this.getCollectionsScopedForRelatedRecords(context, collection) : undefined,
+    ]);
+    const hidden = new Set([
+      ...referenceScopes.map(({ field }) => field),
+      ...(scoped ? unknown : []),
+    ]);
+    const refused = usages.find(({ path }) => hidden.has(path));
+
+    if (refused) {
+      throw new ForbiddenError(
+        `You cannot ${refused.action} '${refused.path}': your scope hides some of the records ` +
+          'it refers to.',
+      );
+    }
+  }
+
+  /**
+   * The scopes the values captured in the history of a collection are read through. A captured
+   * foreign key comes without its related record, so it is looked up as an embedded key is. Nothing
+   * tells which record an imported value came from: it is hidden wherever a scope is on the way.
+   * Nor what a name that is no longer a column referred to.
+   */
+  public async getHistoryScopes(context: Context, collection: Collection): Promise<RelationScopes> {
+    const { schema } = collection;
+    const primaryKeys = SchemaUtils.getPrimaryKeys(schema);
+    const held = Object.keys(schema.fields)
+      .filter(field => !primaryKeys.includes(field))
+      .flatMap(field => {
+        const column = FieldPathUtils.getColumn(collection, field);
+        const imported = (column?.importedFrom?.relations ?? []).map(({ foreignCollection }) => ({
+          path: [],
+          foreignCollection,
+          foreignKeyTarget: '',
+        }));
+
+        // As on the record, a foreign key is hidden once any of the relations it serves is.
+        return [...SchemaUtils.getReferences(schema, field), ...imported].map(reference => ({
+          field,
+          ...reference,
+        }));
+      });
+    const hasRelatedScope = await this.hasScopeForRelatedRecords(context, collection);
+
+    return new RelationScopes(
+      [],
+      undefined,
+      hasRelatedScope ? await this.resolveReferenceScopes(context, collection, held) : [],
+      hasRelatedScope
+        ? Object.keys(schema.fields).filter(name => schema.fields[name].type === 'Column')
+        : undefined,
+    );
+  }
+
+  /**
+   * The keys held inside the projected columns, where the caller has a scope on their records. With
+   * the relations of a foreign key that led elsewhere before, its key may be that of a record they
+   * lead to now: a query needs none, since it already leaves out the records these relations hide.
+   */
+  private async collectReferenceScopes(
+    context: Context,
+    collection: Collection,
+    projection: Projection,
+    { withRelations = false } = {},
+  ): Promise<ReferenceScope[]> {
+    const held = projection.flatMap(field => {
+      const column = FieldPathUtils.getColumn(collection, field);
+
+      // A key that is part of an id is served as stored: the id must stay whole.
+      if (!column?.references || column.isPrimaryKey) return [];
+
+      const isForeignKey = column.references.some(reference => reference.isForeignKey);
+      const references =
+        withRelations && isForeignKey
+          ? SchemaUtils.getReferences(
+              FieldPathUtils.getLeafCollection(collection, field).schema,
+              field.substring(field.lastIndexOf(':') + 1),
+            )
+          : column.references;
+
+      return references.map(reference => ({ field, ...reference }));
+    });
+
+    return this.resolveReferenceScopes(context, collection, held);
+  }
+
+  private async resolveReferenceScopes(
+    context: Context,
+    collection: Collection,
+    held: Array<ColumnReference & { field: string }>,
+  ): Promise<ReferenceScope[]> {
+    const names = [...new Set(held.map(({ foreignCollection }) => foreignCollection))];
+    const scopes = new Map(
+      await Promise.all(
+        names.map(async (name): Promise<[string, ConditionTree]> => {
+          const foreignCollection = collection.dataSource.getCollection(name);
+
+          return [name, await this.getScopeForRelatedRecords(foreignCollection, context)];
+        }),
+      ),
+    );
+    const places = new Map<string, ReferenceScope>();
+
+    held.forEach(({ field, path, foreignCollection, foreignKeyTarget, isForeignKey }) => {
+      const place = JSON.stringify([field, path, isForeignKey]);
+      if (!places.has(place)) places.set(place, { field, path, isForeignKey, targets: [] });
+      places.get(place).targets.push({
+        collection: collection.dataSource.getCollection(foreignCollection),
+        key: foreignKeyTarget,
+        scope: scopes.get(foreignCollection) ?? null,
+      });
+    });
+
+    return [...places.values()]
+      .map(place => {
+        // What comes from a record nothing identifies is hidden, whatever else its value refers to.
+        const unidentified = place.targets.filter(({ key, scope }) => !key && scope);
+
+        return {
+          ...place,
+          targets: unidentified.length ? unidentified : place.targets.filter(({ key }) => key),
+        };
+      })
+      .filter(({ targets }) => targets.some(({ scope }) => scope));
+  }
+
+  /** Asked for each collection of a timeline, and the same for all of them. */
+  private hasScopeForRelatedRecords(context: Context, collection: Collection): Promise<boolean> {
+    if (!this.relatedScopes.has(context)) {
+      this.relatedScopes.set(
+        context,
+        this.getCollectionsScopedForRelatedRecords(context, collection).then(Boolean),
+      );
+    }
+
+    return this.relatedScopes.get(context);
   }
 
   /**
@@ -423,6 +597,218 @@ export default class AuthorizationService {
     return excluded.length ? excluded : undefined;
   }
 
+  /**
+   * What a user may save among the values they send. One imported from a record their scope hides
+   * was served empty: sent back empty it is left as it is, and changing it is refused. `filter`
+   * selects the records changed, and is left out when creating one.
+   */
+  public async withoutHiddenImports(
+    context: Context,
+    collection: Collection,
+    patch: RecordData,
+    caller: Caller,
+    filter?: Filter,
+  ): Promise<RecordData> {
+    const sent = AuthorizationService.listSentColumns(collection, patch);
+    // A key imported from a hidden record was served empty: sent back so, it unlinks nothing.
+    const written = new Map(
+      sent
+        .filter(({ relations, value }) => !relations.length || value !== null)
+        .map(({ relations, column, value }) => [
+          [...relations.map(relation => relation.name), column].join(':'),
+          value,
+        ]),
+    );
+    const lookups = new Map<string, Promise<boolean>>();
+    const hidden = new Set<string>();
+
+    await Promise.all(
+      sent.map(async ({ path, relations }) => {
+        const through = relations.map(relation => relation.name).join(':');
+
+        if (!lookups.has(through)) {
+          lookups.set(
+            through,
+            this.isRecordHidden(context, collection, relations, written, caller, filter),
+          );
+        }
+
+        const isHidden = await Promise.all([
+          lookups.get(through),
+          this.isUnidentified(context, collection, path),
+        ]);
+        if (isHidden.some(Boolean)) hidden.add(path);
+      }),
+    );
+
+    const isEmpty = (value: unknown) =>
+      value === null || value === undefined || (Array.isArray(value) && !value.length);
+    const refused = sent.find(({ path, value }) => hidden.has(path) && !isEmpty(value));
+
+    if (refused) {
+      throw new ForbiddenError(
+        `You cannot edit '${refused.name}': your scope hides the record it belongs to.`,
+      );
+    }
+
+    return AuthorizationService.withoutPaths(patch, [...hidden]);
+  }
+
+  /** The related records a patch holds are crossed, and left out once nothing remains in them. */
+  private static withoutPaths(patch: RecordData, paths: string[]): RecordData {
+    return Object.fromEntries(
+      Object.entries(patch).flatMap(([name, value]) => {
+        if (paths.includes(name)) return [];
+
+        const prefix = `${name}:`;
+        const inside = paths
+          .filter(path => path.startsWith(prefix))
+          .map(path => path.slice(prefix.length));
+        if (!inside.length) return [[name, value]];
+
+        const kept = AuthorizationService.withoutPaths(value as RecordData, inside);
+
+        return Object.keys(kept).length ? [[name, kept]] : [];
+      }),
+    );
+  }
+
+  /**
+   * The columns a patch changes, those of the related records it holds included. `name` is what was
+   * sent, `path` where the column is in it, `relations` and `column` where it is saved.
+   */
+  private static listSentColumns(
+    collection: Collection,
+    patch: RecordData,
+    crossed: ColumnImport['relations'] = [],
+  ): Array<ColumnImport & { name: string; path: string; value: unknown }> {
+    return Object.entries(patch).flatMap(([name, value]) => {
+      const field = SchemaUtils.getField(collection.schema, name, collection.name);
+
+      if (field.type === 'ManyToOne' || field.type === 'OneToOne') {
+        return AuthorizationService.listSentColumns(
+          collection.dataSource.getCollection(field.foreignCollection),
+          value as RecordData,
+          [...crossed, { ...field, name }],
+        ).map(sent => ({ ...sent, name }));
+      }
+
+      const { relations = [], column = name } =
+        (field.type === 'Column' && field.importedFrom) || {};
+
+      return [
+        {
+          name,
+          path: [...crossed.map(relation => relation.name), name].join(':'),
+          relations: [...crossed, ...relations],
+          column,
+          value,
+        },
+      ];
+    });
+  }
+
+  /** Nothing tells whose record a value is once a collection on its way was removed. */
+  private async isUnidentified(
+    context: Context,
+    collection: Collection,
+    path: string,
+  ): Promise<boolean> {
+    const references = await this.collectReferenceScopes(context, collection, new Projection(path));
+
+    return references.some(({ targets }) => targets.some(({ key }) => !key));
+  }
+
+  /**
+   * Whether a scope hides the record reached through the relations. `written` are the values sent
+   * by the path they are saved at, foreign keys among them.
+   */
+  private async isRecordHidden(
+    context: Context,
+    collection: Collection,
+    relations: ColumnImport['relations'],
+    written: Map<string, unknown>,
+    caller: Caller,
+    filter?: Filter,
+  ): Promise<boolean> {
+    // It is saved on the record the same request links, if any, rather than on the stored one.
+    const keys = relations.map((relation, index) => {
+      const isLinkedByOrigin = relation.type === 'OneToOne';
+      // The one record of a one-to-one relation is created with the one that holds it.
+      if (isLinkedByOrigin && !index && !filter) return undefined;
+
+      const key = isLinkedByOrigin ? relation.originKeyTarget : relation.foreignKey;
+
+      return written.get([...relations.slice(0, index).map(one => one.name), key].join(':'));
+    });
+    const linked = keys.reduce<number>(
+      (last, key, index) => (key === undefined ? last : index),
+      -1,
+    );
+
+    if (linked === -1) {
+      if (!filter) return false;
+
+      const stored = await this.collectImportScopes(context, collection, relations);
+
+      return this.readsHidden(collection, stored, filter.conditionTree, caller);
+    }
+
+    if (keys[linked] === null) return false;
+
+    const relation = relations[linked];
+    const target = collection.dataSource.getCollection(relation.foreignCollection);
+    const [ownScope, scopes] = await Promise.all([
+      this.getScopeForRelatedRecords(target, context),
+      this.collectImportScopes(context, target, relations.slice(linked + 1)),
+    ]);
+    const isLinked = new ConditionTreeLeaf(
+      relation.type === 'OneToOne' ? relation.originKey : relation.foreignKeyTarget,
+      'Equal',
+      keys[linked],
+    );
+
+    return (
+      (await this.readsHidden(target, scopes, isLinked, caller)) ||
+      (ownScope && this.isOutOfScope(target, isLinked, ownScope, caller))
+    );
+  }
+
+  /** Whether a record matching the condition reads one that a scope hides. */
+  private async readsHidden(
+    collection: Collection,
+    scopes: RelationScope[],
+    conditionTree: ConditionTree,
+    caller: Caller,
+  ): Promise<boolean> {
+    if (!scopes.length) return false;
+
+    const relationScopes = new RelationScopes(scopes);
+    const projection = relationScopes.withRelatedKeys(new Projection().withPks(collection));
+    const records = await collection.list(caller, new Filter({ conditionTree }), projection);
+
+    return relationScopes.hideSome(records, caller);
+  }
+
+  private async isOutOfScope(
+    collection: Collection,
+    conditionTree: ConditionTree,
+    scope: ConditionTree,
+    caller: Caller,
+  ): Promise<boolean> {
+    const [records, visible] = await Promise.all(
+      [conditionTree, ConditionTreeFactory.intersect(conditionTree, scope)].map(tree =>
+        collection.list(
+          caller,
+          new Filter({ conditionTree: tree }),
+          new Projection().withPks(collection),
+        ),
+      ),
+    );
+
+    return visible.length < records.length;
+  }
+
   private async collectRelationScopes(
     context: Context,
     collection: Collection,
@@ -443,54 +829,120 @@ export default class AuthorizationService {
       }
     });
 
-    const scopes = await Promise.all(
-      Object.entries(relations).map(async ([name, subProjection]) => {
-        const relation = SchemaUtils.getRelation(collection.schema, name, collection.name);
-        const foreignCollection = collection.dataSource.getCollection(
-          (relation as ManyToOneSchema | OneToOneSchema).foreignCollection,
-        );
-        const path = prefix ? `${prefix}:${name}` : name;
-        const foreignKey =
-          relation.type === 'ManyToOne'
-            ? `${prefix ? `${prefix}:` : ''}${relation.foreignKey}`
-            : undefined;
-        const keyField =
-          relation.type === 'ManyToOne' ? collection.schema.fields[relation.foreignKey] : undefined;
-        const keyInId = keyField?.type === 'Column' && Boolean(keyField.isPrimaryKey);
-
-        // A missing foreign key, rather than a missing related key, so a relation the customizer
-        // emulates still matches rows with no related record. A record is also absent when a
-        // relation on the way to it is, which an emulated relation would not read as missing.
-        const absent = ConditionTreeFactory.union(
+    const scopes = await Promise.all([
+      ...Object.entries(relations).map(async ([name, subProjection]) => {
+        const relation = SchemaUtils.getRelation(collection.schema, name, collection.name) as
+          | ManyToOneSchema
+          | OneToOneSchema;
+        const related = AuthorizationService.describeRelation(
+          collection,
+          { ...relation, name },
+          prefix,
           ancestorAbsent,
-          relation.type === 'ManyToOne'
-            ? new ConditionTreeLeaf(foreignKey, 'Missing')
-            : new ConditionTreeLeaf(
-                `${path}:${SchemaUtils.getPrimaryKeys(foreignCollection.schema)[0]}`,
-                'Missing',
-              ),
         );
         const [scope, nested] = await Promise.all([
-          this.getScopeForRelatedRecords(foreignCollection, context),
-          this.collectRelationScopes(context, foreignCollection, subProjection, path, absent),
+          this.getScopeForRelatedRecords(related.collection, context),
+          this.collectRelationScopes(
+            context,
+            related.collection,
+            subProjection,
+            related.path,
+            related.absent,
+          ),
         ]);
 
-        return scope
-          ? [
-              {
-                path,
-                foreignKey: keyInId ? undefined : foreignKey,
-                collection: foreignCollection,
-                scope,
-                absent,
-              },
-              ...nested,
-            ]
-          : nested;
+        return scope ? [{ ...related, scope }, ...nested] : nested;
       }),
+      ...projection.columns.map(name =>
+        this.collectImportScopes(
+          context,
+          collection,
+          FieldPathUtils.getColumn(collection, name)?.importedFrom?.relations ?? [],
+          prefix ? `${prefix}:${name}` : name,
+          prefix,
+          ancestorAbsent,
+        ),
+      ),
+    ]);
+    const byPath = new Map<string, RelationScope>();
+
+    // Several fields may be read through one relation: its scope is looked up once.
+    scopes.flat().forEach(scope => {
+      const imported = [...(byPath.get(scope.path)?.imported ?? []), ...(scope.imported ?? [])];
+      byPath.set(scope.path, { ...scope, ...(imported.length && { imported }) });
+    });
+
+    return [...byPath.values()];
+  }
+
+  /** The scopes on the records `field` is imported through, whether their relations are served. */
+  private async collectImportScopes(
+    context: Context,
+    collection: Collection,
+    relations: ColumnImport['relations'],
+    field = '',
+    prefix?: string,
+    ancestorAbsent?: ConditionTree,
+  ): Promise<RelationScope[]> {
+    const crossed: Array<Omit<RelationScope, 'scope'>> = [];
+
+    relations.forEach(relation => {
+      const last = crossed[crossed.length - 1];
+      crossed.push(
+        AuthorizationService.describeRelation(
+          last?.collection ?? collection,
+          relation,
+          last?.path ?? prefix,
+          last?.absent ?? ancestorAbsent,
+        ),
+      );
+    });
+
+    const scopes = await Promise.all(
+      crossed.map(related => this.getScopeForRelatedRecords(related.collection, context)),
     );
 
-    return scopes.flat();
+    return crossed
+      .map((related, index) => ({ ...related, scope: scopes[index], imported: [field] }))
+      .filter(({ scope }) => scope);
+  }
+
+  private static describeRelation(
+    holder: Collection,
+    relation: ColumnImport['relations'][number],
+    prefix?: string,
+    ancestorAbsent?: ConditionTree,
+  ): Omit<RelationScope, 'scope'> {
+    const collection = holder.dataSource.getCollection(relation.foreignCollection);
+    const path = prefix ? `${prefix}:${relation.name}` : relation.name;
+    const foreignKey =
+      relation.type === 'ManyToOne'
+        ? `${prefix ? `${prefix}:` : ''}${relation.foreignKey}`
+        : undefined;
+    const keyField =
+      relation.type === 'ManyToOne' ? holder.schema.fields[relation.foreignKey] : undefined;
+    const keyInId = keyField?.type === 'Column' && Boolean(keyField.isPrimaryKey);
+
+    // A missing foreign key, rather than a missing related key, so a relation the customizer
+    // emulates still matches rows with no related record. A record is also absent when a
+    // relation on the way to it is, which an emulated relation would not read as missing.
+    const absent = ConditionTreeFactory.union(
+      ancestorAbsent,
+      relation.type === 'ManyToOne'
+        ? new ConditionTreeLeaf(foreignKey, 'Missing')
+        : new ConditionTreeLeaf(
+            `${path}:${SchemaUtils.getPrimaryKeys(collection.schema)[0]}`,
+            'Missing',
+          ),
+    );
+
+    return {
+      path,
+      foreignKey: keyInId ? undefined : foreignKey,
+      heldKey: foreignKey,
+      collection,
+      absent,
+    };
   }
 
   public invalidateScopeCache(renderingId: number | string) {

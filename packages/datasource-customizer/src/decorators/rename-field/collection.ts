@@ -3,15 +3,21 @@ import type {
   Aggregation,
   Caller,
   CollectionSchema,
+  ColumnImport,
   DataSourceDecorator,
   FieldSchema,
   Filter,
+  ManyToOneSchema,
+  OneToOneSchema,
   PaginatedFilter,
   Projection,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
 import { CollectionDecorator, FieldValidator, SchemaUtils } from '@forestadmin/datasource-toolkit';
+
+import PublicationCollectionDecorator from '../publication/collection';
+import withUnidentifiedImport from '../unidentified-import';
 
 /**
  * This decorator renames fields.
@@ -59,14 +65,11 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
     const fields: Record<string, FieldSchema> = {};
 
     for (const [oldName, oldSchema] of Object.entries(childSchema.fields)) {
-      const schema = { ...oldSchema };
+      let schema = { ...oldSchema };
 
-      if (schema.type === 'ManyToOne') {
-        const relation = this.dataSource.getCollection(schema.foreignCollection);
-        schema.foreignKey = this.fromChildCollection[schema.foreignKey] ?? schema.foreignKey;
-        schema.foreignKeyTarget =
-          relation.fromChildCollection[schema.foreignKeyTarget] ?? schema.foreignKeyTarget;
-      } else if (schema.type === 'OneToMany' || schema.type === 'OneToOne') {
+      if (schema.type === 'ManyToOne' || schema.type === 'OneToOne') {
+        Object.assign(schema, this.renameKeys(schema));
+      } else if (schema.type === 'OneToMany') {
         const relation = this.dataSource.getCollection(schema.foreignCollection);
         schema.originKey = relation.fromChildCollection[schema.originKey] ?? schema.originKey;
         schema.originKeyTarget =
@@ -80,12 +83,92 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
           this.fromChildCollection[schema.originKeyTarget] ?? schema.originKeyTarget;
         schema.foreignKeyTarget =
           relation.fromChildCollection[schema.foreignKeyTarget] ?? schema.foreignKeyTarget;
+      } else {
+        if (schema.importedFrom) {
+          const importedFrom = this.renameImport(schema.importedFrom);
+          schema = importedFrom ? { ...schema, importedFrom } : withUnidentifiedImport(schema);
+        }
+
+        if (schema.references) {
+          schema.references = schema.references.map(reference => {
+            const { foreignCollection, foreignKeyTarget: key } = reference;
+            const foreign = this.dataSource.getCollection(foreignCollection);
+
+            return {
+              ...reference,
+              foreignKeyTarget: foreign.isTaken(key) ? '' : foreign.getExposedName(key),
+            };
+          });
+        }
       }
 
       fields[this.fromChildCollection[oldName] ?? oldName] = schema;
     }
 
     return { ...childSchema, fields };
+  }
+
+  private renameKeys<Relation extends ManyToOneSchema | OneToOneSchema>(
+    relation: Relation,
+  ): Relation {
+    const foreign = this.dataSource.getCollection(relation.foreignCollection);
+
+    return relation.type === 'ManyToOne'
+      ? {
+          ...relation,
+          foreignKey: this.getExposedName(relation.foreignKey),
+          foreignKeyTarget: foreign.getExposedName(relation.foreignKeyTarget),
+        }
+      : {
+          ...relation,
+          originKey: foreign.getExposedName(relation.originKey),
+          originKeyTarget: this.getExposedName(relation.originKeyTarget),
+        };
+  }
+
+  /** Whether another field goes by this name, the one it belongs to being no longer published. */
+  private isTaken(childName: string): boolean {
+    const exposedName = this.getExposedName(childName);
+
+    return (this.toChildCollection[exposedName] ?? exposedName) !== childName;
+  }
+
+  /** `null` when a name on the way is now the one of another field. */
+  private renameImport({ relations, column }: ColumnImport): ColumnImport | null {
+    const [relation, ...rest] = relations;
+
+    if (!relation) {
+      return this.isTaken(column) ? null : { relations: [], column: this.getExposedName(column) };
+    }
+
+    const foreign = this.dataSource.getCollection(relation.foreignCollection);
+    const [own, theirs] =
+      relation.type === 'ManyToOne'
+        ? [relation.foreignKey, relation.foreignKeyTarget]
+        : [relation.originKeyTarget, relation.originKey];
+
+    if ([relation.name, own].some(name => this.isTaken(name)) || foreign.isTaken(theirs)) {
+      return null;
+    }
+
+    const next = foreign.renameImport({ relations: rest, column });
+
+    return (
+      next && {
+        ...next,
+        relations: [
+          { ...this.renameKeys(relation), name: this.getExposedName(relation.name) },
+          ...next.relations,
+        ],
+      }
+    );
+  }
+
+  /** A relation that is not published is still read, for the scopes on what is imported from it. */
+  private get readableSchema(): CollectionSchema {
+    return this.childCollection instanceof PublicationCollectionDecorator
+      ? this.childCollection.unfilteredSchema
+      : this.childCollection.schema;
   }
 
   protected override async refineFilter(
@@ -176,9 +259,9 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
     if (thisPath.includes(':')) {
       const dotIndex = thisPath.indexOf(':');
       const thisField = thisPath.substring(0, dotIndex);
-      const schema = SchemaUtils.getRelation(this.schema, thisField, this.name);
-      const relation = this.dataSource.getCollection(schema.foreignCollection);
       const childField = this.toChildCollection[thisField] ?? thisField;
+      const schema = SchemaUtils.getRelation(this.readableSchema, childField, this.name);
+      const relation = this.dataSource.getCollection(schema.foreignCollection);
 
       return `${childField}:${relation.pathToChildCollection(thisPath.substring(dotIndex + 1))}`;
     }
@@ -199,12 +282,12 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
 
   /** Convert record from the child collection to this collection */
   private recordFromChildCollection(childRecord: RecordData): RecordData {
-    const { schema } = this;
+    const { readableSchema } = this;
     const thisRecord: RecordData = {};
 
     for (const [childField, value] of Object.entries(childRecord)) {
       const thisField = this.fromChildCollection[childField] ?? childField;
-      const fieldSchema = SchemaUtils.getField(schema, thisField, this.name);
+      const fieldSchema = SchemaUtils.getField(readableSchema, childField, this.name);
 
       // Perform the mapping, recurse for relations.
       if (fieldSchema.type === 'Column') {

@@ -1,4 +1,4 @@
-import type { Collection } from '@forestadmin/datasource-toolkit';
+import type { Collection, ColumnSchema } from '@forestadmin/datasource-toolkit';
 
 import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
@@ -18,5 +18,13 @@ export default class FieldPathUtils {
       collection.dataSource.getCollection(relation.foreignCollection),
       path.substring(index + 1),
     );
+  }
+
+  /** Undefined when the path names no column, which only a chart lets through. */
+  static getColumn(collection: Collection, path: string): ColumnSchema | undefined {
+    const { fields } = FieldPathUtils.getLeafCollection(collection, path).schema;
+    const field = fields[path.substring(path.lastIndexOf(':') + 1)];
+
+    return field?.type === 'Column' ? field : undefined;
   }
 }

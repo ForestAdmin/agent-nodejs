@@ -362,4 +362,59 @@ describe('SchemaUtils', () => {
       });
     });
   });
+
+  describe('getReferences', () => {
+    const toBooks = { path: ['book'], foreignCollection: 'books', foreignKeyTarget: 'id' };
+    const schema = factories.collectionSchema.build({
+      fields: {
+        ownerId: factories.columnSchema.build({ references: [toBooks] }),
+        note: factories.columnSchema.build(),
+        owner: factories.manyToOneSchema.build({
+          foreignCollection: 'people',
+          foreignKey: 'ownerId',
+          foreignKeyTarget: 'code',
+        }),
+      },
+    });
+
+    test('should return those a column declares, and itself as a foreign key', () => {
+      expect(SchemaUtils.getReferences(schema, 'ownerId')).toEqual([
+        toBooks,
+        { path: [], foreignCollection: 'people', foreignKeyTarget: 'code', isForeignKey: true },
+      ]);
+    });
+
+    test.each(['note', 'owner', 'missing'])('should return none for %s', name => {
+      expect(SchemaUtils.getReferences(schema, name)).toEqual([]);
+    });
+  });
+
+  describe('getReferencesBeneath', () => {
+    test.each([
+      ['the value itself', ['a', 'b'], [], [['a', 'b']]],
+      ['a property', ['a', 'b'], ['a'], [['b']]],
+      ['the key', ['a', 'b'], ['a', 'b'], [[]]],
+      ['another property', ['a', 'b'], ['c'], []],
+      ['what a key leads to', ['a'], ['a', 'b'], []],
+      ['an entry of a map', ['*', 'b'], ['one'], [['b']]],
+      ['a place of a list', ['a', 'b'], ['a', '0'], [['b']]],
+      ['a map entry named with a number', ['*', 'b'], ['0'], [['b'], ['*', 'b']]],
+      ['any depth', ['**', 'b'], ['a'], [['**', 'b']]],
+      ['any depth, down to the key', ['**', 'b'], ['a', 'b'], [[], ['**', 'b']]],
+    ])('should return the references from %s', (_name, path, names, expected) => {
+      const target = { foreignCollection: 'books', foreignKeyTarget: 'id' };
+
+      expect(SchemaUtils.getReferencesBeneath([{ path, ...target }], names)).toEqual(
+        expected.map(beneath => ({ path: beneath, ...target })),
+      );
+    });
+
+    test('should hold in every part of a value that no key identifies', () => {
+      const unidentified = { path: ['a'], foreignCollection: 'books', foreignKeyTarget: '' };
+
+      expect(SchemaUtils.getReferencesBeneath([unidentified], ['a', 'b', '0'])).toEqual([
+        { ...unidentified, path: [] },
+      ]);
+    });
+  });
 });

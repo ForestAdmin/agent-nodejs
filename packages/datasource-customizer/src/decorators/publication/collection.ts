@@ -2,11 +2,18 @@ import type PublicationDataSourceDecorator from './datasource';
 import type {
   Caller,
   CollectionSchema,
+  ColumnSchema,
   FieldSchema,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
 import { CollectionDecorator, SchemaUtils } from '@forestadmin/datasource-toolkit';
+
+import declareFormerRelations from '../former-relations';
+import withUnidentifiedImport, {
+  getSourceReferences,
+  isImportedThrough,
+} from '../unidentified-import';
 
 /** This decorator allows hiding fields */
 export default class PublicationCollectionDecorator extends CollectionDecorator {
@@ -45,11 +52,55 @@ export default class PublicationCollectionDecorator extends CollectionDecorator 
 
     for (const [name, field] of Object.entries(childSchema.fields)) {
       if (this.isPublished(name)) {
-        fields[name] = field;
+        fields[name] = this.withPublishedReferences(this.withPublishedImport(field));
       }
     }
 
+    declareFormerRelations(Object.values(childSchema.fields), fields, name =>
+      this.dataSource.isPublished(name),
+    );
+
     return { ...childSchema, fields };
+  }
+
+  /** Hidden fields included: scopes are read through the relations a published one comes from. */
+  get unfilteredSchema(): CollectionSchema {
+    return this.childCollection.schema;
+  }
+
+  /** A relation may be removed, but not defined again nor lead to a collection that is removed. */
+  private withPublishedImport(field: FieldSchema): FieldSchema {
+    if (field.type !== 'Column' || !field.importedFrom) return field;
+
+    const isPublished = (name: string) => this.dataSource.isPublished(name);
+    const isReachable =
+      field.importedFrom.relations.every(relation => isPublished(relation.foreignCollection)) &&
+      isImportedThrough(this.childCollection, field.importedFrom);
+
+    const known = this.withSourceReferences(field);
+
+    return isReachable ? known : withUnidentifiedImport(known, isPublished);
+  }
+
+  private withSourceReferences(field: ColumnSchema): ColumnSchema {
+    const known = new Set((field.references ?? []).map(one => JSON.stringify(one)));
+    const added = getSourceReferences(this.childCollection, field.importedFrom).filter(
+      one => !known.has(JSON.stringify(one)),
+    );
+
+    return added.length ? { ...field, references: [...(field.references ?? []), ...added] } : field;
+  }
+
+  private withPublishedReferences(field: FieldSchema): FieldSchema {
+    if (field.type !== 'Column' || !field.references) return field;
+
+    return {
+      ...field,
+      // Kept when only its target is hidden: the scopes of the collection still apply.
+      references: field.references.filter(({ foreignCollection }) =>
+        this.dataSource.isPublished(foreignCollection),
+      ),
+    };
   }
 
   private isPublished(name: string): boolean {

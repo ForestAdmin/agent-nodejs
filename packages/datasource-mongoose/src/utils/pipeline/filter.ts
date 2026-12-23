@@ -158,27 +158,28 @@ export default class FilterGenerator {
         value.every(v => DateTime.fromISO(v).isValid)
       ) {
         value = (value as Array<string>).map(v => new Date(v));
-      } else if (
-        instance === VersionManager.ObjectIdTypeName &&
-        Array.isArray(value) &&
-        value.every(v => isValidObjectId(v))
-      ) {
-        value = (value as Array<string>).map(id => new Types.ObjectId(id));
+      } else if (instance === VersionManager.ObjectIdTypeName && Array.isArray(value)) {
+        value = value.map(id => this.castObjectId(id));
       }
     } else if (instance === VersionManager.ObjectIdTypeName) {
       if (STRING_OPERATORS.includes(leaf.operator)) {
         fields.add(leaf.field);
         leaf.field = this.formatStringFieldName(leaf.field);
-      } else if (Array.isArray(value) && value.every(v => isValidObjectId(v))) {
-        value = (value as Array<string>).map(id => new Types.ObjectId(id));
-      } else if (isValidObjectId(value)) {
-        value = new Types.ObjectId(value as string);
+      } else {
+        value = Array.isArray(value)
+          ? value.map(id => this.castObjectId(id))
+          : this.castObjectId(value);
       }
     } else if (instance === 'Date') {
-      value = new Date(value as string);
+      value = Array.isArray(value) ? value.map(date => new Date(date)) : new Date(value as string);
     }
 
     return value;
+  }
+
+  /** A value that is no ObjectId is left as is: it matches nothing, and the others still do. */
+  private static castObjectId(value: unknown): unknown {
+    return isValidObjectId(value) ? new Types.ObjectId(value as string) : value;
   }
 
   private static buildMatchCondition(

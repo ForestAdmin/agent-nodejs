@@ -10,6 +10,7 @@ import type {
 import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
 import { REDACTED } from './instrument';
+import { isActionRow } from './types';
 import IdUtils from '../utils/id';
 
 export type Withholding = {
@@ -193,7 +194,7 @@ export default function withholdOutsidePermissionScope(
   withholding: Withholding,
 ): AuditRecord[] {
   return entries.map(entry => {
-    if (entry.operation === 'action' || entry.operation === 'action_failed') return entry;
+    if (isActionRow(entry)) return entry;
 
     // Decoded once per row rather than once per side: the two sides read the same id, and a row
     // whose id no longer decodes should say so once.
