@@ -72,7 +72,7 @@ await customers.liveQuerySegment({ connectionName: 'main', query }).list();
 - A composite id is an array: `getOne(['acme', 42])`.
 - `relation@@@field` in `fields` reads a field of a relation.
 - `count` is `null` when the agent has count turned off for the collection.
-- An export that fails rejects and closes its file. It is not available with a `dispatcher`.
+- An export that fails while it streams rejects and closes its file. One refused before that, by the activity log or because the client has a `dispatcher`, rejects and leaves the file open: close it yourself.
 
 ## Relations
 
@@ -88,7 +88,7 @@ await orders.dissociate([7]);
 const company = client.collection('customers').relation('company', 42);
 
 await company.get({ fields: ['name'] }); // { collection, id, values } or null
-await company.target(); // { id, type? } or null
+await company.target('siret'); // { id, type? } or null. The argument is the related key, `id` by default
 ```
 
 - `list`, `count`, `associate` and `dissociate` are for a to-many relation. `get` and `target` are for a to-one relation, which has no list route.
@@ -115,8 +115,8 @@ if (isApprovalRequested(result)) console.log(result.approvalRequest?.id);
 ```
 
 - `execute` refuses a form with an empty required field or an invalid value (`ActionValuesNotExecutableError`), and sends nothing. A `signedApprovalRequest` skips that check.
-- An action that needs an approval files the request and returns it. With `skipApprovalRequest`, or without a logger, it throws `ActionRequiresApprovalError`.
-- `ActionOutcomeUnknownError` means that the agent gave no answer, so the action may have run.
+- An action that needs an approval files the request and returns it. With `skipApprovalRequest`, or without a logger, it throws `ActionRequiresApprovalError`. When the request cannot be filed, it throws `ApprovalRequestCreationError`: the action did not run and nobody was asked.
+- `ActionOutcomeUnknownError` means that the action may have run: a timeout, a cut connection, a 502 or a 504. An agent that was never reached throws `AgentUnreachableError` or a 503 instead, and the action did not run.
 
 ## Charts
 
@@ -152,11 +152,12 @@ const trail = client.collection('customers').auditTrail(42);
 let page = await trail.list({ pageSize: 20, operations: ['update'], search: 'Ada' });
 while (page.cursor) page = await trail.list({ cursor: page.cursor });
 
-await client.auditTrail().list({ sort: 'asc' }); // the whole project
+await client.auditTrail().list({ sort: 'asc' }); // every collection the caller may read whole
 ```
 
 - Pass the cursor alone: it carries the filters and the page size. It is `null` on the last page.
-- `AuditTrailUnavailableError` means that the agent has no audit trail, or cannot sort the project's oldest first.
+- `AuditTrailUnavailableError` means that the agent has no audit trail, or cannot sort the project's oldest first. A record that is missing, or that the caller cannot see, throws `RecordNotFoundError`.
+- The project's trail leaves out, without a sign, a collection the caller cannot read or reads through a scope.
 - Every page read is logged, pages read with a cursor included. The admin UI logs only the opening: that is a bug of the front, do not copy it.
 
 ## Activity log
@@ -177,9 +178,9 @@ await customers.update(42, { name: 'Ada' }, { beforeCall: () => store.markStarte
 await activityLogger.run({ action: 'describeCollection', collectionName: 'customers' }, describe);
 ```
 
-- A write whose entry cannot be created does not run (`ActivityLogBlockedError`). A read still runs, unless the Forest server refuses the credentials.
+- A write whose entry cannot be created does not run (`ActivityLogBlockedError`). A read still runs, unless the Forest server refuses the credentials. A server imports that error from `@forestadmin/forestadmin-client`, a page from `@forestadmin/agent-client/browser`.
 - An action sent for approval ends `canceled`, and a second entry, `createApproval`, is written.
-- `beforeCall` runs after the entry is created and before the agent is called, even with logging off.
+- `beforeCall` runs after the entry is created and before the agent is called, even with logging off. It goes in the last argument, but in `getOne(id, { activityLog: { beforeCall } })`. `search`, `exportCsv` and the audit trails do not take it.
 - `activityLogger.run` logs an operation that is not one agent call. A page cannot do that yet.
 - Statuses are sent in the background: call `drainActivityLogs()` from forestadmin-client on shutdown and in tests.
 
@@ -190,7 +191,11 @@ const endUserId = resolveEndUser({
   acceptsEndUser: true,
   headerValues: req.headersDistinct[END_USER_HEADER],
 });
-const tags = withEndUserTags(userTags, endUserId); // the tags of the agent token
+const tags = withEndUserTags(userTags, endUserId);
+const client = createRemoteAgentClient({
+  agent: { url },
+  token: signAgentToken(toAgentTokenClaims({ ...user, tags })), // the tags carry the end user
+});
 if (endUserId) await client.assertResolvesEndUserScopes();
 ```
 
