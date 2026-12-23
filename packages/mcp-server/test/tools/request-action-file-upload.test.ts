@@ -254,6 +254,20 @@ describe('declareRequestActionFileUploadTool', () => {
       expect(storage.createUploadUrl).not.toHaveBeenCalled();
     });
 
+    it('binds the handle to the end user the caller acts for', async () => {
+      setup();
+
+      const response = await call({ filename: 'r.pdf', mimeType: 'application/pdf' }, {
+        authInfo: { token: 't', scopes: ['mcp:read'], extra: { userId: 42, endUserId: 'user-1' } },
+      } as unknown as typeof authenticatedExtra);
+      const handle = response.fileHandle.slice('$uploadedFile:'.length);
+
+      expect(verifyUploadHandle(handle, 42, AUTH_SECRET, 'user-1').key).toMatch(/r\.pdf$/);
+      expect(() => verifyUploadHandle(handle, 42, AUTH_SECRET)).toThrow(
+        'Handle was issued to another user',
+      );
+    });
+
     it('serves a token holding only the mcp:read scope', async () => {
       setup();
 

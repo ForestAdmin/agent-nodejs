@@ -54,6 +54,8 @@ export function createRemoteAgentClient(
 }
 
 export { default as toAgentTokenClaims } from './agent-token-claims';
+export { END_USER_HEADER, END_USER_ID_TAG, resolveEndUser, withEndUserTags } from './end-user';
+export { isSearchExtended, projectedFieldsOf } from './query-serializer';
 export { AGENT_DISPATCH_TIMEOUT_CODE } from './in-process-http-requester';
 export { InProcessStreamingUnsupportedError } from './errors';
 export type {
