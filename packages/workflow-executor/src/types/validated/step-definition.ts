@@ -108,51 +108,72 @@ const RelationPathSchema = z
   .max(MAX_RELATION_PATH_LENGTH)
   .optional();
 
-export const CONDITION_SOURCE_TYPES = ['get-data', 'sub-workflow', 'record'] as const;
+export const CONDITION_SOURCE_TYPES = ['get-data', 'sub-workflow', 'record', 'decision'] as const;
 export type ConditionSourceType = (typeof CONDITION_SOURCE_TYPES)[number];
 
-const SUB_WORKFLOW_END_FIELD_NAME = 'end';
-const SUB_WORKFLOW_END_OPERATORS: readonly ConditionOperator[] = [
-  'equal',
-  'not_equal',
-  'in',
-  'not_in',
-];
-const SUB_WORKFLOW_END_LIST_OPERATORS: readonly ConditionOperator[] = ['in', 'not_in'];
+const CHOICE_OPERATORS: readonly ConditionOperator[] = ['equal', 'not_equal', 'in', 'not_in'];
+const CHOICE_LIST_OPERATORS: readonly ConditionOperator[] = ['in', 'not_in'];
 
-const isEndId = (value: unknown): boolean => typeof value === 'string' && value.length > 0;
+interface ChoiceSource {
+  fieldName: string;
+  source: string;
+  choice: string;
+  value: string;
+  values: string;
+}
 
-function checkSubWorkflowEndCondition(
+// The sources whose step ends on one choice out of a known list.
+const CHOICE_SOURCES: Partial<Record<ConditionSourceType, ChoiceSource>> = {
+  'sub-workflow': {
+    fieldName: 'end',
+    source: 'a sub-workflow source',
+    choice: 'a sub-workflow end',
+    value: 'an end id',
+    values: 'end ids',
+  },
+  decision: {
+    fieldName: 'selectedOption',
+    source: 'a decision source',
+    choice: 'a selected option',
+    value: 'an option',
+    values: 'options',
+  },
+};
+
+const isChoice = (value: unknown): boolean => typeof value === 'string' && value.length > 0;
+
+function checkChoiceCondition(
   condition: {
     fieldName?: string;
     operator: ConditionOperator;
     value?: unknown;
     quantifier?: ConditionQuantifier;
   },
+  { fieldName, source, choice, value, values }: ChoiceSource,
   ctx: z.RefinementCtx,
 ): void {
-  // A Sub-workflow End is read from a call made once: no record set to quantify over yet.
+  // The step is read from a single run of it: no record set to quantify over.
   if (condition.quantifier !== undefined) {
     ctx.addIssue({
       code: 'custom',
       path: ['quantifier'],
-      message: 'a sub-workflow end takes no quantifier',
+      message: `${choice} takes no quantifier`,
     });
   }
 
-  if (condition.fieldName !== SUB_WORKFLOW_END_FIELD_NAME) {
+  if (condition.fieldName !== fieldName) {
     ctx.addIssue({
       code: 'custom',
       path: ['fieldName'],
-      message: `a sub-workflow source only exposes the "${SUB_WORKFLOW_END_FIELD_NAME}" field`,
+      message: `${source} only exposes the "${fieldName}" field`,
     });
   }
 
-  if (!SUB_WORKFLOW_END_OPERATORS.includes(condition.operator)) {
+  if (!CHOICE_OPERATORS.includes(condition.operator)) {
     ctx.addIssue({
       code: 'custom',
       path: ['operator'],
-      message: `the "${condition.operator}" operator does not apply to a sub-workflow end`,
+      message: `the "${condition.operator}" operator does not apply to ${choice}`,
     });
 
     return;
@@ -160,18 +181,20 @@ function checkSubWorkflowEndCondition(
 
   if (condition.value === undefined) return;
 
-  const isList = SUB_WORKFLOW_END_LIST_OPERATORS.includes(condition.operator);
+  const isList = CHOICE_LIST_OPERATORS.includes(condition.operator);
   const validValue = isList
-    ? Array.isArray(condition.value) && condition.value.length > 0 && condition.value.every(isEndId)
-    : isEndId(condition.value);
+    ? Array.isArray(condition.value) &&
+      condition.value.length > 0 &&
+      condition.value.every(isChoice)
+    : isChoice(condition.value);
 
   if (!validValue) {
     ctx.addIssue({
       code: 'custom',
       path: ['value'],
       message: isList
-        ? `the "${condition.operator}" operator takes a non-empty list of end ids`
-        : `the "${condition.operator}" operator takes an end id`,
+        ? `the "${condition.operator}" operator takes a non-empty list of ${values}`
+        : `the "${condition.operator}" operator takes ${value}`,
     });
   }
 }
@@ -265,8 +288,10 @@ const DeterministicConditionSchema = z
       });
     }
 
-    if (condition.sourceType === 'sub-workflow') {
-      checkSubWorkflowEndCondition(condition, ctx);
+    const choiceSource = CHOICE_SOURCES[condition.sourceType];
+
+    if (choiceSource) {
+      checkChoiceCondition(condition, choiceSource, ctx);
     } else if (condition.fieldName === undefined || condition.quantifier === 'count') {
       checkLoadedRecordCondition(condition, ctx);
     }
