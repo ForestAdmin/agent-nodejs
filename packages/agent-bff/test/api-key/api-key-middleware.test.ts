@@ -71,7 +71,7 @@ describe('api key middleware', () => {
       const response = await request(app.callback()).get('/').set('X-Forest-Gateway-Key', RAW);
 
       expect(GATEWAY_KEY_HEADER).toBe('X-Forest-Gateway-Key');
-      expect(authenticate).toHaveBeenCalledWith(RAW);
+      expect(authenticate).toHaveBeenCalledWith(RAW, undefined);
       expect(response.status).toBe(200);
     });
 
@@ -82,7 +82,7 @@ describe('api key middleware', () => {
       const response = await request(app.callback()).get('/').set('X-Forest-Bff-Key', RAW);
 
       expect(BFF_KEY_HEADER).toBe('X-Forest-Bff-Key');
-      expect(authenticate).toHaveBeenCalledWith(RAW);
+      expect(authenticate).toHaveBeenCalledWith(RAW, undefined);
       expect(response.status).toBe(200);
     });
 
@@ -95,7 +95,7 @@ describe('api key middleware', () => {
         .set(GATEWAY_KEY_HEADER, RAW)
         .set(BFF_KEY_HEADER, RAW);
 
-      expect(authenticate).toHaveBeenCalledWith(RAW);
+      expect(authenticate).toHaveBeenCalledWith(RAW, undefined);
       expect(response.status).toBe(200);
     });
 
@@ -124,7 +124,7 @@ describe('api key middleware', () => {
 
       const response = await request(app.callback()).get('/').set(BFF_KEY_HEADER, RAW);
 
-      expect(authenticate).toHaveBeenCalledWith(RAW);
+      expect(authenticate).toHaveBeenCalledWith(RAW, undefined);
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ agentToken: 'minted-token', identity: IDENTITY });
       expect(response.headers['cache-control']).toBe('no-store');

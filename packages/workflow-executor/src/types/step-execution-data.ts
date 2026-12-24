@@ -194,7 +194,7 @@ export interface TriggerRecordActionStepExecutionData
   executionResult?:
     | {
         success: true;
-        // Absent when submissionOutcome is 'pending-approval' (no result exists yet).
+        // On 'pending-approval' no result exists yet: holds at most the `fieldLabels` of the submission.
         actionResult?: unknown;
         // Defaults to 'executed' semantics when absent (formless / legacy flows).
         submissionOutcome?: TriggerActionSubmissionOutcome;
@@ -298,10 +298,30 @@ export interface LoadRelatedRecordStepExecutionData
 
 export interface GuidanceStepExecutionData extends BaseStepExecutionData {
   type: 'guidance';
-  // aiGenerated → front shows the "AI" badge until first edit. Empty {} marks an AI degrade: field
+  // aiGenerated → front shows the "AI" badge until first edit. aiFallback marks an AI degrade: field
   // opens empty, no badge, AI not retried on re-dispatch.
-  pendingData?: { userInput?: string; aiGenerated?: boolean };
-  executionResult?: { userInput?: string; generatedByAi?: boolean };
+  pendingData?: {
+    userInput?: string;
+    aiGenerated?: boolean;
+    suggestedOptions?: GuidanceSelectedOption[];
+    reasoning?: string;
+    aiFallback?: GuidanceAiFallback;
+  };
+  executionResult?: {
+    userInput?: string;
+    generatedByAi?: boolean;
+    selectedOptions?: GuidanceSelectedOption[];
+    reasoning?: string;
+  };
+}
+
+export interface GuidanceAiFallback {
+  reason: 'ai-unavailable' | 'no-usable-answer' | 'record-not-loaded';
+}
+
+export interface GuidanceSelectedOption {
+  id: string;
+  label: string;
 }
 
 // -- A step running once per record --

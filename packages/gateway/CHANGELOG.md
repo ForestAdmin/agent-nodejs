@@ -1,3 +1,72 @@
+## @forestadmin/gateway [1.4.6](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.4.5...@forestadmin/gateway@1.4.6) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.51.0
+* **@forestadmin/mcp-server:** upgraded to 1.34.0
+
+## @forestadmin/gateway [1.4.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.4.4...@forestadmin/gateway@1.4.5) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.50.5
+* **@forestadmin/mcp-server:** upgraded to 1.33.1
+
+## @forestadmin/gateway [1.4.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.4.3...@forestadmin/gateway@1.4.4) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.50.4
+* **@forestadmin/forestadmin-client:** upgraded to 1.53.0
+* **@forestadmin/mcp-server:** upgraded to 1.33.0
+
+## @forestadmin/gateway [1.4.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.4.2...@forestadmin/gateway@1.4.3) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.50.3
+* **@forestadmin/forestadmin-client:** upgraded to 1.52.0
+* **@forestadmin/mcp-server:** upgraded to 1.32.5
+
+## @forestadmin/gateway [1.4.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.4.1...@forestadmin/gateway@1.4.2) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.50.2
+* **@forestadmin/mcp-server:** upgraded to 1.32.4
+
+## @forestadmin/gateway [1.4.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.4.0...@forestadmin/gateway@1.4.1) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-bff:** upgraded to 1.50.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+* **@forestadmin/mcp-server:** upgraded to 1.32.3
+
 # @forestadmin/gateway [1.4.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/gateway@1.3.4...@forestadmin/gateway@1.4.0) (2026-12-18)
 
 

@@ -471,7 +471,9 @@ describe('HttpRequester', () => {
         timeout: jest.fn().mockReturnThis(),
         set: jest.fn().mockReturnThis(),
         query: jest.fn().mockReturnThis(),
+        on: jest.fn().mockReturnThis(),
         pipe: jest.fn().mockReturnValue(mockPipeResult),
+        abort: jest.fn(),
       };
 
       mockSuperagent.get = jest.fn().mockReturnValue(mockRequest);
@@ -492,6 +494,41 @@ describe('HttpRequester', () => {
       expect(mockRequest.pipe).toHaveBeenCalledWith(mockStream);
     });
 
+    it('should reject with the agent error when the agent refuses the export', async () => {
+      mockRequest.on.mockImplementation(function (this: any, event: string, callback: any) {
+        if (event === 'response') callback({ status: 403 });
+
+        return this;
+      });
+
+      await expect(
+        requester.stream({ path: '/forest/users.csv', contentType: 'text/csv', stream: {} as any }),
+      ).rejects.toMatchObject({ name: 'AgentHttpError', status: 403 });
+    });
+
+    it('should reject with no agent text when a compressed refusal does not decode', async () => {
+      mockRequest.on.mockImplementation(function (this: any, event: string, callback: any) {
+        if (event !== 'response') return this;
+
+        const listeners: Record<string, (chunk?: unknown) => void> = {};
+        callback({
+          status: 403,
+          headers: { 'content-encoding': 'gzip' },
+          on: (name: string, listener: (chunk?: unknown) => void) => {
+            listeners[name] = listener;
+          },
+        });
+        listeners.data(Buffer.from('not gzip'));
+        listeners.end();
+
+        return this;
+      });
+
+      await expect(
+        requester.stream({ path: '/forest/users.csv', contentType: 'text/csv', stream: {} as any }),
+      ).rejects.toMatchObject({ status: 403, body: undefined, responseText: undefined });
+    });
+
     it('should use custom timeout if provided', async () => {
       const mockStream = {} as any;
 
@@ -505,7 +542,7 @@ describe('HttpRequester', () => {
       expect(mockRequest.timeout).toHaveBeenCalledWith(5000);
     });
 
-    it("should fall back on the client's default timeout when the stream sets none", async () => {
+    it("should arm no timeout on a stream that sets none, whatever the client's default", async () => {
       const bounded = new HttpRequester('test-token', {
         url: 'https://api.example.com',
         defaultTimeoutMs: 2500,
@@ -517,7 +554,7 @@ describe('HttpRequester', () => {
         stream: {} as any,
       });
 
-      expect(mockRequest.timeout).toHaveBeenCalledWith(2500);
+      expect(mockRequest.timeout).toHaveBeenCalledWith(0);
     });
 
     it('should include query parameters', async () => {
@@ -581,7 +618,7 @@ describe('HttpRequester', () => {
       expect(mockRequest.query).toHaveBeenCalledWith({ timezone: 'America/New_York' });
     });
 
-    it('should reject on error', async () => {
+    it('should reject and abort the download when the stream fails', async () => {
       const mockStream = {} as any;
       const error = new Error('Stream error');
 
@@ -602,6 +639,7 @@ describe('HttpRequester', () => {
           stream: mockStream,
         }),
       ).rejects.toThrow('Stream error');
+      expect(mockRequest.abort).toHaveBeenCalled();
     });
   });
 });

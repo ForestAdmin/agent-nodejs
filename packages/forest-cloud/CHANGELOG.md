@@ -1,3 +1,93 @@
+## @forestadmin/forest-cloud [1.12.309](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.308...@forestadmin/forest-cloud@1.12.309) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.9
+
+## @forestadmin/forest-cloud [1.12.308](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.307...@forestadmin/forest-cloud@1.12.308) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.8
+
+## @forestadmin/forest-cloud [1.12.307](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.306...@forestadmin/forest-cloud@1.12.307) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.7
+
+## @forestadmin/forest-cloud [1.12.306](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.305...@forestadmin/forest-cloud@1.12.306) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.6
+
+## @forestadmin/forest-cloud [1.12.305](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.304...@forestadmin/forest-cloud@1.12.305) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.5
+
+## @forestadmin/forest-cloud [1.12.304](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.303...@forestadmin/forest-cloud@1.12.304) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.4
+
+## @forestadmin/forest-cloud [1.12.303](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.302...@forestadmin/forest-cloud@1.12.303) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.3
+
+## @forestadmin/forest-cloud [1.12.302](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.301...@forestadmin/forest-cloud@1.12.302) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.2
+
+## @forestadmin/forest-cloud [1.12.301](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.300...@forestadmin/forest-cloud@1.12.301) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent:** upgraded to 1.123.1
+
 ## @forestadmin/forest-cloud [1.12.300](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.299...@forestadmin/forest-cloud@1.12.300) (2026-12-21)
 
 

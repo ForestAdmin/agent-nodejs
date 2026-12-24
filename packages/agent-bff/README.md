@@ -316,6 +316,31 @@ that answer do hold a claim, up to 10 000 per process for as long as the exchang
 concurrent junk codes against a slow Forest server can still refuse real sign-ins with
 `400 invalid_grant` until those exchanges settle.
 
+### Acting for an end user
+
+A request made with an API key may name the end user it acts for in `X-Forest-End-User`: the agent
+then resolves `{{currentUser.tags.endUser.id}}` in the scopes of the service account's team to that
+id. Without the header the request is served as the service account, and such a scope matches no
+record. The caller's own code sets the header, from its own session: never from a model's output or
+from the end user. The key holder can name any end user, so the key must stay on a server.
+
+| `X-Forest-End-User`                                             | Result                       |
+| --------------------------------------------------------------- | ---------------------------- |
+| absent                                                          | served as the service account |
+| 1 to 255 printable ASCII characters, no comma                   | served as that end user      |
+| blank, malformed, repeated, or changed by a host's middleware   | `400 invalid_request`        |
+| sent with an OAuth session                                      | `400 invalid_request`        |
+| valid, but the agent does not advertise `resolvesEndUserScopes` | `403 end_user_not_supported` |
+
+The agent is asked for `resolvesEndUserScopes` on every such request, one extra agent call, and the
+answer is never cached. An agent that cannot be reached is refused the same way, and the log line
+carries the cause. All the end users of a key share its rate-limit budget: size
+`BFF_RATE_LIMIT_MAX_REQUESTS` for them together.
+
+The first time such a request reads a collection whose scope does not name
+`{{currentUser.tags.endUser.id}}`, the Gateway API logs one `Warn`: nothing there isolates one
+end user from another. It refuses nothing, since some collections are shared on purpose.
+
 ### CORS
 
 Two layers, both driven by the same matcher (case-insensitive scheme/host, default ports normalized

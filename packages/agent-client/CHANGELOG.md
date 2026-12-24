@@ -1,3 +1,69 @@
+# @forestadmin/agent-client [1.28.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.27.0...@forestadmin/agent-client@1.28.0) (2026-12-23)
+
+
+### Features
+
+* **agent-bff:** act for the end user named by an optional X-Forest-End-User ([#2182](https://github.com/ForestAdmin/agent-nodejs/issues/2182)) ([a64f3f3](https://github.com/ForestAdmin/agent-nodejs/commit/a64f3f37e8346857622978630eef5ab98fa3c979))
+
+# @forestadmin/agent-client [1.27.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.26.0...@forestadmin/agent-client@1.27.0) (2026-12-23)
+
+
+### Features
+
+* **workflow-executor:** store the field labels of a Trigger Action submission [PRD-763] ([#2168](https://github.com/ForestAdmin/agent-nodejs/issues/2168)) ([2de028a](https://github.com/ForestAdmin/agent-nodejs/commit/2de028afb97443aeab5bfe7b60340d9dcc0771fd))
+
+# @forestadmin/agent-client [1.26.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.25.1...@forestadmin/agent-client@1.26.0) (2026-12-23)
+
+
+### Features
+
+* **mcp-server:** act for the end user named by an optional X-Forest-End-User ([#2169](https://github.com/ForestAdmin/agent-nodejs/issues/2169)) ([370afbb](https://github.com/ForestAdmin/agent-nodejs/commit/370afbb767640decb9a98fa3905ab69c991109f8))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.53.0
+
+## @forestadmin/agent-client [1.25.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.25.0...@forestadmin/agent-client@1.25.1) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.52.0
+
+# @forestadmin/agent-client [1.25.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.24.0...@forestadmin/agent-client@1.25.0) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agent-client:** log the list of a segment and of a live query segment ([#2173](https://github.com/ForestAdmin/agent-nodejs/issues/2173)) ([947b3b0](https://github.com/ForestAdmin/agent-nodejs/commit/947b3b02a9563d4657efcd071dbea0ff9532ff42))
+
+
+### Features
+
+* **agent-client:** compute classic charts ([#2156](https://github.com/ForestAdmin/agent-nodejs/issues/2156)) ([bf8ec88](https://github.com/ForestAdmin/agent-nodejs/commit/bf8ec88c8876d7e8bfcb307c9b64f5ab39765e79))
+
+# @forestadmin/agent-client [1.24.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.23.0...@forestadmin/agent-client@1.24.0) (2026-12-22)
+
+
+### Features
+
+* **agent-client:** read the audit trail and log opening a history and exporting a CSV ([#2159](https://github.com/ForestAdmin/agent-nodejs/issues/2159)) ([8563e9e](https://github.com/ForestAdmin/agent-nodejs/commit/8563e9efb9e0db905c46d58a9787285b99facf7c))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+
 # @forestadmin/agent-client [1.23.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.22.1...@forestadmin/agent-client@1.23.0) (2026-12-17)
 
 

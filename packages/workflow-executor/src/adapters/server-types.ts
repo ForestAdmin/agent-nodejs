@@ -62,7 +62,8 @@ export interface ServerWorkflowTaskGuideline extends ServerWorkflowTaskBase {
   // AI modes only for a user-input guidance; simple-completion is always Manual (parser-enforced).
   executionType: ServerStepExecutionTypeEnum;
   completionType: 'simple' | 'user-input';
-  inputType?: 'free-text';
+  inputType?: 'free-text' | 'single-choice' | 'multiple-choice' | null;
+  options?: { id: string; label: string; color?: string | null }[] | null;
   automaticCompletion: false;
 }
 

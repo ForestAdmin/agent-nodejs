@@ -3,6 +3,8 @@ import type { StepDefinition } from '../../types/validated/step-definition';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
 import StepExecutionFormatters from './step-execution-formatters';
+import { describeEmptyLoad, isHandledManually } from './step-outcome-rules';
+import summarizeTriggerAction from './trigger-action-summary';
 import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-execution-data';
 
 function summarizeIteration(iteration: StepIteration): string {
@@ -33,6 +35,10 @@ export default class StepSummaryBuilder {
     const header = `Step "${stepOutcome.stepId}" (index ${stepOutcome.stepIndex}):`;
     const lines = [header, `  Prompt: ${prompt}`];
 
+    if (execution?.type === 'trigger-action') {
+      return [...lines, ...summarizeTriggerAction(execution, stepOutcome, step)].join('\n');
+    }
+
     if (isPerRecordExecution(execution)) {
       return [
         ...lines,
@@ -56,16 +62,7 @@ export default class StepSummaryBuilder {
         return lines.join('\n');
       }
 
-      // Detect "handled manually": executor proposed an action (pendingData) but the user
-      // completed the step on the frontend without going through the trigger endpoint, so the
-      // executor never wrote executionResult. Normal completions (confirmation flow, skip, Branch B)
-      // always set executionResult before the step is marked done.
-      if (
-        stepOutcome.status === 'success' &&
-        'pendingData' in execution &&
-        execution.pendingData !== undefined &&
-        execution.executionResult === undefined
-      ) {
+      if ('pendingData' in execution && isHandledManually(execution, stepOutcome.status)) {
         lines.push(`  Proposed: ${JSON.stringify(execution.pendingData)}`);
         lines.push(
           `  Note: the user handled this step manually — the actual outcome may differ from the proposal above.`,
@@ -77,9 +74,7 @@ export default class StepSummaryBuilder {
       const emptyLoadIndex = emptySourceStepIndexOf(execution.executionResult);
 
       if (emptyLoadIndex !== undefined) {
-        lines.push(
-          `  Skipped: the load at index ${emptyLoadIndex} loaded no record, so this step did nothing.`,
-        );
+        lines.push(`  ${describeEmptyLoad(emptyLoadIndex)}`);
 
         return lines.join('\n');
       }

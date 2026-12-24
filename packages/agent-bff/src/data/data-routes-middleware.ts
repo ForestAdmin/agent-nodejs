@@ -5,6 +5,7 @@ import type {
   RelationListRequestBody,
 } from './agent-query';
 import type { AgentTransport } from '../agent/agent-transport';
+import type { WarnForEndUserRead } from '../end-user/warn-for-end-user-read';
 import type { Logger } from '../ports/logger-port';
 import type { CapabilitiesResult } from '../read-model/capabilities-cache';
 import type ReadModel from '../read-model/read-model';
@@ -49,6 +50,7 @@ export interface DataRoutesMiddlewareOptions {
   transport: AgentTransport;
   logger: Logger;
   forestServerUrl: string;
+  warnForEndUserRead?: WarnForEndUserRead;
 }
 
 interface RequestHandlerDeps {
@@ -59,6 +61,7 @@ interface RequestHandlerDeps {
   token: string;
   timezone: string;
   logger: Logger;
+  warnForEndUserRead: WarnForEndUserRead;
 }
 
 type ListHandlerDeps = RequestHandlerDeps & { primaryKeys: PrimaryKeyField[] };
@@ -76,6 +79,21 @@ function toValidationInput(body: ListRequestBody | RelationListRequestBody) {
     filter: body.filter,
     sortFields: body.sort?.map(clause => clause.field),
     projectionFields: body.projection,
+  };
+}
+
+// Relation field paths are refused, so a filter, a sort or a projection reaches no other collection.
+function readOf(
+  operation: 'list' | 'count',
+  { search, searchExtended, projection }: ListRequestBody,
+) {
+  const answered = projection?.length ? projection : ('to-one' as const);
+
+  return {
+    operation,
+    projection: operation === 'count' ? ('none' as const) : answered,
+    search,
+    shouldSearchInRelation: searchExtended,
   };
 }
 
@@ -132,6 +150,8 @@ async function handleList(ctx: Context, body: ListRequestBody, deps: ListHandler
     primaryKeys = readModel.getPrimaryKeys(deps.collection);
   }
 
+  deps.warnForEndUserRead(ctx, { ...readOf('list', body), collection: deps.collection });
+
   const records = await callAgent(
     () =>
       deps.client
@@ -152,6 +172,8 @@ async function handleCount(ctx: Context, body: CountRequestBody, deps: RequestHa
     const { capabilities } = await resolveOwnCapabilities(deps);
     assertValidAgainstCapabilities({ filter: body.filter }, capabilities);
   }
+
+  deps.warnForEndUserRead(ctx, { ...readOf('count', body), collection: deps.collection });
 
   const count = await callAgent(
     () => deps.client.collection(deps.collection).count(toSelectOptions(deps.timezone, body)),
@@ -224,6 +246,12 @@ async function handleRelationList(
     primaryKeys = readModel.getPrimaryKeys(deps.foreignCollection);
   }
 
+  deps.warnForEndUserRead(ctx, {
+    ...readOf('list', body),
+    collection: deps.collection,
+    relation: deps.relation,
+  });
+
   const records = await callAgent(
     () =>
       relationOf(deps, body.parentId).list<Record<string, unknown>>(
@@ -247,6 +275,12 @@ async function handleRelationCount(
     const { capabilities } = await resolveExposedRelationCapabilities(deps);
     assertValidAgainstCapabilities({ filter: body.filter }, capabilities);
   }
+
+  deps.warnForEndUserRead(ctx, {
+    ...readOf('count', body),
+    collection: deps.collection,
+    relation: deps.relation,
+  });
 
   const count = await callAgent(
     () => relationOf(deps, body.parentId).count(toSelectOptions(deps.timezone, body)),
@@ -300,6 +334,7 @@ export default function createDataRoutesMiddleware({
   transport,
   logger,
   forestServerUrl,
+  warnForEndUserRead = () => undefined,
 }: DataRoutesMiddlewareOptions): Middleware {
   return async function dataRoutesMiddleware(ctx, next) {
     const dataMatch = DATA_ROUTE.exec(ctx.path);
@@ -339,6 +374,7 @@ export default function createDataRoutesMiddleware({
       token,
       timezone: ctx.state.timezone as string,
       logger,
+      warnForEndUserRead,
     };
     const rawBody = ctx.request.body ?? {};
 

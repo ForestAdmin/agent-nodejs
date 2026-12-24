@@ -1,3 +1,71 @@
+# @forestadmin/agent-bff [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.5...@forestadmin/agent-bff@1.51.0) (2026-12-23)
+
+
+### Features
+
+* **agent-bff:** act for the end user named by an optional X-Forest-End-User ([#2182](https://github.com/ForestAdmin/agent-nodejs/issues/2182)) ([a64f3f3](https://github.com/ForestAdmin/agent-nodejs/commit/a64f3f37e8346857622978630eef5ab98fa3c979))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.28.0
+
+## @forestadmin/agent-bff [1.50.5](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.4...@forestadmin/agent-bff@1.50.5) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.27.0
+
+## @forestadmin/agent-bff [1.50.4](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.3...@forestadmin/agent-bff@1.50.4) (2026-12-23)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.26.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.53.0
+
+## @forestadmin/agent-bff [1.50.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.2...@forestadmin/agent-bff@1.50.3) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.25.1
+* **@forestadmin/forestadmin-client:** upgraded to 1.52.0
+
+## @forestadmin/agent-bff [1.50.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.1...@forestadmin/agent-bff@1.50.2) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.25.0
+
+## @forestadmin/agent-bff [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.0...@forestadmin/agent-bff@1.50.1) (2026-12-22)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.24.0
+* **@forestadmin/forestadmin-client:** upgraded to 1.51.0
+
 # @forestadmin/agent-bff [1.50.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.49.2...@forestadmin/agent-bff@1.50.0) (2026-12-18)
 
 

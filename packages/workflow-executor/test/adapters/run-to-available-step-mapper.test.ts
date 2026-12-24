@@ -255,6 +255,31 @@ describe('toAvailableStepExecution', () => {
     });
   });
 
+  it('names the run and the step when the pending guidance step has an unknown input type', () => {
+    const run = makeRun({
+      workflowHistory: [
+        makeStepHistory({
+          stepName: 'task-1',
+          stepIndex: 3,
+          stepDefinition: makeTaskStepDef({
+            taskType: ServerTaskTypeEnum.Guideline,
+            completionType: 'user-input',
+            inputType: 'date',
+          } as unknown as Partial<ServerWorkflowTask>),
+        }),
+      ],
+    });
+
+    const result = toAvailableStepExecution(run, logger);
+
+    expect(result?.stepDefinition).toMatchObject({ type: StepType.Guidance, inputType: undefined });
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      'guidance: unknown input type, running the step as free text',
+      { runId: '42', stepId: 'task-1', stepIndex: 3, inputType: 'date' },
+    );
+  });
+
   describe('carriesError', () => {
     it('marks the step dispatched while it still carries an error from its last report', () => {
       const run = makeRun({
@@ -546,6 +571,65 @@ describe('toAvailableStepExecution', () => {
         stepId: 's0',
         stepIndex: 0,
         status: 'success',
+      });
+    });
+
+    it.each([
+      [
+        'the selected options and who picked them',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: true },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: true },
+      ],
+      [
+        'the selected options without an unknown author',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: 'yes' },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+      ],
+      [
+        'the selected options without their unknown keys',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB', color: 'red' }] },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+      ],
+      [
+        'no selection when the options are malformed',
+        { status: 'success', selectedOptions: [{ id: 'a' }], generatedByAi: true },
+        { status: 'success' },
+      ],
+      [
+        'no selection when the options are empty',
+        { status: 'success', selectedOptions: [], generatedByAi: true },
+        { status: 'success' },
+      ],
+      [
+        'no selection on an error',
+        { status: 'error', error: 'Failed', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+        { status: 'error', error: 'Failed' },
+      ],
+    ])('reads back from a guidance step %s', (_, context, expected) => {
+      const run = makeRun({
+        workflowHistory: [
+          makeStepHistory({
+            stepName: 's0',
+            stepIndex: 0,
+            done: true,
+            context,
+            stepDefinition: makeTaskStepDef({
+              taskType: ServerTaskTypeEnum.Guideline,
+              title: 'Guide',
+              prompt: 'Which documents are missing?',
+            }),
+          }),
+          makeStepHistory({ stepName: 's1', stepIndex: 1, done: false }),
+        ],
+      });
+
+      const result = toAvailableStepExecution(run);
+
+      expect(result?.previousSteps[0].stepOutcome).toEqual({
+        type: 'guidance',
+        stepId: 's0',
+        stepIndex: 0,
+        ...expected,
       });
     });
 

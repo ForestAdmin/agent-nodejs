@@ -1,5 +1,6 @@
 import type { Logger } from './server';
 import type { TokenTtlOptions } from './utils/token-ttl';
+import type { EndUserHeader } from '@forestadmin/agent-client';
 import type { ForestAdminClient, ParsedGatewayApiKey } from '@forestadmin/forestadmin-client';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import type {
@@ -14,7 +15,7 @@ import type {
 } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { Response } from 'express';
 
-import { toAgentTokenClaims } from '@forestadmin/agent-client';
+import { EndUserRefusedError, resolveEndUser, toAgentTokenClaims } from '@forestadmin/agent-client';
 import createForestAdminClient, {
   GatewayApiKeyClient,
   isClientAllowed,
@@ -537,10 +538,19 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
     };
   }
 
-  async verifyAccessToken(token: string): Promise<AuthInfo> {
+  /**
+   * `endUserHeader` is this request's `X-Forest-End-User`: optional with a service account key,
+   * refused with any other credential (`EndUserRefusedError`).
+   */
+  async verifyAccessToken(
+    token: string,
+    { endUserHeader }: { endUserHeader?: EndUserHeader } = {},
+  ): Promise<AuthInfo> {
     const parsedApiKey = parseGatewayApiKey(token);
 
-    if (parsedApiKey) return this.verifyGatewayApiKey(parsedApiKey);
+    if (parsedApiKey) return this.verifyGatewayApiKey(parsedApiKey, endUserHeader);
+
+    if (endUserHeader) resolveEndUser({ acceptsEndUser: false, header: endUserHeader });
 
     try {
       const verified = jsonwebtoken.verify(token, this.authSecret, { algorithms: ['HS256'] });
@@ -592,10 +602,13 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
     }
   }
 
-  private async verifyGatewayApiKey(parsedApiKey: ParsedGatewayApiKey): Promise<AuthInfo> {
+  private async verifyGatewayApiKey(
+    parsedApiKey: ParsedGatewayApiKey,
+    endUserHeader: EndUserHeader | undefined,
+  ): Promise<AuthInfo> {
     try {
-      const { identity, agentToken, expiresAt } =
-        await this.gatewayApiKeyAuthenticator.authenticate(parsedApiKey);
+      const { identity, agentToken, expiresAt, endUserId } =
+        await this.gatewayApiKeyAuthenticator.authenticate(parsedApiKey, { endUserHeader });
 
       return {
         token: agentToken,
@@ -609,9 +622,13 @@ export default class ForestOAuthProvider implements OAuthServerProvider {
           environmentId: this.environmentId,
           environmentApiEndpoint: this.agentUrl ?? this.environmentApiEndpoint,
           forestServerToken: identity.saasAccessToken,
+          ...(endUserId !== undefined && { endUserId }),
         },
       };
     } catch (error) {
+      // A refused end-user header is the client's mistake: the route answers it and logs a Warn.
+      if (error instanceof EndUserRefusedError) throw error;
+
       const { cause } = error as { cause?: unknown };
 
       this.logger(

@@ -505,14 +505,70 @@ export const McpStepDefinitionSchema = z.object({
 });
 export type McpStepDefinition = z.infer<typeof McpStepDefinitionSchema>;
 
-export const GuidanceStepDefinitionSchema = z.object({
-  ...sharedFields,
-  type: z.literal(StepType.Guidance),
-  // No `.catch`; default Manual (not AWC) — the orchestrator owns the legacy default, so the
-  // executor fallback only fires on a missing field, where "never call AI" is the safe direction.
-  executionType: z.enum([Manual, AutomatedWithConfirmation, FullyAutomated]).default(Manual),
+export const SINGLE_CHOICE_INPUT_TYPE = 'single-choice';
+export const MULTIPLE_CHOICE_INPUT_TYPE = 'multiple-choice';
+export const CHOICE_GUIDANCE_INPUT_TYPES = [
+  SINGLE_CHOICE_INPUT_TYPE,
+  MULTIPLE_CHOICE_INPUT_TYPE,
+] as const;
+export const GUIDANCE_INPUT_TYPES = ['free-text', ...CHOICE_GUIDANCE_INPUT_TYPES] as const;
+export type GuidanceInputType = (typeof GUIDANCE_INPUT_TYPES)[number];
+export type ChoiceGuidanceInputType = (typeof CHOICE_GUIDANCE_INPUT_TYPES)[number];
+
+export const isChoiceGuidanceInputType = (value: unknown): value is ChoiceGuidanceInputType =>
+  (CHOICE_GUIDANCE_INPUT_TYPES as readonly unknown[]).includes(value);
+
+const GuidanceOptionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1),
+  color: optionalString,
 });
+export type GuidanceOption = z.infer<typeof GuidanceOptionSchema>;
+
+export const GuidanceStepDefinitionSchema = z
+  .object({
+    ...sharedFields,
+    type: z.literal(StepType.Guidance),
+    // No `.catch`; default Manual (not AWC) — the orchestrator owns the legacy default, so the
+    // executor fallback only fires on a missing field, where "never call AI" is the safe direction.
+    executionType: z.enum([Manual, AutomatedWithConfirmation, FullyAutomated]).default(Manual),
+    inputType: z
+      .enum(GUIDANCE_INPUT_TYPES)
+      .nullish()
+      .transform(value => value ?? undefined),
+    options: z
+      .array(GuidanceOptionSchema)
+      .nullish()
+      .transform(value => value ?? undefined),
+  })
+  .superRefine((step, ctx) => {
+    if (!isChoiceGuidanceInputType(step.inputType)) return;
+
+    if (!step.options?.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['options'],
+        message: `a ${step.inputType} step needs at least one option`,
+      });
+
+      return;
+    }
+
+    if (new Set(step.options.map(option => option.id)).size !== step.options.length) {
+      ctx.addIssue({ code: 'custom', path: ['options'], message: 'option ids must be unique' });
+    }
+  });
 export type GuidanceStepDefinition = z.infer<typeof GuidanceStepDefinitionSchema>;
+
+export type ChoiceGuidanceStepDefinition = GuidanceStepDefinition & {
+  inputType: ChoiceGuidanceInputType;
+  options: GuidanceOption[];
+};
+
+export const isChoiceGuidanceStep = (
+  step: GuidanceStepDefinition,
+): step is ChoiceGuidanceStepDefinition =>
+  isChoiceGuidanceInputType(step.inputType) && step.options !== undefined;
 
 export const RecordStepDefinitionSchema = z.discriminatedUnion('type', [
   ReadRecordStepDefinitionSchema,

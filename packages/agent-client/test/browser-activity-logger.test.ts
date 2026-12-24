@@ -299,6 +299,48 @@ describe('browser activity logger', () => {
       });
     });
 
+    it('for a record history read', async () => {
+      const open = (client: RemoteAgentClient) => async () => {
+        await client.collection('users').auditTrail(7).list();
+      };
+
+      const fromServer = await requestsOf(open(serverClientOf()), 2);
+      const fromBrowser = await requestsOf(open(browserClientOf()), 2);
+
+      expect(withoutSource(fromBrowser)).toEqual(withoutSource(fromServer));
+      expect(fromBrowser.map(({ method, url: path }) => `${method} ${path}`)).toEqual([
+        'POST /api/activity-logs-requests',
+        'PATCH /api/activity-logs-requests/idx/openRecordHistory-log/status',
+      ]);
+      expect(fromBrowser[0].body).toMatchObject({
+        data: {
+          attributes: { type: 'read', action: 'openRecordHistory', records: ['7'] },
+          relationships: { collection: { data: { id: 'users-id' } } },
+        },
+      });
+    });
+
+    it('for the project history opened, with no collection', async () => {
+      const open = (client: RemoteAgentClient) => async () => {
+        await client.auditTrail().list();
+      };
+
+      const fromServer = await requestsOf(open(serverClientOf()), 2);
+      const fromBrowser = await requestsOf(open(browserClientOf()), 2);
+
+      expect(withoutSource(fromBrowser)).toEqual(withoutSource(fromServer));
+      expect(fromBrowser.map(({ method, url: path }) => `${method} ${path}`)).toEqual([
+        'POST /api/activity-logs-requests',
+        'PATCH /api/activity-logs-requests/idx/openProjectHistory-log/status',
+      ]);
+      expect(fromBrowser[0].body).toMatchObject({
+        data: {
+          attributes: { type: 'read', action: 'openProjectHistory', records: [] },
+          relationships: { collection: { data: null } },
+        },
+      });
+    });
+
     it('for a status transition the Forest server first refuses', async () => {
       behaviour.statusFailures = 1;
       const fromServer = await requestsOf(() => serverClientOf().collection('users').list(), 3);
@@ -313,6 +355,11 @@ describe('browser activity logger', () => {
   describe('on a collection missing from forestServer.collectionIds', () => {
     it.each([
       ['a read', 'orders', (client: RemoteAgentClient) => client.collection('orders').list()],
+      [
+        'a segment read',
+        'orders',
+        (client: RemoteAgentClient) => client.collection('orders').segment('late').list(),
+      ],
       ['a write', 'orders', (client: RemoteAgentClient) => client.collection('orders').create({})],
       [
         'a call on an empty id',

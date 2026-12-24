@@ -4,6 +4,7 @@ import type { OAuthServerProvider } from '@modelcontextprotocol/sdk/server/auth/
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth';
 import type { Response } from 'express';
 
+import { EndUserRefusedError } from '@forestadmin/agent-client';
 import createForestAdminClient, {
   GatewayApiKeyClient,
   parseGatewayApiKey,
@@ -1022,6 +1023,18 @@ describe('ForestOAuthProvider', () => {
       });
     });
 
+    it('refuses an interactive user token sent with X-Forest-End-User', async () => {
+      (jsonwebtoken.verify as jest.Mock).mockClear();
+      const provider = createProvider();
+
+      await expect(
+        provider.verifyAccessToken('valid-access-token', {
+          endUserHeader: { values: ['user-42'], agrees: true },
+        }),
+      ).rejects.toMatchObject({ name: 'EndUserRefusedError', reason: 'not-accepted' });
+      expect(jsonwebtoken.verify).not.toHaveBeenCalled();
+    });
+
     it('should verify and decode a valid access token', async () => {
       const mockDecoded = {
         id: 123,
@@ -1273,7 +1286,7 @@ describe('ForestOAuthProvider', () => {
 
       const result = await createProvider().verifyAccessToken(CREDENTIAL);
 
-      expect(mockAuthenticate).toHaveBeenCalledWith(PARSED);
+      expect(mockAuthenticate).toHaveBeenCalledWith(PARSED, { endUserHeader: undefined });
       expect(result).toEqual({
         token: 'agent-token',
         clientId: `service-account-key:${PARSED.keyId}`,
@@ -1287,6 +1300,25 @@ describe('ForestOAuthProvider', () => {
           forestServerToken: 'saas-token',
         },
       });
+    });
+
+    it('should hand the request end user to the authenticator and carry the one it resolved', async () => {
+      mockAuthenticate.mockResolvedValue({ ...AUTHENTICATED, endUserId: 'user-42' });
+
+      const endUserHeader = { values: ['user-42'], agrees: true };
+
+      const result = await createProvider().verifyAccessToken(CREDENTIAL, { endUserHeader });
+
+      expect(mockAuthenticate).toHaveBeenCalledWith(PARSED, { endUserHeader });
+      expect(result.extra).toEqual(expect.objectContaining({ endUserId: 'user-42' }));
+    });
+
+    it('should leave endUserId out of a credential that does not act for an end user', async () => {
+      mockAuthenticate.mockResolvedValue(AUTHENTICATED);
+
+      const result = await createProvider().verifyAccessToken(CREDENTIAL);
+
+      expect(result.extra).not.toHaveProperty('endUserId');
     });
 
     it("should carry the environment's id once initialized", async () => {
@@ -1343,6 +1375,22 @@ describe('ForestOAuthProvider', () => {
         'Error',
         expect.stringContaining(`Service account credential ${PARSED.keyId} refused`),
       );
+    });
+
+    it('should propagate a refused end-user header without logging an Error', async () => {
+      const refusal = new EndUserRefusedError('invalid');
+      mockAuthenticate.mockRejectedValue(refusal);
+      const logger = jest.fn();
+
+      await expect(
+        createProvider(
+          'https://api.forestadmin.com',
+          undefined,
+          undefined,
+          logger,
+        ).verifyAccessToken(CREDENTIAL),
+      ).rejects.toBe(refusal);
+      expect(logger).not.toHaveBeenCalledWith('Error', expect.anything());
     });
 
     it('should log the cause of a refusal', async () => {

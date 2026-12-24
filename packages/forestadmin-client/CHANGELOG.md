@@ -1,3 +1,24 @@
+# @forestadmin/forestadmin-client [1.53.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.52.0...@forestadmin/forestadmin-client@1.53.0) (2026-12-23)
+
+
+### Features
+
+* **mcp-server:** act for the end user named by an optional X-Forest-End-User ([#2169](https://github.com/ForestAdmin/agent-nodejs/issues/2169)) ([370afbb](https://github.com/ForestAdmin/agent-nodejs/commit/370afbb767640decb9a98fa3905ab69c991109f8))
+
+# @forestadmin/forestadmin-client [1.52.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.51.0...@forestadmin/forestadmin-client@1.52.0) (2026-12-22)
+
+
+### Features
+
+* **forestadmin-client:** resolve end-user tags in scopes from the caller's token ([#2167](https://github.com/ForestAdmin/agent-nodejs/issues/2167)) ([55f73c6](https://github.com/ForestAdmin/agent-nodejs/commit/55f73c604729195784bb8f9e7542aa02df409913))
+
+# @forestadmin/forestadmin-client [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.50.1...@forestadmin/forestadmin-client@1.51.0) (2026-12-22)
+
+
+### Features
+
+* **agent-client:** read the audit trail and log opening a history and exporting a CSV ([#2159](https://github.com/ForestAdmin/agent-nodejs/issues/2159)) ([8563e9e](https://github.com/ForestAdmin/agent-nodejs/commit/8563e9efb9e0db905c46d58a9787285b99facf7c))
+
 ## @forestadmin/forestadmin-client [1.50.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forestadmin-client@1.50.0...@forestadmin/forestadmin-client@1.50.1) (2026-12-15)
 
 

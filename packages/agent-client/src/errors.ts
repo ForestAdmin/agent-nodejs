@@ -153,6 +153,13 @@ export class RecordNotFoundError extends Error {
   }
 }
 
+export class UnexpectedAgentAnswerError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnexpectedAgentAnswerError';
+  }
+}
+
 export class InProcessStreamingUnsupportedError extends Error {
   constructor() {
     super('Streaming is not supported over the in-process transport');
@@ -248,6 +255,13 @@ export class ApprovalRequestCreationError extends Error {
   }
 }
 
+export class AuditTrailUnavailableError extends Error {
+  constructor(message = 'The agent serves no audit trail: it is not configured on it') {
+    super(message);
+    this.name = 'AuditTrailUnavailableError';
+  }
+}
+
 export type ActivityLogBlockedReason =
   | 'notAuthorized'
   | 'unavailable'
@@ -260,5 +274,30 @@ export class ActivityLogBlockedError extends Error {
       `The operation was not performed because its activity log could not be written (${reason})`,
     );
     this.name = 'ActivityLogBlockedError';
+  }
+}
+
+export class ChartRouteVariableError extends Error {
+  constructor(readonly variable: string, reason: string) {
+    super(`The chart's route reads "${variable}", ${reason}`);
+    this.name = 'ChartRouteVariableError';
+  }
+}
+
+export type EndUserRefusalReason = 'invalid' | 'not-accepted' | 'agent-cannot-enforce';
+
+const END_USER_REFUSAL_MESSAGES: Record<EndUserRefusalReason, string> = {
+  invalid:
+    'X-Forest-End-User must be one value of 1 to 255 printable ASCII characters, without a comma',
+  'not-accepted': 'X-Forest-End-User is only accepted with a service account key',
+  'agent-cannot-enforce':
+    'The agent does not apply end-user scopes (resolvesEndUserScopes), so it cannot serve an end user',
+};
+
+/** Never carries the header value: an end-user id can be personal data. */
+export class EndUserRefusedError extends Error {
+  constructor(readonly reason: EndUserRefusalReason) {
+    super(END_USER_REFUSAL_MESSAGES[reason]);
+    this.name = 'EndUserRefusedError';
   }
 }

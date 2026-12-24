@@ -1,3 +1,4 @@
+import type { EndUserHeader } from '@forestadmin/agent-client';
 import type {
   GatewayApiKeyClient,
   ParsedGatewayApiKey,
@@ -5,7 +6,7 @@ import type {
 } from '@forestadmin/forestadmin-client';
 import type { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 
-import { toAgentTokenClaims } from '@forestadmin/agent-client';
+import { resolveEndUser, toAgentTokenClaims, withEndUserTags } from '@forestadmin/agent-client';
 import { GatewayApiKeyResolveError } from '@forestadmin/forestadmin-client';
 import {
   InsufficientScopeError,
@@ -28,6 +29,13 @@ export interface AuthenticatedGatewayApiKey {
   identity: ResolvedGatewayApiKeyIdentity & { saasAccessToken: string };
   agentToken: string;
   expiresAt: number;
+  /** The end user this request acts for, set only when it sends `X-Forest-End-User`. */
+  endUserId?: string;
+}
+
+export interface AuthenticateOptions {
+  /** The `X-Forest-End-User` of this one request (`endUserHeaderOf`). */
+  endUserHeader?: EndUserHeader;
 }
 
 export interface GatewayApiKeyAuthenticatorOptions {
@@ -72,7 +80,24 @@ export default class GatewayApiKeyAuthenticator {
     this.now = now;
   }
 
-  async authenticate(parsedKey: ParsedGatewayApiKey): Promise<AuthenticatedGatewayApiKey> {
+  /**
+   * Throws `EndUserRefusedError` when the request's `X-Forest-End-User` does not fit the key; that
+   * refusal belongs to the request, so it is never cached against the key.
+   */
+  async authenticate(
+    parsedKey: ParsedGatewayApiKey,
+    { endUserHeader }: AuthenticateOptions = {},
+  ): Promise<AuthenticatedGatewayApiKey> {
+    const identity = await this.resolveIdentity(parsedKey);
+    const endUserId =
+      endUserHeader && resolveEndUser({ acceptsEndUser: true, header: endUserHeader });
+
+    return this.mint(identity, endUserId);
+  }
+
+  private async resolveIdentity(
+    parsedKey: ParsedGatewayApiKey,
+  ): Promise<AuthenticatedGatewayApiKey['identity']> {
     const hash = crypto
       .createHash('sha256')
       .update(`${parsedKey.keyId}:${parsedKey.secret}`)
@@ -80,7 +105,7 @@ export default class GatewayApiKeyAuthenticator {
     const cached = this.liveEntry(hash);
 
     if (cached?.kind === 'negative') throw cached.error;
-    if (cached?.kind === 'positive') return this.mint(cached.identity);
+    if (cached?.kind === 'positive') return cached.identity;
 
     let identity: ResolvedGatewayApiKeyIdentity;
 
@@ -113,11 +138,15 @@ export default class GatewayApiKeyAuthenticator {
       expiresAt: this.expiry(POSITIVE_TTL_MS),
     });
 
-    return this.mint(complete);
+    return complete;
   }
 
-  private mint(identity: AuthenticatedGatewayApiKey['identity']): AuthenticatedGatewayApiKey {
+  private mint(
+    identity: AuthenticatedGatewayApiKey['identity'],
+    endUserId: string | undefined,
+  ): AuthenticatedGatewayApiKey {
     const { user, renderingId } = identity;
+    const userTags = Object.fromEntries(user.tags.map(({ key, value }) => [key, value]));
     const expiresAt = Math.floor(this.now() / 1000) + AGENT_TOKEN_TTL_SECONDS;
     const agentToken = jsonwebtoken.sign(
       {
@@ -128,7 +157,7 @@ export default class GatewayApiKeyAuthenticator {
           lastName: user.lastName ?? '',
           team: user.team,
           renderingId,
-          tags: Object.fromEntries(user.tags.map(({ key, value }) => [key, value])),
+          tags: withEndUserTags(userTags, endUserId),
           permissionLevel: user.permissionLevel,
         }),
         exp: expiresAt,
@@ -137,7 +166,7 @@ export default class GatewayApiKeyAuthenticator {
       { algorithm: 'HS256' },
     );
 
-    return { identity, agentToken, expiresAt };
+    return { identity, agentToken, expiresAt, endUserId };
   }
 
   private expiry(ttlMs: number): number {
