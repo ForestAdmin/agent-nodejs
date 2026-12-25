@@ -1,5 +1,6 @@
 import type {
   ChecklistStepExecutionData,
+  CustomerRequestStepExecutionData,
   GuidanceStepExecutionData,
   LoadRelatedRecordStepExecutionData,
   McpExecutedToolCall,
@@ -36,6 +37,8 @@ export default class StepExecutionFormatters {
         return StepExecutionFormatters.formatGuidance(execution as GuidanceStepExecutionData);
       case 'checklist':
         return StepExecutionFormatters.formatChecklist(execution);
+      case 'customer-request':
+        return StepExecutionFormatters.formatCustomerRequest(execution);
       default:
         return null;
     }
@@ -127,6 +130,22 @@ export default class StepExecutionFormatters {
           details.length ? ` — ${details.join('; ')}` : ''
         }`;
       }),
+    ].join('\n');
+  }
+
+  private static formatCustomerRequest(execution: CustomerRequestStepExecutionData): string | null {
+    const { executionResult } = execution;
+    if (!executionResult) return null;
+
+    const { outcome, message, items } = executionResult;
+    if (!message) return '  Nothing was asked to the customer: the checklist had no problem.';
+
+    return [
+      outcome === 'received'
+        ? '  The customer sent everything asked.'
+        : '  The customer did not send everything in time.',
+      `  Message sent: ${JSON.stringify(message)}`,
+      ...items.map(({ label, status }) => `  - ${JSON.stringify(label)}: ${status}`),
     ].join('\n');
   }
 

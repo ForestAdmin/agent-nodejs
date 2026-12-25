@@ -149,6 +149,22 @@ const checklistPatchSchema = z
 
 export type ChecklistSubmission = z.infer<typeof checklistPatchSchema>;
 
+const MAX_CUSTOMER_MESSAGE_LENGTH = 20_000;
+
+const customerRequestPatchSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('send'),
+      message: z.string().trim().min(1).max(MAX_CUSTOMER_MESSAGE_LENGTH),
+    })
+    .strict(),
+  z.object({ kind: z.literal('reply'), receivedPointIds: z.array(z.string().min(1)) }).strict(),
+  z.object({ kind: z.literal('extend') }).strict(),
+  z.object({ kind: z.literal('close') }).strict(),
+]);
+
+export type CustomerRequestSubmission = z.infer<typeof customerRequestPatchSchema>;
+
 // Inferred types — consumed by step-execution-data.ts to type `userConfirmation` precisely,
 // removing the need for runtime type guards in executors.
 export type UpdateRecordConfirmation = z.infer<typeof updateRecordPatchSchema>;
@@ -163,7 +179,8 @@ type PatchableStepType =
   | 'load-related-record'
   | 'guidance'
   | 'condition'
-  | 'checklist';
+  | 'checklist'
+  | 'customer-request';
 
 const patchBodySchemas: Partial<Record<PatchableStepType, z.ZodTypeAny>> = {
   'update-record': updateRecordPatchSchema,
@@ -173,6 +190,7 @@ const patchBodySchemas: Partial<Record<PatchableStepType, z.ZodTypeAny>> = {
   guidance: guidancePatchSchema,
   condition: conditionPatchSchema,
   checklist: checklistPatchSchema,
+  'customer-request': customerRequestPatchSchema,
 };
 
 export default patchBodySchemas;

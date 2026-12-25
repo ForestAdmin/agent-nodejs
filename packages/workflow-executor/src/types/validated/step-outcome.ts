@@ -11,7 +11,11 @@ export type RecordStepStatus = z.infer<typeof RecordStepStatusSchema>;
 
 // Typed reason for an awaiting-input pause the user must resolve out of band: the Forest server
 // validates it and the front reads it to prompt the matching action.
-export const AwaitingInputReasonSchema = z.enum(['needs-oauth-reauth', 'pending-approval']);
+export const AwaitingInputReasonSchema = z.enum([
+  'needs-oauth-reauth',
+  'pending-approval',
+  'customer-reply',
+]);
 export type AwaitingInputReason = z.infer<typeof AwaitingInputReasonSchema>;
 
 // The branch a Trigger Action step with approval outcomes takes, named after the outgoing flow.
@@ -151,7 +155,10 @@ export const StepOutcomeSchema = z.discriminatedUnion('type', [
 ]);
 export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
 
-const NAMED_OUTCOME_STEP_TYPES: readonly StepType[] = [StepType.Checklist];
+const NAMED_OUTCOME_STEP_TYPES: readonly StepType[] = [
+  StepType.Checklist,
+  StepType.CustomerRequest,
+];
 
 export function stepTypeToOutcomeType(type: StepType): StepOutcome['type'] {
   if (type === StepType.Condition) return 'condition';

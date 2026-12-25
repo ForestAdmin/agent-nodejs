@@ -19,6 +19,7 @@ import type { CallScope, Step } from '../types/validated/execution';
 import type {
   ChecklistStepDefinition,
   ConditionStepDefinition,
+  CustomerRequestStepDefinition,
   GuidanceStepDefinition,
   LoadRelatedRecordStepDefinition,
   McpStepDefinition,
@@ -50,6 +51,7 @@ import { findStepExecution } from './base-step-executor';
 import CallRecordRunStore from './call-record-run-store';
 import ChecklistStepExecutor from './checklist-step-executor';
 import ConditionStepExecutor from './condition-step-executor';
+import CustomerRequestStepExecutor from './customer-request-step-executor';
 import GuidanceStepExecutor from './guidance-step-executor';
 import LoadRelatedRecordStepExecutor from './load-related-record-step-executor';
 import McpStepExecutor from './mcp-step-executor';
@@ -395,6 +397,10 @@ export default class StepExecutorFactory {
           return new GuidanceStepExecutor(context as ExecutionContext<GuidanceStepDefinition>);
         case StepType.Checklist:
           return new ChecklistStepExecutor(context as ExecutionContext<ChecklistStepDefinition>);
+        case StepType.CustomerRequest:
+          return new CustomerRequestStepExecutor(
+            context as ExecutionContext<CustomerRequestStepDefinition>,
+          );
         default:
           throw new StepStateError(
             `Unknown step type: ${(step.stepDefinition as { type: string }).type}`,

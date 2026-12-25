@@ -371,6 +371,45 @@ export class StepStateError extends WorkflowExecutorError {
   }
 }
 
+export class ChecklistNotReachedError extends WorkflowConfigurationError {
+  constructor(checklistStepId: string) {
+    super(
+      `No result found for checklist step "${checklistStepId}"`,
+      'The checklist this step follows has not run before it. Edit the workflow to run it first.',
+    );
+  }
+}
+
+// The three errors below keep no cause and no backend wording: either can quote the message.
+export class CustomerMessageNeedsApprovalError extends WorkflowConfigurationError {
+  constructor(actionName: string) {
+    super(
+      `Action "${actionName}" requires an approval and cannot send a customer message`,
+      `The message was not sent: the "${actionName}" action needs an approval. ` +
+        'Edit the step to pick another action.',
+    );
+  }
+}
+
+export class CustomerMessageNotSentError extends WorkflowOperatorError {
+  constructor(actionName: string) {
+    super(
+      `Action "${actionName}" did not send the customer message`,
+      `The message was not sent: the "${actionName}" action refused it. Check the message, then try again.`,
+    );
+  }
+}
+
+export class CustomerMessageMayBeSentError extends WorkflowOperatorError {
+  constructor() {
+    super(
+      'The customer message may already have been sent',
+      'The message may already have been sent, so it will not be sent again. ' +
+        'If the customer did not get it, revise this step.',
+    );
+  }
+}
+
 // Bubbles from base-step-executor, which converts it to a step error — no step runs without an audit log.
 export class ActivityLogCreationError extends WorkflowExecutorError {
   constructor(cause: unknown) {

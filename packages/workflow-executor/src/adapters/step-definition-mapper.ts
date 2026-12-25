@@ -17,6 +17,7 @@ import { InvalidStepDefinitionError, UnsupportedStepTypeError } from '../errors'
 import {
   ChecklistStepDefinitionSchema,
   ConditionStepDefinitionSchema,
+  CustomerRequestStepDefinitionSchema,
   GUIDANCE_INPUT_TYPES,
   GuidanceStepDefinitionSchema,
   LoadRelatedRecordStepDefinitionSchema,
@@ -130,6 +131,12 @@ function mapTask(task: ServerWorkflowTask, options: StepDefinitionMappingOptions
       return parseStepDefinition(ChecklistStepDefinitionSchema, {
         ...base,
         type: StepType.Checklist,
+        stepConfig: task.stepConfig,
+      });
+    case ServerTaskTypeEnum.CustomerRequest:
+      return parseStepDefinition(CustomerRequestStepDefinitionSchema, {
+        ...base,
+        type: StepType.CustomerRequest,
         stepConfig: task.stepConfig,
       });
     default:

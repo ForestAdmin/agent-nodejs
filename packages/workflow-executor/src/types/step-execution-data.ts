@@ -352,6 +352,49 @@ export interface ChecklistStepExecutionData extends BaseStepExecutionData {
   executionResult?: { points: ChecklistPointResult[] };
 }
 
+// -- Customer Request --
+
+export interface CustomerRequestItem {
+  pointId: string;
+  label: string;
+  status: 'missing' | 'received';
+  reason?: string;
+  decidedBy?: 'code' | 'person';
+}
+
+// Recorded once due, before anything is sent: without `sentAt`, nothing could send it.
+export interface CustomerRequestReminder {
+  day: number;
+  dueAt: string;
+  sentAt?: string;
+}
+
+export interface CustomerRequestDraft {
+  phase: 'draft';
+  message: string;
+  aiGenerated: boolean;
+  canSend: boolean;
+}
+
+export interface CustomerRequestWaiting {
+  phase: 'waiting';
+  message: string;
+  canSend: boolean;
+  sentAt: string;
+  reminders: CustomerRequestReminder[];
+  items: CustomerRequestItem[];
+  deadlineAt: string;
+}
+
+export interface CustomerRequestStepExecutionData extends MutatingStepExecutionData {
+  type: 'customer-request';
+  pendingData?: CustomerRequestDraft | CustomerRequestWaiting;
+  executionResult?: {
+    outcome: 'received' | 'no-answer';
+    items: CustomerRequestItem[];
+  } & Partial<Pick<CustomerRequestWaiting, 'message' | 'sentAt' | 'reminders' | 'deadlineAt'>>;
+}
+
 // -- A step running once per record --
 
 type PerRecordExecution =
@@ -448,6 +491,7 @@ export type StepExecutionData =
   | McpStepExecutionData
   | GuidanceStepExecutionData
   | ChecklistStepExecutionData
+  | CustomerRequestStepExecutionData
   | PerRecordStepExecutionData
   | SkippedForNoRecordStepExecutionData;
 

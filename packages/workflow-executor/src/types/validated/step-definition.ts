@@ -9,6 +9,7 @@ export enum StepType {
   Mcp = 'mcp',
   Guidance = 'guidance',
   Checklist = 'checklist',
+  CustomerRequest = 'customer-request',
 }
 
 /**
@@ -567,6 +568,32 @@ export const ChecklistStepDefinitionSchema = z.object({
 });
 export type ChecklistStepDefinition = z.infer<typeof ChecklistStepDefinitionSchema>;
 
+const DayCountSchema = z.number().positive().max(365);
+
+export const CustomerRequestStepDefinitionSchema = z.object({
+  ...sharedFields,
+  type: z.literal(StepType.CustomerRequest),
+  executionType: z.literal(FullyAutomated).default(FullyAutomated).catch(FullyAutomated),
+  stepConfig: z.object({
+    checklistStepId: z.string().min(1),
+    instructions: optionalString,
+    send: z
+      .object({
+        ...RecordSourceFields,
+        actionName: z.string().min(1),
+        messageField: z.string().min(1),
+      })
+      .nullish()
+      .transform(value => value ?? undefined),
+    reminderDays: z
+      .array(DayCountSchema)
+      .nullish()
+      .transform(days => [...new Set(days ?? [3, 7])].sort((a, b) => a - b)),
+    deadlineDays: DayCountSchema.nullish().transform(days => days ?? 14),
+  }),
+});
+export type CustomerRequestStepDefinition = z.infer<typeof CustomerRequestStepDefinitionSchema>;
+
 export const RecordStepDefinitionSchema = z.discriminatedUnion('type', [
   ReadRecordStepDefinitionSchema,
   UpdateRecordStepDefinitionSchema,
@@ -584,5 +611,6 @@ export const StepDefinitionSchema = z.discriminatedUnion('type', [
   McpStepDefinitionSchema,
   GuidanceStepDefinitionSchema,
   ChecklistStepDefinitionSchema,
+  CustomerRequestStepDefinitionSchema,
 ]);
 export type StepDefinition = z.infer<typeof StepDefinitionSchema>;
