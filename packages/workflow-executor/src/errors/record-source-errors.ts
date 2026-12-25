@@ -110,6 +110,16 @@ export class SourceLoadsSeveralRecordsError extends WorkflowCallSiteError {
   }
 }
 
+export class SeveralSourceRecordsError extends WorkflowConfigurationError {
+  constructor(stepTitle?: string) {
+    const step = stepTitle ? `"${stepTitle}"` : 'This step';
+    super(
+      `${step} takes one record from a step that loads several`,
+      `${step} needs a single record, but takes it from a step that loads several. Edit the step to pick another record.`,
+    );
+  }
+}
+
 // A call opened once per record names its record by position, so a position past the records the
 // Multiple step loaded means the call no longer matches that step.
 export class CallRecordNotLoadedError extends WorkflowCallSiteError {

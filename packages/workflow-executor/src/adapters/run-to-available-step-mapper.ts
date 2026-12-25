@@ -10,6 +10,7 @@ import type {
   ConditionStepOutcome,
   GuidanceStepOutcome,
   McpStepOutcome,
+  NamedOutcomeStepOutcome,
   RecordStepOutcome,
   StepOutcome,
 } from '../types/validated/step-outcome';
@@ -113,6 +114,16 @@ function toStepOutcome(s: ServerStepHistory, stepDef: StepDefinition): StepOutco
 
   if (outcomeType === 'mcp') {
     return { type: 'mcp', ...baseFromCtx, status } satisfies McpStepOutcome;
+  }
+
+  if (outcomeType === 'named-outcome') {
+    return {
+      type: 'named-outcome',
+      ...baseFromCtx,
+      status,
+      ...(typeof ctx.selectedOption === 'string' &&
+        ctx.selectedOption && { selectedOption: ctx.selectedOption }),
+    } satisfies NamedOutcomeStepOutcome;
   }
 
   const selectedOption = ApprovalOutcomeSchema.safeParse(ctx.selectedOption);

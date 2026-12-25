@@ -12,6 +12,7 @@ import Router from '@koa/router';
 import http from 'http';
 import Koa from 'koa';
 import koaJwt from 'koa-jwt';
+import { z } from 'zod';
 
 import { type BearerClaims, BearerClaimsSchema } from './bearer-claims';
 import {
@@ -35,6 +36,10 @@ import {
   OAuthReauthRequiredError,
   extractErrorMessage,
 } from '../errors';
+import { runCodeTests } from '../executors/code-tests';
+import { CodeSourceSchema, CodeTestsSchema } from '../types/validated/step-definition';
+
+const codeTestsBodySchema = z.object({ code: CodeSourceSchema, tests: CodeTestsSchema });
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires, import/no-dynamic-require, global-require
 const { version } = require('../../package.json') as { version: string };
@@ -191,6 +196,8 @@ export default class ExecutorHttpServer {
       this.handleDeleteCredentials(ctx, credentialsStore),
     );
 
+    router.post('/code-tests', this.handleRunCodeTests.bind(this));
+
     this.app.use(router.routes());
     this.app.use(router.allowedMethods());
   }
@@ -268,6 +275,21 @@ export default class ExecutorHttpServer {
 
     ctx.status = 200;
     ctx.body = { triggered: true };
+  }
+
+  // Runs the tests of a Code step while it is being written. Reads no record and no run.
+  private async handleRunCodeTests(ctx: Koa.Context): Promise<void> {
+    const parsed = codeTestsBodySchema.safeParse(ctx.request.body ?? {});
+
+    if (!parsed.success) {
+      throw new BadRequestHttpError(
+        `Invalid request body: ${parsed.error.issues
+          .map(issue => `${issue.path.join('.') || 'body'}: ${issue.message}`)
+          .join('; ')}`,
+      );
+    }
+
+    ctx.body = { results: await runCodeTests(parsed.data.code, parsed.data.tests) };
   }
 
   private async handleDepositCredentials(

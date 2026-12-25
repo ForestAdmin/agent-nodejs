@@ -1,4 +1,7 @@
 import type {
+  ChecklistStepExecutionData,
+  CodeStepExecutionData,
+  CustomerRequestStepExecutionData,
   GuidanceStepExecutionData,
   LoadRelatedRecordStepExecutionData,
   McpExecutedToolCall,
@@ -33,6 +36,12 @@ export default class StepExecutionFormatters {
         return StepExecutionFormatters.formatMcp(execution as McpStepExecutionData);
       case 'guidance':
         return StepExecutionFormatters.formatGuidance(execution as GuidanceStepExecutionData);
+      case 'checklist':
+        return StepExecutionFormatters.formatChecklist(execution);
+      case 'customer-request':
+        return StepExecutionFormatters.formatCustomerRequest(execution);
+      case 'code':
+        return StepExecutionFormatters.formatCode(execution);
       default:
         return null;
     }
@@ -109,6 +118,46 @@ export default class StepExecutionFormatters {
     return generatedByAi
       ? `  The AI generated the following response: "${userInput}"`
       : `  The user provided the following input: "${userInput}"`;
+  }
+
+  private static formatChecklist(execution: ChecklistStepExecutionData): string | null {
+    const points = execution.executionResult?.points;
+    if (!points) return null;
+
+    return [
+      '  Checklist:',
+      ...points.map(({ label, verdict, decidedBy, reason, note }) => {
+        const details = [reason && `reason: ${reason}`, note && `note: ${note}`].filter(Boolean);
+
+        return `  - ${JSON.stringify(label)}: ${verdict} (decided by ${decidedBy})${
+          details.length ? ` — ${details.join('; ')}` : ''
+        }`;
+      }),
+    ].join('\n');
+  }
+
+  private static formatCustomerRequest(execution: CustomerRequestStepExecutionData): string | null {
+    const { executionResult } = execution;
+    if (!executionResult) return null;
+
+    const { outcome, message, items } = executionResult;
+    if (!message) return '  Nothing was asked to the customer: the checklist had no problem.';
+
+    return [
+      outcome === 'received'
+        ? '  The customer sent everything asked.'
+        : '  The customer did not send everything in time.',
+      `  Message sent: ${JSON.stringify(message)}`,
+      ...items.map(({ label, status }) => `  - ${JSON.stringify(label)}: ${status}`),
+    ].join('\n');
+  }
+
+  private static formatCode({ executionResult }: CodeStepExecutionData): string | null {
+    if (!executionResult) return null;
+
+    const { outcome, reason } = executionResult;
+
+    return `  The code decided ${JSON.stringify(outcome)}${reason ? `: ${reason}` : ''}`;
   }
 
   private static formatLoadRelatedRecord(

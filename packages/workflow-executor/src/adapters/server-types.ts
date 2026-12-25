@@ -31,6 +31,9 @@ export enum ServerTaskTypeEnum {
   UpdateData = 'update-data',
   LoadRelatedRecord = 'load-related-record',
   McpServer = 'mcp-server',
+  Checklist = 'checklist',
+  CustomerRequest = 'customer-request',
+  Code = 'code',
 }
 
 export enum ServerStepExecutionTypeEnum {
@@ -126,13 +129,23 @@ export interface ServerWorkflowTaskMcpServer extends ServerWorkflowTaskBase {
   allowedTools?: string[] | null;
 }
 
+interface ServerWorkflowTaskWithConfig extends ServerWorkflowTaskBase {
+  taskType:
+    | ServerTaskTypeEnum.Checklist
+    | ServerTaskTypeEnum.CustomerRequest
+    | ServerTaskTypeEnum.Code;
+  // Opaque to the orchestrator, validated by the step-definition schema.
+  stepConfig: Record<string, unknown>;
+}
+
 export type ServerWorkflowTask =
   | ServerWorkflowTaskGuideline
   | ServerWorkflowTaskGetData
   | ServerWorkflowTaskUpdateData
   | ServerWorkflowTaskTriggerAction
   | ServerWorkflowTaskLoadRelatedRecord
-  | ServerWorkflowTaskMcpServer;
+  | ServerWorkflowTaskMcpServer
+  | ServerWorkflowTaskWithConfig;
 
 export interface ServerWorkflowEnd extends ServerWorkflowStepBase {
   type: ServerStepTypeEnum.End;

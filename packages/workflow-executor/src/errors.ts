@@ -371,6 +371,70 @@ export class StepStateError extends WorkflowExecutorError {
   }
 }
 
+// Fixed messages: why the code failed can hold record values, and is saved with the execution.
+export class CodeFailedError extends WorkflowConfigurationError {
+  constructor() {
+    super('The code of the step failed', 'The code of this step failed. Open the step to see why.');
+  }
+}
+
+export class CodeTestFailedError extends WorkflowConfigurationError {
+  constructor(testName: string) {
+    super(
+      `Test "${testName}" of the step's code failed`,
+      `The "${testName}" test failed, so the code of this step did not run. Open the step to see why.`,
+    );
+  }
+}
+
+export class CodeReadTooLargeError extends WorkflowConfigurationError {
+  constructor(readName: string, maxRecords: number) {
+    super(
+      `Code read "${readName}" holds more than ${maxRecords} records`,
+      `"${readName}" holds more than ${maxRecords} records, which this step can't read. Edit the step to read fewer.`,
+    );
+  }
+}
+
+export class ChecklistNotReachedError extends WorkflowConfigurationError {
+  constructor(checklistStepId: string) {
+    super(
+      `No result found for checklist step "${checklistStepId}"`,
+      'The checklist this step follows has not run before it. Edit the workflow to run it first.',
+    );
+  }
+}
+
+// The three errors below keep no cause and no backend wording: either can quote the message.
+export class CustomerMessageNeedsApprovalError extends WorkflowConfigurationError {
+  constructor(actionName: string) {
+    super(
+      `Action "${actionName}" requires an approval and cannot send a customer message`,
+      `The message was not sent: the "${actionName}" action needs an approval. ` +
+        'Edit the step to pick another action.',
+    );
+  }
+}
+
+export class CustomerMessageNotSentError extends WorkflowOperatorError {
+  constructor(actionName: string) {
+    super(
+      `Action "${actionName}" did not send the customer message`,
+      `The message was not sent: the "${actionName}" action refused it. Check the message, then try again.`,
+    );
+  }
+}
+
+export class CustomerMessageMayBeSentError extends WorkflowOperatorError {
+  constructor() {
+    super(
+      'The customer message may already have been sent',
+      'The message may already have been sent, so it will not be sent again. ' +
+        'If the customer did not get it, revise this step.',
+    );
+  }
+}
+
 // Bubbles from base-step-executor, which converts it to a step error — no step runs without an audit log.
 export class ActivityLogCreationError extends WorkflowExecutorError {
   constructor(cause: unknown) {
