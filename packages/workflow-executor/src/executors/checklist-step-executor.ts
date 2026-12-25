@@ -149,10 +149,13 @@ export default class ChecklistStepExecutor extends NamedOutcomeStepExecutor<
     const codeVerdicts = await this.verifyWithCode(points);
     const aiVerdicts = await this.verifyWithAi(points.filter(point => point.verifiedBy === 'ai'));
 
-    return points.map(({ id, label, verifiedBy }) => {
+    return points.map(({ id, label, verifiedBy, instructions }) => {
       const point = { id, label, verifiedBy };
 
-      if (verifiedBy === 'person') return { ...point, status: 'to-check' };
+      if (verifiedBy === 'person') {
+        return { ...point, ...(instructions && { instructions }), status: 'to-check' };
+      }
+
       if (verifiedBy === 'code') return { ...point, ...codeVerdicts.get(id) };
 
       return {

@@ -128,6 +128,18 @@ describe('CodeStepExecutor', () => {
     expect(getRecord).not.toHaveBeenCalled();
   });
 
+  it('reads a decimal column as a number', async () => {
+    const getRecord = jest.fn().mockResolvedValue({ values: { balance: '297309.50' } });
+    const context = makeNamedOutcomeContext(
+      makeStep('return outcome(typeof input.customer.balance === "number" ? "Paid" : "Late")'),
+      { getRecord },
+    );
+
+    const { stepOutcome } = await new CodeStepExecutor(context).execute();
+
+    expect(stepOutcome).toMatchObject({ status: 'success', selectedOption: 'Paid' });
+  });
+
   it('replays the stored outcome on a second dispatch', async () => {
     const getRecord = jest.fn().mockResolvedValue({ values: { balance: -1 } });
     const context = makeNamedOutcomeContext(

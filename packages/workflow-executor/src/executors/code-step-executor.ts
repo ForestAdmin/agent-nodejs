@@ -3,6 +3,7 @@ import type { CodeStepExecutionData } from '../types/step-execution-data';
 import type { CollectionSchema, RecordData, RecordRef } from '../types/validated/collection';
 import type { CodeRead, CodeStepDefinition } from '../types/validated/step-definition';
 
+import { toComparableNumber } from './checklist-check';
 import runCode from './code-sandbox';
 import { runCodeTest } from './code-tests';
 import NamedOutcomeStepExecutor from './named-outcome-step-executor';
@@ -24,8 +25,20 @@ function countOf(value: ReadValue): number {
   return value ? 1 : 0;
 }
 
-function pickFields({ values }: RecordData, fieldNames: string[]): Record<string, unknown> {
-  return Object.fromEntries(fieldNames.map(name => [name, values[name] ?? null]));
+// A decimal column arrives as a string, which code comparing amounts would silently get wrong.
+function pickFields(
+  { values }: RecordData,
+  { fields }: CollectionSchema,
+  fieldNames: string[],
+): Record<string, unknown> {
+  return Object.fromEntries(
+    fieldNames.map(name => {
+      const value = values[name] ?? null;
+      const isNumber = fields.find(field => field.fieldName === name)?.type === 'Number';
+
+      return [name, isNumber ? toComparableNumber(value) : value];
+    }),
+  );
 }
 
 function assertFieldsExist(schema: CollectionSchema, fieldNames: string[]): void {
@@ -134,7 +147,8 @@ export default class CodeStepExecutor extends NamedOutcomeStepExecutor<
     if (read.relationName !== undefined) return this.readRelation(source.record, read);
 
     const { collectionName, recordId } = source.record;
-    assertFieldsExist(await this.getCollectionSchema(collectionName), read.fieldNames);
+    const schema = await this.getCollectionSchema(collectionName);
+    assertFieldsExist(schema, read.fieldNames);
 
     return pickFields(
       await this.context.agent.getRecord({
@@ -142,6 +156,7 @@ export default class CodeStepExecutor extends NamedOutcomeStepExecutor<
         id: recordId,
         fields: read.fieldNames,
       }),
+      schema,
       read.fieldNames,
     );
   }
@@ -175,6 +190,6 @@ export default class CodeStepExecutor extends NamedOutcomeStepExecutor<
 
     if (records.length > MAX_READ_RECORDS) throw new CodeReadTooLargeError(name, MAX_READ_RECORDS);
 
-    return records.map(record => pickFields(record, fieldNames));
+    return records.map(record => pickFields(record, relatedSchema, fieldNames));
   }
 }

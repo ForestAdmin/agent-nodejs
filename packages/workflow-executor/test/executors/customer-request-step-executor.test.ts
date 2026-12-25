@@ -204,14 +204,16 @@ describe('CustomerRequestStepExecutor', () => {
   });
 
   it('is received once the data shows it and the operator confirms the rest', async () => {
-    const { record, run, init } = setup({ problemIds: ['document', 'email'] });
+    const { record, run, init, pending } = setup({ problemIds: ['document', 'email'] });
     await init();
     await run();
     const waiting = await run({ kind: 'send', message: 'Hello' });
+    const { nextReminderAt } = await pending();
     const confirmed = await run({ kind: 'reply', receivedPointIds: ['document', 'email'] });
     record.email = 'a@company.test';
 
     expect(waiting).toMatchObject({ wakeAt: new Date(START + DAY / 4).toISOString() });
+    expect(nextReminderAt).toBe(new Date(START + 3 * DAY).toISOString());
     expect(confirmed).toMatchObject({ status: 'awaiting-input' });
     expect(await run()).toMatchObject({ status: 'success', selectedOption: 'received' });
   });

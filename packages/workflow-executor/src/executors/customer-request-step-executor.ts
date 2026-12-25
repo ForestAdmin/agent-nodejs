@@ -267,14 +267,18 @@ export default class CustomerRequestStepExecutor extends NamedOutcomeStepExecuto
   }
 
   private async pause(waiting: CustomerRequestWaiting): Promise<StepExecutionResult> {
-    await this.savePending(waiting);
+    const nextReminderAt = this.unrecordedReminders(waiting)
+      .map(({ dueAt }) => dueAt)
+      .filter(dueAt => dueAt < waiting.deadlineAt)
+      .sort()[0];
+    await this.savePending({ ...waiting, nextReminderAt });
 
     const now = Date.now();
     const checks = this.findChecks();
     const isCodeCheckDue = waiting.items.some(item => isMissing(item) && checks.has(item.pointId));
     const wakeAt = Math.min(
       Date.parse(waiting.deadlineAt),
-      ...this.unrecordedReminders(waiting).map(({ dueAt }) => Date.parse(dueAt)),
+      ...(nextReminderAt ? [Date.parse(nextReminderAt)] : []),
       ...(isCodeCheckDue ? [now + CODE_CHECK_INTERVAL_MS] : []),
     );
 

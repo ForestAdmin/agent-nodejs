@@ -28,12 +28,23 @@ function fieldRefsOf({ left, right }: ChecklistCheck): RecordFieldRef[] {
 
 // The evaluator only reads a numeric string as a number against a real number, and two decimal
 // columns both arrive as strings. An integer a double cannot hold stays as it was written.
-function toComparableNumber(value: unknown): unknown {
+export function toComparableNumber(value: unknown): unknown {
   if (typeof value !== 'string' || !/^-?\d+(\.\d+)?$/.test(value)) return value;
 
   const number = Number(value);
 
   return Number.isInteger(number) && !Number.isSafeInteger(number) ? value : number;
+}
+
+const VALUE_LESS_EXPECTATIONS: Partial<Record<ChecklistCheck['operator'], string>> = {
+  present: 'a value',
+  blank: 'no value',
+  past: 'a date in the past',
+  future: 'a date in the future',
+};
+
+function describeExpectation({ operator }: ChecklistCheck): string {
+  return VALUE_LESS_EXPECTATIONS[operator] ?? operator.replace(/_/g, ' ');
 }
 
 async function readField(
@@ -124,6 +135,12 @@ export default function createCheckVerifier(
 
     if (met === null) return { status: 'unsure', reason: 'A compared value is empty.', compared };
 
-    return { status: met ? 'passed' : 'failed', compared };
+    if (met) return { status: 'passed', compared };
+
+    return {
+      status: 'failed',
+      ...(!check.right && { reason: `Expected: ${describeExpectation(check)}.` }),
+      compared,
+    };
   };
 }

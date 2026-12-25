@@ -100,4 +100,48 @@ describe('ChecklistStepExecutor', () => {
       }),
     ]);
   });
+
+  it('tells the operator what was expected and what to look at', async () => {
+    const context = makeNamedOutcomeContext(
+      ChecklistStepDefinitionSchema.parse({
+        type: StepType.Checklist,
+        stepConfig: {
+          points: [
+            {
+              id: 'review',
+              label: 'Review is planned',
+              verifiedBy: 'code',
+              check: {
+                left: { selectedRecordStepId: WORKFLOW_START_STEP_ID, fieldName: 'email' },
+                operator: 'future',
+              },
+            },
+            {
+              id: 'call',
+              label: 'Called',
+              verifiedBy: 'person',
+              instructions: 'Ask the birth date',
+            },
+          ],
+        },
+      }),
+      agentReturning({ email: '2020-01-01T00:00:00.000Z' }),
+    );
+
+    await new ChecklistStepExecutor(context).execute();
+
+    expect(await context.runStore.getStepExecutions('run-1')).toEqual([
+      expect.objectContaining({
+        pendingData: {
+          points: [
+            expect.objectContaining({
+              status: 'failed',
+              reason: 'Expected: a date in the future.',
+            }),
+            expect.objectContaining({ status: 'to-check', instructions: 'Ask the birth date' }),
+          ],
+        },
+      }),
+    ]);
+  });
 });

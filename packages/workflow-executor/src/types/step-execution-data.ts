@@ -335,6 +335,7 @@ export interface ChecklistPointState {
   id: string;
   label: string;
   verifiedBy: 'code' | 'ai' | 'person';
+  instructions?: string;
   status: 'passed' | 'failed' | 'unsure' | 'to-check';
   reason?: string;
   compared?: ComparedValue[];
@@ -384,6 +385,7 @@ export interface CustomerRequestWaiting {
   reminders: CustomerRequestReminder[];
   items: CustomerRequestItem[];
   deadlineAt: string;
+  nextReminderAt?: string;
 }
 
 export interface CustomerRequestStepExecutionData extends MutatingStepExecutionData {
