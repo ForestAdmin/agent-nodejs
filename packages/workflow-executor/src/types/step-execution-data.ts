@@ -358,6 +358,8 @@ export interface ChecklistStepExecutionData extends BaseStepExecutionData {
 export interface CustomerRequestItem {
   pointId: string;
   label: string;
+  verifiedBy: 'code' | 'ai' | 'person';
+  compared?: ComparedValue[];
   status: 'missing' | 'received';
   reason?: string;
   decidedBy?: 'code' | 'person';
@@ -386,6 +388,7 @@ export interface CustomerRequestWaiting {
   items: CustomerRequestItem[];
   deadlineAt: string;
   nextReminderAt?: string;
+  deadlineDays?: number;
 }
 
 export interface CustomerRequestStepExecutionData extends MutatingStepExecutionData {

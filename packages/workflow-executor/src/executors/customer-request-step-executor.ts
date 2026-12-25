@@ -140,9 +140,11 @@ export default class CustomerRequestStepExecutor extends NamedOutcomeStepExecuto
     const { message } = submission;
     const { send, deadlineDays } = this.context.stepDefinition.stepConfig;
     const items = (await this.findProblems()).map(
-      ({ id, label, note, reason }): CustomerRequestItem => ({
+      ({ id, label, verifiedBy, compared, note, reason }): CustomerRequestItem => ({
         pointId: id,
         label,
+        verifiedBy,
+        ...(compared && { compared }),
         status: 'missing',
         ...((note || reason) && { reason: note || reason }),
       }),
@@ -271,7 +273,11 @@ export default class CustomerRequestStepExecutor extends NamedOutcomeStepExecuto
       .map(({ dueAt }) => dueAt)
       .filter(dueAt => dueAt < waiting.deadlineAt)
       .sort()[0];
-    await this.savePending({ ...waiting, nextReminderAt });
+    await this.savePending({
+      ...waiting,
+      nextReminderAt,
+      deadlineDays: this.context.stepDefinition.stepConfig.deadlineDays,
+    });
 
     const now = Date.now();
     const checks = this.findChecks();
@@ -431,9 +437,11 @@ export default class CustomerRequestStepExecutor extends NamedOutcomeStepExecuto
       // eslint-disable-next-line no-await-in-loop
       const verdict = check && (await verify(check));
 
-      verified.push(
-        verdict?.status === 'passed' ? { ...item, status: 'received', decidedBy: 'code' } : item,
-      );
+      verified.push({
+        ...item,
+        ...(verdict?.compared?.length && { compared: verdict.compared }),
+        ...(verdict?.status === 'passed' && { status: 'received', decidedBy: 'code' }),
+      });
     }
 
     return verified;

@@ -210,8 +210,14 @@ describe('CustomerRequestStepExecutor', () => {
     const waiting = await run({ kind: 'send', message: 'Hello' });
     const { nextReminderAt } = await pending();
     const confirmed = await run({ kind: 'reply', receivedPointIds: ['document', 'email'] });
+    const { items } = await pending();
     record.email = 'a@company.test';
 
+    expect(items[1]).toMatchObject({
+      verifiedBy: 'code',
+      status: 'missing',
+      compared: [{ label: 'Customers › Email', value: '' }],
+    });
     expect(waiting).toMatchObject({ wakeAt: new Date(START + DAY / 4).toISOString() });
     expect(nextReminderAt).toBe(new Date(START + 3 * DAY).toISOString());
     expect(confirmed).toMatchObject({ status: 'awaiting-input' });
