@@ -9,6 +9,8 @@ const TIME_LIMIT_MS = 1000;
 const STACK_LIMIT_BYTES = 64 * 1024;
 const MAX_TEXT_LENGTH = 2000;
 
+export const CODE_TIMED_OUT = 'The code ran for more than 1 second.';
+
 const HARNESS = `(payload => {
   const { code, input, now } = JSON.parse(payload);
   const outcome = (name, reason) => ({ name, reason: reason === undefined ? '' : String(reason) });
@@ -95,5 +97,5 @@ export default async function runCode(request: CodeRunRequest): Promise<CodeRunR
     result = 'error' in result ? result : { error: 'The code could not be stopped cleanly.' };
   }
 
-  return isTimedOut ? { error: 'The code ran for more than 1 second.' } : result;
+  return isTimedOut ? { error: CODE_TIMED_OUT } : result;
 }

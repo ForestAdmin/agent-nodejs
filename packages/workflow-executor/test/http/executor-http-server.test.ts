@@ -253,6 +253,61 @@ describe('ExecutorHttpServer', () => {
     });
   });
 
+  describe('POST /code-tests', () => {
+    const post = (body: object) =>
+      request(createServer().callback)
+        .post('/code-tests')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .send(body);
+    const code = "return outcome(input.a > 1 ? 'High' : 'Low', 'because');";
+
+    it('returns the result of each test', async () => {
+      const response = await post({
+        code,
+        tests: [
+          { name: 'high', input: { a: 2 }, expected: 'High' },
+          { name: 'wrong', input: { a: 0 }, expected: 'High' },
+        ],
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.results).toEqual([
+        { name: 'high', expected: 'High', isPassed: true, outcome: 'High', reason: 'because' },
+        { name: 'wrong', expected: 'High', isPassed: false, outcome: 'Low', reason: 'because' },
+      ]);
+    });
+
+    it('stops at the first test that never ends', async () => {
+      const test = { input: {}, expected: 'High' };
+      const response = await post({
+        code: 'while (true) {}',
+        tests: [
+          { ...test, name: 'first' },
+          { ...test, name: 'second' },
+        ],
+      });
+
+      expect(response.body.results).toEqual([
+        {
+          name: 'first',
+          expected: 'High',
+          isPassed: false,
+          error: 'The code ran for more than 1 second.',
+        },
+      ]);
+    });
+
+    it('returns 400 on an invalid body', async () => {
+      expect((await post({ code, tests: [] })).status).toBe(400);
+    });
+
+    it('returns 401 without a token', async () => {
+      const response = await request(createServer().callback).post('/code-tests').send({ code });
+
+      expect(response.status).toBe(401);
+    });
+  });
+
   describe('X-Executor-Version header', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires, import/no-dynamic-require, global-require
     const { version } = require('../../package.json') as { version: string };

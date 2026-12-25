@@ -612,6 +612,15 @@ const CodeTestSchema = z.object({
 });
 export type CodeTest = z.infer<typeof CodeTestSchema>;
 
+export const CodeTestsSchema = z.array(CodeTestSchema).min(1).max(50);
+
+export const CodeSourceSchema = z
+  .string()
+  .min(1)
+  .refine(code => Buffer.byteLength(code) <= MAX_CODE_BYTES, {
+    message: 'the code is over 64 KB',
+  });
+
 export const CodeStepDefinitionSchema = z.object({
   ...sharedFields,
   type: z.literal(StepType.Code),
@@ -619,18 +628,13 @@ export const CodeStepDefinitionSchema = z.object({
   outcomes: z.array(z.string().min(1)).min(2).max(6),
   stepConfig: z.object({
     rules: z.string(),
-    code: z
-      .string()
-      .min(1)
-      .refine(code => Buffer.byteLength(code) <= MAX_CODE_BYTES, {
-        message: 'the code is over 64 KB',
-      }),
+    code: CodeSourceSchema,
     reads: z
       .array(CodeReadSchema)
       .refine(reads => new Set(reads.map(read => read.name)).size === reads.length, {
         message: 'read names must be unique',
       }),
-    tests: z.array(CodeTestSchema).min(1).max(50),
+    tests: CodeTestsSchema,
   }),
 });
 export type CodeStepDefinition = z.infer<typeof CodeStepDefinitionSchema>;

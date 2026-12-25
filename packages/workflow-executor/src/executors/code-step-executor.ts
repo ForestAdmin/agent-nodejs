@@ -4,6 +4,7 @@ import type { CollectionSchema, RecordData, RecordRef } from '../types/validated
 import type { CodeRead, CodeStepDefinition } from '../types/validated/step-definition';
 
 import runCode from './code-sandbox';
+import { runCodeTest } from './code-tests';
 import NamedOutcomeStepExecutor from './named-outcome-step-executor';
 import {
   CodeFailedError,
@@ -109,19 +110,18 @@ export default class CodeStepExecutor extends NamedOutcomeStepExecutor<
   private async runTests(now: string): Promise<void> {
     const { code, rules, tests } = this.context.stepDefinition.stepConfig;
 
-    for (const { name, input, expected } of tests) {
+    for (const test of tests) {
       // eslint-disable-next-line no-await-in-loop
-      const result = await runCode({ code, input, now });
-      const isExpected = 'outcome' in result && result.outcome === expected;
+      const result = await runCodeTest(code, test, now);
 
-      if (!isExpected) {
+      if (!result.isPassed) {
         const got = 'error' in result ? result.error : `it returned "${result.outcome}".`;
 
         // eslint-disable-next-line no-await-in-loop
         await this.fail(
           { rules, reads: [], evaluatedAt: now },
-          `The "${name}" test expected "${expected}": ${got}`,
-          new CodeTestFailedError(name),
+          `The "${test.name}" test expected "${test.expected}": ${got}`,
+          new CodeTestFailedError(test.name),
         );
       }
     }
