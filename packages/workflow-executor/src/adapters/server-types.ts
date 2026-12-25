@@ -33,6 +33,7 @@ export enum ServerTaskTypeEnum {
   McpServer = 'mcp-server',
   Checklist = 'checklist',
   CustomerRequest = 'customer-request',
+  Code = 'code',
 }
 
 export enum ServerStepExecutionTypeEnum {
@@ -129,7 +130,10 @@ export interface ServerWorkflowTaskMcpServer extends ServerWorkflowTaskBase {
 }
 
 interface ServerWorkflowTaskWithConfig extends ServerWorkflowTaskBase {
-  taskType: ServerTaskTypeEnum.Checklist | ServerTaskTypeEnum.CustomerRequest;
+  taskType:
+    | ServerTaskTypeEnum.Checklist
+    | ServerTaskTypeEnum.CustomerRequest
+    | ServerTaskTypeEnum.Code;
   // Opaque to the orchestrator, validated by the step-definition schema.
   stepConfig: Record<string, unknown>;
 }

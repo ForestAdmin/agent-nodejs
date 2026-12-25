@@ -395,6 +395,20 @@ export interface CustomerRequestStepExecutionData extends MutatingStepExecutionD
   } & Partial<Pick<CustomerRequestWaiting, 'message' | 'sentAt' | 'reminders' | 'deadlineAt'>>;
 }
 
+// -- Code --
+
+export interface CodeStepExecutionData extends BaseStepExecutionData {
+  type: 'code';
+  executionParams: {
+    rules: string;
+    reads: { name: string; count: number }[];
+    evaluatedAt: string;
+  };
+  executionResult?: { outcome: string; reason: string };
+  // Why the code failed. It can hold record values, so it stays here and out of the outcome.
+  error?: string;
+}
+
 // -- A step running once per record --
 
 type PerRecordExecution =
@@ -492,6 +506,7 @@ export type StepExecutionData =
   | GuidanceStepExecutionData
   | ChecklistStepExecutionData
   | CustomerRequestStepExecutionData
+  | CodeStepExecutionData
   | PerRecordStepExecutionData
   | SkippedForNoRecordStepExecutionData;
 

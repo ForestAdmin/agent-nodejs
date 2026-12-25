@@ -10,6 +10,7 @@ export enum StepType {
   Guidance = 'guidance',
   Checklist = 'checklist',
   CustomerRequest = 'customer-request',
+  Code = 'code',
 }
 
 /**
@@ -594,6 +595,46 @@ export const CustomerRequestStepDefinitionSchema = z.object({
 });
 export type CustomerRequestStepDefinition = z.infer<typeof CustomerRequestStepDefinitionSchema>;
 
+const MAX_CODE_BYTES = 64 * 1024;
+
+const CodeReadSchema = z.object({
+  ...RecordSourceFields,
+  name: z.string().regex(/^[A-Za-z_$][\w$]*$/, 'a read name must be a JavaScript identifier'),
+  fieldNames: z.array(z.string().min(1)).min(1),
+  relationName: optionalString,
+});
+export type CodeRead = z.infer<typeof CodeReadSchema>;
+
+const CodeTestSchema = z.object({
+  name: z.string().min(1),
+  input: z.record(z.string(), z.unknown()),
+  expected: z.string().min(1),
+});
+export type CodeTest = z.infer<typeof CodeTestSchema>;
+
+export const CodeStepDefinitionSchema = z.object({
+  ...sharedFields,
+  type: z.literal(StepType.Code),
+  executionType: z.literal(FullyAutomated).default(FullyAutomated).catch(FullyAutomated),
+  outcomes: z.array(z.string().min(1)).min(2).max(6),
+  stepConfig: z.object({
+    rules: z.string(),
+    code: z
+      .string()
+      .min(1)
+      .refine(code => Buffer.byteLength(code) <= MAX_CODE_BYTES, {
+        message: 'the code is over 64 KB',
+      }),
+    reads: z
+      .array(CodeReadSchema)
+      .refine(reads => new Set(reads.map(read => read.name)).size === reads.length, {
+        message: 'read names must be unique',
+      }),
+    tests: z.array(CodeTestSchema).min(1).max(50),
+  }),
+});
+export type CodeStepDefinition = z.infer<typeof CodeStepDefinitionSchema>;
+
 export const RecordStepDefinitionSchema = z.discriminatedUnion('type', [
   ReadRecordStepDefinitionSchema,
   UpdateRecordStepDefinitionSchema,
@@ -612,5 +653,6 @@ export const StepDefinitionSchema = z.discriminatedUnion('type', [
   GuidanceStepDefinitionSchema,
   ChecklistStepDefinitionSchema,
   CustomerRequestStepDefinitionSchema,
+  CodeStepDefinitionSchema,
 ]);
 export type StepDefinition = z.infer<typeof StepDefinitionSchema>;

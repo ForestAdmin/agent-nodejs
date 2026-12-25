@@ -10,6 +10,7 @@ export type {
   GuidanceStepDefinition,
   ChecklistStepDefinition,
   CustomerRequestStepDefinition,
+  CodeStepDefinition,
   GuidanceInputType,
   GuidanceOption,
   StepDefinition,
@@ -47,6 +48,7 @@ export type {
   GuidanceStepExecutionData,
   ChecklistStepExecutionData,
   CustomerRequestStepExecutionData,
+  CodeStepExecutionData,
   GuidanceSelectedOption,
   GuidanceAiFallback,
   ExecutedStepExecutionData,
@@ -132,6 +134,7 @@ export { default as McpStepExecutor } from './executors/mcp-step-executor';
 export { default as GuidanceStepExecutor } from './executors/guidance-step-executor';
 export { default as ChecklistStepExecutor } from './executors/checklist-step-executor';
 export { default as CustomerRequestStepExecutor } from './executors/customer-request-step-executor';
+export { default as CodeStepExecutor } from './executors/code-step-executor';
 export { default as AgentClientAgentPort } from './adapters/agent-client-agent-port';
 export { default as ForestServerWorkflowPort } from './adapters/forest-server-workflow-port';
 export { default as ExecutorHttpServer } from './http/executor-http-server';

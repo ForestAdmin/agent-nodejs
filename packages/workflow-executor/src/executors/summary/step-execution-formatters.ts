@@ -1,5 +1,6 @@
 import type {
   ChecklistStepExecutionData,
+  CodeStepExecutionData,
   CustomerRequestStepExecutionData,
   GuidanceStepExecutionData,
   LoadRelatedRecordStepExecutionData,
@@ -39,6 +40,8 @@ export default class StepExecutionFormatters {
         return StepExecutionFormatters.formatChecklist(execution);
       case 'customer-request':
         return StepExecutionFormatters.formatCustomerRequest(execution);
+      case 'code':
+        return StepExecutionFormatters.formatCode(execution);
       default:
         return null;
     }
@@ -147,6 +150,14 @@ export default class StepExecutionFormatters {
       `  Message sent: ${JSON.stringify(message)}`,
       ...items.map(({ label, status }) => `  - ${JSON.stringify(label)}: ${status}`),
     ].join('\n');
+  }
+
+  private static formatCode({ executionResult }: CodeStepExecutionData): string | null {
+    if (!executionResult) return null;
+
+    const { outcome, reason } = executionResult;
+
+    return `  The code decided ${JSON.stringify(outcome)}${reason ? `: ${reason}` : ''}`;
   }
 
   private static formatLoadRelatedRecord(

@@ -371,6 +371,31 @@ export class StepStateError extends WorkflowExecutorError {
   }
 }
 
+// Fixed messages: why the code failed can hold record values, and is saved with the execution.
+export class CodeFailedError extends WorkflowConfigurationError {
+  constructor() {
+    super('The code of the step failed', 'The code of this step failed. Open the step to see why.');
+  }
+}
+
+export class CodeTestFailedError extends WorkflowConfigurationError {
+  constructor(testName: string) {
+    super(
+      `Test "${testName}" of the step's code failed`,
+      `The "${testName}" test failed, so the code of this step did not run. Open the step to see why.`,
+    );
+  }
+}
+
+export class CodeReadTooLargeError extends WorkflowConfigurationError {
+  constructor(readName: string, maxRecords: number) {
+    super(
+      `Code read "${readName}" holds more than ${maxRecords} records`,
+      `"${readName}" holds more than ${maxRecords} records, which this step can't read. Edit the step to read fewer.`,
+    );
+  }
+}
+
 export class ChecklistNotReachedError extends WorkflowConfigurationError {
   constructor(checklistStepId: string) {
     super(

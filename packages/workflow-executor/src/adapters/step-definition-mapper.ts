@@ -3,6 +3,7 @@ import type {
   ServerWorkflowStep,
   ServerWorkflowTask,
   ServerWorkflowTaskGuideline,
+  ServerWorkflowTransition,
 } from './server-types';
 import type { Logger } from '../ports/logger-port';
 import type {
@@ -16,6 +17,7 @@ import { ServerTaskTypeEnum } from './server-types';
 import { InvalidStepDefinitionError, UnsupportedStepTypeError } from '../errors';
 import {
   ChecklistStepDefinitionSchema,
+  CodeStepDefinitionSchema,
   ConditionStepDefinitionSchema,
   CustomerRequestStepDefinitionSchema,
   GUIDANCE_INPUT_TYPES,
@@ -85,6 +87,12 @@ function mapGuidance(
   });
 }
 
+function toAnswers(outgoing: ServerWorkflowTransition[]): string[] {
+  return outgoing
+    .map(t => t.answer ?? t.buttonText)
+    .filter((v): v is string => typeof v === 'string' && v.length > 0);
+}
+
 function mapTask(task: ServerWorkflowTask, options: StepDefinitionMappingOptions): StepDefinition {
   // executionType is passed through as-is. Each schema applies its own `.default()` for a missing
   // value; schemas that accept `manual` (guidance, load-related, trigger-action) drop `.catch`
@@ -139,6 +147,13 @@ function mapTask(task: ServerWorkflowTask, options: StepDefinitionMappingOptions
         type: StepType.CustomerRequest,
         stepConfig: task.stepConfig,
       });
+    case ServerTaskTypeEnum.Code:
+      return parseStepDefinition(CodeStepDefinitionSchema, {
+        ...base,
+        type: StepType.Code,
+        outcomes: toAnswers(task.outgoing),
+        stepConfig: task.stepConfig,
+      });
     default:
       throw new InvalidStepDefinitionError(
         `Unknown taskType: "${(task as { taskType: string }).taskType}"`,
@@ -147,9 +162,7 @@ function mapTask(task: ServerWorkflowTask, options: StepDefinitionMappingOptions
 }
 
 function mapCondition(condition: ServerWorkflowCondition): ConditionStepDefinition {
-  const options = condition.outgoing
-    .map(t => t.answer ?? t.buttonText)
-    .filter((v): v is string => typeof v === 'string' && v.length > 0);
+  const options = toAnswers(condition.outgoing);
 
   if (options.length < 2) {
     throw new InvalidStepDefinitionError(

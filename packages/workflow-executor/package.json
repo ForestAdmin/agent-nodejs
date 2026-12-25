@@ -41,6 +41,7 @@
     "luxon": "^3.2.1",
     "pg": "^8.8.0",
     "picocolors": "^1.1.1",
+    "quickjs-emscripten": "0.32.0",
     "semver": "^7.7.3",
     "sequelize": "^6.37.8",
     "umzug": "^3.8.2",

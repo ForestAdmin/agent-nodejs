@@ -158,6 +158,7 @@ export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
 const NAMED_OUTCOME_STEP_TYPES: readonly StepType[] = [
   StepType.Checklist,
   StepType.CustomerRequest,
+  StepType.Code,
 ];
 
 export function stepTypeToOutcomeType(type: StepType): StepOutcome['type'] {
