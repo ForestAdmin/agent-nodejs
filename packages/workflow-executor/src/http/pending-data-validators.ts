@@ -126,6 +126,29 @@ export type GuidanceSubmission = z.infer<typeof guidancePatchSchema>;
 
 const conditionPatchSchema = z.object({ selectedOption: z.string() }).strict();
 
+const MAX_NOTE_LENGTH = 2000;
+
+const checklistPatchSchema = z
+  .object({
+    answers: z
+      .array(
+        z
+          .object({
+            pointId: z.string().min(1),
+            verdict: z.enum(['ok', 'problem']),
+            note: z.string().trim().max(MAX_NOTE_LENGTH).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .refine(answers => new Set(answers.map(a => a.pointId)).size === answers.length, {
+        message: 'each point can be answered once',
+      }),
+  })
+  .strict();
+
+export type ChecklistSubmission = z.infer<typeof checklistPatchSchema>;
+
 // Inferred types — consumed by step-execution-data.ts to type `userConfirmation` precisely,
 // removing the need for runtime type guards in executors.
 export type UpdateRecordConfirmation = z.infer<typeof updateRecordPatchSchema>;
@@ -139,7 +162,8 @@ type PatchableStepType =
   | 'mcp'
   | 'load-related-record'
   | 'guidance'
-  | 'condition';
+  | 'condition'
+  | 'checklist';
 
 const patchBodySchemas: Partial<Record<PatchableStepType, z.ZodTypeAny>> = {
   'update-record': updateRecordPatchSchema,
@@ -148,6 +172,7 @@ const patchBodySchemas: Partial<Record<PatchableStepType, z.ZodTypeAny>> = {
   'load-related-record': loadRelatedRecordPatchSchema,
   guidance: guidancePatchSchema,
   condition: conditionPatchSchema,
+  checklist: checklistPatchSchema,
 };
 
 export default patchBodySchemas;

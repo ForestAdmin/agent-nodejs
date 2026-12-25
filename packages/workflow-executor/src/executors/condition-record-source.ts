@@ -29,15 +29,20 @@ import {
 // its step loaded several.
 export type RecordSourceRead =
   | { kind: 'not-reached' }
-  | { kind: 'single'; values: Record<string, unknown> | null }
+  | { kind: 'single'; values: Record<string, unknown> | null; collectionName?: string }
   | {
       kind: 'per-record';
       records: Array<{ recordId: string; values: Record<string, unknown> | null }>;
     };
 
-export type RecordSourceReader = (condition: DeterministicCondition) => Promise<RecordSourceRead>;
+export type RecordFieldSource = Pick<
+  DeterministicCondition,
+  'sourceStepId' | 'relationPath' | 'fieldName'
+>;
 
-const recordSourceKey = ({ sourceStepId, relationPath }: DeterministicCondition): string =>
+export type RecordSourceReader = (source: RecordFieldSource) => Promise<RecordSourceRead>;
+
+const recordSourceKey = ({ sourceStepId, relationPath }: RecordFieldSource): string =>
   JSON.stringify([sourceStepId, relationPath ?? []]);
 
 function collectRecordConditions(
@@ -74,13 +79,13 @@ async function readAlongPath(
   root: RecordRef,
   relationPath: readonly string[] | undefined,
   fields: string[],
-): Promise<Record<string, unknown> | null> {
+): Promise<{ values: Record<string, unknown> | null; collectionName?: string }> {
   let resolution: Awaited<ReturnType<typeof followRelationPath>>;
 
   try {
     resolution = await followRelationPath(context, root, relationPath ?? [], fields);
   } catch (error) {
-    if (error instanceof RecordNotFoundError) return null;
+    if (error instanceof RecordNotFoundError) return { values: null };
 
     throw error;
   }
@@ -92,14 +97,16 @@ async function readAlongPath(
     );
   }
 
-  return resolution.status === 'found' ? resolution.values : null;
+  return resolution.status === 'found'
+    ? { values: resolution.values, collectionName: resolution.record.collectionName }
+    : { values: null };
 }
 
 // The root is the record a step's "On record" would name: the run's (or the call's) record, or
 // what a Load Related Record step loaded. Several loaded records give one value per record.
 async function readRecordSource(
   context: ExecutionContext,
-  { sourceStepId, relationPath }: DeterministicCondition,
+  { sourceStepId, relationPath }: RecordFieldSource,
   fields: string[],
   stepExecutions: StepExecutionData[],
 ): Promise<RecordSourceRead> {
@@ -108,7 +115,7 @@ async function readRecordSource(
 
     return {
       kind: 'single',
-      values: root ? await readAlongPath(context, root, relationPath, fields) : null,
+      ...(root ? await readAlongPath(context, root, relationPath, fields) : { values: null }),
     };
   }
 
@@ -128,7 +135,7 @@ async function readRecordSource(
 
     return {
       kind: 'single',
-      values: root ? await readAlongPath(context, root, relationPath, fields) : null,
+      ...(root ? await readAlongPath(context, root, relationPath, fields) : { values: null }),
     };
   }
 
@@ -138,7 +145,7 @@ async function readRecordSource(
     records.push({
       recordId,
       // eslint-disable-next-line no-await-in-loop
-      values: root ? await readAlongPath(context, root, relationPath, fields) : null,
+      values: root ? (await readAlongPath(context, root, relationPath, fields)).values : null,
     });
   }
 
@@ -147,32 +154,44 @@ async function readRecordSource(
 
 // Each record source is read once per evaluation, with every field its conditions compare, and
 // only when an option evaluated needs it: an option never reached costs no agent call.
+export function createRecordFieldReader(
+  context: ExecutionContext,
+  sources: RecordFieldSource[],
+  stepExecutions: StepExecutionData[],
+): RecordSourceReader {
+  const fieldsBySource = new Map<string, Set<string>>();
+
+  sources.forEach(source => {
+    const key = recordSourceKey(source);
+    const fields = fieldsBySource.get(key) ?? new Set<string>();
+    fields.add(source.fieldName);
+    fieldsBySource.set(key, fields);
+  });
+
+  const reads = new Map<string, Promise<RecordSourceRead>>();
+
+  return source => {
+    const key = recordSourceKey(source);
+
+    if (!reads.has(key)) {
+      const fields = [...(fieldsBySource.get(key) ?? [source.fieldName])];
+      reads.set(key, readRecordSource(context, source, fields, stepExecutions));
+    }
+
+    return reads.get(key) as Promise<RecordSourceRead>;
+  };
+}
+
 export default function createRecordSourceReader(
   context: ExecutionContext,
   step: DeterministicConditionStep,
   stepExecutions: StepExecutionData[],
 ): RecordSourceReader {
-  const fieldsBySource = new Map<string, Set<string>>();
-
-  step.preRecordedArgs.optionConditions.forEach(({ conditions }) =>
-    collectRecordConditions(conditions).forEach(condition => {
-      const key = recordSourceKey(condition);
-      const fields = fieldsBySource.get(key) ?? new Set<string>();
-      fields.add(condition.fieldName);
-      fieldsBySource.set(key, fields);
-    }),
+  return createRecordFieldReader(
+    context,
+    step.preRecordedArgs.optionConditions.flatMap(({ conditions }) =>
+      collectRecordConditions(conditions),
+    ),
+    stepExecutions,
   );
-
-  const reads = new Map<string, Promise<RecordSourceRead>>();
-
-  return condition => {
-    const key = recordSourceKey(condition);
-
-    if (!reads.has(key)) {
-      const fields = [...(fieldsBySource.get(key) ?? [condition.fieldName])];
-      reads.set(key, readRecordSource(context, condition, fields, stepExecutions));
-    }
-
-    return reads.get(key) as Promise<RecordSourceRead>;
-  };
 }

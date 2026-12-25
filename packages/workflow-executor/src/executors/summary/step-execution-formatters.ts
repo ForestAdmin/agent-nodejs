@@ -1,4 +1,5 @@
 import type {
+  ChecklistStepExecutionData,
   GuidanceStepExecutionData,
   LoadRelatedRecordStepExecutionData,
   McpExecutedToolCall,
@@ -33,6 +34,8 @@ export default class StepExecutionFormatters {
         return StepExecutionFormatters.formatMcp(execution as McpStepExecutionData);
       case 'guidance':
         return StepExecutionFormatters.formatGuidance(execution as GuidanceStepExecutionData);
+      case 'checklist':
+        return StepExecutionFormatters.formatChecklist(execution);
       default:
         return null;
     }
@@ -109,6 +112,22 @@ export default class StepExecutionFormatters {
     return generatedByAi
       ? `  The AI generated the following response: "${userInput}"`
       : `  The user provided the following input: "${userInput}"`;
+  }
+
+  private static formatChecklist(execution: ChecklistStepExecutionData): string | null {
+    const points = execution.executionResult?.points;
+    if (!points) return null;
+
+    return [
+      '  Checklist:',
+      ...points.map(({ label, verdict, decidedBy, reason, note }) => {
+        const details = [reason && `reason: ${reason}`, note && `note: ${note}`].filter(Boolean);
+
+        return `  - ${JSON.stringify(label)}: ${verdict} (decided by ${decidedBy})${
+          details.length ? ` — ${details.join('; ')}` : ''
+        }`;
+      }),
+    ].join('\n');
   }
 
   private static formatLoadRelatedRecord(

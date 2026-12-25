@@ -15,6 +15,7 @@ import type { z } from 'zod';
 import { ServerTaskTypeEnum } from './server-types';
 import { InvalidStepDefinitionError, UnsupportedStepTypeError } from '../errors';
 import {
+  ChecklistStepDefinitionSchema,
   ConditionStepDefinitionSchema,
   GUIDANCE_INPUT_TYPES,
   GuidanceStepDefinitionSchema,
@@ -124,6 +125,12 @@ function mapTask(task: ServerWorkflowTask, options: StepDefinitionMappingOptions
         ...base,
         type: StepType.LoadRelatedRecord,
         preRecordedArgs: task.preRecordedArgs,
+      });
+    case ServerTaskTypeEnum.Checklist:
+      return parseStepDefinition(ChecklistStepDefinitionSchema, {
+        ...base,
+        type: StepType.Checklist,
+        stepConfig: task.stepConfig,
       });
     default:
       throw new InvalidStepDefinitionError(

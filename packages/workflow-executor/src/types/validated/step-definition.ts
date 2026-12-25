@@ -8,6 +8,7 @@ export enum StepType {
   LoadRelatedRecord = 'load-related-record',
   Mcp = 'mcp',
   Guidance = 'guidance',
+  Checklist = 'checklist',
 }
 
 /**
@@ -504,6 +505,68 @@ export const isChoiceGuidanceStep = (
 ): step is ChoiceGuidanceStepDefinition =>
   isChoiceGuidanceInputType(step.inputType) && step.options !== undefined;
 
+const RecordSourceFields = {
+  selectedRecordStepId: z.string().min(1),
+  relationPath: RelationPathSchema,
+};
+
+const RecordFieldRefSchema = z.object({ ...RecordSourceFields, fieldName: z.string().min(1) });
+export type RecordFieldRef = z.infer<typeof RecordFieldRefSchema>;
+
+const ChecklistCheckSchema = z
+  .object({
+    left: RecordFieldRefSchema,
+    operator: z.enum(CONDITION_OPERATORS),
+    right: z.union([RecordFieldRefSchema, z.object({ value: z.unknown() })]).nullish(),
+  })
+  .superRefine((check, ctx) => {
+    if (VALUE_LESS_OPERATORS.includes(check.operator) || check.right) return;
+
+    ctx.addIssue({
+      code: 'custom',
+      path: ['right'],
+      message: `a value is required for the "${check.operator}" operator`,
+    });
+  });
+export type ChecklistCheck = z.infer<typeof ChecklistCheckSchema>;
+
+const MAX_CHECKLIST_POINTS = 50;
+
+const ChecklistPointSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().trim().min(1),
+    verifiedBy: z.enum(['code', 'ai', 'person']),
+    instructions: optionalString,
+    check: ChecklistCheckSchema.nullish().transform(value => value ?? undefined),
+  })
+  .superRefine((point, ctx) => {
+    if (point.verifiedBy === 'code' && !point.check) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['check'],
+        message: 'a point verified by code needs a check',
+      });
+    }
+  });
+export type ChecklistPoint = z.infer<typeof ChecklistPointSchema>;
+
+export const ChecklistStepDefinitionSchema = z.object({
+  ...sharedFields,
+  type: z.literal(StepType.Checklist),
+  executionType: z.literal(FullyAutomated).default(FullyAutomated).catch(FullyAutomated),
+  stepConfig: z.object({
+    points: z
+      .array(ChecklistPointSchema)
+      .min(1)
+      .max(MAX_CHECKLIST_POINTS)
+      .refine(points => new Set(points.map(point => point.id)).size === points.length, {
+        message: 'point ids must be unique',
+      }),
+  }),
+});
+export type ChecklistStepDefinition = z.infer<typeof ChecklistStepDefinitionSchema>;
+
 export const RecordStepDefinitionSchema = z.discriminatedUnion('type', [
   ReadRecordStepDefinitionSchema,
   UpdateRecordStepDefinitionSchema,
@@ -520,5 +583,6 @@ export const StepDefinitionSchema = z.discriminatedUnion('type', [
   LoadRelatedRecordStepDefinitionSchema,
   McpStepDefinitionSchema,
   GuidanceStepDefinitionSchema,
+  ChecklistStepDefinitionSchema,
 ]);
 export type StepDefinition = z.infer<typeof StepDefinitionSchema>;

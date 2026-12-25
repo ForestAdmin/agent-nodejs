@@ -129,18 +129,35 @@ export const GuidanceStepOutcomeSchema = z
   .strict();
 export type GuidanceStepOutcome = z.infer<typeof GuidanceStepOutcomeSchema>;
 
+export const NamedOutcomeStepOutcomeSchema = z
+  .object({
+    ...baseOutcomeFields,
+    type: z.literal('named-outcome'),
+    status: RecordStepStatusSchema,
+    /** Present when status is 'success'. */
+    selectedOption: z.string().min(1).optional(),
+    awaitingInputReason: AwaitingInputReasonSchema.optional(),
+    wakeAt: z.string().datetime().optional(),
+  })
+  .strict();
+export type NamedOutcomeStepOutcome = z.infer<typeof NamedOutcomeStepOutcomeSchema>;
+
 export const StepOutcomeSchema = z.discriminatedUnion('type', [
   ConditionStepOutcomeSchema,
   RecordStepOutcomeSchema,
   McpStepOutcomeSchema,
   GuidanceStepOutcomeSchema,
+  NamedOutcomeStepOutcomeSchema,
 ]);
 export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
 
-export function stepTypeToOutcomeType(type: StepType): 'condition' | 'record' | 'mcp' | 'guidance' {
+const NAMED_OUTCOME_STEP_TYPES: readonly StepType[] = [StepType.Checklist];
+
+export function stepTypeToOutcomeType(type: StepType): StepOutcome['type'] {
   if (type === StepType.Condition) return 'condition';
   if (type === StepType.Mcp) return 'mcp';
   if (type === StepType.Guidance) return 'guidance';
+  if (NAMED_OUTCOME_STEP_TYPES.includes(type)) return 'named-outcome';
 
   return 'record';
 }

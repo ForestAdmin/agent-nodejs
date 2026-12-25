@@ -324,6 +324,34 @@ export interface GuidanceSelectedOption {
   label: string;
 }
 
+// -- Checklist --
+
+export interface ComparedValue {
+  label: string;
+  value: unknown;
+}
+
+export interface ChecklistPointState {
+  id: string;
+  label: string;
+  verifiedBy: 'code' | 'ai' | 'person';
+  status: 'passed' | 'failed' | 'unsure' | 'to-check';
+  reason?: string;
+  compared?: ComparedValue[];
+}
+
+export interface ChecklistPointResult extends ChecklistPointState {
+  verdict: 'ok' | 'problem';
+  decidedBy: 'code' | 'ai' | 'person';
+  note?: string;
+}
+
+export interface ChecklistStepExecutionData extends BaseStepExecutionData {
+  type: 'checklist';
+  pendingData?: { points: ChecklistPointState[] };
+  executionResult?: { points: ChecklistPointResult[] };
+}
+
 // -- A step running once per record --
 
 type PerRecordExecution =
@@ -419,6 +447,7 @@ export type StepExecutionData =
   | LoadRelatedRecordStepExecutionData
   | McpStepExecutionData
   | GuidanceStepExecutionData
+  | ChecklistStepExecutionData
   | PerRecordStepExecutionData
   | SkippedForNoRecordStepExecutionData;
 
