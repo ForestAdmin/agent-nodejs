@@ -676,6 +676,7 @@ describe('a service account request naming an end user', () => {
         'associate',
         'dissociate',
         'getActionForm',
+        'getAvailableActions',
         'executeAction',
         'requestActionFileUpload',
       ]);

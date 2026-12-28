@@ -23,6 +23,7 @@ const ALL_TOOL_NAMES = [
   'associate',
   'dissociate',
   'getActionForm',
+  'getAvailableActions',
   'executeAction',
   'listWorkflows',
   'triggerWorkflow',
