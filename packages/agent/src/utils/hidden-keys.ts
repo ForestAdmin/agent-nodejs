@@ -36,32 +36,52 @@ const typeIn = (type: Type, name: string): Type =>
   type === 'Json' ? type : (ownOf(type, name) as Type);
 const typeOfElements = (type: Type): Type => (Array.isArray(type) ? type[0] : type);
 
-/** The names sent, by path, the places in the lists being left out. */
-function pathsIn(value: unknown, path = '', paths = new Set<string>()): Set<string> {
+/** The names sent at each level, the places in the lists being left out. */
+type Names = Map<string, Names>;
+
+function namesIn(value: unknown, names: Names = new Map()): Names {
   if (Array.isArray(value)) {
-    value.forEach(element => pathsIn(element, path, paths));
+    value.forEach(element => namesIn(element, names));
   } else if (isPlainObject(value)) {
     Object.entries(value).forEach(([name, held]) => {
-      paths.add(`${path}.${name}`);
-      pathsIn(held, `${path}.${name}`, paths);
+      if (!names.has(name)) names.set(name, new Map());
+      namesIn(held, names.get(name));
     });
   }
 
-  return paths;
+  return names;
+}
+
+/** The interface sends a value as the type its field declares, and a large number as a text. */
+function asInterfaceSends(value: unknown, type: Type): unknown {
+  if (type === 'Number' && typeof value === 'string') {
+    const number = value.includes('.') ? Number.parseFloat(value) : Number.parseInt(value, 10);
+
+    return Number.isSafeInteger(number) || value.includes('.') ? String(number) : value;
+  }
+
+  if (value instanceof Date || type === 'Date' || type === 'Dateonly') {
+    return new Date(value as string).toJSON() ?? String(value);
+  }
+
+  return textOf(value);
 }
 
 /**
- * What tells a value from another once the interface sent it back. It leaves out the ids and the
- * fields the schema does not declare, sends an empty list for a missing one, and a value as the
- * type its field declares. Without `sentPaths`, everything counts.
+ * What tells a value from another. An id counts when the sender gives it. With the type of the
+ * column, so do the other fields it does not declare, and values are compared as the interface
+ * sends them, which gives an empty list or object for a missing one. With `Json`, they are
+ * compared as they are. Without `sentNames`, everything counts.
  */
-function comparable(value: unknown, type: Type, sentPaths?: Set<string>, path = ''): unknown {
+function comparable(value: unknown, type: Type, sentNames?: Names): unknown {
   if (isNil(value)) return undefined;
 
-  if (Array.isArray(value)) {
-    const elements = value.map(held => comparable(held, typeOfElements(type), sentPaths, path));
+  const isAsStored = type === undefined || type === 'Json';
 
-    return elements.length ? elements : undefined;
+  if (Array.isArray(value)) {
+    const elements = value.map(held => comparable(held, typeOfElements(type), sentNames) ?? null);
+
+    return elements.length || isAsStored ? elements : undefined;
   }
 
   if (isHolder(value)) {
@@ -70,24 +90,22 @@ function comparable(value: unknown, type: Type, sentPaths?: Set<string>, path = 
       .filter(name => {
         const isDeclared = name !== ID && typeIn(type, name) !== undefined;
 
-        return !sentPaths || isDeclared || sentPaths.has(`${path}.${name}`);
+        return !sentNames || isDeclared || sentNames.has(name);
       })
       .map(name => [
         name,
-        comparable(value[name], typeIn(type, name), sentPaths, `${path}.${name}`),
+        comparable(
+          value[name],
+          typeIn(type, name),
+          sentNames && (sentNames.get(name) ?? new Map()),
+        ),
       ])
       .filter(([, one]) => one !== undefined);
 
-    return held.length ? Object.fromEntries(held) : undefined;
+    return held.length || isAsStored ? Object.fromEntries(held) : undefined;
   }
 
-  if (type === 'Number') return String(Number(value));
-
-  if (value instanceof Date || type === 'Date' || type === 'Dateonly') {
-    return String(new Date(value as string).toJSON() ?? value);
-  }
-
-  return textOf(value);
+  return isAsStored ? value : asInterfaceSends(value, type);
 }
 
 function groupBy<Item, Key>(items: Item[], keyOf: (item: Item) => Key): Map<Key, Item[]> {
@@ -126,19 +144,45 @@ function pairByContent(
   sent: unknown[],
   type: Type,
 ): Map<number, number> {
-  const sentPaths = pathsIn(sent);
-  const textIn = (element: unknown, paths?: Set<string>) =>
-    String(JSON.stringify(comparable(element, type, paths)));
-  const from = served.map(element => textIn(element, sentPaths));
-  const to = sent.map(element => textIn(element, sentPaths));
-
-  if (from.length === to.length && from.filter((text, index) => text !== to[index]).length <= 1) {
-    return new Map(from.map((_text, index) => [index, index]));
-  }
-
+  const sentNames = namesIn(sent);
+  const textIn = (element: unknown, comparedAs: Type) =>
+    String(JSON.stringify(comparable(element, comparedAs, sentNames)));
+  const from = served.map(element => textIn(element, type));
+  const to = sent.map(element => textIn(element, type));
   const pairs = new Map<number, number>();
   const servedByText = groupBy([...from.keys()], index => from[index]);
   const sentByText = groupBy([...to.keys()], at => to[at]);
+
+  // Elements the interface sends alike may still differ. When all of them came back as they were
+  // served, whoever sent them does not convert values, and may have moved them.
+  const pairExactly = () =>
+    servedByText.forEach((alike, text) => {
+      const servedExactly = groupBy(alike, index => textIn(served[index], 'Json'));
+      if (servedExactly.size < 2) return;
+
+      const indexes = new Set(alike);
+      const sentExactly = groupBy(
+        (sentByText.get(text) ?? []).filter(at => !pairs.has(at) || indexes.has(pairs.get(at))),
+        at => textIn(sent[at], 'Json'),
+      );
+      const isEachBack = [...servedExactly].every(
+        ([exact, { length }]) => (sentExactly.get(exact)?.length ?? 0) >= length,
+      );
+      if (!isEachBack) return;
+
+      sentExactly.forEach(places => places.forEach(at => pairs.delete(at)));
+      servedExactly.forEach((same, exact) =>
+        same.forEach((index, rank) => pairs.set(sentExactly.get(exact)[rank], index)),
+      );
+    });
+
+  if (from.length === to.length && from.filter((text, index) => text !== to[index]).length <= 1) {
+    from.forEach((_text, index) => pairs.set(index, index));
+    pairExactly();
+
+    return pairs;
+  }
+
   const isOnlyRemoving = [...sentByText].every(
     ([text, places]) => places.length <= (servedByText.get(text)?.length ?? 0),
   );
@@ -151,7 +195,12 @@ function pairByContent(
 
   // An id the user was served is not hidden, and tells nothing once it is left out.
   const storedText = (index: number) =>
-    textIn(hasId(served[index]) ? { ...(stored[index] as Holder), [ID]: null } : stored[index]);
+    JSON.stringify(
+      comparable(
+        hasId(served[index]) ? { ...(stored[index] as Holder), [ID]: null } : stored[index],
+        'Json',
+      ),
+    );
 
   servedByText.forEach((alike, text) => {
     const places = sentByText.get(text) ?? [];
@@ -184,6 +233,8 @@ function pairByContent(
     }
   });
 
+  pairExactly();
+
   return pairs;
 }
 
@@ -196,6 +247,7 @@ function pairElements(
   type: Type,
 ): Map<number, number> {
   const pairs = new Map<number, number>();
+
   const pairAmong = (from: number[], to: number[]) =>
     pairByContent(
       name,

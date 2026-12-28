@@ -187,6 +187,65 @@ describe('hidden keys', () => {
         });
       });
 
+      it.each<[string, object, object]>([
+        ['two large numbers', { price: '9007199254740992' }, { price: '9007199254740993' }],
+        ['a number and its text', { label: 1 }, { label: '1' }],
+        ['an empty list and none', { tags: [] }, {}],
+        ['a field that is not declared', { legacy: 1 }, { legacy: 2 }],
+      ])('should follow elements moved that differ by %s', (_name, one, other) => {
+        const stored = [
+          { ...one, owner: 'A' },
+          { ...other, owner: 'B' },
+        ];
+        const [first, second] = stored.map(row => ({ ...row, owner: null }));
+
+        expect(restoreHiddenKeys('lines', stored, [first, second], [second, first], type)).toEqual([
+          stored[1],
+          stored[0],
+        ]);
+      });
+
+      it.each([
+        ['', ''],
+        ['12 kg', 12],
+        ['none', 'none'],
+      ])('should follow the others when one holds "%s" as a number', (price, asSent) => {
+        const stored = [{ ...A, price }, B, C];
+        const served = stored.map(row => ({ ...row, owner: null }));
+        const sent = [{ ...served[0], price: asSent }, served[2]];
+
+        expect(restoreHiddenKeys('lines', stored, served, sent, type)).toEqual([
+          { ...A, price: asSent },
+          C,
+        ]);
+      });
+
+      it('should refuse to remove one of two alike whose keys read as the same number', () => {
+        const stored = ['cus_A', 'cus_B'].map(owner => ({ label: 'a', owner }));
+        const served = stored.map(row => ({ ...row, owner: null }));
+        const numbered = [{ label: 'String', owner: 'Number' }] as unknown as ColumnType;
+
+        expect(() => restoreHiddenKeys('lines', stored, served, [served[0]], numbered)).toThrow(
+          /another row looks the same/,
+        );
+      });
+
+      it('should compare quickly rows holding many names under a very long one', () => {
+        const stored = [A, B];
+        const served = stored.map(row => ({ ...row, owner: null }));
+        const names = Object.fromEntries([...Array(8000).keys()].map(name => [`k${name}`, 1]));
+        const start = performance.now();
+        restoreHiddenKeys(
+          'lines',
+          stored,
+          served,
+          [...served, { label: 'z', ['p'.repeat(20000)]: names }],
+          type,
+        );
+
+        expect(performance.now() - start).toBeLessThan(2000);
+      });
+
       it('should refuse to remove one that differs by a field that is not declared only', () => {
         const stored = [
           { ...A, legacy: 1 },
