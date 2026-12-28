@@ -640,7 +640,7 @@ export default class AuthorizationService {
 
     if (filter) {
       const kept = sent.filter(({ path }) => !hidden.has(path));
-      await this.assertRestorable(context, collection, kept, written, caller, filter);
+      await this.assertRestorable(context, collection, kept, caller, filter);
     }
 
     return AuthorizationService.withoutPaths(patch, [...hidden]);
@@ -654,11 +654,18 @@ export default class AuthorizationService {
   private async assertRestorable(
     context: Context,
     collection: Collection,
-    sent: Array<ColumnImport & { path: string }>,
-    written: Map<string, unknown>,
+    sent: Array<ColumnImport & { path: string; value: unknown }>,
     caller: Caller,
     filter: Filter,
   ): Promise<void> {
+    // An empty key counts here: it unlinks a record the user can see.
+    const written = new Map(
+      sent.map(({ relations, column, value }) => [
+        [...relations.map(({ name }) => name), column].join(':'),
+        value,
+      ]),
+    );
+
     await Promise.all(
       sent
         .filter(({ relations }) => relations.length)
@@ -709,7 +716,9 @@ export default class AuthorizationService {
     const [stored] = await collection.list(caller, filter, new Projection(...paths));
 
     return paths.some(
-      path => String(RecordUtils.getFieldValue(stored, path)) !== String(written.get(path)),
+      path =>
+        String(RecordUtils.getFieldValue(stored, path) ?? null) !==
+        String(written.get(path) ?? null),
     );
   }
 

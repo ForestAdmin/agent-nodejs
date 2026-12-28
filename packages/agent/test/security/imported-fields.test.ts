@@ -150,6 +150,7 @@ describe('scopes on the collections a field is imported from', () => {
         title: column('String'),
         country: column('String'),
         code: column('String'),
+        refs: { ...column(['String']), ...tags },
         agent: factories.oneToOneSchema.build({
           foreignCollection: 'customers',
           originKey: 'companyCode',
@@ -566,6 +567,41 @@ describe('scopes on the collections a field is imported from', () => {
 
       expect(await tags()).toEqual([['1', '2'], ['b'], ['2']]);
     });
+
+    it.each<[string, RecordData, RegExp]>([
+      ['the key it is reached through', { customerCompanyId: 1, companyRefs: ['1'] }, /^saved$/],
+      [
+        'that key emptied',
+        { customerCompanyId: null, companyRefs: ['1'] },
+        /on the related record/,
+      ],
+    ])(
+      'should create no record from the keys left out when sent with %s',
+      async (_, sent, result) => {
+        const { update, companies } = await setup({
+          scoped: ['companies'],
+          tags: {
+            references: [{ path: [], foreignCollection: 'companies', foreignKeyTarget: 'id' }],
+          },
+          customize: customizer =>
+            customizer.customizeCollection('orders', orders =>
+              orders.importField('companyRefs', { path: 'customer:company:refs' }),
+            ),
+        });
+        const caller = factories.caller.build();
+        const first = new Filter({ conditionTree: new ConditionTreeLeaf('id', 'Equal', 1) });
+        await companies.update(caller, first, { refs: ['1', '2'] });
+
+        const answer = await update(10, sent).then(
+          () => 'saved',
+          error => error.message,
+        );
+
+        expect(answer).toMatch(result);
+        const all = await companies.list(caller, new Filter({}), new Projection('id', 'refs'));
+        expect(all.map(({ refs }) => refs)).toEqual([['1', '2'], undefined]);
+      },
+    );
 
     it.each<[string, RecordData]>([
       ['with another record to link', { customerId: 3, customerTags: ['1'] }],
