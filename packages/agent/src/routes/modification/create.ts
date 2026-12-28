@@ -17,6 +17,7 @@ import {
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
+import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
 
@@ -49,7 +50,12 @@ export default class CreateRoute extends CollectionRoute {
       await scopes.redactHeldKeys([served], QueryStringParser.parseCaller(context));
     } catch (error) {
       // An error would have the record created twice: only its id is sure to be served.
-      this.options.logger('Error', 'Failed to read the scopes of a created record', error);
+      const id = IdUtils.packId(this.collection.schema, newRecord);
+      this.options.logger(
+        'Error',
+        `Failed to read the scopes of the record ${id} created in ${this.collection.name}`,
+        error,
+      );
       [served] = new Projection().withPks(this.collection).apply([newRecord]);
     }
 

@@ -1,7 +1,11 @@
 /* eslint-disable max-classes-per-file */
 import { BusinessError, ValidationError } from '@forestadmin/datasource-toolkit';
 
-import { restoreHiddenKeys, saveWithoutNamingHiddenKeys } from '../../src/utils/hidden-keys';
+import {
+  restoreHiddenKeys,
+  restoreHiddenKeysAt,
+  saveWithoutNamingHiddenKeys,
+} from '../../src/utils/hidden-keys';
 
 type Row = Record<string, unknown>;
 
@@ -32,13 +36,54 @@ describe('hidden keys', () => {
     ).toEqual({ roles: { constructor: 'eve', other: 'carl' } });
   });
 
+  it('should put back the keys of a list of lists sent back unchanged, and refuse any change', () => {
+    const stored = [['eve', 'ann'], ['bob']];
+    const restore = (sent: unknown) => restoreHiddenKeys('column', stored, [['ann'], []], sent);
+
+    expect(restore([['ann'], []])).toEqual(stored);
+    expect(() => restore([['ann', 'carl'], []])).toThrow(/have no id to tell them apart/);
+  });
+
+  it.each<[string, unknown, unknown]>([
+    ['keys', ['eve', 'ann'], ['ann']],
+    ['elements', [{ _id: 1, owner: 'eve' }], [{ _id: 1, owner: null }]],
+  ])('should refuse anything else in place of a list of %s', (_name, stored, served) => {
+    ['carl', { owner: 'carl' }].forEach(sent =>
+      expect(() => restoreHiddenKeys('column', stored, served, sent)).toThrow(
+        new ValidationError(
+          'Your changes to "column" were not saved, because it holds data you cannot see, and ' +
+            'what was sent in its place is not a list.',
+        ),
+      ),
+    );
+    expect(restoreHiddenKeys('column', served, served, 'carl')).toBe('carl');
+  });
+
+  it('should refuse an element edited where another one now is, when one holds a hidden key', () => {
+    const stored = [
+      { _id: 1, owner: 'eve' },
+      { _id: 2, owner: 'ann' },
+    ];
+    const served = [{ _id: 1, owner: null }, stored[1]];
+    const sent = { _id: '2', owner: 'carl' };
+
+    expect(() => restoreHiddenKeysAt('column', stored, served, 0, sent)).toThrow(
+      new ValidationError(
+        'Your changes to "column" were not saved, because another row is now at this place. ' +
+          'Reload the record, then edit the row again.',
+      ),
+    );
+    expect(restoreHiddenKeysAt('column', stored, served, 1, sent)).toEqual([stored[0], sent]);
+    expect(restoreHiddenKeysAt('column', stored, stored, 0, sent)).toEqual([sent, stored[1]]);
+  });
+
   describe('in a list', () => {
     const REFUSED =
       'Your changes to "lines" were not saved, because some of its rows hold data you cannot see, ' +
       'and those rows have no id to tell them apart. You can still edit one row at a time from the ' +
       'list. To add or remove a row, ask someone with more access.';
 
-    const hide = (rows: Row[]) => rows.map(row => ({ ...row, owner: null }));
+    const hide = (rows: Row[]): Row[] => rows.map(row => ({ ...row, owner: null }));
     const restore = (stored: Row[], sent: unknown[], served = hide(stored)) =>
       restoreHiddenKeys('lines', stored, served, sent);
 
@@ -121,6 +166,19 @@ describe('hidden keys', () => {
         const saved = restore(stored, hide(stored).map(send)) as Row[];
 
         expect(saved.map(({ owner }) => owner)).toEqual(['A', 'B']);
+      });
+
+      it.each<[string, unknown]>([
+        ['as they are', { label: 'a', rank: 1, place: { owner: null } }],
+        ['with the object holding the key empty', { label: 'a', rank: 1, place: null }],
+        ['with that object left out', { label: 'a', rank: 1 }],
+        ['with a number as a text', { label: 'a', rank: '1', place: {} }],
+        ['as JSON', '{"label":"a","rank":1,"place":{"owner":null}}'],
+      ])('should keep as they are stored those sent back %s', (_name, sent) => {
+        const stored = [{ label: 'a', rank: 1, place: { owner: 'A' } }];
+        const served = [{ label: 'a', rank: 1, place: { owner: null as string } }];
+
+        expect(restore(stored, [sent], served)).toEqual(stored);
       });
 
       it('should save any change when none of them holds a hidden key', () => {
@@ -217,6 +275,7 @@ describe('hidden keys', () => {
     ['a binary', Buffer.from('0aff', 'hex'), '0aff'],
     ['a binary, in base64', Buffer.from('0aff', 'hex'), 'data:image/png;base64,Cv8='],
     ['a text, as JSON', 'a"b', JSON.stringify({ key: 'a"b' })],
+    ['a number', 8, 'Duplicate 8,'],
   ])('should not name %s', async (_name, key, text) => {
     const save = () => Promise.reject(new Error(`Refused ${text} here`));
 

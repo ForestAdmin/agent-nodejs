@@ -321,12 +321,12 @@ describe('scopes on the collections a field is imported from', () => {
       return (ctx.response.body as { data: { attributes: RecordData } }).data.attributes.value;
     };
 
-    const update = async (id: number, attributes: RecordData) => {
+    const update = async (id: number, attributes: RecordData, collection = 'orders') => {
       const ctx = context({
         params: { id: String(id) },
-        body: { data: { id: String(id), type: 'orders', attributes } },
+        body: { data: { id: String(id), type: collection, attributes } },
       });
-      await new Update(services, options, dataSource, 'orders').handleUpdate(ctx);
+      await new Update(services, options, dataSource, collection).handleUpdate(ctx);
 
       return (ctx.response.body as { data: { attributes: RecordData } }).data.attributes;
     };
@@ -527,8 +527,9 @@ describe('scopes on the collections a field is imported from', () => {
   });
 
   describe('an imported list of keys', () => {
-    const setupKeys = async () => {
+    const setupKeys = async (customize?: (customizer: DataSourceCustomizer) => void) => {
       const all = await setup({
+        customize,
         scoped: ['companies'],
         tags: {
           references: [{ path: [], foreignCollection: 'companies', foreignKeyTarget: 'id' }],
@@ -613,6 +614,38 @@ describe('scopes on the collections a field is imported from', () => {
 
       expect(await tags()).toEqual([['1', '2'], ['b'], ['2']]);
       expect((await read('customerName'))[0]).toEqual({ customerName: 'Ann' });
+    });
+
+    it('should save nothing when it is sent with the key a one-to-one relation goes by', async () => {
+      const { update, tags, companies } = await setupKeys(customizer =>
+        customizer.customizeCollection('companies', collection =>
+          collection.importField('agentTags', { path: 'agent:tags' }),
+        ),
+      );
+
+      await expect(update(1, { code: 'C', agentTags: ['1'] }, 'companies')).rejects.toThrow(
+        /change it on the related record itself/,
+      );
+
+      expect(await tags()).toEqual([['1', '2'], ['b'], ['2']]);
+      expect(companies.rows[0].code).toBe('A');
+    });
+
+    it('should save nothing when it is sent with a key the project removed', async () => {
+      const { update, companies, customers } = await setupKeys(customizer =>
+        customizer
+          .customizeCollection('orders', collection =>
+            collection.importField('companyRefs', { path: 'customer:company:refs' }),
+          )
+          .customizeCollection('customers', collection => collection.removeField('companyId')),
+      );
+
+      await expect(update(10, { customerCompanyId: 1, companyRefs: ['1'] })).rejects.toThrow(
+        /change it on the related record itself/,
+      );
+
+      expect(companies.rows[0].refs).toBeUndefined();
+      expect(customers.rows[0].companyId).toBe(1);
     });
   });
 

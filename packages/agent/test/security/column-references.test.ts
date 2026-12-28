@@ -65,10 +65,14 @@ describe('scopes on the collections a column holds keys of', () => {
             note: column.build({ columnType: 'String', isSortable: true }),
             friends: column.build({ columnType: ['String'], references: [to('people')] }),
             meta: column.build({
-              columnType: { note: 'String', owner: 'String' },
+              columnType: {
+                note: 'String',
+                owner: 'String',
+                lines: [{ label: 'String', owner: 'String' }],
+              },
               filterOperators: operators,
               isSortable: true,
-              references: [to('people', 'owner')],
+              references: [to('people', 'owner'), to('people', 'lines', 'owner')],
             }),
             lines: column.build({
               columnType: [{ label: 'String', owner: 'String' }],
@@ -555,7 +559,7 @@ describe('scopes on the collections a column holds keys of', () => {
       [
         'elements with no id, sent back unchanged',
         { meta: { note: 'n', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
-        { meta: { note: 'edited', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
+        { meta: { note: 'edited', lines: [{ label: 'a', owner: null }, { label: 'b' }] } },
         { meta: { note: 'edited', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
       ],
       [
@@ -691,6 +695,22 @@ describe('scopes on the collections a column holds keys of', () => {
       ]);
     });
 
+    it('should refuse, saving nothing, an element edited where another one now is', async () => {
+      const { services, dataSource, context, orders } = setup({
+        order: { lines: [EVE, BOB].map((owner, _id) => ({ _id, label: 'a', owner })) },
+      });
+
+      await expect(
+        new UpdateField(services, options, dataSource, 'orders').handleUpdate(
+          context({
+            params: { id: '1', field: 'lines', index: 0 },
+            body: { data: { attributes: { _id: 1, label: 'edited', owner: null } } },
+          }),
+        ),
+      ).rejects.toThrow(/^Your changes to "lines" were not saved, because another row is now/);
+      expect(orders.update).not.toHaveBeenCalled();
+    });
+
     it('should not serve the hidden keys a hook puts in a record created', async () => {
       const { services, dataSource, context, orders } = setup();
       jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', friends: [EVE, ANN] }]);
@@ -726,12 +746,18 @@ describe('scopes on the collections a column holds keys of', () => {
       const { services, dataSource, context, orders } = setup();
       jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', friends: [EVE] }]);
       jest.spyOn(dataSource.getCollection('people'), 'list').mockRejectedValue(new Error('down'));
+      const logger = jest.spyOn(options, 'logger');
       const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
 
       await new Create(services, options, dataSource, 'orders').handleCreate(ctx);
 
       expect(ctx.response.body).toMatchObject({ data: { id: '1', attributes: { id: 1 } } });
       expect(JSON.stringify(ctx.response.body)).not.toContain(EVE);
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        'Failed to read the scopes of the record 1 created in orders',
+        new Error('down'),
+      );
     });
 
     it('should not create a record when the scopes cannot be read', async () => {

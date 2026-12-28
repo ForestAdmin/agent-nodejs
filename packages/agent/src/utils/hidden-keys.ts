@@ -65,15 +65,16 @@ function placesOf(ids: unknown[]): Map<unknown, number> {
 /**
  * Which served element each element sent back is: the one with its id. Those that no id tells apart
  * have to come back as they were served when one holds a hidden key, which could otherwise be lost,
- * or put back on another.
+ * or put back on another. They are kept as they are stored.
  */
 function pairElements(
   name: string,
   stored: unknown[],
   served: unknown[],
   sent: unknown[],
-): Map<number, number> {
-  const pairs = new Map<number, number>();
+): { edited: Map<number, number>; kept: Map<number, number> } {
+  const edited = new Map<number, number>();
+  const kept = new Map<number, number>();
   const idsOf = (elements: unknown[]) =>
     elements.map(element => (hasId(element) ? textOf(idOf(element)) : undefined));
   const servedIds = idsOf(served);
@@ -90,10 +91,12 @@ function pairElements(
   servedIds.forEach((id, index) => {
     if (!isToldApart(id)) untold.push(index);
     // A copy of an element is another one.
-    else if (places.has(id)) pairs.set(places.get(id), index);
+    else if (places.has(id)) edited.set(places.get(id), index);
   });
 
-  if (untold.every(index => isDeepStrictEqual(stored[index], served[index]))) return pairs;
+  if (untold.every(index => isDeepStrictEqual(stored[index], served[index]))) {
+    return { edited, kept };
+  }
 
   const rest = [...sent.keys()].filter(at => !isToldApart(sentIds[at]));
   const isUnchanged =
@@ -108,9 +111,9 @@ function pairElements(
     );
   }
 
-  rest.forEach((at, rank) => pairs.set(at, untold[rank]));
+  rest.forEach((at, rank) => kept.set(at, untold[rank]));
 
-  return pairs;
+  return { edited, kept };
 }
 
 function restoreInKeys(stored: unknown[], served: unknown[], sent: unknown[]): unknown[] {
@@ -140,22 +143,26 @@ export function restoreHiddenKeys(
   if (isNil(served)) return isNil(sent) ? stored : sent;
 
   if (Array.isArray(stored) && Array.isArray(served)) {
+    if (!isNil(sent) && !Array.isArray(sent)) {
+      throw new ValidationError(
+        `Your changes to "${name}" were not saved, because it holds data you cannot see, and what ` +
+          'was sent in its place is not a list.',
+      );
+    }
+
     // Only a list of keys is served shorter than stored. Those left out are kept even when the list
     // is removed: nothing tells the user they are there.
     if (stored.length !== served.length) {
-      return isNil(sent) || Array.isArray(sent)
-        ? restoreInKeys(stored, served, (sent as unknown[]) ?? [])
-        : sent;
+      return restoreInKeys(stored, served, (sent as unknown[]) ?? []);
     }
 
-    if (!isNil(sent) && !Array.isArray(sent)) return sent;
-
     // Removing the list removes its elements.
-    const pairs = pairElements(name, stored, served, (sent as unknown[]) ?? []);
+    const { edited, kept } = pairElements(name, stored, served, (sent as unknown[]) ?? []);
     if (isNil(sent)) return sent;
 
     return (sent as unknown[]).map((element, at) => {
-      const index = pairs.get(at);
+      if (kept.has(at)) return stored[kept.get(at)];
+      const index = edited.get(at);
 
       return index === undefined
         ? element
@@ -188,6 +195,16 @@ export function restoreHiddenKeysAt(
     list[index] = sent;
 
     return restoreHiddenKeys(name, stored, served, list);
+  }
+
+  const isAnother =
+    hasId(sent) && hasId(served[index]) && textOf(idOf(sent)) !== textOf(idOf(served[index]));
+
+  if (isAnother && !isDeepStrictEqual(stored, served)) {
+    throw new ValidationError(
+      `Your changes to "${name}" were not saved, because another row is now at this place. Reload ` +
+        'the record, then edit the row again.',
+    );
   }
 
   const list = [...stored];
