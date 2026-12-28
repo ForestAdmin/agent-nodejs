@@ -14,6 +14,7 @@ import Chart from '../../src/routes/access/chart';
 import Count from '../../src/routes/access/count';
 import Get from '../../src/routes/access/get';
 import List from '../../src/routes/access/list';
+import Create from '../../src/routes/modification/create';
 import Update from '../../src/routes/modification/update';
 import UpdateField from '../../src/routes/modification/update-field';
 import AuthorizationService from '../../src/services/authorization/authorization';
@@ -23,6 +24,8 @@ import * as factories from '../__factories__';
 // Ann and Carl are in the scope on people, Bob and Eve are not. Tags have no scope.
 const [ANN, BOB, CARL, EVE] = ['ann', 'bob', 'carl', 'eve'];
 const SCOPED = ['people', 'files', 'numbers'];
+const WITHHELD =
+  'Your changes could not be saved. The reason is not shown, because it may name data you cannot see.';
 
 describe('scopes on the collections a column holds keys of', () => {
   const options = factories.forestAdminHttpDriverOptions.build();
@@ -77,6 +80,14 @@ describe('scopes on the collections a column holds keys of', () => {
                 to('people', 'children', '**', 'owner'),
                 to('people', 'children', '_id'),
               ],
+            }),
+            stock: column.build({
+              columnType: [{ owner: 'String', quantity: 'Number' }],
+              references: [to('people', 'owner')],
+            }),
+            shelves: column.build({
+              columnType: [{ stock: [{ owner: 'String', quantity: 'Number' }] }],
+              references: [to('people', 'stock', 'owner')],
             }),
             products: column.build({
               columnType: [{ _id: 'String', quantity: 'Number' }],
@@ -345,6 +356,24 @@ describe('scopes on the collections a column holds keys of', () => {
       await new Get(services, options, dataSource, 'orders').handleGet(ctx);
 
       expect(ctx.response.body).toMatchObject({ data: { attributes: { friends: [ANN] } } });
+    });
+
+    it('should not serve a related record the foreign key of a relation led elsewhere', async () => {
+      const { services, dataSource, context } = setup();
+      const { fields } = dataSource.getCollection('orders').schema;
+      (fields.ownerCopy as ColumnSchema).references = [{ ...to('tags'), isForeignKey: true }];
+      fields.owner = factories.manyToOneSchema.build({
+        foreignCollection: 'people',
+        foreignKey: 'ownerCopy',
+      });
+      jest
+        .spyOn(dataSource.getCollection('shops'), 'list')
+        .mockResolvedValue([{ id: 9, order: { id: 1, ownerCopy: EVE } }]);
+      const ctx = context({ query: { 'fields[shops]': 'id,order', 'fields[order]': 'ownerCopy' } });
+
+      await new List(services, options, dataSource, 'shops').handleList(ctx);
+
+      expect(ctx.response.body).toMatchObject({ included: [{ attributes: { ownerCopy: null } }] });
     });
 
     it('should serve only the keys in scope of a related record', async () => {
@@ -707,6 +736,80 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(stored).toEqual({ id: 1, ...expected });
     });
 
+    // The interface converts what it sends to the type declared: a number stored as a text is one.
+    it('should keep the hidden keys of rows sent converted to their type', async () => {
+      const rowsOf = (...quantities: unknown[]) =>
+        quantities.map((quantity, index) => ({ owner: index ? BOB : EVE, quantity }));
+      const sent = [1, 5, 3].map(quantity => ({ owner: null, quantity }));
+      const { stored } = await save({ stock: rowsOf('1', '2', '3') }, { stock: sent });
+
+      expect(stored.stock).toEqual(rowsOf(1, 5, 3));
+
+      const shelf = setup({ order: { shelves: [{ stock: rowsOf('1', '2', '3') }] } });
+      await new UpdateField(shelf.services, options, shelf.dataSource, 'orders').handleUpdate(
+        shelf.context({
+          params: { id: '1', field: 'shelves', index: 0 },
+          body: { data: { attributes: { stock: sent } } },
+        }),
+      );
+
+      expect(shelf.stored.shelves).toEqual([{ stock: rowsOf(1, 5, 3) }]);
+    });
+
+    it('should not serve the hidden keys a hook puts in a record created', async () => {
+      const { services, dataSource, context, orders } = setup();
+      jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', friends: [EVE, ANN] }]);
+      const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
+
+      await new Create(services, options, dataSource, 'orders').handleCreate(ctx);
+
+      expect(ctx.response.body).toMatchObject({
+        data: { attributes: { note: 'n', friends: [ANN] } },
+      });
+    });
+
+    it('should not serve the foreign key a hook puts in a record created', async () => {
+      const { services, dataSource, context, orders } = setup();
+      const { fields } = orders.schema;
+      fields.owner = factories.manyToOneSchema.build({
+        foreignCollection: 'people',
+        foreignKey: 'ownerCopy',
+      });
+      delete (fields.ownerCopy as ColumnSchema).references;
+      jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', ownerCopy: EVE }]);
+      const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
+
+      await new Create(services, options, dataSource, 'orders').handleCreate(ctx);
+
+      expect(ctx.response.body).toMatchObject({
+        data: { attributes: { note: 'n', ownerCopy: null } },
+      });
+      expect(orders.list).not.toHaveBeenCalled();
+    });
+
+    it('should answer with the id alone when the keys of a record created cannot be looked up', async () => {
+      const { services, dataSource, context, orders } = setup();
+      jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', friends: [EVE] }]);
+      jest.spyOn(dataSource.getCollection('people'), 'list').mockRejectedValue(new Error('down'));
+      const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
+
+      await new Create(services, options, dataSource, 'orders').handleCreate(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: { id: '1', attributes: { id: 1 } } });
+      expect(JSON.stringify(ctx.response.body)).not.toContain(EVE);
+    });
+
+    it('should not create a record when the scopes cannot be read', async () => {
+      const { services, dataSource, context, orders } = setup();
+      jest.spyOn(services.authorization, 'getHistoryScopes').mockRejectedValue(new Error('down'));
+      const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
+
+      await expect(
+        new Create(services, options, dataSource, 'orders').handleCreate(ctx),
+      ).rejects.toThrow('down');
+      expect(orders.create).not.toHaveBeenCalled();
+    });
+
     it('should serve the saved record without the keys put back', async () => {
       const { served } = await save({ friends: [EVE, ANN] }, { friends: [ANN, CARL] });
 
@@ -760,7 +863,10 @@ describe('scopes on the collections a column holds keys of', () => {
 
         return new Route(services, options, dataSource, 'orders')
           .handleUpdate(
-            context({ params, body: { data: { id: '1', type: 'orders', attributes } } }),
+            context({
+              params,
+              body: { data: { id: '1', type: 'orders', attributes } },
+            }),
           )
           .then(
             () => null,
@@ -777,7 +883,7 @@ describe('scopes on the collections a column holds keys of', () => {
         const thrown = await refuse(error);
 
         expect(thrown).toBeInstanceOf(error.constructor);
-        expect(thrown.message).toBe('The value of "friends" could not be saved.');
+        expect(thrown.message).toBe(WITHHELD);
         expect(thrown.data).toBeUndefined();
         expect(thrown.cause).toBe(error);
         // Written in the logs only.
@@ -798,7 +904,7 @@ describe('scopes on the collections a column holds keys of', () => {
 
         expect(Object.getPrototypeOf(thrown)).toBe(prototype);
         expect(thrown).toMatchObject({
-          message: 'The value of "friends" could not be saved.',
+          message: WITHHELD,
           ...kept,
         });
       });
@@ -816,7 +922,7 @@ describe('scopes on the collections a column holds keys of', () => {
 
         const thrown = await refuse(error);
 
-        expect(thrown.message).toBe('The value of "friends" could not be saved.');
+        expect(thrown.message).toBe(WITHHELD);
         expect(thrown.keyValue).toBeUndefined();
       });
 
@@ -835,7 +941,7 @@ describe('scopes on the collections a column holds keys of', () => {
 
         expect(thrown).not.toBeInstanceOf(BusinessError);
         expect(thrown).toMatchObject({
-          message: 'The value of "friends" could not be saved.',
+          message: WITHHELD,
           cause: error,
         });
       });
@@ -855,7 +961,9 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(orders.update).toHaveBeenCalledTimes(1);
       expect(orders.update).toHaveBeenCalledWith(
         expect.objectContaining({ id: 35 }),
-        expect.anything(),
+        expect.objectContaining({
+          conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
+        }),
         attributes,
       );
       expect(ctx.response.body).toMatchObject({ data: null });

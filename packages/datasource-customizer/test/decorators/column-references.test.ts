@@ -403,6 +403,7 @@ describe('column references across the decorator stack', () => {
 
       await search();
       expect(list).toHaveBeenCalledTimes(1);
+      expect(list).toHaveBeenCalledWith(caller, expect.anything(), ['id']);
       expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(searched);
     },
   );

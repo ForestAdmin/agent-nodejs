@@ -400,6 +400,6 @@ describe('hidden keys', () => {
 
     await expect(
       saveWithoutNamingHiddenKeys({ files: [key] }, { files: [] }, save),
-    ).rejects.toThrow('The value of "files" could not be saved.');
+    ).rejects.toThrow('The reason is not shown');
   });
 });

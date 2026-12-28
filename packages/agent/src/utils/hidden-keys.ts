@@ -420,16 +420,17 @@ export async function saveWithoutNamingHiddenKeys(
     const written = [message, ...textsIn(data)].join('\n');
     const isNamed = (text: string) =>
       !shown.has(text) && new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test(written);
-    const names = Object.keys(stored).filter(name => textsIn(stored[name]).some(isNamed));
 
-    if (!names.length) throw error;
+    if (!textsIn(stored).some(isNamed)) throw error;
 
     // An error served with its message keeps its type, so its status, without what else it carries.
     // Any other is a failure. The stack and the cause are for the logs only.
     const { name, status, stack, isBusinessError, baseBusinessErrorName } = error;
     const isServed = isBusinessError || error instanceof HttpError;
     const own = {
-      message: `The value of "${names.join(', ')}" could not be saved.`,
+      message:
+        'Your changes could not be saved. The reason is not shown, because it may name data you ' +
+        'cannot see.',
       cause: error,
       stack,
       data: undefined,

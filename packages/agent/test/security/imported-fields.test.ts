@@ -1079,8 +1079,8 @@ describe('scopes on the collections a field is imported from', () => {
       const list = jest.spyOn(customers, 'list');
       await create({ customerId: 1, customerName: 'Ann', customerTags: ['a'] });
 
-      // The record linked, and whether it is in the scope.
-      expect(list).toHaveBeenCalledTimes(2);
+      // The record linked, whether it is in the scope, then what the answer may show.
+      expect(list).toHaveBeenCalledTimes(3);
     });
 
     it('should leave as it is a list served empty and sent back', async () => {
