@@ -406,7 +406,7 @@ function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   ]);
 }
 
-const wordsIn = (text: string): string[] => text.match(/[\p{L}\p{N}_]+/gu) ?? [];
+const wordsIn = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
 
 /**
  * Runs a save, without letting its refusal write out a key the user was not served. What the user
@@ -428,10 +428,9 @@ export async function saveWithoutNamingHiddenKeys(
     const isNamed = (text: string) =>
       new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test(written);
     const writtenWords = new Set(wordsIn(written));
-    const shownWords = new Set([...shown].flatMap(wordsIn));
     const repeatsSent = Object.values(sent)
-      .flatMap(value => textsIn(value).flatMap(wordsIn))
-      .some(word => writtenWords.has(word) && !shownWords.has(word));
+      .flatMap(value => textsIn(value))
+      .some(text => !shown.has(text) && wordsIn(text).some(word => writtenWords.has(word)));
 
     if (!hidden.length || !(repeatsSent || hidden.some(isNamed))) throw error;
 

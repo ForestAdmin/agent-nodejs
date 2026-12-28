@@ -368,6 +368,19 @@ describe('hidden keys', () => {
     ).rejects.toMatchObject({ message: expect.not.stringContaining('2026'), data: undefined });
   });
 
+  it.each([
+    ['the key put back', 'FR-1'],
+    ['another id, made of parts the user is shown', 'DE-2'],
+    ['another id, written in lower case', 'IT-3'],
+  ])('should answer alike when the value refused is %s', async (_case, guess) => {
+    const keys = ['FR-2', 'DE-1'];
+    const save = () => Promise.reject(new Error(`Cast failed for "${guess.toLowerCase()}"`));
+
+    await expect(
+      saveWithoutNamingHiddenKeys({ keys: ['FR-1', ...keys] }, { keys }, { keys: [guess] }, save),
+    ).rejects.toThrow('The reason is not shown');
+  });
+
   it('should not read the data of an error that computes it', async () => {
     class ComputedError extends BusinessError {
       private readonly own = { key: 'eve' };
