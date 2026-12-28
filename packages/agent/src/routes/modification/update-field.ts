@@ -6,7 +6,6 @@ import {
   FieldValidator,
   Filter,
   Projection,
-  SchemaUtils,
   ValidationError,
 } from '@forestadmin/datasource-toolkit';
 
@@ -70,14 +69,7 @@ export default class UpdateField extends CollectionRoute {
     }
 
     // Update record
-    const list = restoreHiddenKeysAt(
-      field,
-      stored[field],
-      served[field],
-      Number(index),
-      subRecord,
-      SchemaUtils.getColumn(this.collection.schema, field).columnType,
-    );
+    const list = restoreHiddenKeysAt(field, stored[field], served[field], Number(index), subRecord);
     await saveWithoutNamingHiddenKeys(stored, served, () =>
       this.collection.update(caller, filter, { [field]: list }),
     );

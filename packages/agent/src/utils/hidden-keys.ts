@@ -1,4 +1,4 @@
-import type { BusinessError, ColumnSchema, RecordData } from '@forestadmin/datasource-toolkit';
+import type { BusinessError, RecordData } from '@forestadmin/datasource-toolkit';
 
 import { ValidationError, escapeRegExp } from '@forestadmin/datasource-toolkit';
 import { HttpError } from 'koa';
@@ -14,7 +14,6 @@ import { isHolder, textOf } from './held-keys';
 const ID = '_id';
 
 type Holder = Record<string, unknown>;
-type Type = ColumnSchema['columnType'] | undefined;
 
 const isNil = (value: unknown) => value === null || value === undefined;
 const isObject = (value: unknown): value is Holder => typeof value === 'object' && value !== null;
@@ -32,263 +31,84 @@ const ownOf = (holder: unknown, name: string) =>
 const idOf = (element: unknown) => (isObject(element) ? element[ID] : undefined);
 const hasId = (element: unknown) => !isNil(idOf(element));
 
-const typeIn = (type: Type, name: string): Type =>
-  type === 'Json' ? type : (ownOf(type, name) as Type);
-const typeOfElements = (type: Type): Type => (Array.isArray(type) ? type[0] : type);
+/** Nothing at all, or lists and objects holding nothing: the interface sends one for the other. */
+const isEmpty = (value: unknown): boolean =>
+  isNil(value) ||
+  (Array.isArray(value) && !value.length) ||
+  (isPlainObject(value) && Object.values(value).every(isEmpty));
 
-/** The names sent at each level, the places in the lists being left out. */
-type Names = Map<string, Names>;
+/** Whether a value came back as it was served, but for the ids and the empty fields left out. */
+function isAsServed(served: unknown, sent: unknown): boolean {
+  if (isEmpty(served) && isEmpty(sent)) return true;
 
-function namesIn(value: unknown, names: Names = new Map()): Names {
-  if (Array.isArray(value)) {
-    value.forEach(element => namesIn(element, names));
-  } else if (isPlainObject(value)) {
-    Object.entries(value).forEach(([name, held]) => {
-      if (!names.has(name)) names.set(name, new Map());
-      namesIn(held, names.get(name));
-    });
-  }
-
-  return names;
-}
-
-/**
- * The interface sends a value as the type its field declares, a large number as a text, and
- * nothing for what it cannot read as a decimal number or a date.
- */
-function asInterfaceSends(value: unknown, type: Type): unknown {
-  if (type === 'Number' && typeof value === 'string') {
-    const number = value.includes('.') ? Number.parseFloat(value) : Number.parseInt(value, 10);
-    if (Number.isSafeInteger(number)) return String(number);
-    if (!value.includes('.')) return value;
-
-    return Number.isNaN(number) ? undefined : String(number);
-  }
-
-  if (type === 'Boolean') return String(/^(true|t|1)$/i.test(String(value)));
-
-  if (type === 'Date' || type === 'Dateonly') {
-    return new Date(value as string).toJSON() ?? undefined;
-  }
-
-  return textOf(value);
-}
-
-/**
- * What tells a value from another. An id counts when the sender gives it. With the type of the
- * column, so do the other fields it does not declare, and values are compared as the interface
- * sends them, which gives an empty list or object for a missing one. With `Json`, they are
- * compared as they are. Without `sentNames`, everything counts.
- */
-function comparable(held: unknown, type: Type, sentNames?: Names): unknown {
-  // A date, a binary or an instance of a class is served as what it gives here.
-  const value = isObject(held) && typeof held.toJSON === 'function' ? held.toJSON() : held;
-
-  if (isNil(value)) return undefined;
-
-  const isAsStored = type === undefined || type === 'Json';
-
-  if (Array.isArray(value)) {
-    const elements = value.map(
-      element => comparable(element, typeOfElements(type), sentNames) ?? null,
+  if (Array.isArray(served) && Array.isArray(sent)) {
+    return (
+      served.length === sent.length &&
+      served.every((element, index) => isAsServed(element, sent[index]))
     );
-
-    return elements.length || isAsStored ? elements : undefined;
   }
 
-  if (isHolder(value)) {
-    const entries = Object.keys(value)
-      .sort()
-      .filter(name => {
-        const isDeclared = name !== ID && typeIn(type, name) !== undefined;
-
-        return !sentNames || isDeclared || sentNames.has(name);
-      })
-      .map(name => [
-        name,
-        comparable(
-          value[name],
-          typeIn(type, name),
-          sentNames && (sentNames.get(name) ?? new Map()),
-        ),
-      ])
-      .filter(([, one]) => one !== undefined);
-
-    return entries.length || isAsStored ? Object.fromEntries(entries) : undefined;
+  if (isHolder(served) && isPlainObject(sent)) {
+    return [...new Set([...Object.keys(served), ...Object.keys(sent)])].every(
+      name => (name === ID && !hasId(sent)) || isAsServed(ownOf(served, name), ownOf(sent, name)),
+    );
   }
 
-  return isAsStored ? value : asInterfaceSends(value, type);
+  return !isNil(served) && !isNil(sent) && textOf(served) === textOf(sent);
 }
 
-function groupBy<Item, Key>(items: Item[], keyOf: (item: Item) => Key): Map<Key, Item[]> {
-  const groups = new Map<Key, Item[]>();
-
-  items.forEach(item => {
-    const key = keyOf(item);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(item);
-  });
-
-  return groups;
-}
-
-/** Where each text sent is among those served, the earliest it can be, or -1 when some moved. */
-function locate(from: string[], to: string[]): number[] {
-  let next = 0;
-
-  return to.map(text => {
-    const index = from.indexOf(text, next);
-    next = index < 0 ? from.length : index + 1;
-
-    return index;
-  });
+/** The first place of each id. */
+function placesOf(ids: unknown[]): Map<unknown, number> {
+  return new Map(ids.map((id, index): [unknown, number] => [id, index]).reverse());
 }
 
 /**
- * Pairs the elements of a list that have no id. One change at a time always tells which is which: an
- * element edited is at its place, and those that were not edited read the same. A save that would
- * lose a hidden key, or put it back on another element, is refused.
+ * Which served element each element sent back is: the one with its id. Those that no id tells apart
+ * have to come back as they were served when one holds a hidden key, which could otherwise be lost,
+ * or put back on another.
  */
-function pairByContent(
-  name: string,
-  stored: unknown[],
-  served: unknown[],
-  sent: unknown[],
-  type: Type,
-): Map<number, number> {
-  const sentNames = namesIn(sent);
-  const textIn = (element: unknown, comparedAs: Type) =>
-    String(JSON.stringify(comparable(element, comparedAs, sentNames)));
-  const from = served.map(element => textIn(element, type));
-  const to = sent.map(element => textIn(element, type));
-  const pairs = new Map<number, number>();
-  const servedByText = groupBy([...from.keys()], index => from[index]);
-  const sentByText = groupBy([...to.keys()], at => to[at]);
-
-  // Elements the interface sends alike may still differ. When all of them came back as they were
-  // served, whoever sent them does not convert values, and may have moved them.
-  const pairExactly = () =>
-    servedByText.forEach((alike, text) => {
-      const servedExactly = groupBy(alike, index => textIn(served[index], 'Json'));
-      if (servedExactly.size < 2) return;
-
-      const indexes = new Set(alike);
-      const sentExactly = groupBy(
-        (sentByText.get(text) ?? []).filter(at => !pairs.has(at) || indexes.has(pairs.get(at))),
-        at => textIn(sent[at], 'Json'),
-      );
-      const isEachBack = [...servedExactly].every(
-        ([exact, { length }]) => (sentExactly.get(exact)?.length ?? 0) >= length,
-      );
-      if (!isEachBack) return;
-
-      sentExactly.forEach(places => places.forEach(at => pairs.delete(at)));
-      servedExactly.forEach((same, exact) =>
-        same.forEach((index, rank) => pairs.set(sentExactly.get(exact)[rank], index)),
-      );
-    });
-
-  if (from.length === to.length && from.filter((text, index) => text !== to[index]).length <= 1) {
-    from.forEach((_text, index) => pairs.set(index, index));
-    pairExactly();
-
-    return pairs;
-  }
-
-  const isOnlyRemoving = [...sentByText].every(
-    ([text, places]) => places.length <= (servedByText.get(text)?.length ?? 0),
-  );
-
-  const earliest = locate(from, to);
-  const latest = locate([...from].reverse(), [...to].reverse())
-    .reverse()
-    .map(index => from.length - 1 - index);
-  const isInOrder = !earliest.includes(-1);
-
-  // An id the user was served is not hidden, and tells nothing once it is left out.
-  const storedText = (index: number) =>
-    JSON.stringify(
-      comparable(
-        hasId(served[index]) ? { ...(stored[index] as Holder), [ID]: null } : stored[index],
-        'Json',
-      ),
-    );
-
-  servedByText.forEach((alike, text) => {
-    const places = sentByText.get(text) ?? [];
-    const pairInOrder = () =>
-      places.slice(0, alike.length).forEach((at, rank) => pairs.set(at, alike[rank]));
-
-    const isNoneLost =
-      places.length >= alike.length ||
-      alike.every(index => isDeepStrictEqual(stored[index], served[index]));
-
-    if (isNoneLost) {
-      pairInOrder();
-    } else if (!isOnlyRemoving) {
-      throw new ValidationError(
-        `Your changes to "${name}" were not saved, because there are too many at once or ` +
-          'someone else changed the list. Reload the page, then make one change at a time: edit, ' +
-          'add or remove a row, and save before the next change.',
-      );
-    } else if (!places.length || new Set(alike.map(storedText)).size === 1) {
-      pairInOrder();
-    } else if (isInOrder && places.every(at => earliest[at] === latest[at])) {
-      places.forEach(at => pairs.set(at, earliest[at]));
-    } else {
-      throw new ValidationError(
-        `The row was not removed from "${name}", because another row looks the same to you and ` +
-          'they may differ in data you cannot see. Reload the page, edit the row you want to ' +
-          'remove so that it is different, save, then remove it. Or ask someone with more access ' +
-          'to remove it.',
-      );
-    }
-  });
-
-  pairExactly();
-
-  return pairs;
-}
-
-/** Which served element each element sent back is. One served that none matches was removed. */
 function pairElements(
   name: string,
   stored: unknown[],
   served: unknown[],
   sent: unknown[],
-  type: Type,
 ): Map<number, number> {
   const pairs = new Map<number, number>();
+  const idsOf = (elements: unknown[]) =>
+    elements.map(element => (hasId(element) ? textOf(idOf(element)) : undefined));
+  const servedIds = idsOf(served);
+  const sentIds = idsOf(sent);
+  const places = placesOf(sentIds);
+  const servedPlaces = placesOf(servedIds);
+  const shared = new Set(servedIds.filter((id, index) => servedPlaces.get(id) !== index));
+  // When none came back with an id, the sender dropped them all.
+  const isSentWithIds = !sent.length || sent.some(hasId);
+  const isToldApart = (id: string | undefined) =>
+    isSentWithIds && id !== undefined && !shared.has(id);
 
-  const pairAmong = (from: number[], to: number[]) =>
-    pairByContent(
-      name,
-      from.map(index => stored[index]),
-      from.map(index => served[index]),
-      to.map(at => sent[at]),
-      type,
-    ).forEach((index, at) => pairs.set(to[at], from[index]));
-
-  const byId = (elements: unknown[]) =>
-    groupBy(
-      [...elements.keys()].filter(index => hasId(elements[index])),
-      index => textOf(idOf(elements[index])),
-    );
-  const sentById = byId(sent);
-  byId(served).forEach((from, id) => {
-    const to = sentById.get(id) ?? [];
-
-    // A copy of an element is another one, but several may have been stored with the same id.
-    if (from.length > 1) pairAmong(from, to);
-    else if (to.length) pairs.set(to[0], from[0]);
+  const untold: number[] = [];
+  servedIds.forEach((id, index) => {
+    if (!isToldApart(id)) untold.push(index);
+    // A copy of an element is another one.
+    else if (places.has(id)) pairs.set(places.get(id), index);
   });
 
-  // Those stored without an id come back without one, as new ones do. When none came back with
-  // one, the sender dropped them all.
-  const isSentWithIds = sent.some(hasId);
-  const withoutId = (elements: unknown[]) =>
-    [...elements.keys()].filter(index => !isSentWithIds || !hasId(elements[index]));
-  pairAmong(withoutId(served), withoutId(sent));
+  if (untold.every(index => isDeepStrictEqual(stored[index], served[index]))) return pairs;
+
+  const rest = [...sent.keys()].filter(at => !isToldApart(sentIds[at]));
+  const isUnchanged =
+    rest.length === untold.length &&
+    rest.every((at, rank) => isAsServed(served[untold[rank]], sent[at]));
+
+  if (!isUnchanged) {
+    throw new ValidationError(
+      `Your changes to "${name}" were not saved, because some of its rows hold data you cannot ` +
+        'see, and those rows have no id to tell them apart. You can still edit one row at a time ' +
+        'from the list. To add or remove a row, ask someone with more access.',
+    );
+  }
+
+  rest.forEach((at, rank) => pairs.set(at, untold[rank]));
 
   return pairs;
 }
@@ -315,7 +135,6 @@ export function restoreHiddenKeys(
   stored: unknown,
   served: unknown,
   sent: unknown,
-  type?: Type,
 ): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
   if (isNil(served)) return isNil(sent) ? stored : sent;
@@ -329,16 +148,18 @@ export function restoreHiddenKeys(
         : sent;
     }
 
-    if (!Array.isArray(sent)) return sent;
+    if (!isNil(sent) && !Array.isArray(sent)) return sent;
 
-    const pairs = pairElements(name, stored, served, sent, typeOfElements(type));
+    // Removing the list removes its elements.
+    const pairs = pairElements(name, stored, served, (sent as unknown[]) ?? []);
+    if (isNil(sent)) return sent;
 
-    return sent.map((element, at) => {
+    return (sent as unknown[]).map((element, at) => {
       const index = pairs.get(at);
 
       return index === undefined
         ? element
-        : restoreHiddenKeys(name, stored[index], served[index], element, typeOfElements(type));
+        : restoreHiddenKeys(name, stored[index], served[index], element);
     });
   }
 
@@ -347,13 +168,7 @@ export function restoreHiddenKeys(
   const restored = Object.entries(stored)
     .map(([property, value]) => [
       property,
-      restoreHiddenKeys(
-        name,
-        value,
-        ownOf(served, property),
-        ownOf(sent, property),
-        typeIn(type, property),
-      ),
+      restoreHiddenKeys(name, value, ownOf(served, property), ownOf(sent, property)),
     ])
     .filter(([, value]) => value !== undefined);
 
@@ -367,17 +182,16 @@ export function restoreHiddenKeysAt(
   served: unknown[],
   index: number,
   sent: unknown,
-  type?: Type,
 ): unknown {
   if (stored.length !== served.length) {
     const list = [...served];
     list[index] = sent;
 
-    return restoreHiddenKeys(name, stored, served, list, type);
+    return restoreHiddenKeys(name, stored, served, list);
   }
 
   const list = [...stored];
-  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent, typeOfElements(type));
+  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent);
 
   return list;
 }

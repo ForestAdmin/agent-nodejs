@@ -553,62 +553,10 @@ describe('scopes on the collections a column holds keys of', () => {
       ['a list served empty', { friends: [EVE] }, { friends: [] }, { friends: [EVE] }],
       ['a list emptied', { friends: [EVE, ANN] }, { friends: null }, { friends: [EVE] }],
       [
-        'nested lists',
-        {
-          friends: [
-            [EVE, ANN],
-            [CARL, BOB],
-          ],
-        },
-        { friends: [[ANN], [CARL, ANN]] },
-        {
-          friends: [
-            [EVE, ANN],
-            [CARL, BOB, ANN],
-          ],
-        },
-      ],
-      [
-        'elements stored with an id and sent without any',
-        {
-          lines: [
-            { _id: 1, label: 'a', owner: EVE },
-            { _id: 2, label: 'b', owner: BOB },
-          ],
-        },
-        {
-          lines: [
-            { label: 'b', owner: null },
-            { label: 'a', owner: null },
-          ],
-        },
-        {
-          lines: [
-            { label: 'b', owner: BOB },
-            { label: 'a', owner: EVE },
-          ],
-        },
-      ],
-      [
-        'elements reordered, the properties of their objects too',
-        {
-          lines: [
-            { size: { x: 1, y: 1 }, owner: EVE },
-            { size: { x: 2, y: 2 }, owner: BOB },
-          ],
-        },
-        {
-          lines: [
-            { size: { y: 2, x: 2 }, owner: null },
-            { size: { y: 1, x: 1 }, owner: null },
-          ],
-        },
-        {
-          lines: [
-            { size: { x: 2, y: 2 }, owner: BOB },
-            { size: { x: 1, y: 1 }, owner: EVE },
-          ],
-        },
+        'elements with no id, sent back unchanged',
+        { meta: { note: 'n', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
+        { meta: { note: 'edited', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
+        { meta: { note: 'edited', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
       ],
       [
         'elements with the same id',
@@ -632,17 +580,6 @@ describe('scopes on the collections a column holds keys of', () => {
         },
       ],
       [
-        'the one left of two elements with the same id',
-        {
-          lines: [
-            { _id: 1, label: 'a', owner: EVE },
-            { _id: 1, label: 'b', owner: BOB },
-          ],
-        },
-        { lines: [{ _id: 1, label: 'b', owner: null }] },
-        { lines: [{ _id: 1, label: 'b', owner: BOB }] },
-      ],
-      [
         'an element, but not of its copy',
         { lines: [{ _id: 1, label: 'a', owner: EVE }] },
         {
@@ -661,14 +598,14 @@ describe('scopes on the collections a column holds keys of', () => {
       [
         'an element whose id is hidden',
         { products: [{ _id: EVE, quantity: 1 }] },
-        { products: [{ _id: null, quantity: 2 }] },
-        { products: [{ _id: EVE, quantity: 2 }] },
+        { products: [{ _id: null, quantity: 1 }] },
+        { products: [{ _id: EVE, quantity: 1 }] },
       ],
       [
-        'an edited element whose id is hidden and left out',
+        'an element whose id is hidden and left out',
         { tree: { children: [{ _id: EVE, owner: BOB, quantity: 1 }] } },
-        { tree: { children: [{ owner: null, quantity: 2 }] } },
-        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 2 }] } },
+        { tree: { children: [{ owner: null, quantity: 1 }] } },
+        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 1 }] } },
       ],
       [
         'a map',
@@ -726,9 +663,9 @@ describe('scopes on the collections a column holds keys of', () => {
       ],
       [
         'an object whose list is removed',
-        { tree: { children: [{ children: [{ owner: EVE, note: 'n' }], note: 'm' }] } },
-        { tree: { children: [{ note: 'm' }] } },
-        { tree: { children: [{ note: 'm' }] } },
+        { shelves: [{ _id: 1, note: 'm', stock: [{ _id: 2, owner: EVE }] }] },
+        { shelves: [{ _id: 1, note: 'm' }] },
+        { shelves: [{ _id: 1, note: 'm' }] },
       ],
     ])('should save %s as it is sent', async (_name, order, sent, expected) => {
       const { stored } = await save(order, sent);
@@ -736,24 +673,22 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(stored).toEqual({ id: 1, ...expected });
     });
 
-    // The interface converts what it sends to the type declared: a number stored as a text is one.
-    it('should keep the hidden keys of rows sent converted to their type', async () => {
-      const rowsOf = (...quantities: unknown[]) =>
-        quantities.map((quantity, index) => ({ owner: index ? BOB : EVE, quantity }));
-      const sent = [1, 5, 3].map(quantity => ({ owner: null, quantity }));
-      const { stored } = await save({ stock: rowsOf('1', '2', '3') }, { stock: sent });
+    it('should keep the hidden key of one element edited at its place, with no id', async () => {
+      const { services, dataSource, context, stored } = setup({
+        order: { lines: [EVE, BOB].map(owner => ({ label: 'a', owner })) },
+      });
 
-      expect(stored.stock).toEqual(rowsOf(1, 5, 3));
-
-      const shelf = setup({ order: { shelves: [{ stock: rowsOf('1', '2', '3') }] } });
-      await new UpdateField(shelf.services, options, shelf.dataSource, 'orders').handleUpdate(
-        shelf.context({
-          params: { id: '1', field: 'shelves', index: 0 },
-          body: { data: { attributes: { stock: sent } } },
+      await new UpdateField(services, options, dataSource, 'orders').handleUpdate(
+        context({
+          params: { id: '1', field: 'lines', index: 1 },
+          body: { data: { attributes: { label: 'edited', owner: null } } },
         }),
       );
 
-      expect(shelf.stored.shelves).toEqual([{ stock: rowsOf(1, 5, 3) }]);
+      expect(stored.lines).toEqual([
+        { label: 'a', owner: EVE },
+        { label: 'edited', owner: BOB },
+      ]);
     });
 
     it('should not serve the hidden keys a hook puts in a record created', async () => {
@@ -828,27 +763,32 @@ describe('scopes on the collections a column holds keys of', () => {
       );
     });
 
-    it.each([
-      ['several changes at once', ['a', 'b'], ['edited'], /make one change at a time/],
-      ['one of two that read the same removed', ['a', 'a'], ['a'], /looks the same to you/],
+    it.each<[string, RecordData[] | null]>([
+      ['one element added', [{ label: 'a' }, { label: 'b' }, { label: 'new' }]],
+      ['one element removed', [{ label: 'b' }]],
+      ['the list emptied', []],
+      ['the list removed', null],
     ])(
-      'should refuse, saving nothing, a list that would lose a hidden key: %s',
-      async (_name, before, sent, message) => {
-        const lines = before.map((label, index) => ({ label, owner: index ? BOB : EVE }));
-        const { services, dataSource, context, orders } = setup({ order: { lines } });
-        const attributes = { note: 'edited', lines: sent.map(label => ({ label, owner: null })) };
+      'should refuse, saving nothing, a list with no ids that would lose a hidden key: %s',
+      async (_name, lines) => {
+        const { services, dataSource, context, orders } = setup({
+          order: {
+            lines: [
+              { label: 'a', owner: EVE },
+              { label: 'b', owner: BOB },
+            ],
+          },
+        });
+        const attributes = { note: 'edited', lines };
 
-        const error = await new Update(services, options, dataSource, 'orders')
-          .handleUpdate(
+        await expect(
+          new Update(services, options, dataSource, 'orders').handleUpdate(
             context({
               params: { id: '1' },
               body: { data: { id: '1', type: 'orders', attributes } },
             }),
-          )
-          .catch(thrown => thrown);
-
-        expect(error).toBeInstanceOf(ValidationError);
-        expect(error.message).toMatch(message);
+          ),
+        ).rejects.toThrow(/^Your changes to "lines" were not saved, .* have no id/);
         expect(orders.update).not.toHaveBeenCalled();
       },
     );
