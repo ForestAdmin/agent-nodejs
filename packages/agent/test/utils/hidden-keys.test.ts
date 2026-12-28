@@ -1,7 +1,11 @@
 /* eslint-disable max-classes-per-file */
+import type { ColumnType } from '@forestadmin/datasource-toolkit';
+
 import { BusinessError, ValidationError } from '@forestadmin/datasource-toolkit';
 
 import { restoreHiddenKeys, saveWithoutNamingHiddenKeys } from '../../src/utils/hidden-keys';
+
+type Row = Record<string, unknown>;
 
 describe('hidden keys', () => {
   it('should put back a key held by an instance of a class', () => {
@@ -118,6 +122,82 @@ describe('hidden keys', () => {
         { label: 'b', owner: 'bob' },
         { label: 'a', owner: 'eve' },
       ]);
+    });
+
+    describe('as the interface sends them back', () => {
+      const type = [
+        {
+          label: 'String',
+          owner: 'String',
+          tags: ['String'],
+          price: 'Number',
+          at: 'Date',
+          place: { city: 'String' },
+        },
+      ] as unknown as ColumnType;
+      const [A, B, C] = ['a', 'b', 'c'].map(label => ({ label, owner: label.toUpperCase() }));
+
+      describe.each<[string, object[], (row: Row) => Row]>([
+        ['a missing list sent empty', [A, B, C], row => ({ tags: [], ...row })],
+        [
+          'a missing object sent with empty fields',
+          [A, B, C],
+          row => ({
+            place: { city: null },
+            ...row,
+          }),
+        ],
+        [
+          'a field that is not declared left out',
+          [{ ...A, legacy: 1 }, B, { ...C, legacy: 2 }],
+          ({ legacy, ...row }) => row,
+        ],
+        [
+          'one named as a field declared deeper left out',
+          [{ ...A, city: 1, place: { city: 'x' } }, { ...B, city: 2, place: { city: 'x' } }, C],
+          ({ city, ...row }) => row,
+        ],
+        [
+          'a number declared as a text',
+          [1, 2, 3].map(label => ({ label, owner: `${label}` })),
+          row => ({ ...row, label: String(row.label) }),
+        ],
+        [
+          'a text declared as a number',
+          [{ ...A, price: '12.50' }, B, C],
+          row => ({ ...row, ...(row.price && { price: 12.5 }) }),
+        ],
+        [
+          'a text declared as a date',
+          [{ ...A, at: '2020-01-01' }, B, C],
+          row => ({ ...row, ...(row.at && { at: '2020-01-01T00:00:00.000Z' }) }),
+        ],
+      ])('with %s', (_name, stored: Row[], send) => {
+        const owners = stored.map(({ owner }) => owner);
+
+        it.each<[string, (rows: Row[]) => Row[], unknown[]]>([
+          ['edited', ([one, ...rest]) => [{ ...one, label: 'new' }, ...rest], owners],
+          ['added', rows => [...rows, { label: 'new', owner: null }], [...owners, null]],
+          ['removed', ([, ...rest]) => rest, owners.slice(1)],
+        ])('should follow the others when one is %s', (_change, change, expected) => {
+          const served = stored.map(row => ({ ...row, owner: null }));
+          const saved = restoreHiddenKeys('lines', stored, served, change(served.map(send)), type);
+
+          expect((saved as Row[]).map(({ owner }) => owner)).toEqual(expected);
+        });
+      });
+
+      it('should refuse to remove one that differs by a field that is not declared only', () => {
+        const stored = [
+          { ...A, legacy: 1 },
+          { ...A, owner: 'other' },
+        ];
+        const served = stored.map(row => ({ ...row, owner: null }));
+
+        expect(() =>
+          restoreHiddenKeys('lines', stored, served, [{ label: 'a', owner: null }], type),
+        ).toThrow(/another row looks the same/);
+      });
     });
 
     it('should follow the ids of the elements they hold, when they are sent back', () => {

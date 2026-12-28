@@ -1,4 +1,4 @@
-import type { BusinessError, RecordData } from '@forestadmin/datasource-toolkit';
+import type { BusinessError, ColumnSchema, RecordData } from '@forestadmin/datasource-toolkit';
 
 import { ValidationError, escapeRegExp } from '@forestadmin/datasource-toolkit';
 import { HttpError } from 'koa';
@@ -14,6 +14,7 @@ import { isHolder, textOf } from './held-keys';
 const ID = '_id';
 
 type Holder = Record<string, unknown>;
+type Type = ColumnSchema['columnType'] | undefined;
 
 const isNil = (value: unknown) => value === null || value === undefined;
 const isObject = (value: unknown): value is Holder => typeof value === 'object' && value !== null;
@@ -31,20 +32,63 @@ const ownOf = (holder: unknown, name: string) =>
 const idOf = (element: unknown) => (isObject(element) ? element[ID] : undefined);
 const hasId = (element: unknown) => !isNil(idOf(element));
 
-/**
- * What tells an element from another. The database may store the properties of an object in another
- * order than they come back in, and not every client sends back the ids and the empty properties.
- */
-const textIn = (element: unknown, isWithIds = false) =>
-  String(
-    JSON.stringify(element, (name, held) => {
-      if (held === null || (name === ID && !isWithIds)) return undefined;
+const typeIn = (type: Type, name: string): Type =>
+  type === 'Json' ? type : (ownOf(type, name) as Type);
+const typeOfElements = (type: Type): Type => (Array.isArray(type) ? type[0] : type);
 
-      return isPlainObject(held)
-        ? Object.fromEntries(Object.entries(held).sort(([one], [other]) => (one < other ? -1 : 1)))
-        : held;
-    }),
-  );
+/** The names sent, by path, the places in the lists being left out. */
+function pathsIn(value: unknown, path = '', paths = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    value.forEach(element => pathsIn(element, path, paths));
+  } else if (isPlainObject(value)) {
+    Object.entries(value).forEach(([name, held]) => {
+      paths.add(`${path}.${name}`);
+      pathsIn(held, `${path}.${name}`, paths);
+    });
+  }
+
+  return paths;
+}
+
+/**
+ * What tells a value from another once the interface sent it back. It leaves out the ids and the
+ * fields the schema does not declare, sends an empty list for a missing one, and a value as the
+ * type its field declares. Without `sentPaths`, everything counts.
+ */
+function comparable(value: unknown, type: Type, sentPaths?: Set<string>, path = ''): unknown {
+  if (isNil(value)) return undefined;
+
+  if (Array.isArray(value)) {
+    const elements = value.map(held => comparable(held, typeOfElements(type), sentPaths, path));
+
+    return elements.length ? elements : undefined;
+  }
+
+  if (isHolder(value)) {
+    const held = Object.keys(value)
+      .sort()
+      .filter(name => {
+        const isDeclared = name !== ID && typeIn(type, name) !== undefined;
+
+        return !sentPaths || isDeclared || sentPaths.has(`${path}.${name}`);
+      })
+      .map(name => [
+        name,
+        comparable(value[name], typeIn(type, name), sentPaths, `${path}.${name}`),
+      ])
+      .filter(([, one]) => one !== undefined);
+
+    return held.length ? Object.fromEntries(held) : undefined;
+  }
+
+  if (type === 'Number') return String(Number(value));
+
+  if (value instanceof Date || type === 'Date' || type === 'Dateonly') {
+    return String(new Date(value as string).toJSON() ?? value);
+  }
+
+  return textOf(value);
+}
 
 function groupBy<Item, Key>(items: Item[], keyOf: (item: Item) => Key): Map<Key, Item[]> {
   const groups = new Map<Key, Item[]>();
@@ -80,10 +124,13 @@ function pairByContent(
   stored: unknown[],
   served: unknown[],
   sent: unknown[],
+  type: Type,
 ): Map<number, number> {
-  const isSentWithIds = JSON.stringify(sent).includes(`"${ID}":`);
-  const from = served.map(element => textIn(element, isSentWithIds));
-  const to = sent.map(element => textIn(element, isSentWithIds));
+  const sentPaths = pathsIn(sent);
+  const textIn = (element: unknown, paths?: Set<string>) =>
+    String(JSON.stringify(comparable(element, type, paths)));
+  const from = served.map(element => textIn(element, sentPaths));
+  const to = sent.map(element => textIn(element, sentPaths));
 
   if (from.length === to.length && from.filter((text, index) => text !== to[index]).length <= 1) {
     return new Map(from.map((_text, index) => [index, index]));
@@ -104,10 +151,7 @@ function pairByContent(
 
   // An id the user was served is not hidden, and tells nothing once it is left out.
   const storedText = (index: number) =>
-    textIn(
-      hasId(served[index]) ? { ...(stored[index] as Holder), [ID]: null } : stored[index],
-      true,
-    );
+    textIn(hasId(served[index]) ? { ...(stored[index] as Holder), [ID]: null } : stored[index]);
 
   servedByText.forEach((alike, text) => {
     const places = sentByText.get(text) ?? [];
@@ -149,6 +193,7 @@ function pairElements(
   stored: unknown[],
   served: unknown[],
   sent: unknown[],
+  type: Type,
 ): Map<number, number> {
   const pairs = new Map<number, number>();
   const pairAmong = (from: number[], to: number[]) =>
@@ -157,6 +202,7 @@ function pairElements(
       from.map(index => stored[index]),
       from.map(index => served[index]),
       to.map(at => sent[at]),
+      type,
     ).forEach((index, at) => pairs.set(to[at], from[index]));
 
   const byId = (elements: unknown[]) =>
@@ -205,6 +251,7 @@ export function restoreHiddenKeys(
   stored: unknown,
   served: unknown,
   sent: unknown,
+  type?: Type,
 ): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
   if (isNil(served)) return isNil(sent) ? stored : sent;
@@ -220,14 +267,14 @@ export function restoreHiddenKeys(
 
     if (!Array.isArray(sent)) return sent;
 
-    const pairs = pairElements(name, stored, served, sent);
+    const pairs = pairElements(name, stored, served, sent, typeOfElements(type));
 
     return sent.map((element, at) => {
       const index = pairs.get(at);
 
       return index === undefined
         ? element
-        : restoreHiddenKeys(name, stored[index], served[index], element);
+        : restoreHiddenKeys(name, stored[index], served[index], element, typeOfElements(type));
     });
   }
 
@@ -236,7 +283,13 @@ export function restoreHiddenKeys(
   const restored = Object.entries(stored)
     .map(([property, value]) => [
       property,
-      restoreHiddenKeys(name, value, ownOf(served, property), ownOf(sent, property)),
+      restoreHiddenKeys(
+        name,
+        value,
+        ownOf(served, property),
+        ownOf(sent, property),
+        typeIn(type, property),
+      ),
     ])
     .filter(([, value]) => value !== undefined);
 
@@ -250,16 +303,17 @@ export function restoreHiddenKeysAt(
   served: unknown[],
   index: number,
   sent: unknown,
+  type?: Type,
 ): unknown {
   if (stored.length !== served.length) {
     const list = [...served];
     list[index] = sent;
 
-    return restoreHiddenKeys(name, stored, served, list);
+    return restoreHiddenKeys(name, stored, served, list, type);
   }
 
   const list = [...stored];
-  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent);
+  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent, typeOfElements(type));
 
   return list;
 }
