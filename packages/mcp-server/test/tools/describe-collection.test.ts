@@ -634,6 +634,37 @@ describe('declareDescribeCollectionTool', () => {
         });
       });
 
+      it('names in full a target collection whose name contains a dot', async () => {
+        const mockFields: schemaFetcher.ForestField[] = [
+          {
+            field: 'invoice',
+            type: 'Number',
+            isSortable: false,
+            isPrimaryKey: false,
+            isReadOnly: false,
+            isRequired: false,
+            enums: null,
+            reference: 'billing.invoices.id',
+            relationship: 'BelongsTo',
+          },
+        ];
+        mockFetchForestSchema.mockResolvedValue({
+          collections: [{ name: 'users', fields: mockFields }],
+        });
+        mockGetFieldsOfCollection.mockReturnValue(mockFields);
+
+        const result = (await registeredToolHandler({ collectionName: 'users' }, mockExtra)) as {
+          content: { type: string; text: string }[];
+        };
+
+        const parsed = JSON.parse(result.content[0].text);
+        expect(parsed.relations).toContainEqual({
+          name: 'invoice',
+          type: 'many-to-one',
+          targetCollection: 'billing.invoices',
+        });
+      });
+
       it('should extract BelongsToMany relations as many-to-many', async () => {
         const mockFields: schemaFetcher.ForestField[] = [
           {

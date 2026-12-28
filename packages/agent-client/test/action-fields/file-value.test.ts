@@ -1,6 +1,8 @@
 import type { PlainField } from '../../src/action-fields/types';
 import type HttpRequester from '../../src/http-requester';
 
+import { makeDataUri, parseDataUri } from '@forestadmin/datasource-toolkit';
+
 import FieldFormStates from '../../src/action-fields/field-form-states';
 import { InvalidActionFileValueError } from '../../src/errors';
 
@@ -49,6 +51,17 @@ describe('file values in action forms', () => {
       expect(fieldFormStates.getFieldValues()).toEqual({ document: pdfDataUri });
     });
 
+    it('encodes a file exactly as the toolkit the agent decodes it with', async () => {
+      const file = { ...pdf, name: 'rapport final;v2.pdf', charset: 'utf-8' };
+      await setupFields([{ field: 'document', type: 'File' }]);
+
+      await fieldFormStates.setFieldValue('document', file);
+
+      const { document } = fieldFormStates.getFieldValues();
+      expect(document).toBe(makeDataUri(file));
+      expect(parseDataUri(document as string)).toEqual(file);
+    });
+
     it('percent-encodes the name so a filename cannot break the header', async () => {
       await setupFields([{ field: 'document', type: 'File' }]);
 
@@ -72,6 +85,46 @@ describe('file values in action forms', () => {
       });
 
       expect(fieldFormStates.getFieldValues().document).toContain(';charset=utf-8;');
+    });
+
+    it('encodes the bytes a browser holds, which come as a Uint8Array', async () => {
+      await setupFields([{ field: 'document', type: 'File' }]);
+
+      await fieldFormStates.setFieldValue('document', {
+        ...pdf,
+        buffer: new TextEncoder().encode('%PDF-1.4'),
+      });
+
+      expect(fieldFormStates.getFieldValues()).toEqual({ document: pdfDataUri });
+    });
+
+    it('encodes every byte value of a large file exactly as Node does', async () => {
+      await setupFields([{ field: 'document', type: 'File' }]);
+      const bytes = Uint8Array.from({ length: 200_000 }, (_, index) => index % 256);
+
+      await fieldFormStates.setFieldValue('document', { ...pdf, buffer: bytes });
+
+      expect(fieldFormStates.getFieldValues().document).toBe(
+        `data:application/pdf;name=report.pdf;base64,${Buffer.from(bytes).toString('base64')}`,
+      );
+    });
+
+    it('encodes the same data uri where no Buffer exists, as in a browser', async () => {
+      await setupFields([{ field: 'document', type: 'File' }]);
+      const bytes = Uint8Array.from({ length: 70_000 }, (_, index) => (index * 7) % 256);
+      const expected = `data:application/pdf;name=report.pdf;base64,${Buffer.from(bytes).toString(
+        'base64',
+      )}`;
+      const NodeBuffer = globalThis.Buffer;
+
+      try {
+        delete (globalThis as { Buffer?: unknown }).Buffer;
+        await fieldFormStates.setFieldValue('document', { ...pdf, buffer: bytes });
+      } finally {
+        globalThis.Buffer = NodeBuffer;
+      }
+
+      expect(fieldFormStates.getFieldValues().document).toBe(expected);
     });
 
     it('leaves an already encoded data uri byte-identical', async () => {

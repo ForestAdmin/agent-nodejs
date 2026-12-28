@@ -15,7 +15,7 @@
     "@forestadmin/datasource-mongoose": "1.16.2",
     "@forestadmin/datasource-toolkit": "1.59.0",
     "json-stringify-pretty-compact": "^3.0.0",
-    "mongoose": "8.24.7",
+    "mongoose": "8.24.10",
     "tunnel-ssh": "^5.2.0"
   },
   "files": [

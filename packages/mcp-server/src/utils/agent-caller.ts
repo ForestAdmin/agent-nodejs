@@ -38,7 +38,7 @@ export function activityLoggerOf(
   });
 }
 
-function agentConnectionOf(
+export function agentConnectionOf(
   dispatcher: ClientToolContext['agentDispatcher'],
   url: unknown,
 ): AgentConnection {

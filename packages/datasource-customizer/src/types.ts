@@ -2,7 +2,12 @@ import type CollectionCustomizer from './collection-customizer';
 import type CollectionCustomizationContext from './context/collection-context';
 import type DataSourceCustomizer from './datasource-customizer';
 import type { TCollectionName, TFieldName, TRow, TSchema } from './templates';
-import type { Logger, PrimitiveTypes } from '@forestadmin/datasource-toolkit';
+import type {
+  CollectionSchema,
+  Logger,
+  PrimitiveTypes,
+  RecordData,
+} from '@forestadmin/datasource-toolkit';
 
 export type OneToManyEmbeddedDefinition<
   S extends TSchema = TSchema,
@@ -14,6 +19,15 @@ export type OneToManyEmbeddedDefinition<
     record: TRow<S, N>,
     context: CollectionCustomizationContext<S, N>,
   ): Promise<unknown[]> | unknown[];
+};
+
+export type ExposedCollection = {
+  /** Schema without the removed fields, under the names the internal hooks read. */
+  schema: CollectionSchema;
+  /** Name each column is exposed under, keyed by the name the internal hooks read. */
+  exposedNames: Map<string, string>;
+  /** Keeps the columns which are not removed, with their values as the agent exposes them. */
+  exposeValues(record: RecordData): RecordData;
 };
 
 export type DataSourceOptions = {

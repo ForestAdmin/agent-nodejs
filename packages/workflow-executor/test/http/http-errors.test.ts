@@ -11,8 +11,10 @@ import {
   BaseHttpError,
   ForbiddenHttpError,
   NotFoundHttpError,
+  PayloadTooLargeHttpError,
   ServiceUnavailableHttpError,
   UnauthorizedHttpError,
+  bodyParserHttpError,
   toHttpError,
 } from '../../src/http/http-errors';
 
@@ -59,6 +61,10 @@ describe('toHttpError', () => {
     expect(result).toBeInstanceOf(UnauthorizedHttpError);
     expect(result?.status).toBe(401);
     expect(result?.userMessage).toBe('Unauthorized');
+  });
+
+  it.each([400, 413])('returns null for a %s that does not come from the body parser', status => {
+    expect(toHttpError(Object.assign(new Error('upstream'), { status }))).toBeNull();
   });
 
   it('maps a NotFoundError category to 404 with its userMessage (not logged)', () => {
@@ -125,5 +131,60 @@ describe('toHttpError', () => {
     expect(toHttpError(new Error('boom'))).toBeNull();
     expect(toHttpError('not even an error')).toBeNull();
     expect(toHttpError(undefined)).toBeNull();
+  });
+});
+
+describe('bodyParserHttpError', () => {
+  it('maps a body over the size limit to a logged 413 keeping the cause', () => {
+    const cause = Object.assign(new Error('request entity too large'), { status: 413 });
+
+    const result = bodyParserHttpError(cause);
+
+    expect(result).toBeInstanceOf(PayloadTooLargeHttpError);
+    expect(result?.status).toBe(413);
+    expect(result?.userMessage).toBe('Request body too large');
+    expect(result?.log).toBe(true);
+    expect(result?.cause).toBe(cause);
+  });
+
+  it('maps an upload cut off by the client to a logged 400 keeping the cause', () => {
+    const cause = Object.assign(new Error('request aborted'), {
+      status: 400,
+      type: 'request.aborted',
+    });
+
+    const result = bodyParserHttpError(cause);
+
+    expect(result).toBeInstanceOf(BadRequestHttpError);
+    expect(result?.status).toBe(400);
+    expect(result?.userMessage).toBe('Invalid request body');
+    expect(result?.log).toBe(true);
+    expect(result?.cause).toBe(cause);
+  });
+
+  it.each([
+    ['malformed JSON', Object.assign(new SyntaxError('Unexpected token'), { status: 400 })],
+    [
+      'an unsupported encoding',
+      Object.assign(new Error('Unsupported Content-Encoding'), { status: 415 }),
+    ],
+  ])('maps %s to an unlogged 400 without the cause', (_, error) => {
+    const result = bodyParserHttpError(error);
+
+    expect(result).toBeInstanceOf(BadRequestHttpError);
+    expect(result?.status).toBe(400);
+    expect(result?.userMessage).toBe('Invalid request body');
+    expect(result?.log).toBe(false);
+    expect(result?.cause).toBeUndefined();
+  });
+
+  it.each([
+    ['a decompression error carrying no status', new Error('incorrect header check')],
+    [
+      'a server-side stream error',
+      Object.assign(new Error('stream is not readable'), { status: 500 }),
+    ],
+  ])('returns null for %s', (_, error) => {
+    expect(bodyParserHttpError(error)).toBeNull();
   });
 });

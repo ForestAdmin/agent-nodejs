@@ -2,14 +2,21 @@ import type {
   ServerWorkflowCondition,
   ServerWorkflowStep,
   ServerWorkflowTask,
+  ServerWorkflowTaskGuideline,
 } from './server-types';
-import type { ConditionStepDefinition, StepDefinition } from '../types/validated/step-definition';
+import type { Logger } from '../ports/logger-port';
+import type {
+  ConditionStepDefinition,
+  GuidanceStepDefinition,
+  StepDefinition,
+} from '../types/validated/step-definition';
 import type { z } from 'zod';
 
 import { ServerTaskTypeEnum } from './server-types';
 import { InvalidStepDefinitionError, UnsupportedStepTypeError } from '../errors';
 import {
   ConditionStepDefinitionSchema,
+  GUIDANCE_INPUT_TYPES,
   GuidanceStepDefinitionSchema,
   LoadRelatedRecordStepDefinitionSchema,
   McpStepDefinitionSchema,
@@ -17,7 +24,13 @@ import {
   StepType,
   TriggerActionStepDefinitionSchema,
   UpdateRecordStepDefinitionSchema,
+  isChoiceGuidanceInputType,
 } from '../types/validated/step-definition';
+
+export interface StepDefinitionMappingOptions {
+  fromHistory?: boolean;
+  logger?: Logger;
+}
 
 // A bare ZodError escaping this mapper is logged-and-dropped by the port's getAvailableRuns
 // (only WorkflowExecutorError instances are reported as malformed), leaving the run silently
@@ -36,7 +49,41 @@ function parseStepDefinition<Schema extends z.ZodType>(
   throw new InvalidStepDefinitionError(detail);
 }
 
-function mapTask(task: ServerWorkflowTask): StepDefinition {
+function mapGuidance(
+  task: ServerWorkflowTaskGuideline,
+  base: { prompt?: string | null; executionType: unknown; title?: string | null },
+  { fromHistory, logger }: StepDefinitionMappingOptions,
+): GuidanceStepDefinition {
+  const takesInput = task.completionType === 'user-input';
+  const knownInputType = (GUIDANCE_INPUT_TYPES as readonly unknown[]).includes(task.inputType);
+
+  if (takesInput && task.inputType != null && !knownInputType) {
+    logger?.('Warn', 'guidance: unknown input type, running the step as free text', {
+      inputType: task.inputType,
+    });
+  }
+
+  const inputType = takesInput && knownInputType ? task.inputType : undefined;
+  const input = {
+    ...base,
+    type: StepType.Guidance,
+    inputType,
+    options: isChoiceGuidanceInputType(inputType) ? task.options : undefined,
+  };
+
+  if (!fromHistory) return parseStepDefinition(GuidanceStepDefinitionSchema, input);
+
+  const result = GuidanceStepDefinitionSchema.safeParse(input);
+  if (result.success) return result.data;
+
+  return parseStepDefinition(GuidanceStepDefinitionSchema, {
+    ...input,
+    inputType: undefined,
+    options: undefined,
+  });
+}
+
+function mapTask(task: ServerWorkflowTask, options: StepDefinitionMappingOptions): StepDefinition {
   // executionType is passed through as-is. Each schema applies its own `.default()` for a missing
   // value; schemas that accept `manual` (guidance, load-related, trigger-action) drop `.catch`
   // and reject an out-of-enum value rather than coercing it — server values are a 1:1 enum
@@ -52,10 +99,7 @@ function mapTask(task: ServerWorkflowTask): StepDefinition {
         allowedTools: task.allowedTools,
       });
     case ServerTaskTypeEnum.Guideline:
-      return parseStepDefinition(GuidanceStepDefinitionSchema, {
-        ...base,
-        type: StepType.Guidance,
-      });
+      return mapGuidance(task, base, options);
     case ServerTaskTypeEnum.GetData:
       return parseStepDefinition(ReadRecordStepDefinitionSchema, {
         ...base,
@@ -112,10 +156,13 @@ function mapCondition(condition: ServerWorkflowCondition): ConditionStepDefiniti
 // Server uses `type:'task' + taskType` for non-condition steps and `outgoing[]` for conditions;
 // executor uses flat StepDefinition with `options[]`. Unsupported server types
 // (end/escalation/sub-workflow) throw UnsupportedStepTypeError.
-export default function toStepDefinition(serverStep: ServerWorkflowStep): StepDefinition {
+export default function toStepDefinition(
+  serverStep: ServerWorkflowStep,
+  options: StepDefinitionMappingOptions = {},
+): StepDefinition {
   switch (serverStep.type) {
     case 'task':
-      return mapTask(serverStep);
+      return mapTask(serverStep, options);
     case 'condition':
       return mapCondition(serverStep);
     case 'end':

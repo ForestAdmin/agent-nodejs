@@ -1,5 +1,6 @@
 /* eslint-disable max-classes-per-file */
 import type { TCollectionName, TFieldName, TFilter, TRow, TSchema } from '../../../templates';
+import type { AuditRecorder, AuditedChange } from '../types/audit-trail';
 import type { Caller, Collection, CompositeId, RecordData } from '@forestadmin/datasource-toolkit';
 
 import {
@@ -38,6 +39,25 @@ export default class ActionContext<
 
   public hasFieldChanged: (fieldName: string) => boolean;
 
+  /**
+   * Add to the audit trail a change this action made outside of Forest (an API call, for instance).
+   *
+   * Call it once per impacted record, after the change succeeded. It never throws: a failure to
+   * record is logged, as the change itself already happened.
+   * @example
+   * const before = await context.getRecord(['id', 'status']);
+   * const after = await api.suspendAccount(before.id);
+   * await context.auditTrail.record({
+   *   collection: 'accounts',
+   *   recordId: before.id,
+   *   before,
+   *   after: { id: after.id, status: after.status },
+   * });
+   */
+  readonly auditTrail: {
+    record: <C extends TCollectionName<S>>(change: AuditedChange<S, C>) => Promise<void>;
+  };
+
   constructor(
     collection: Collection,
     caller: Caller,
@@ -45,11 +65,13 @@ export default class ActionContext<
     filter: TFilter<S, N>,
     used?: Set<string>,
     changedField?: string,
+    recordChange?: AuditRecorder,
   ) {
     super(collection, caller);
     this.formValues = formValue;
     this.filter = filter;
     this._changedField = changedField;
+    this.auditTrail = { record: async change => recordChange?.(caller, change) };
     this.reset();
 
     // Spy on which formValues are accessed to set-up change hooks

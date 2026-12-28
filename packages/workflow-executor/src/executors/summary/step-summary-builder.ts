@@ -3,14 +3,19 @@ import type { StepDefinition } from '../../types/validated/step-definition';
 import type { StepOutcome } from '../../types/validated/step-outcome';
 
 import StepExecutionFormatters from './step-execution-formatters';
-import { isPerRecordExecution } from '../../types/step-execution-data';
+import { describeEmptyLoad, isHandledManually } from './step-outcome-rules';
+import summarizeTriggerAction from './trigger-action-summary';
+import { emptySourceStepIndexOf, isPerRecordExecution } from '../../types/step-execution-data';
 
 function summarizeIteration(iteration: StepIteration): string {
   const { collectionName, recordId } = iteration.sourceRecordRef;
+  const emptyLoadIndex = emptySourceStepIndexOf(iteration.executionResult);
   let outcome = 'not run';
 
   if (iteration.error !== undefined) {
     outcome = `failed: ${iteration.error}`;
+  } else if (emptyLoadIndex !== undefined) {
+    outcome = `skipped: the load at index ${emptyLoadIndex} loaded no record`;
   } else if (iteration.executionResult !== undefined) {
     outcome = JSON.stringify(iteration.executionResult);
   } else if (iteration.pendingData !== undefined) {
@@ -29,6 +34,10 @@ export default class StepSummaryBuilder {
     const prompt = step.prompt ?? '(no prompt)';
     const header = `Step "${stepOutcome.stepId}" (index ${stepOutcome.stepIndex}):`;
     const lines = [header, `  Prompt: ${prompt}`];
+
+    if (execution?.type === 'trigger-action') {
+      return [...lines, ...summarizeTriggerAction(execution, stepOutcome, step)].join('\n');
+    }
 
     if (isPerRecordExecution(execution)) {
       return [
@@ -53,20 +62,19 @@ export default class StepSummaryBuilder {
         return lines.join('\n');
       }
 
-      // Detect "handled manually": executor proposed an action (pendingData) but the user
-      // completed the step on the frontend without going through the trigger endpoint, so the
-      // executor never wrote executionResult. Normal completions (confirmation flow, skip, Branch B)
-      // always set executionResult before the step is marked done.
-      if (
-        stepOutcome.status === 'success' &&
-        'pendingData' in execution &&
-        execution.pendingData !== undefined &&
-        execution.executionResult === undefined
-      ) {
+      if ('pendingData' in execution && isHandledManually(execution, stepOutcome.status)) {
         lines.push(`  Proposed: ${JSON.stringify(execution.pendingData)}`);
         lines.push(
           `  Note: the user handled this step manually — the actual outcome may differ from the proposal above.`,
         );
+
+        return lines.join('\n');
+      }
+
+      const emptyLoadIndex = emptySourceStepIndexOf(execution.executionResult);
+
+      if (emptyLoadIndex !== undefined) {
+        lines.push(`  ${describeEmptyLoad(emptyLoadIndex)}`);
 
         return lines.join('\n');
       }

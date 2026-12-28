@@ -20,6 +20,36 @@ describe('patchBodySchemas', () => {
     it('rejects unknown fields (strict schema)', () => {
       expect(() => schema.parse({ userInput: 'text', extra: 'leak' })).toThrow();
     });
+
+    it('accepts { selectedOptions } with option ids', () => {
+      expect(schema.parse({ selectedOptions: ['opt-1', 'opt-2'] })).toEqual({
+        selectedOptions: ['opt-1', 'opt-2'],
+      });
+    });
+
+    it('rejects an empty selectedOptions', () => {
+      expect(schema.safeParse({ selectedOptions: [] }).success).toBe(false);
+    });
+
+    it('rejects an option selected twice', () => {
+      const result = schema.safeParse({ selectedOptions: ['opt-1', 'opt-1'] });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0].message).toBe('each option can be selected once');
+    });
+
+    it('rejects an empty option id', () => {
+      expect(schema.safeParse({ selectedOptions: [''] }).success).toBe(false);
+    });
+
+    it('rejects userInput and selectedOptions sent together', () => {
+      const result = schema.safeParse({ userInput: 'text', selectedOptions: ['opt-1'] });
+
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0].message).toBe(
+        'Send either "userInput" or "selectedOptions", not both',
+      );
+    });
   });
 
   describe('update-record', () => {
@@ -172,6 +202,18 @@ describe('patchBodySchemas', () => {
 
     it('rejects a branch that is not an approval outcome', () => {
       expect(() => schema.parse({ userConfirmed: false, selectedOption: 'maybe' })).toThrow();
+    });
+
+    it('accepts a confirmation naming the records a Bulk action ran on', () => {
+      const parsed = schema.parse({ userConfirmed: true, actionResult: {}, recordIds: ['1', '2'] });
+
+      expect(parsed).toEqual({ userConfirmed: true, actionResult: {}, recordIds: ['1', '2'] });
+    });
+
+    it('rejects a confirmation naming an empty list of records', () => {
+      expect(() =>
+        schema.parse({ userConfirmed: true, actionResult: {}, recordIds: [] }),
+      ).toThrow();
     });
 
     it('accepts a pending-approval submit carrying the approval request id', () => {

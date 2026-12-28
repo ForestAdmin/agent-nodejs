@@ -12,6 +12,7 @@ export type PlainFieldOption = {
 
 export type PlainField = {
   field: string;
+  label?: string;
   // Agents emit list types as a single-element array, e.g. ['File'] or ['String'].
   type: string | [string];
   reference?: string | null;

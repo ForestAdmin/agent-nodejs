@@ -255,6 +255,31 @@ describe('toAvailableStepExecution', () => {
     });
   });
 
+  it('names the run and the step when the pending guidance step has an unknown input type', () => {
+    const run = makeRun({
+      workflowHistory: [
+        makeStepHistory({
+          stepName: 'task-1',
+          stepIndex: 3,
+          stepDefinition: makeTaskStepDef({
+            taskType: ServerTaskTypeEnum.Guideline,
+            completionType: 'user-input',
+            inputType: 'date',
+          } as unknown as Partial<ServerWorkflowTask>),
+        }),
+      ],
+    });
+
+    const result = toAvailableStepExecution(run, logger);
+
+    expect(result?.stepDefinition).toMatchObject({ type: StepType.Guidance, inputType: undefined });
+    expect(logger).toHaveBeenCalledWith(
+      'Warn',
+      'guidance: unknown input type, running the step as free text',
+      { runId: '42', stepId: 'task-1', stepIndex: 3, inputType: 'date' },
+    );
+  });
+
   describe('carriesError', () => {
     it('marks the step dispatched while it still carries an error from its last report', () => {
       const run = makeRun({
@@ -355,6 +380,62 @@ describe('toAvailableStepExecution', () => {
   });
 
   describe('previousSteps', () => {
+    it('marks a step a person completed by hand, and only that one', () => {
+      const task = makeTaskStepDef({ taskType: ServerTaskTypeEnum.UpdateData, title: 't' });
+      const run = makeRun({
+        workflowHistory: [
+          makeStepHistory({
+            stepName: 's0',
+            stepIndex: 0,
+            done: true,
+            context: { manuallyCompleted: true },
+            stepDefinition: task,
+          }),
+          makeStepHistory({
+            stepName: 's1',
+            stepIndex: 1,
+            done: true,
+            context: { status: 'success' },
+            stepDefinition: task,
+          }),
+          makeStepHistory({ stepName: 's2', stepIndex: 2, done: false }),
+        ],
+      });
+
+      const steps = toAvailableStepExecution(run)?.previousSteps;
+
+      expect(steps?.map(step => step.manuallyCompleted)).toEqual([true, undefined]);
+    });
+
+    it.each([
+      [3, undefined],
+      [0, true],
+    ])(
+      'reads a load completed by hand after reporting %i records as manuallyCompleted: %s',
+      (loadedRecordCount, expected) => {
+        const run = makeRun({
+          workflowHistory: [
+            makeStepHistory({
+              stepName: 's0',
+              stepIndex: 0,
+              done: true,
+              context: { manuallyCompleted: true, loadedRecordCount },
+              stepDefinition: makeTaskStepDef({
+                taskType: ServerTaskTypeEnum.LoadRelatedRecord,
+                title: 't',
+              }),
+            }),
+            makeStepHistory({ stepName: 's1', stepIndex: 1, done: false }),
+          ],
+        });
+
+        const [load] = toAvailableStepExecution(run)?.previousSteps ?? [];
+
+        expect(load.stepDefinition.type).toBe(StepType.LoadRelatedRecord);
+        expect(load.manuallyCompleted).toBe(expected);
+      },
+    );
+
     it('should include done steps preceding the available step', () => {
       const run = makeRun({
         workflowHistory: [
@@ -490,6 +571,65 @@ describe('toAvailableStepExecution', () => {
         stepId: 's0',
         stepIndex: 0,
         status: 'success',
+      });
+    });
+
+    it.each([
+      [
+        'the selected options and who picked them',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: true },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: true },
+      ],
+      [
+        'the selected options without an unknown author',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }], generatedByAi: 'yes' },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+      ],
+      [
+        'the selected options without their unknown keys',
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB', color: 'red' }] },
+        { status: 'success', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+      ],
+      [
+        'no selection when the options are malformed',
+        { status: 'success', selectedOptions: [{ id: 'a' }], generatedByAi: true },
+        { status: 'success' },
+      ],
+      [
+        'no selection when the options are empty',
+        { status: 'success', selectedOptions: [], generatedByAi: true },
+        { status: 'success' },
+      ],
+      [
+        'no selection on an error',
+        { status: 'error', error: 'Failed', selectedOptions: [{ id: 'a', label: 'RIB' }] },
+        { status: 'error', error: 'Failed' },
+      ],
+    ])('reads back from a guidance step %s', (_, context, expected) => {
+      const run = makeRun({
+        workflowHistory: [
+          makeStepHistory({
+            stepName: 's0',
+            stepIndex: 0,
+            done: true,
+            context,
+            stepDefinition: makeTaskStepDef({
+              taskType: ServerTaskTypeEnum.Guideline,
+              title: 'Guide',
+              prompt: 'Which documents are missing?',
+            }),
+          }),
+          makeStepHistory({ stepName: 's1', stepIndex: 1, done: false }),
+        ],
+      });
+
+      const result = toAvailableStepExecution(run);
+
+      expect(result?.previousSteps[0].stepOutcome).toEqual({
+        type: 'guidance',
+        stepId: 's0',
+        stepIndex: 0,
+        ...expected,
       });
     });
 
@@ -1163,6 +1303,53 @@ describe('toAvailableStepExecution', () => {
         calledWorkflowCollectionName: 'orders',
         isPinned: true,
       });
+    });
+
+    // PRD-2790: the orchestrator skips a call whose load was empty.
+    it('does not count a call skipped for an empty load as open', () => {
+      const run = makeRun({
+        workflowHistory: [
+          makeStartSubWorkflowHistory(
+            { stepName: 'call-1', stepIndex: 0 },
+            { selectedRecordStepId: 'load-1', calledWorkflowCollectionName: 'orders' },
+          ),
+          makeStartSubWorkflowHistory(
+            { stepName: 'call-2', stepIndex: 1, context: { skippedForNoRecord: true } },
+            { selectedRecordStepId: 'load-2', calledWorkflowCollectionName: 'ubos' },
+          ),
+          makeChildStepHistory({ stepName: 'child-1', stepIndex: 2, done: false }),
+        ],
+      });
+
+      expect(callScopeOf(run)).toEqual(
+        expect.objectContaining({
+          startStepIndex: 0,
+          selectedRecordStepId: 'load-1',
+          calledWorkflowCollectionName: 'orders',
+        }),
+      );
+    });
+
+    // A step the runtime skipped carries the same mark, and stays a step of the frame it ran in.
+    it('keeps a step skipped for an empty load in the frame it ran in', () => {
+      const run = makeRun({
+        workflowHistory: [
+          makeStartSubWorkflowHistory(
+            { stepName: 'call-1', stepIndex: 0 },
+            { selectedRecordStepId: 'load-1', calledWorkflowCollectionName: 'orders' },
+          ),
+          makeChildStepHistory({
+            stepName: 'child-1',
+            stepIndex: 1,
+            context: { skippedForNoRecord: true },
+          }),
+          makeChildStepHistory({ stepName: 'child-2', stepIndex: 2, done: false }),
+        ],
+      });
+
+      expect(callScopeOf(run)).toEqual(
+        expect.objectContaining({ startStepIndex: 0, currentFrameStepIndexes: [1] }),
+      );
     });
 
     it('leaves a run with no sub-workflow call unscoped', () => {
@@ -2034,6 +2221,47 @@ describe('toAvailableStepExecution', () => {
         { stepId: 'call-1', endStepId: 'end-approved' },
         { stepId: 'call-2', endStepId: 'end-other' },
       ]);
+    });
+
+    // PRD-2399: a later pass skipped for an empty load reached no End, so the earlier one is stale.
+    it('forgets the End of a Sub-workflow step whose latest run was skipped for no record', () => {
+      expect(
+        endsOf([
+          makeStart('call-1', 0),
+          makeClose('end-approved', 1),
+          makeStart('call-1', 2, { context: { skippedForNoRecord: true } }),
+          makeStart('call-2', 3),
+          makeClose('end-other', 4),
+          pendingRoot(5),
+        ]),
+      ).toEqual([{ stepId: 'call-2', endStepId: 'end-other' }]);
+    });
+
+    it('keeps the End of a call when a nested workflow skipped a call with the same id', () => {
+      expect(
+        endsOf([
+          makeStart('call-1', 0),
+          makeClose('end-approved', 1),
+          makeStart('outer', 2),
+          makeStart('call-1', 3, { context: { skippedForNoRecord: true } }),
+          makeClose('end-outer', 4),
+          pendingRoot(5),
+        ]),
+      ).toEqual([
+        { stepId: 'call-1', endStepId: 'end-approved' },
+        { stepId: 'outer', endStepId: 'end-outer' },
+      ]);
+    });
+
+    it('reads the End of a call that ran after a skipped pass of the same step', () => {
+      expect(
+        endsOf([
+          makeStart('call-1', 0, { context: { skippedForNoRecord: true } }),
+          makeStart('call-1', 1),
+          makeClose('end-approved', 2),
+          pendingRoot(3),
+        ]),
+      ).toEqual([{ stepId: 'call-1', endStepId: 'end-approved' }]);
     });
 
     it('reports a Sub-workflow step run once per record as such, not by its last record End', () => {

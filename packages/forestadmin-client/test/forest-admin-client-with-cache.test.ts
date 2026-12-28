@@ -252,6 +252,42 @@ describe('ForestAdminClientWithCache', () => {
       });
       expect(result).toBe('scope');
     });
+
+    it('should pass the caller token tags to the rendering service', async () => {
+      const renderingPermissionService = factories.renderingPermission.mockAllMethods().build();
+      const forestAdminClient = new ForestAdminClient(
+        factories.forestAdminClientOptions.build(),
+        factories.permission.build(),
+        renderingPermissionService,
+        factories.contextVariablesInstantiator.build(),
+        factories.chartHandler.build(),
+        factories.ipWhiteList.build(),
+        factories.schema.build(),
+        factories.activityLogs.build(),
+        factories.auth.build(),
+        factories.modelCustomization.build(),
+        factories.mcpServerConfig.build(),
+        factories.eventsSubscription.build(),
+        factories.eventsHandler.build(),
+        factories.workflows.build(),
+      );
+
+      (renderingPermissionService.getScope as jest.Mock).mockResolvedValue('scope');
+
+      await forestAdminClient.getScope({
+        renderingId: 666,
+        collectionName: 'jedis',
+        userId: 42,
+        tokenTags: { 'endUser.id': '7' },
+      });
+
+      expect(renderingPermissionService.getScope).toHaveBeenCalledWith({
+        collectionName: 'jedis',
+        renderingId: 666,
+        userId: 42,
+        tokenTags: { 'endUser.id': '7' },
+      });
+    });
   });
 
   describe('scopeAppliesToRelatedRecords', () => {

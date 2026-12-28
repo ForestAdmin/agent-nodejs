@@ -28,6 +28,8 @@ export const ApprovalActionTargetSchema = z
     collectionName: z.string().min(1),
     actionName: z.string().min(1),
     recordId: z.string().min(1),
+    // A Bulk action run once on every record of a Multiple step: all of them, recordId the first.
+    recordIds: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict();
 export type ApprovalActionTarget = z.infer<typeof ApprovalActionTargetSchema>;
@@ -82,9 +84,13 @@ export const RecordStepOutcomeSchema = z
     type: z.literal('record'),
     status: RecordStepStatusSchema,
     approvalRequest: z.object({ id: z.string() }).optional(),
-    // How many records a Multiple Load Related Record step loaded, when it loaded any: the
-    // orchestrator opens one Sub-workflow call per record from it.
-    loadedRecordCount: z.number().int().positive().optional(),
+    // How many records a Multiple Load Related Record step loaded: the orchestrator opens one
+    // Sub-workflow call per record from it. 0 on any load that loaded none, Single included, so it
+    // can skip a Sub-workflow pinned to an empty load.
+    loadedRecordCount: z.number().int().nonnegative().optional(),
+    // A step skipped because the load it uses loaded no record: it did nothing, so the
+    // orchestrator carries it on without waiting for a person to confirm it.
+    skippedForNoRecord: z.literal(true).optional(),
     /** Present when status is 'awaiting-input' because the step waits for its approval requests. */
     awaitingInputReason: AwaitingInputReasonSchema.optional(),
     approvalRequests: z.array(ApprovalRequestRefSchema).optional(),
@@ -108,11 +114,17 @@ export const McpStepOutcomeSchema = z
   .strict();
 export type McpStepOutcome = z.infer<typeof McpStepOutcomeSchema>;
 
+export const GuidanceSelectedOptionSchema = z
+  .object({ id: z.string().min(1), label: z.string() })
+  .strict();
+
 export const GuidanceStepOutcomeSchema = z
   .object({
     ...baseOutcomeFields,
     type: z.literal('guidance'),
     status: RecordStepStatusSchema,
+    selectedOptions: z.array(GuidanceSelectedOptionSchema).min(1).optional(),
+    generatedByAi: z.boolean().optional(),
   })
   .strict();
 export type GuidanceStepOutcome = z.infer<typeof GuidanceStepOutcomeSchema>;
