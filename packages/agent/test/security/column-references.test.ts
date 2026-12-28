@@ -787,6 +787,18 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(orders.list).not.toHaveBeenCalled();
     });
 
+    it('should answer with the id alone when the keys of a record created cannot be looked up', async () => {
+      const { services, dataSource, context, orders } = setup();
+      jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', friends: [EVE] }]);
+      jest.spyOn(dataSource.getCollection('people'), 'list').mockRejectedValue(new Error('down'));
+      const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
+
+      await new Create(services, options, dataSource, 'orders').handleCreate(ctx);
+
+      expect(ctx.response.body).toMatchObject({ data: { id: '1', attributes: { id: 1 } } });
+      expect(JSON.stringify(ctx.response.body)).not.toContain(EVE);
+    });
+
     it('should not create a record when the scopes cannot be read', async () => {
       const { services, dataSource, context, orders } = setup();
       jest.spyOn(services.authorization, 'getHistoryScopes').mockRejectedValue(new Error('down'));

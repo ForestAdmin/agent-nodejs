@@ -12,6 +12,7 @@ import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
   Filter,
+  Projection,
   RecordValidator,
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
@@ -42,8 +43,15 @@ export default class CreateRoute extends CollectionRoute {
 
     // The project may have put in the record keys its author is not served. They come without the
     // records they lead to, as in the history.
-    const served = { ...newRecord };
-    await scopes.redactHeldKeys([served], QueryStringParser.parseCaller(context));
+    let served = { ...newRecord };
+
+    try {
+      await scopes.redactHeldKeys([served], QueryStringParser.parseCaller(context));
+    } catch (error) {
+      // An error would have the record created twice: only its id is sure to be served.
+      this.options.logger('Error', 'Failed to read the scopes of a created record', error);
+      [served] = new Projection().withPks(this.collection).apply([newRecord]);
+    }
 
     context.response.body = serializer.serialize(this.collection, { ...served, ...relations });
   }
