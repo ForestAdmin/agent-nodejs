@@ -122,7 +122,8 @@ function pairByContent(
     } else if (!isOnlyRemoving) {
       throw new ValidationError(
         `Your changes to "${name}" were not saved, because there are too many at once. ` +
-          'Make one change at a time: edit, add or remove a row, save, then make the next change.',
+          'Make one change at a time: edit, add or remove a row, save, then make the next change. ' +
+          'If you made only one, someone else changed the list: reload the page and try again.',
       );
     } else if (!places.length || new Set(alike.map(storedText)).size === 1) {
       pairInOrder();
