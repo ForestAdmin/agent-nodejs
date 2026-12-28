@@ -120,6 +120,20 @@ describe('hidden keys', () => {
       ]);
     });
 
+    it('should follow the ids of the elements they hold, when they are sent back', () => {
+      const stored = [
+        { parts: [{ _id: 1, label: 'a' }], owner: 'eve' },
+        { parts: [{ _id: 2, label: 'a' }], owner: 'bob' },
+      ];
+      const [one, two] = stored.map(row => ({ ...row, owner: null }));
+
+      expect(restoreHiddenKeys('lines', stored, [one, two], [two, one])).toEqual([
+        stored[1],
+        stored[0],
+      ]);
+      expect(restoreHiddenKeys('lines', stored, [one, two], [two])).toEqual([stored[1]]);
+    });
+
     it('should not refuse several changes to elements with an id', () => {
       const stored = [
         { _id: 1, label: 'a', owner: 'eve' },

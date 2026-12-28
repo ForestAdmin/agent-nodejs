@@ -35,10 +35,10 @@ const hasId = (element: unknown) => !isNil(idOf(element));
  * What tells an element from another. The database may store the properties of an object in another
  * order than they come back in, and not every client sends back the ids and the empty properties.
  */
-const textIn = (element: unknown, isWhole = false) =>
+const textIn = (element: unknown, isWithIds = false) =>
   String(
     JSON.stringify(element, (name, held) => {
-      if (!isWhole && (name === ID || held === null)) return undefined;
+      if (held === null || (name === ID && !isWithIds)) return undefined;
 
       return isPlainObject(held)
         ? Object.fromEntries(Object.entries(held).sort(([one], [other]) => (one < other ? -1 : 1)))
@@ -81,8 +81,9 @@ function pairByContent(
   served: unknown[],
   sent: unknown[],
 ): Map<number, number> {
-  const from = served.map(element => textIn(element));
-  const to = sent.map(element => textIn(element));
+  const isSentWithIds = JSON.stringify(sent).includes(`"${ID}":`);
+  const from = served.map(element => textIn(element, isSentWithIds));
+  const to = sent.map(element => textIn(element, isSentWithIds));
 
   if (from.length === to.length && from.filter((text, index) => text !== to[index]).length <= 1) {
     return new Map(from.map((_text, index) => [index, index]));
