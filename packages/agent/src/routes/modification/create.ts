@@ -1,3 +1,4 @@
+import type RelationScopes from '../../utils/relation-scopes';
 import type {
   CompositeId,
   ManyToOneSchema,
@@ -35,29 +36,50 @@ export default class CreateRoute extends CollectionRoute {
 
     await this.assertCanEditLinkedOneToOneRelations(context, relations);
 
+    // Read before the write: a failure here must not follow a record created.
+    const scopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.collection,
+      this.columnsOf(this.collection.schema.fields),
+    );
     const newRecord = await this.createRecord(context, record);
 
     await this.linkOneToOneRelations(context, newRecord, relations);
 
-    const served = await this.redact(context, newRecord);
+    const served = await this.redact(context, scopes, newRecord);
 
     context.response.body = serializer.serialize(this.collection, { ...served, ...relations });
   }
 
   /** The project may have put in the record keys its author is not served. */
-  private async redact(context: Context, record: RecordData): Promise<RecordData> {
-    const { fields } = this.collection.schema;
-    const columns = new Projection(
-      ...Object.keys(record).filter(name => fields[name]?.type === 'Column'),
-    );
-    const scopes = await this.services.authorization.getRelationScopes(
-      context,
-      this.collection,
-      columns,
-    );
-    const [served] = await scopes.redact([record], columns, QueryStringParser.parseCaller(context));
+  private async redact(
+    context: Context,
+    scopes: RelationScopes,
+    created: RecordData,
+  ): Promise<RecordData> {
+    const caller = QueryStringParser.parseCaller(context);
+    const columns = this.columnsOf(created);
+    const projection = scopes.withRelatedKeys(columns);
+    // Whether a foreign key is in the scope is read on the related record, as for an update.
+    const records =
+      projection.length > columns.length
+        ? await this.collection.list(
+            caller,
+            new Filter({
+              conditionTree: ConditionTreeFactory.matchRecords(this.collection.schema, [created]),
+            }),
+            projection,
+          )
+        : [created];
+    const [served] = await scopes.redact(records, columns, caller);
 
-    return served;
+    return served ?? new Projection().withPks(this.collection).apply([created])[0];
+  }
+
+  private columnsOf(named: Record<string, unknown>): Projection {
+    const { fields } = this.collection.schema;
+
+    return new Projection(...Object.keys(named).filter(name => fields[name]?.type === 'Column'));
   }
 
   private async makeRecord(

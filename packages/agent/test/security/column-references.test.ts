@@ -768,6 +768,45 @@ describe('scopes on the collections a column holds keys of', () => {
       });
     });
 
+    it('should not serve the foreign key a hook puts in a record created', async () => {
+      const { services, dataSource, context, orders } = setup();
+      const { fields } = orders.schema;
+      fields.owner = factories.manyToOneSchema.build({
+        foreignCollection: 'people',
+        foreignKey: 'ownerCopy',
+      });
+      delete (fields.ownerCopy as ColumnSchema).references;
+      jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', ownerCopy: EVE }]);
+      jest
+        .spyOn(orders, 'list')
+        .mockResolvedValue([{ id: 1, note: 'n', ownerCopy: EVE, owner: { id: EVE } }]);
+      const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
+
+      await new Create(services, options, dataSource, 'orders').handleCreate(ctx);
+
+      expect(ctx.response.body).toMatchObject({
+        data: { attributes: { note: 'n', ownerCopy: null } },
+      });
+      expect(orders.list).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35 }),
+        expect.objectContaining({
+          conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
+        }),
+        ['id', 'note', 'ownerCopy', 'owner:id'],
+      );
+    });
+
+    it('should not create a record when the scopes cannot be read', async () => {
+      const { services, dataSource, context, orders } = setup();
+      jest.spyOn(services.authorization, 'getRelationScopes').mockRejectedValue(new Error('down'));
+      const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
+
+      await expect(
+        new Create(services, options, dataSource, 'orders').handleCreate(ctx),
+      ).rejects.toThrow('down');
+      expect(orders.create).not.toHaveBeenCalled();
+    });
+
     it('should serve the saved record without the keys put back', async () => {
       const { served } = await save({ friends: [EVE, ANN] }, { friends: [ANN, CARL] });
 
@@ -815,13 +854,7 @@ describe('scopes on the collections a column holds keys of', () => {
       ['a record', Update, { id: '1' }, { friends: ['zz'] }],
       ['one element', UpdateField, { id: '1', field: 'friends', index: 0 }, 'zz'],
     ])('refused for %s', (_name, Route, params, attributes) => {
-      const bodyOf = (value?: string) => {
-        if (value === undefined) return attributes;
-
-        return Array.isArray((attributes as RecordData).friends) ? { friends: [value] } : value;
-      };
-
-      const refuse = async (error: Error, value?: string) => {
+      const refuse = async (error: Error) => {
         const { services, dataSource, context, orders } = setup({ order: { friends: [EVE, ANN] } });
         (orders.update as jest.Mock).mockRejectedValue(error);
 
@@ -829,7 +862,7 @@ describe('scopes on the collections a column holds keys of', () => {
           .handleUpdate(
             context({
               params,
-              body: { data: { id: '1', type: 'orders', attributes: bodyOf(value) } },
+              body: { data: { id: '1', type: 'orders', attributes } },
             }),
           )
           .then(
@@ -871,17 +904,6 @@ describe('scopes on the collections a column holds keys of', () => {
           message: WITHHELD,
           ...kept,
         });
-      });
-
-      it.each([
-        ['another id', 'zz'],
-        ['the key put back', EVE],
-        ['several ids', `zz ${EVE}`],
-      ])('should answer alike when the value refused is %s', async (_case, guess) => {
-        const thrown = await refuse(new Error(`Cast to Number failed for "${guess}"`), guess);
-
-        expect(thrown.message).toBe(WITHHELD);
-        expect(thrown.name).toBe('Error');
       });
 
       it('should keep an error that names no key put back', async () => {

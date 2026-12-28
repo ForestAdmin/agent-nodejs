@@ -109,7 +109,7 @@ export default class UpdateRoute extends CollectionRoute {
         ];
       });
 
-    await saveWithoutNamingHiddenKeys(stored, served, record, () =>
+    await saveWithoutNamingHiddenKeys(stored, served, () =>
       this.collection.update(caller, filter, { ...record, ...Object.fromEntries(restored) }),
     );
   }

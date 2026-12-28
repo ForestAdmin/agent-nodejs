@@ -406,33 +406,22 @@ function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   ]);
 }
 
-const wordsIn = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
-
-/**
- * Runs a save, without letting its refusal write out a key the user was not served. What the user
- * sent is not repeated either: the answer must not depend on whether it is one of these keys.
- */
+/** Runs a save, without letting its refusal write out a key the user was not served. */
 export async function saveWithoutNamingHiddenKeys(
   stored: RecordData,
   served: RecordData,
-  sent: RecordData,
   save: () => Promise<void>,
 ): Promise<void> {
   try {
     await save();
   } catch (error) {
     const shown = new Set(textsIn(served));
-    const hidden = textsIn(stored).filter(text => !shown.has(text));
     const { message, data } = error as BusinessError;
     const written = [message, ...textsIn(data)].join('\n');
     const isNamed = (text: string) =>
-      new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test(written);
-    const writtenWords = new Set(wordsIn(written));
-    const repeatsSent = Object.values(sent)
-      .flatMap(value => textsIn(value))
-      .some(text => !shown.has(text) && wordsIn(text).some(word => writtenWords.has(word)));
+      !shown.has(text) && new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test(written);
 
-    if (!hidden.length || !(repeatsSent || hidden.some(isNamed))) throw error;
+    if (!textsIn(stored).some(isNamed)) throw error;
 
     // An error served with its message keeps its type, so its status, without what else it carries.
     // Any other is a failure. The stack and the cause are for the logs only.

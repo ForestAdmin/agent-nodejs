@@ -78,7 +78,7 @@ export default class UpdateField extends CollectionRoute {
       subRecord,
       SchemaUtils.getColumn(this.collection.schema, field).columnType,
     );
-    await saveWithoutNamingHiddenKeys(stored, served, { [field]: subRecord }, () =>
+    await saveWithoutNamingHiddenKeys(stored, served, () =>
       this.collection.update(caller, filter, { [field]: list }),
     );
 
