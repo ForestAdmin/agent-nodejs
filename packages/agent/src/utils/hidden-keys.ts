@@ -140,7 +140,8 @@ export function restoreHiddenKeys(
   sent: unknown,
 ): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
-  if (isNil(served)) return isNil(sent) ? stored : sent;
+  if (isEmpty(served) && isEmpty(sent)) return stored;
+  if (isNil(served)) return sent;
 
   if (Array.isArray(stored) && Array.isArray(served)) {
     if (!isNil(sent) && !Array.isArray(sent)) {

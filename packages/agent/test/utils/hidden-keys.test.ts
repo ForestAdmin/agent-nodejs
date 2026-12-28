@@ -25,6 +25,25 @@ describe('hidden keys', () => {
     ).toEqual({ item: { owner: 'eve' } });
   });
 
+  it.each([null, undefined, {}, { owner: null }])(
+    'should put back the key of an object that shows nothing, sent back as %p',
+    sent => {
+      const restore = (value: unknown, hidden: unknown, back: unknown) =>
+        restoreHiddenKeys('column', value, hidden, back);
+      const stored = { owner: 'eve' };
+      const served = { owner: null as string };
+
+      expect(restore(stored, served, sent)).toEqual(stored);
+      expect(
+        restore(
+          [{ _id: 1, place: stored }],
+          [{ _id: 1, place: served }],
+          [{ _id: 1, place: sent }],
+        ),
+      ).toEqual([{ _id: 1, place: stored }]);
+    },
+  );
+
   it('should put back the entry of a map named as a property every object has', () => {
     expect(
       restoreHiddenKeys(

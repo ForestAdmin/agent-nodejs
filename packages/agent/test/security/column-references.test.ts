@@ -638,6 +638,12 @@ describe('scopes on the collections a column holds keys of', () => {
           ],
         },
       ],
+      [
+        'an object that shows nothing',
+        { meta: { owner: EVE } },
+        { meta: null },
+        { meta: { owner: EVE } },
+      ],
       ['another field', { friends: [EVE] }, { note: 'edited' }, { friends: [EVE], note: 'edited' }],
     ])('should keep the hidden keys of %s', async (_name, order, sent, expected) => {
       const { stored } = await save(order, sent);
@@ -652,7 +658,12 @@ describe('scopes on the collections a column holds keys of', () => {
         { meta: { note: 'n', owner: ANN } },
         { meta: { note: 'n', owner: ANN } },
       ],
-      ['an object that is removed', { meta: { owner: EVE } }, { meta: null }, { meta: null }],
+      [
+        'an object that is removed',
+        { meta: { note: 'n', owner: EVE } },
+        { meta: null },
+        { meta: null },
+      ],
       [
         'a computed column that is emptied',
         { ownerCopy: EVE },
