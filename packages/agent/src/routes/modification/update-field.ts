@@ -69,7 +69,7 @@ export default class UpdateField extends CollectionRoute {
     }
 
     // Update record
-    const list = restoreHiddenKeysAt(stored[field], served[field], Number(index), subRecord);
+    const list = restoreHiddenKeysAt(field, stored[field], served[field], Number(index), subRecord);
     await saveWithoutNamingHiddenKeys(stored, served, () =>
       this.collection.update(caller, filter, { [field]: list }),
     );

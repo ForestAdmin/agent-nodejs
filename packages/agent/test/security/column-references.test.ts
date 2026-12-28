@@ -701,12 +701,6 @@ describe('scopes on the collections a column holds keys of', () => {
         { tree: { children: [{ note: 'm' }] } },
         { tree: { children: [{ note: 'm' }] } },
       ],
-      [
-        'a new element without an id in place of one whose id is hidden',
-        { products: [{ _id: EVE, quantity: 1 }] },
-        { products: [{ quantity: 9 }] },
-        { products: [{ quantity: 9 }] },
-      ],
     ])('should save %s as it is sent', async (_name, order, sent, expected) => {
       const { stored } = await save(order, sent);
 
@@ -731,227 +725,30 @@ describe('scopes on the collections a column holds keys of', () => {
       );
     });
 
-    // Each element is [group, label, rank, owner], each expected one [label, owner].
     it.each([
-      [
-        'one removed, one alike added after the others',
-        [
-          ['x', 'a', 1, EVE],
-          ['x', 'b', 1, BOB],
-        ],
-        [
-          ['x', 'b', 1, null],
-          ['x', 'new', 1, null],
-        ],
-        [
-          ['b', BOB],
-          ['new', null],
-        ],
-      ],
-      [
-        'one removed, another alike edited',
-        [
-          ['x', 'a', 1, EVE],
-          ['x', 'b', 1, BOB],
-        ],
-        [['x', 'edited', 1, null]],
-        [['edited', null]],
-      ],
-      [
-        'the last one removed, one without the reference added',
-        [
-          ['x', 'b', 1, BOB],
-          ['x', 'a', 1, EVE],
-        ],
-        [
-          ['x', 'b', 1, null],
-          ['x', 'new', 1],
-        ],
-        [
-          ['b', BOB],
-          ['new', undefined],
-        ],
-      ],
-      [
-        'each edited, one taking a value of the next',
-        [
-          ['x', 'a', 1, EVE],
-          ['x', 'b', 2, BOB],
-        ],
-        [
-          ['x', 'a2', 2, null],
-          ['x', 'b2', 3, null],
-        ],
-        [
-          ['a2', EVE],
-          ['b2', BOB],
-        ],
-      ],
-      [
-        'one removed, another edited in a single field',
-        [
-          ['x', 'a', 1, EVE],
-          ['y', 'b', 2, BOB],
-        ],
-        [['y', 'edited', 2, null]],
-        [['edited', BOB]],
-      ],
-      [
-        'one removed, another edited, a third added',
-        [
-          ['x', 'a', 1, EVE],
-          ['y', 'b', 2, BOB],
-        ],
-        [
-          ['y', 'b', 3, null],
-          ['z', 'new', 9, null],
-        ],
-        [
-          ['b', BOB],
-          ['new', null],
-        ],
-      ],
-      [
-        'a hidden one removed, a visible one emptied, a third added',
-        [
-          ['x', 'a', 1, EVE],
-          ['y', 'v', 2, CARL],
-        ],
-        [
-          ['y', 'v', 2, null],
-          ['y', 'new', 5, null],
-        ],
-        [
-          ['v', null],
-          ['new', null],
-        ],
-      ],
-      [
-        'two moved and edited',
-        [
-          ['x', 'a', 1, EVE],
-          ['y', 'b', 2, BOB],
-        ],
-        [
-          ['y', 'b', 3, null],
-          ['x', 'a', 4, null],
-        ],
-        [
-          ['b', BOB],
-          ['a', EVE],
-        ],
-      ],
-      [
-        'one edited to read as the next',
-        [
-          ['x', 'a', 1, EVE],
-          ['x', 'b', 1, BOB],
-        ],
-        [
-          ['x', 'b', 1, null],
-          ['x', 'b', 1, null],
-        ],
-        [
-          ['b', EVE],
-          ['b', BOB],
-        ],
-      ],
-      [
-        'one replaced by two, the first sharing a single value',
-        [['x', 'a', 1, EVE]],
-        [
-          ['x', 'new', 9, null],
-          ['k', 'new2', 8, null],
-        ],
-        [
-          ['new', null],
-          ['new2', null],
-        ],
-      ],
-      [
-        'the first removed, the others alike',
-        [
-          ['x', 'a', 1, EVE],
-          ['x', 'v', 1, BOB],
-          ['x', 'v', 1, EVE],
-        ],
-        [
-          ['x', 'v', 1, null],
-          ['x', 'v', 1, null],
-        ],
-        [
-          ['v', BOB],
-          ['v', EVE],
-        ],
-      ],
-      [
-        'one removed, one alike left further on, the last edited',
-        [
-          ['x', 'v', 1, BOB],
-          ['x', 'a', 1, BOB],
-          ['x', 'v', 1, EVE],
-          ['x', 'z', 1, BOB],
-        ],
-        [
-          ['x', 'a', 1, null],
-          ['x', 'v', 1, null],
-          ['x', 'z', 2, null],
-        ],
-        [
-          ['a', BOB],
-          ['v', EVE],
-          ['z', BOB],
-        ],
-      ],
-      [
-        'one removed, the only other edited keeping its shape',
-        [
-          ['x', 'a', 1, EVE],
-          ['x', 'b', 1, null],
-        ],
-        [['x', 'edited', 1, null]],
-        [['edited', null]],
-      ],
+      ['several changes at once', ['a', 'b'], ['edited'], /Make one change at a time/],
+      ['one of two that read the same removed', ['a', 'a'], ['a'], /looks the same to you/],
     ])(
-      'should put a key back in a list without ids only where the request tells whose it is: %s',
-      async (_name, before, sent, expected) => {
-        const elements = (values: unknown[][]) =>
-          values.map(([group, label, rank, ...owner]) => ({
-            group,
-            label,
-            rank,
-            ...(owner.length ? { owner: owner[0] } : {}),
-          }));
+      'should refuse, saving nothing, a list that would lose a hidden key: %s',
+      async (_name, before, sent, message) => {
+        const lines = before.map((label, index) => ({ label, owner: index ? BOB : EVE }));
+        const { services, dataSource, context, orders } = setup({ order: { lines } });
+        const attributes = { note: 'edited', lines: sent.map(label => ({ label, owner: null })) };
 
-        const { stored } = await save({ lines: elements(before) }, { lines: elements(sent) });
+        const error = await new Update(services, options, dataSource, 'orders')
+          .handleUpdate(
+            context({
+              params: { id: '1' },
+              body: { data: { id: '1', type: 'orders', attributes } },
+            }),
+          )
+          .catch(thrown => thrown);
 
-        expect(
-          (stored.lines as RecordData[]).map(({ label, owner }) => [label, owner]),
-        ).toStrictEqual(expected);
+        expect(error).toBeInstanceOf(ValidationError);
+        expect(error.message).toMatch(message);
+        expect(orders.update).not.toHaveBeenCalled();
       },
     );
-
-    it('should follow edited elements that only their other values together identify', async () => {
-      const lines = Array.from({ length: 1000 }, (_value, index) => ({
-        label: `l${index}`,
-        group: `g${Math.floor(index / 20)}`,
-        rank: index % 300,
-        owner: index % 2 ? BOB : EVE,
-      }));
-
-      const { stored } = await save(
-        { lines },
-        {
-          lines: lines
-            .slice(1)
-            .map((line, index) => ({ ...line, label: `e${index}`, owner: null })),
-        },
-      );
-
-      expect((stored.lines as RecordData[]).map(({ owner }) => owner)).toEqual(
-        lines.slice(1).map(({ owner }) => owner),
-      );
-    });
 
     describe.each([
       ['a record', Update, { id: '1' }, { friends: ['zz'] }],

@@ -1,5 +1,5 @@
 /* eslint-disable max-classes-per-file */
-import { BusinessError } from '@forestadmin/datasource-toolkit';
+import { BusinessError, ValidationError } from '@forestadmin/datasource-toolkit';
 
 import { restoreHiddenKeys, saveWithoutNamingHiddenKeys } from '../../src/utils/hidden-keys';
 
@@ -11,6 +11,7 @@ describe('hidden keys', () => {
 
     expect(
       restoreHiddenKeys(
+        'column',
         { item: new Item('eve') },
         { item: { owner: null } },
         { item: { owner: null } },
@@ -21,6 +22,7 @@ describe('hidden keys', () => {
   it('should put back the entry of a map named as a property every object has', () => {
     expect(
       restoreHiddenKeys(
+        'column',
         { roles: { constructor: 'eve', toString: 'ann' } },
         { roles: { constructor: null, toString: 'ann' } },
         { roles: { other: 'carl' } },
@@ -28,180 +30,115 @@ describe('hidden keys', () => {
     ).toEqual({ roles: { constructor: 'eve', other: 'carl' } });
   });
 
-  it('should follow the only element left with the same fields filled', () => {
-    const stored = [
-      { label: 'a', note: null, owner: 'eve' },
-      { label: 'b', note: 'n', owner: 'bob' },
-    ];
-
-    expect(
-      restoreHiddenKeys(
-        stored,
-        stored.map(element => ({ ...element, owner: null })),
-        [{ label: 'edited', note: 'other', owner: null }],
-      ),
-    ).toEqual([{ label: 'edited', note: 'other', owner: 'bob' }]);
-  });
-
-  it.each([
-    ['another one', { label: 'b', owner: null }, null],
-    ['the same one edited', { label: 'a', note: 'n', owner: null }, 'eve'],
-  ])('should tell whether the only element sent without its id is %s', (_name, sent, owner) => {
-    expect(
-      restoreHiddenKeys(
-        [{ _id: 1, label: 'a', owner: 'eve' }],
-        [{ _id: 1, label: 'a', owner: null }],
-        [sent],
-      ),
-    ).toEqual([{ ...sent, owner }]);
-  });
-
-  it('should follow an element sent without its id that shares what every other holds', () => {
-    const stored = ['eve', 'bob', 'ann'].map((owner, index) => ({
-      _id: index + 1,
-      label: `l${index}`,
-      status: 'open',
-      owner,
-    }));
-    const sent = ['new', 'other', 'l2'].map(label => ({ label, status: 'open', owner: null }));
-
-    expect(
-      restoreHiddenKeys(
-        stored,
-        stored.map(element => ({ ...element, owner: null })),
-        sent,
-      ),
-    ).toEqual([
-      { ...sent[0], owner: 'eve' },
-      { ...sent[1], owner: 'bob' },
-      { ...sent[2], owner: 'ann' },
-    ]);
-  });
-
-  it('should follow elements in their order when one alike was added before them', () => {
-    const [first, second] = [
-      { label: 'a', owner: 'eve' },
-      { label: 'b', owner: 'bob' },
-    ];
-    const [one, two] = [first, second].map(element => ({ ...element, owner: null }));
-
-    expect(restoreHiddenKeys([first, second], [one, two], [two, one, two])).toEqual([
-      two,
-      first,
-      second,
-    ]);
-  });
-
-  describe('among elements alike', () => {
+  describe('in a list whose elements have no id', () => {
+    // Each row is label/owner, the owner being hidden, or label:owner when it is shown.
     const rowsOf = (text: string) =>
       text
         .split(' ')
         .filter(Boolean)
         .map(row => {
-          const [label, owner = null] = row.split('/');
+          const [, label, separator, owner = null] = row.match(/^(\w+)([/:])?(\w+)?$/);
 
-          return { label, owner };
+          return { row: { label, owner }, isHidden: separator === '/' };
         });
 
     const restore = (before: string, sent: string) => {
-      const stored = rowsOf(before);
+      const rows = rowsOf(before);
 
-      return (
-        restoreHiddenKeys(
-          stored,
-          stored.map(row => ({ ...row, owner: null })),
-          rowsOf(sent),
-        ) as Array<{ label: string; owner: string | null }>
-      ).map(({ label, owner }) => (owner ? `${label}/${owner}` : label));
+      return restoreHiddenKeys(
+        'lines',
+        rows.map(({ row }) => row),
+        rows.map(({ row, isHidden }) => (isHidden ? { ...row, owner: null } : row)),
+        rowsOf(sent).map(({ row }) => row),
+      );
     };
 
     it.each([
-      ['one removed and one added', 'same/A u/B same/C', 'u same new', 'u/B same/C new'],
-      ['one of several in a row removed', 'same/A same/C u/B', 'same u new', 'same u/B new'],
-      ['one of several in a row removed only', 'same/A same/C u/B', 'same u', 'same u/B'],
-      ['one of several holding the same key removed', 'same/A same/A u/B', 'same u', 'same/A u/B'],
-      ['another one moved', 'same/A u/B same/C v/D', 'same same v u', 'same/A same/C v/D u/B'],
-      ['one moved past others', 'same/A u/B same/C v/D', 'u same v same', 'u/B same/C v/D same'],
-      ['one edited in place', 'same/A same/B same/C', 'same new same', 'same/A new/B same/C'],
-      ['one added alike', 'same/A u/B', 'same u same', 'same/A u/B same'],
-      ['one moved past others holding the same key', 'x/A x/A u/B', 'x u x', 'x/A u/B x/A'],
-      ['one repeated', 'x/A u/B', 'x x u', 'x/A x u/B'],
-      ['one removed, another repeated', 'x/A u/B x/C', 'u x x', 'u/B x x'],
-      ['one edited to read as the next', 'x/A y/B', 'y y', 'y/A y/B'],
-      ['one edited to read as the one before', 'x/A y/B y/C', 'x x y', 'x/A x/B y/C'],
-      ['one edited to read as the last', 'x/A y/B x/C', 'y y x', 'y/A y/B x/C'],
-      [
-        'one removed, another edited to read as it',
-        'x/A x/A b/Q y/C c/R',
-        'x b x c',
-        'x/A b/Q x/C c/R',
-      ],
-      ['one added, the next edited to read as the last', 'y/C w/B', 'n w w', 'n w w'],
-      ['one repeated, another edited to read as the last', 'x/B v/C u/A', 'x x u u', 'x x u u'],
-    ])('should follow those the request tells apart: %s', (_name, before, sent, expected) => {
-      expect(restore(before, sent)).toEqual(expected.split(' '));
+      ['one edited', 'a/A b/B c/C', 'a new c', 'a:A new:B c:C'],
+      ['the only one edited', 'a/A', 'new', 'new:A'],
+      ['one edited to read as another', 'a/A b/B', 'b b', 'b:A b:B'],
+      ['one given another key', 'a/A b/B', 'a b:C', 'a:A b:C'],
+      ['some added', 'a/A b/B', 'new a other b', 'new a:A other b:B'],
+      ['one repeated', 'a/A b/B', 'a a b', 'a:A a b:B'],
+      ['all moved', 'a/A b/B c/C', 'c a b', 'c:C a:A b:B'],
+      ['some removed', 'a/A b/B c/C', 'b', 'b:B'],
+      ['all removed', 'a/A b/B', '', ''],
+      ['one removed, the others moved', 'a/A b/B c/C', 'c a', 'c:C a:A'],
+      ['shown ones removed, others added', 'a/A b:B', 'new a other', 'new a:A other'],
+      ['one removed, one alike being shown', 'x/A x:B', 'x:B', 'x:B'],
+      ['the shown one removed, one alike being hidden', 'x/A x:B', 'x', 'x:A'],
+      ['one of several alike holding the same key removed', 'x/A x/A b/B', 'x b', 'x:A b:B'],
+      ['one alike removed, its place telling which', 'x/A b/B x/C', 'b x', 'b:B x:C'],
+      ['all those alike removed', 'x/A x/C b/B', 'b', 'b:B'],
+      ['another removed, those alike left', 'x/A x/C b/B', 'x x', 'x:A x:C'],
+    ])('should keep the keys of each: %s', (_name, before, sent, expected) => {
+      expect(restore(before, sent)).toEqual(rowsOf(expected).map(({ row }) => row));
     });
-
-    it('should never put a key back on another one when a block moves in a long list', () => {
-      const stored = Array.from({ length: 2500 }, (_, index) => ({
-        label: index % 2 ? 'same' : `l${index}`,
-        owner: `o${index}`,
-      }));
-      const hidden = (row: object) => ({ ...row, owner: null });
-      const moved = [...stored.slice(401, 2400), ...stored.slice(2401), ...stored.slice(0, 401)];
-
-      const restored = restoreHiddenKeys(
-        stored,
-        stored.map(hidden),
-        moved.map(hidden),
-      ) as typeof stored;
-
-      restored.forEach(({ owner }, at) => expect([null, moved[at].owner]).toContain(owner));
-      expect(restored.filter(({ owner }) => !owner).length).toBeLessThan(420);
-    });
-  });
-
-  describe('in a long list', () => {
-    const hidden = (element: object) => ({ ...element, owner: null });
-    // Every other one has the same label.
-    const stored = Array.from({ length: 2500 }, (_, index) => ({
-      label: index % 2 ? 'same' : `l${index}`,
-      owner: `o${index}`,
-    }));
-    const restore = (sent: object[]) =>
-      restoreHiddenKeys(stored, stored.map(hidden), sent) as typeof stored;
 
     it.each([
-      ['removed far apart', [1, 2401], []],
-      ['removed first and last', [0, 2499], []],
-      ['removed, others being added', [1, 700, 2401], [3, 1500]],
-    ])('should follow the elements around those %s', (_name, removed, added) => {
-      const expected: object[] = stored.filter((_, index) => !removed.includes(index));
-      added.forEach(at => expected.splice(at, 0, { label: `new${at}`, owner: null }));
-
-      expect(restore(expected.map(hidden))).toEqual(expected);
-    });
-
-    it('should follow those before and after all that changed, however much did', () => {
-      const alike = (length: number, owner: string) =>
-        Array.from({ length }, (_, index) => ({ label: 'same', owner: `${owner}${index}` }));
-      const distinct = (length: number, label: string) =>
-        Array.from({ length }, (_, index) => ({ label: `${label}${index}`, owner: null }));
-      const [start, end] = [alike(1500, 's'), alike(1500, 'e')];
-      const long = [...start, ...distinct(1000, 'old'), ...end];
-      const expected = [...start, ...distinct(1050, 'new'), ...end];
-
-      expect(restoreHiddenKeys(long, long.map(hidden), expected.map(hidden))).toEqual(expected);
-    });
-
-    it('should put back only the keys of the elements the request tells apart', () => {
-      const moved = [...stored].reverse().slice(1);
-      const restored = restore(moved.map(hidden));
-
-      expect(restored.filter(({ label }) => label !== 'same')).toEqual(
-        moved.filter(({ label }) => label !== 'same'),
+      ['two edited', 'a/A b/B', 'new other'],
+      ['one removed, another edited', 'a/A b/B', 'new'],
+      ['one removed, one added', 'a/A b/B c/C', 'b c new'],
+      ['one edited, one added', 'a/A b/B', 'new b other'],
+    ])('should refuse several changes that do not tell which is which: %s', (_n, before, sent) => {
+      expect(() => restore(before, sent)).toThrow(
+        new ValidationError(
+          'Your changes to "lines" were not saved, because there are too many at once. ' +
+            'Make one change at a time: edit, add or remove a row, save, then make the next change.',
+        ),
       );
-      restored.forEach(({ owner }, at) => expect([null, moved[at].owner]).toContain(owner));
+    });
+
+    it.each([
+      ['holding different keys', 'x/A x/C b/B', 'x b'],
+      ['one of them holding none', 'x/A x b/B', 'x b'],
+      ['the others having moved', 'x/A b/B c/C x/D', 'c x b'],
+    ])('should refuse to remove one that reads as another: %s', (_name, before, sent) => {
+      expect(() => restore(before, sent)).toThrow(
+        /^The row was not removed from "lines", because another row looks the same to you/,
+      );
+    });
+
+    it('should ignore the ids and the empty properties a client leaves out', () => {
+      const stored = [
+        { _id: 1, label: 'a', owner: 'eve' },
+        { _id: 2, label: 'b', owner: 'bob' },
+        { _id: 3, label: 'b', owner: 'bob' },
+      ];
+
+      expect(
+        restoreHiddenKeys(
+          'lines',
+          stored,
+          stored.map(row => ({ ...row, owner: null })),
+          [{ label: 'b' }, { label: 'a' }],
+        ),
+      ).toEqual([
+        { label: 'b', owner: 'bob' },
+        { label: 'a', owner: 'eve' },
+      ]);
+    });
+
+    it('should not refuse several changes to elements with an id', () => {
+      const stored = [
+        { _id: 1, label: 'a', owner: 'eve' },
+        { _id: 2, label: 'b', owner: 'bob' },
+      ];
+
+      expect(
+        restoreHiddenKeys(
+          'lines',
+          stored,
+          stored.map(row => ({ ...row, owner: null })),
+          [
+            { _id: 2, label: 'edited', owner: null },
+            { label: 'new', owner: null },
+          ],
+        ),
+      ).toEqual([
+        { _id: 2, label: 'edited', owner: 'bob' },
+        { label: 'new', owner: null },
+      ]);
     });
   });
 
@@ -213,7 +150,12 @@ describe('hidden keys', () => {
     const hidden = (element: object) => ({ ...element, owner: null });
 
     expect(
-      restoreHiddenKeys([one, two], [hidden(one), hidden(two)], [hidden(two), hidden(one)]),
+      restoreHiddenKeys(
+        'lines',
+        [one, two],
+        [hidden(one), hidden(two)],
+        [hidden(two), hidden(one)],
+      ),
     ).toEqual([two, one]);
   });
 
