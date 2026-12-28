@@ -1,24 +1,37 @@
 import type { ExportOptions, LiveQueryOptions, RecordId, SelectOptions } from '../types';
 import type { ActionEndpointsByCollection, BaseActionContext } from './action';
 import type { RelationOptions } from './relation';
-import type { CallOptions } from '../activity-log';
-import type { CreateApprovalRequest } from '../approval-request-creator';
+import type { ChartOptions, ChartValue, CollectionChartDefinition } from './stats';
+import type { CallLogger, CallOptions } from '../activity-log';
+import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
-import type { ActivityLogger, ForestSchemaAction } from '@forestadmin/forestadmin-client';
+import type { ForestSchemaAction } from '@forestadmin/forestadmin-client';
 import type { WriteStream } from 'fs';
 
 import Action from './action';
 import CollectionChart from './collection-chart';
+import RecordAuditTrail from './record-audit-trail';
 import Relation from './relation';
 import Segment from './segment';
+import { loadStats, templatedChartBody } from './stats';
 import FieldFormStates from '../action-fields/field-form-states';
-import runLogged from '../activity-log';
+import runLogged, { listActionOf, runLoggedExport } from '../activity-log';
 import toCount from '../count-response';
-import QuerySerializer, { hasFilters, searchOf } from '../query-serializer';
+import QuerySerializer from '../query-serializer';
 import serializeRecordId from '../record-id';
 
 const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
+
+function createdRecordIds(created: unknown): string[] | undefined {
+  const id = (created as { id?: unknown } | null | undefined)?.id;
+
+  if (typeof id === 'number' || (typeof id === 'string' && id !== '')) {
+    return [serializeRecordId(id)];
+  }
+
+  return undefined;
+}
 
 function serializeActionIds(context?: BaseActionContext): string[] {
   return (context?.recordIds ?? [context?.recordId])
@@ -26,18 +39,11 @@ function serializeActionIds(context?: BaseActionContext): string[] {
     .map(serializeRecordId);
 }
 
-function listActionOf(options?: SelectOptions): 'index' | 'search' | 'filter' {
-  if (searchOf(options)) return 'search';
-  if (hasFilters(options)) return 'filter';
-
-  return 'index';
-}
-
 export default class Collection extends CollectionChart {
   protected readonly name: string;
   protected readonly actionEndpoints?: ActionEndpointsByCollection;
   protected readonly createApprovalRequest?: CreateApprovalRequest;
-  protected readonly activityLogger?: ActivityLogger;
+  protected readonly activityLogger?: CallLogger;
   protected readonly actionTimeoutMs: number;
   protected readonly schema?: AgentSchema;
 
@@ -55,7 +61,7 @@ export default class Collection extends CollectionChart {
     actionEndpoints?: ActionEndpointsByCollection;
     schema?: AgentSchema;
     createApprovalRequest?: CreateApprovalRequest;
-    activityLogger?: ActivityLogger;
+    activityLogger?: CallLogger;
     actionTimeoutMs?: number;
   }) {
     super(name, httpRequester);
@@ -105,12 +111,12 @@ export default class Collection extends CollectionChart {
   }
 
   segment(name: string): Segment {
-    return new Segment(name, this.name, this.httpRequester);
+    return new Segment(name, this.name, this.httpRequester, undefined, this.activityLogger);
   }
 
   liveQuerySegment(options: LiveQueryOptions): Segment {
     // there is no name for live query
-    return new Segment(undefined, this.name, this.httpRequester, options);
+    return new Segment(undefined, this.name, this.httpRequester, options, this.activityLogger);
   }
 
   /** @deprecated Pass `{ listedCollection }` instead of the bare collection name. */
@@ -183,6 +189,12 @@ export default class Collection extends CollectionChart {
   }
 
   async exportCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
+    return runLoggedExport(this.activityLogger, this.name, stream, () =>
+      this.streamCsv(stream, options),
+    );
+  }
+
+  private async streamCsv(stream: WriteStream, options?: ExportOptions): Promise<void> {
     await this.httpRequester.stream({
       path: `/forest/${this.name}.csv`,
       contentType: 'text/csv',
@@ -192,8 +204,30 @@ export default class Collection extends CollectionChart {
         // header is used separately by the CSV generator to build the first row of the CSV file
         ...(options?.fields && { header: JSON.stringify(options.fields) }),
       },
+      maxTimeAllowed: options?.maxTimeAllowed,
       stream,
     });
+  }
+
+  /** The audit trail of a record, deleted ones included. */
+  auditTrail(recordId: RecordId): RecordAuditTrail {
+    return new RecordAuditTrail({
+      collectionName: this.name,
+      recordId,
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
+    });
+  }
+
+  async computeChart<Definition extends CollectionChartDefinition>(
+    definition: Definition,
+    options?: ChartOptions,
+  ): Promise<ChartValue<Definition['type']>> {
+    return loadStats(
+      this.httpRequester,
+      `/forest/stats/${this.name}`,
+      templatedChartBody({ ...definition, sourceCollectionName: this.name }, options),
+    );
   }
 
   async count(options?: SelectOptions): Promise<number | null> {
@@ -261,7 +295,7 @@ export default class Collection extends CollectionChart {
   ): Promise<Data> {
     const requestBody = { data: { attributes, type: this.name } };
 
-    return runLogged(
+    return runLogged<Data>(
       this.activityLogger,
       { action: 'create', collectionName: this.name, label: 'created' },
       () =>
@@ -270,7 +304,7 @@ export default class Collection extends CollectionChart {
           path: `/forest/${this.name}`,
           body: requestBody,
         }),
-      callOptions,
+      { ...callOptions, outcome: { recordIdsOf: createdRecordIds } },
     );
   }
 

@@ -29,6 +29,8 @@ interface SchemaCache {
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 let schemaCache: SchemaCache | null = null;
+// Concurrent callers on a cold cache share one request.
+let pendingFetch: Promise<ForestSchema> | null = null;
 
 /**
  * Fetches the Forest Admin schema from the server.
@@ -47,15 +49,16 @@ export async function fetchForestSchema(
     return schemaCache.schema;
   }
 
-  const collections = await forestServerClient.fetchSchema();
+  pendingFetch ??= (async () => {
+    const collections = await forestServerClient.fetchSchema();
+    schemaCache = { schema: { collections }, fetchedAt: now };
 
-  // Update cache
-  schemaCache = {
-    schema: { collections },
-    fetchedAt: now,
-  };
+    return { collections };
+  })().finally(() => {
+    pendingFetch = null;
+  });
 
-  return { collections };
+  return pendingFetch;
 }
 
 /**
@@ -88,6 +91,7 @@ export function getFieldsOfCollection(schema: ForestSchema, collectionName: stri
  */
 export function clearSchemaCache(): void {
   schemaCache = null;
+  pendingFetch = null;
 }
 
 /**

@@ -50,6 +50,10 @@ const RESOLUTIONS = {
   '**/systeminformation': '^5.33.16',
   // Dependabot #692 — glob AbortSignal cancellation bypass (<= 14.0.1). gaxios pins rimraf ^5 which pulls glob ^10; bumping to rimraf 6 pulls glob ^14.0.3.
   '**/rimraf': '^6.1.4',
+  // Harden process spawning helpers patched upstream after their parents stopped bumping.
+  '**/cross-spawn': '^7.1.1',
+  '**/glob': '^14.0.6',
+  '**/minimatch': '^11.0.8',
 };
 
 function generate(packagesDir, outFile) {

@@ -33,6 +33,7 @@ export const CONFIG_KEYS = [
   'BFF_PUBLIC_URL',
   'BFF_TOKEN_ENCRYPTION_KEY',
   'BFF_ALLOWED_ORIGINS',
+  'BFF_SESSION_TTL_SECONDS',
   'BFF_DEFAULT_TIMEZONE',
   'BFF_AGENT_TIMEOUT_MS',
   'BFF_ACTION_TIMEOUT_MS',
@@ -77,6 +78,7 @@ export interface BFFConfig {
   publicUrl?: string;
   tokenEncryptionKey?: string;
   allowedOrigins: string[];
+  sessionTtlSeconds?: number;
   defaultTimezone?: string;
   agentTimeoutMs?: number;
   /**
@@ -96,6 +98,9 @@ export interface BFFConfig {
 }
 
 const DECIMAL_INTEGER = /^\d+$/;
+export const DEFAULT_SESSION_TTL_SECONDS = 24 * 60 * 60;
+// The Forest server's refresh lifetime is the upper bound for an absolute API session.
+const MAX_SESSION_TTL_SECONDS = 8 * DEFAULT_SESSION_TTL_SECONDS;
 export const DEFAULT_AGENT_TIMEOUT_MS = 10_000;
 export const DEFAULT_ACTION_TIMEOUT_MS = 30_000;
 export const DEFAULT_AI_TIMEOUT_MS = 120_000;
@@ -321,6 +326,11 @@ export function parseConfig(
     publicUrl: parsePublicUrl(env.BFF_PUBLIC_URL, label('BFF_PUBLIC_URL')),
     tokenEncryptionKey,
     allowedOrigins,
+    sessionTtlSeconds: parseBoundedInteger(
+      env.BFF_SESSION_TTL_SECONDS,
+      label('BFF_SESSION_TTL_SECONDS'),
+      { min: 1, max: MAX_SESSION_TTL_SECONDS, fallback: DEFAULT_SESSION_TTL_SECONDS },
+    ),
     defaultTimezone,
     agentTimeoutMs,
     actionTimeoutMs: parseTimeoutMs(

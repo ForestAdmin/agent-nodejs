@@ -147,6 +147,22 @@ const TIMEZONE_HEADER = z
       'applies when neither is sent.',
   });
 
+const END_USER_HEADER_COMPONENT = 'XForestEndUser';
+
+const END_USER_HEADER = z
+  .string()
+  .optional()
+  .openapi({
+    param: { name: 'X-Forest-End-User', in: 'header' },
+    description:
+      'With an API key only: the id of the end user the request acts for, 1 to 255 printable ASCII ' +
+      'characters with no comma. A scope reads it as ' +
+      '`{{currentUser.tags.endUser.id}}`. Set it from your own session, never from a model or ' +
+      'from the end user. A blank or malformed value, or one sent with a session, is a 400; an ' +
+      'agent that does not apply end-user scopes answers 403 `end_user_not_supported`. Absent, the ' +
+      'request is served as the service account.',
+  });
+
 const SHARED_DESCRIPTION =
   'The timezone is resolved from the `X-Forest-Timezone` header first, then a `timezone` body ' +
   'field, then the Gateway API default when one is configured. A deployment without a default rejects a ' +
@@ -180,10 +196,12 @@ const UNFOLDED_DESCRIPTION =
   'no list or count route. This document describes the whole exposed schema regardless of the ' +
   'caller: it is not filtered by the permissions of whoever fetched it.';
 
+type RegisteredHeader = ReturnType<OpenAPIRegistry['registerParameter']>;
+
 function registerPermissionsPath(
   registry: OpenAPIRegistry,
   errorRefs: ErrorResponseRefs,
-  timezoneHeader: ReturnType<OpenAPIRegistry['registerParameter']>[],
+  routeHeaders: RegisteredHeader[],
 ): void {
   registry.registerPath({
     method: 'get',
@@ -227,7 +245,7 @@ function registerPermissionsPath(
               'than rejected — so an empty `collections` object means none of the names matched.',
           }),
       }),
-      headers: timezoneHeader,
+      headers: routeHeaders,
     },
     responses: {
       200: {
@@ -245,7 +263,11 @@ function registerPermissionsPath(
   });
 }
 
-function registerDocumentPath(registry: OpenAPIRegistry, errorRefs: ErrorResponseRefs): void {
+function registerDocumentPath(
+  registry: OpenAPIRegistry,
+  errorRefs: ErrorResponseRefs,
+  endUserHeader: RegisteredHeader,
+): void {
   registry.registerPath({
     method: 'get',
     path: DOCUMENT_PATH,
@@ -260,7 +282,7 @@ function registerDocumentPath(registry: OpenAPIRegistry, errorRefs: ErrorRespons
       'answer is never cached (`Cache-Control: no-store`) and is regenerated when the Gateway API ' +
       'refreshes its schema, so a client can re-fetch it to pick up a new collection or field.',
     security: SECURITY,
-    request: {},
+    request: { headers: [endUserHeader] },
     responses: {
       200: {
         description: 'The OpenAPI document of this Gateway API',
@@ -287,7 +309,7 @@ function registerDocumentPath(registry: OpenAPIRegistry, errorRefs: ErrorRespons
       'statuses below reuse the GET wording, which describes a JSON body no HEAD ever returns: ' +
       'read the status, not the type. The 200 and the 404 carry their own.',
     security: SECURITY,
-    request: {},
+    request: { headers: [endUserHeader] },
     responses: HEAD_DOCUMENT_RESPONSES,
   });
 }
@@ -363,7 +385,11 @@ export function generateOpenApiDocument(
     unfolding.collections.some(collection => collection.actions.length > 0);
   const errorRefs = registerErrorResponses(registry, DATA_ERRORS, hasActions);
   const aiErrorRefs = hasAiQueryRoute ? registerAiQueryErrorResponses(registry) : undefined;
-  const timezoneHeader = [registry.registerParameter(TIMEZONE_HEADER_COMPONENT, TIMEZONE_HEADER)];
+  const endUserHeader = registry.registerParameter(END_USER_HEADER_COMPONENT, END_USER_HEADER);
+  const routeHeaders = [
+    registry.registerParameter(TIMEZONE_HEADER_COMPONENT, TIMEZONE_HEADER),
+    endUserHeader,
+  ];
 
   registry.registerComponent('securitySchemes', SESSION_SCHEME, {
     type: 'http',
@@ -395,7 +421,7 @@ export function generateOpenApiDocument(
     operationId: 'getContext',
     summary: 'Read the exposed schema contract',
     security: SECURITY,
-    request: {},
+    request: { headers: [endUserHeader] },
     responses: {
       200: {
         description: 'The exposed schema: collections, typed fields, relations and actions',
@@ -411,8 +437,8 @@ export function generateOpenApiDocument(
     },
   });
 
-  registerPermissionsPath(registry, errorRefs, timezoneHeader);
-  registerDocumentPath(registry, errorRefs);
+  registerPermissionsPath(registry, errorRefs, routeHeaders);
+  registerDocumentPath(registry, errorRefs, endUserHeader);
 
   if (aiErrorRefs) registerAiQueryPath(registry, aiErrorRefs);
 
@@ -423,7 +449,7 @@ export function generateOpenApiDocument(
         pool: new ComponentPool(registry),
         prefix: ROUTE_PREFIX,
         security: SECURITY,
-        timezoneHeader,
+        routeHeaders,
         errorResponses: executeResults => errorResponses(errorRefs, executeResults),
       },
       unfolding,
@@ -438,7 +464,7 @@ export function generateOpenApiDocument(
         security: SECURITY,
         request: {
           params: buildParams(route.params),
-          headers: timezoneHeader,
+          headers: routeHeaders,
           body: {
             required: route.bodyRequired === true,
             content: { 'application/json': { schema: route.request } },

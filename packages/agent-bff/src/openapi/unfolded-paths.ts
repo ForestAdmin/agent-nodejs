@@ -69,7 +69,7 @@ interface Deps {
   pool: ComponentPool;
   prefix: string;
   security: Record<string, string[]>[];
-  timezoneHeader: z.ZodType[];
+  routeHeaders: z.ZodType[];
   errorResponses: (executeResults: boolean) => Record<string, ReferenceObject>;
 }
 
@@ -449,7 +449,7 @@ function registerOperation(deps: Deps, options: OperationOptions): void {
     description: options.description,
     security: deps.security,
     request: {
-      headers: deps.timezoneHeader,
+      headers: deps.routeHeaders,
       body: {
         required: options.bodyRequired,
         content: { 'application/json': { schema: options.request } },

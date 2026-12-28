@@ -1,4 +1,5 @@
-# Notify #tech_all on Slack when a security PR is opened.
+# Notify #tech_all on Slack when a security PR is ready for review: labeled while
+# out of draft, or marked ready with the label already on. Drafts stay silent.
 # Mentions @first_level_support so the team can prioritize review.
 #
 # Thin caller workflow — all logic lives in forestadmin/.github
@@ -7,14 +8,17 @@ name: Notify Slack on security PR
 
 on:
   pull_request:
-    types: [labeled]
+    types: [labeled, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
   notify:
-    if: "github.event.label.name == ':lock: security'"
+    if: >-
+      !github.event.pull_request.draft &&
+      ((github.event.action == 'labeled' && github.event.label.name == ':lock: security') ||
+      (github.event.action == 'ready_for_review' && contains(github.event.pull_request.labels.*.name, ':lock: security')))
     uses: forestadmin/.github/.github/workflows/notify-slack-security-pr.yml@main
     with:
       slack_channel_id: GAZF5Q5RV

@@ -29,7 +29,8 @@ export interface SessionTokenCodecOptions {
 
 export interface SessionTokenCodec {
   newSessionExpiresAt(): number;
-  remainingSeconds(state: SessionState): number;
+  /** Whole seconds left in the session at `issuedAtMs`, never rounded up. */
+  remainingSeconds(state: SessionState, issuedAtMs: number): number;
   sealRefreshToken(state: SessionState): string;
   openRefreshToken(token: string): SessionState | undefined;
   sealServerAccess(binding: ServerAccessBinding, saasAccessToken: string): string;
@@ -141,8 +142,8 @@ export default function createSessionTokenCodec(
       return now() + sessionTtlSeconds * 1000;
     },
 
-    remainingSeconds(state) {
-      return Math.floor((state.expiresAt - now()) / 1000);
+    remainingSeconds(state, issuedAtMs) {
+      return Math.floor((state.expiresAt - issuedAtMs) / 1000);
     },
 
     sealRefreshToken(state) {

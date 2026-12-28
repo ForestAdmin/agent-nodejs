@@ -1,11 +1,23 @@
 import type { ActionEndpointsByCollection } from './action';
-import type { CreateApprovalRequest } from '../approval-request-creator';
+import type {
+  ApiRouteChartDefinition,
+  ChartOptions,
+  ChartValue,
+  QueryChartDefinition,
+  QueryChartValue,
+} from './stats';
+import type { CallLogger } from '../activity-log';
+import type { CreateApprovalRequest } from '../approval-request';
 import type HttpRequester from '../http-requester';
 import type { AgentSchema } from '../schema/agent-schema';
-import type { ActivityLogger, RawTreeWithSources } from '@forestadmin/forestadmin-client';
+import type { RawTreeWithSources } from '@forestadmin/forestadmin-client';
 
+import { EndUserRefusedError } from '../errors';
 import Chart from './chart';
 import Collection from './collection';
+import ProjectAuditTrail from './project-audit-trail';
+import { injectRouteVariables, loadQueryStats, loadStats, templatedChartBody } from './stats';
+import agentCapabilitiesOf from '../agent-capabilities';
 
 export type SmartActionPermissionsOverride = Partial<{
   triggerEnabled: boolean;
@@ -42,7 +54,7 @@ export default class RemoteAgentClient<
   protected actionEndpoints?: ActionEndpointsByCollection;
   readonly schema?: AgentSchema;
   protected createApprovalRequest?: CreateApprovalRequest;
-  protected activityLogger?: ActivityLogger;
+  protected activityLogger?: CallLogger;
   protected actionTimeoutMs?: number;
 
   private overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
@@ -53,7 +65,7 @@ export default class RemoteAgentClient<
     httpRequester: HttpRequester;
     overridePermissions?: (permissions: PermissionsOverride) => Promise<void>;
     createApprovalRequest?: CreateApprovalRequest;
-    activityLogger?: ActivityLogger;
+    activityLogger?: CallLogger;
     actionTimeoutMs?: number;
   }) {
     super();
@@ -96,6 +108,62 @@ export default class RemoteAgentClient<
 
   async clearPermissionOverride() {
     await this.overridePermissions?.({});
+  }
+
+  /** The audit trail of every collection the caller may read whole. */
+  auditTrail(): ProjectAuditTrail {
+    return new ProjectAuditTrail({
+      httpRequester: this.httpRequester,
+      activityLogger: this.activityLogger,
+    });
+  }
+
+  async queryChart<Definition extends QueryChartDefinition>(
+    definition: Definition,
+    options?: ChartOptions,
+  ): Promise<QueryChartValue<Definition['type']>> {
+    const { nativeQuery } = await agentCapabilitiesOf(this.httpRequester);
+
+    return loadQueryStats(
+      this.httpRequester,
+      nativeQuery ? '/forest/_internal/native_query' : '/forest/stats',
+      templatedChartBody(definition, options),
+      definition.type,
+    );
+  }
+
+  async apiChart<Definition extends ApiRouteChartDefinition>(
+    definition: Definition,
+    options?: ChartOptions,
+  ): Promise<ChartValue<Definition['type']>> {
+    return loadStats(
+      this.httpRequester,
+      injectRouteVariables(definition.apiRoute, options?.contextVariables),
+      templatedChartBody(definition, options),
+    );
+  }
+
+  /**
+   * Resolves when the agent applies end-user scopes from its token (`resolvesEndUserScopes`), and
+   * throws `EndUserRefusedError` otherwise: an agent without the flag, without the route, or that
+   * cannot be reached would serve an end user with the service account's whole reach.
+   */
+  async assertResolvesEndUserScopes(): Promise<void> {
+    let answer: { agentCapabilities?: { resolvesEndUserScopes?: unknown } } | undefined;
+
+    try {
+      answer = await this.httpRequester.query({
+        method: 'post',
+        path: '/forest/_internal/capabilities',
+        body: { collectionNames: [] },
+      });
+    } catch (error) {
+      throw Object.assign(new EndUserRefusedError('agent-cannot-enforce'), { cause: error });
+    }
+
+    if (answer?.agentCapabilities?.resolvesEndUserScopes !== true) {
+      throw new EndUserRefusedError('agent-cannot-enforce');
+    }
   }
 
   collection(name: CollectionName<TypingsSchema>): Collection {

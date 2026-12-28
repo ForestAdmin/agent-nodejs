@@ -33,6 +33,7 @@ import {
   ApprovalOutcomesPerRecordError,
   CallRecordNotLoadedError,
   OAuthReauthRequiredError,
+  PinnedArgNotFoundError,
   SourceRecordMissingError,
   SourceRecordStepNotReachedError,
   SourceRunsOncePerRecordError,
@@ -51,11 +52,15 @@ import GuidanceStepExecutor from './guidance-step-executor';
 import LoadRelatedRecordStepExecutor from './load-related-record-step-executor';
 import McpStepExecutor from './mcp-step-executor';
 import PerRecordStepExecutor from './per-record-step-executor';
+import { classifyMissingSourceRecord, findPinnedLoadStep } from './pinned-record';
 import ReadRecordStepExecutor from './read-record-step-executor';
-import { classifyMissingSourceRecord, findPinnedLoadStep } from './record-step-executor';
-import TriggerRecordActionStepExecutor from './trigger-record-action-step-executor';
+import SkippedForNoRecordStepExecutor from './skipped-for-no-record-step-executor';
+import TriggerRecordActionStepExecutor, {
+  type AllRecordsSource,
+  runsOnAllRecords,
+} from './trigger-record-action-step-executor';
 import UpdateRecordStepExecutor from './update-record-step-executor';
-import { isPerRecordExecution } from '../types/step-execution-data';
+import { isPerRecordExecution, isSkippedForNoRecord } from '../types/step-execution-data';
 import { StepType, WORKFLOW_START_STEP_ID } from '../types/validated/step-definition';
 import { stepTypeToOutcomeType } from '../types/validated/step-outcome';
 
@@ -98,6 +103,130 @@ function findPerRecordSource(step: AvailableStepExecution): PerRecordSource | nu
   }
 
   return null;
+}
+
+const LOADED_NOTHING = 'loaded-nothing';
+
+// A Trigger Action reading its records straight from a Multiple step, whose pinned action is Bulk,
+// runs that action once on all the records, as the list view does, instead of once per record.
+// Only when the orchestrator sent `runsOnAllRecords`: it does so once the orchestrator and the run
+// view both handle a step on several records, which a version floor on this package cannot ensure.
+async function findAllRecordsSource(
+  step: AvailableStepExecution,
+  source: PerRecordSource,
+  context: ExecutionContext,
+): Promise<AllRecordsSource | typeof LOADED_NOTHING | null> {
+  if (step.stepDefinition.type !== StepType.TriggerAction || source.direct !== source.root) {
+    return null;
+  }
+
+  const args = step.stepDefinition.preRecordedArgs;
+  if (args?.actionName === undefined || args.relationPath !== undefined) return null;
+
+  const executions = await context.runStore.getStepExecutions(step.runId);
+  const stored = executions.find(e => e.stepIndex === step.stepIndex);
+  // A step already started once on all keeps that way even dispatched again without the key:
+  // the per-record path would overwrite its row, dropping its approval or running its action again.
+  if (args.runsOnAllRecords !== true && !(stored && runsOnAllRecords(stored))) return null;
+
+  // Completed by hand, it loaded nothing whatever a timed-out run saved late: the per-record path
+  // names the empty list, as for any load that loaded nothing.
+  if (source.root.manuallyCompleted === true) return LOADED_NOTHING;
+
+  const loaded = findStepExecution(source.root, executions);
+  // Never ran: the per-record path names the missing source, as for an empty list.
+  if (loaded?.type !== 'load-related-record') return LOADED_NOTHING;
+
+  const result = loaded.executionResult;
+  const records = result && 'records' in result ? result.records : [];
+  // Nothing loaded: the per-record path names the empty list, whatever the action's scope.
+  if (records.length === 0) return LOADED_NOTHING;
+
+  const allRecords: AllRecordsSource = { records };
+
+  // A step already started keeps the way it started, whatever the action's scope reads now:
+  // switching would drop its paused form, its approval request or its write-ahead marker.
+  if (stored) return runsOnAllRecords(stored) ? allRecords : null;
+
+  const schema = await context.schemaResolver.resolve(records[0].collectionName);
+  const action = schema.actions.find(({ name }) => name === args.actionName);
+  // A pinned action the schema no longer has is named here, before approval branches could blame
+  // the step's record for it.
+  if (!action) throw new PinnedArgNotFoundError('action', args.actionName, schema.collectionName);
+
+  return action.type === 'bulk' ? allRecords : null;
+}
+
+// A load counts as empty once it loaded no record: none found, every candidate declined,
+// "Continue without", or completed by hand, as the orchestrator reads it, even when a timed-out run
+// saved a record late. A row missing for a load this runtime ran may hide records, and a result
+// outside the declared shape is an executor defect: neither is empty.
+function loadedNothing(load: Step, execution: StepExecutionData | undefined): boolean {
+  if (load.manuallyCompleted === true) return true;
+  if (!execution) return false;
+  if (execution.type !== 'load-related-record' || isPerRecordExecution(execution)) return false;
+
+  const result = execution.executionResult;
+  if (result && 'records' in result) return result.records.length === 0;
+
+  return classifyMissingSourceRecord(execution) !== undefined;
+}
+
+// The load a step could skip for (PRD-2399): the one it is pinned to, run in its frame. Decided
+// without awaiting, so a step with none reaches its executor as soon as before.
+function findSkipCandidate(
+  step: AvailableStepExecution,
+  perRecordSource: PerRecordSource | null,
+): Step | null {
+  if (!PER_RECORD_STEP_TYPES.includes(step.stepDefinition.type)) return null;
+
+  // A Multiple load on another Multiple load never runs: skipping it would hide the configuration
+  // error until the first load finds a record.
+  if (
+    perRecordSource &&
+    (step.stepDefinition as LoadRelatedRecordStepDefinition).preRecordedArgs?.multiple === true
+  ) {
+    return null;
+  }
+
+  // A skip must take a branch, which only the operator can pick.
+  if ((step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true) return null;
+
+  const pin = (step.stepDefinition as { preRecordedArgs?: { selectedRecordStepId?: string } })
+    .preRecordedArgs?.selectedRecordStepId;
+  if (pin === undefined || pin === WORKFLOW_START_STEP_ID) return null;
+
+  return (
+    findPinnedLoadStep(step.previousSteps, pin, step.callScope?.currentFrameStepIndexes) ?? null
+  );
+}
+
+// A load that loaded no record.
+function skipsFor(load: Step, execution: StepExecutionData | undefined): boolean {
+  return loadedNothing(load, execution);
+}
+
+// The index of the empty load a step skips for: its own load, or the Multiple load its chain runs
+// once per record of when it is empty, or the empty load an earlier skip carries down. Null runs
+// the step as before.
+async function findSkippingLoad(
+  step: AvailableStepExecution,
+  source: Step,
+  perRecordSource: PerRecordSource | null,
+  runStore: RunStore,
+): Promise<number | null> {
+  const executions = await runStore.getStepExecutions(step.runId);
+  const direct = findStepExecution(source, executions);
+  if (isSkippedForNoRecord(direct)) return direct.executionResult.emptySourceStepIndex;
+
+  // A Skip load between the step and its Multiple load, completed by hand, is empty too.
+  if (perRecordSource && skipsFor(source, direct)) return source.stepOutcome.stepIndex;
+
+  const load = perRecordSource?.root ?? source;
+  const execution = perRecordSource ? findStepExecution(load, executions) : direct;
+  if (isSkippedForNoRecord(execution)) return execution.executionResult.emptySourceStepIndex;
+
+  return skipsFor(load, execution) ? load.stepOutcome.stepIndex : null;
 }
 
 // The record a call opened once per record runs on: its Multiple step's record at the call's
@@ -202,9 +331,30 @@ export default class StepExecutorFactory {
         runStore: await scopeToRecordCalls(step, builtContext.runStore),
       };
       const perRecordSource = findPerRecordSource(step);
+      const skipCandidate = findSkipCandidate(step, perRecordSource);
+      const emptySourceStepIndex = skipCandidate
+        ? await findSkippingLoad(step, skipCandidate, perRecordSource, context.runStore)
+        : null;
+
+      if (emptySourceStepIndex !== null) {
+        return new SkippedForNoRecordStepExecutor(context, emptySourceStepIndex);
+      }
 
       if (perRecordSource) {
-        if ((step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true) {
+        const allRecordsSource = await findAllRecordsSource(step, perRecordSource, context);
+
+        if (allRecordsSource && allRecordsSource !== LOADED_NOTHING) {
+          return new TriggerRecordActionStepExecutor(
+            context as ExecutionContext<TriggerActionStepDefinition>,
+            allRecordsSource,
+          );
+        }
+
+        // An empty or missing list fails the step on its own, so its approval branches are no reason to.
+        if (
+          allRecordsSource !== LOADED_NOTHING &&
+          (step.stepDefinition as TriggerActionStepDefinition).approvalOutcomes === true
+        ) {
           throw new ApprovalOutcomesPerRecordError();
         }
 

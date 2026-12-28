@@ -60,6 +60,8 @@ export interface ActivityLogRunOptions<T = unknown> {
     ofResult?: (result: T) => ActivityLogStatus;
     /** `pending` leaves the entry open: the operation may have run, and nobody can tell. */
     ofError?: (error: unknown) => ActivityLogStatus | 'pending';
+    /** The records a successful operation produced, for an entry written before they existed. */
+    recordIdsOf?: (result: T) => (string | number)[] | undefined;
   };
 }
 

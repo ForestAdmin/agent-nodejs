@@ -58,6 +58,12 @@ export class NotFoundHttpError extends BaseHttpError {
   }
 }
 
+export class PayloadTooLargeHttpError extends BaseHttpError {
+  constructor(options?: { log?: boolean; cause?: unknown }) {
+    super(413, 'Request body too large', options);
+  }
+}
+
 export class ServiceUnavailableHttpError extends BaseHttpError {
   constructor(userMessage: string, options?: { log?: boolean; cause?: unknown }) {
     super(503, userMessage, options);
@@ -90,6 +96,25 @@ export function toHttpError(err: unknown): BaseHttpError | null {
   // Uncategorized domain error: 400 with its userMessage (safe default — never a silent 500).
   if (err instanceof WorkflowExecutorError) {
     return new BadRequestHttpError(err.userMessage, { log: true, cause: err });
+  }
+
+  return null;
+}
+
+// The JSON parser's error keeps the raw body it failed on, so only the size and aborted upload
+// errors, which carry none, travel as a cause. A failure carrying no client status stays a logged
+// 500: the agent's proxy forwards a Content-Encoding over a body it already decompressed.
+export function bodyParserHttpError(err: unknown): BaseHttpError | null {
+  const { status, type } = (err ?? {}) as { status?: number; type?: string };
+
+  if (status === 413) return new PayloadTooLargeHttpError({ log: true, cause: err });
+
+  if (type === 'request.aborted') {
+    return new BadRequestHttpError('Invalid request body', { log: true, cause: err });
+  }
+
+  if (status !== undefined && status >= 400 && status < 500) {
+    return new BadRequestHttpError('Invalid request body');
   }
 
   return null;

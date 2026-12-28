@@ -51,6 +51,10 @@ export default class RenameFieldCollectionDecorator extends CollectionDecorator 
     }
   }
 
+  getExposedName(childName: string): string {
+    return this.fromChildCollection[childName] ?? childName;
+  }
+
   protected override refineSchema(childSchema: CollectionSchema): CollectionSchema {
     const fields: Record<string, FieldSchema> = {};
 

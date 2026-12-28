@@ -1,4 +1,4 @@
-import type { BffEmbedOptions } from '../../src/types';
+import type { GatewayApiOptions } from '../../src/types';
 import type { AgentDispatcher, Bff, BuildBffOptions } from '@forestadmin/agent-bff';
 import type { IncomingMessage, ServerResponse } from 'http';
 
@@ -12,6 +12,7 @@ jest.mock('@forestadmin/agent-bff', () => {
 
   return {
     __esModule: true,
+    CONFIG_KEYS: actual.CONFIG_KEYS,
     parseConfig: actual.parseConfig,
     claimsBffPath: actual.claimsBffPath,
     buildBff: (options: BuildBffOptions) => mockBuildBff(options),
@@ -30,7 +31,7 @@ const INVALID_KEY_ERROR = 'must be base64-encoded and exactly 32 bytes (AES-256)
 function buildEmbedded(
   gateway: boolean,
   tokenEncryptionKey?: string,
-  embedOptions: BffEmbedOptions = {},
+  embedOptions: GatewayApiOptions = {},
 ): EmbeddedBff {
   return new EmbeddedBff(
     factories.forestAdminHttpDriverOptions.build(),
@@ -77,6 +78,36 @@ describe('EmbeddedBff config labels', () => {
       await expect(embedded.prepare()).rejects.toThrow(
         'Invalid configuration: api.actionTimeoutMs must be an integer between 1 and 2147483647.',
       );
+    });
+
+    it('should pass the API session lifetime to the BFF in seconds', async () => {
+      const embedded = buildEmbedded(true, undefined, { sessionTtlSeconds: 172800 });
+      mockBuildBff.mockResolvedValueOnce({ callback: jest.fn(), invalidate: jest.fn() });
+      await embedded.start(jest.fn() as unknown as AgentDispatcher);
+      expect(mockBuildBff.mock.calls[0][0].config.sessionTtlSeconds).toBe(172800);
+    });
+
+    it('should reject fractional seconds before passing them to the BFF', async () => {
+      const embedded = buildEmbedded(true, undefined, { sessionTtlSeconds: 1.5 });
+      await expect(embedded.prepare()).rejects.toThrow('api.sessionTtlSeconds must be an integer');
+    });
+
+    it('should reject excessive session lifetimes with the public option name', async () => {
+      const embedded = buildEmbedded(true, undefined, { sessionTtlSeconds: 691201 });
+      await expect(embedded.prepare()).rejects.toThrow('api.sessionTtlSeconds');
+    });
+
+    it('should refuse an older BFF that would silently ignore the setting', async () => {
+      const bff = jest.requireMock('@forestadmin/agent-bff');
+      const keys = bff.CONFIG_KEYS;
+      bff.CONFIG_KEYS = [];
+
+      try {
+        const embedded = buildEmbedded(true, undefined, { sessionTtlSeconds: 86400 });
+        await expect(embedded.prepare()).rejects.toThrow('requires an updated');
+      } finally {
+        bff.CONFIG_KEYS = keys;
+      }
     });
 
     it('should hand actionTimeoutMs to the BFF config, apart from agentTimeoutMs', async () => {

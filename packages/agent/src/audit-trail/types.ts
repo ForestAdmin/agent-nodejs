@@ -166,8 +166,9 @@ export type AuditTrailInstrumentOptions = {
   sink?: AuditSink;
   store?: AuditStore;
   /**
-   * Fields to mask, keyed by collection name. Redacted fields still produce an audit entry when
-   * they change, but their value is replaced with a sentinel instead of being stored.
+   * Fields to mask, keyed by collection name, under their names before `renameField`. Redacted
+   * fields still produce an audit entry when they change, but their value is replaced with a
+   * sentinel instead of being stored.
    */
   redact?: Record<string, string[]>;
   /**
