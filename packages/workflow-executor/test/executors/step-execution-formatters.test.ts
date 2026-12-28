@@ -171,112 +171,59 @@ describe('StepExecutionFormatters', () => {
         );
       });
 
+      it('lists the option labels the user selected', () => {
+        const execution: StepExecutionData = {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [
+              { id: 'opt-passport', label: 'Passport' },
+              { id: 'opt-rib', label: 'RIB' },
+            ],
+          },
+        };
+
+        expect(StepExecutionFormatters.format(execution)).toBe(
+          '  The user selected the following options: "Passport", "RIB"',
+        );
+      });
+
+      it('attributes a Full AI choice to the AI, with its reasoning', () => {
+        const execution: StepExecutionData = {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            generatedByAi: true,
+            reasoning: 'No bank details were uploaded.',
+          },
+        };
+
+        expect(StepExecutionFormatters.format(execution)).toBe(
+          '  The AI selected the following options: "RIB"\n' +
+            '  AI reasoning: "No bank details were uploaded."',
+        );
+      });
+
+      it('attributes a Full AI choice to the AI when it gave no reasoning', () => {
+        const execution: StepExecutionData = {
+          type: 'guidance',
+          stepIndex: 0,
+          executionResult: {
+            selectedOptions: [{ id: 'opt-rib', label: 'RIB' }],
+            generatedByAi: true,
+          },
+        };
+
+        expect(StepExecutionFormatters.format(execution)).toBe(
+          '  The AI selected the following options: "RIB"',
+        );
+      });
+
       it('returns null when executionResult is absent', () => {
         const execution: StepExecutionData = {
           type: 'guidance',
           stepIndex: 0,
-        };
-
-        expect(StepExecutionFormatters.format(execution)).toBeNull();
-      });
-    });
-
-    describe('trigger-action', () => {
-      const recordRef = { collectionName: 'customers', recordId: [42], stepIndex: 0 };
-
-      it('marks a pending-approval submission as NOT executed', () => {
-        const execution: StepExecutionData = {
-          type: 'trigger-action',
-          stepIndex: 1,
-          selectedRecordRef: recordRef,
-          executionParams: { name: 'refund', displayName: 'Process refund' },
-          executionResult: {
-            success: true,
-            submissionOutcome: 'pending-approval',
-            submittedBy: 'user',
-          },
-        };
-
-        const summary = StepExecutionFormatters.format(execution);
-        expect(summary).toContain('AWAITING APPROVAL');
-        expect(summary).toContain('has NOT been executed');
-      });
-
-      it.each([
-        ['approved', 'It was APPROVED and run by the reviewer — its result is not available here.'],
-        ['rejected', 'It was REJECTED by the reviewer and has NOT been executed.'],
-      ] as const)(
-        'reports the %s review of an action submitted for approval',
-        (approvalOutcome, expectedLine) => {
-          const execution: StepExecutionData = {
-            type: 'trigger-action',
-            stepIndex: 1,
-            selectedRecordRef: recordRef,
-            executionParams: { name: 'block_card', displayName: 'Block card' },
-            executionResult: {
-              success: true,
-              submissionOutcome: 'pending-approval',
-              submittedBy: 'ai',
-              approvalRequest: { id: '12' },
-              approvalOutcome,
-            },
-          };
-
-          expect(StepExecutionFormatters.format(execution)).toBe(
-            `  Submitted action "Block card" for approval (by AI). ${expectedLine}`,
-          );
-        },
-      );
-
-      it('reports a Full AI execution as submitted by AI with the pre-filled fields', () => {
-        const execution: StepExecutionData = {
-          type: 'trigger-action',
-          stepIndex: 1,
-          selectedRecordRef: recordRef,
-          executionParams: { name: 'refund', displayName: 'Process refund' },
-          executionResult: {
-            success: true,
-            actionResult: { ok: true },
-            submissionOutcome: 'executed',
-            submittedBy: 'ai',
-            submittedValues: { amount: 50 },
-            aiFilledValues: [{ field: 'amount', value: 50 }],
-          },
-        };
-
-        const summary = StepExecutionFormatters.format(execution) ?? '';
-        expect(summary).toContain('submitted by AI');
-        expect(summary).toContain('AI pre-filled: amount');
-      });
-
-      it('reports human edits in AI-assisted mode (diff prefill vs submitted)', () => {
-        const execution: StepExecutionData = {
-          type: 'trigger-action',
-          stepIndex: 1,
-          selectedRecordRef: recordRef,
-          executionParams: { name: 'refund', displayName: 'Process refund' },
-          executionResult: {
-            success: true,
-            actionResult: { ok: true },
-            submissionOutcome: 'executed',
-            submittedBy: 'user',
-            // AI proposed amount 50; the human changed it to 80 before submitting.
-            aiFilledValues: [{ field: 'amount', value: 50 }],
-            submittedValues: { amount: 80 },
-          },
-        };
-
-        const summary = StepExecutionFormatters.format(execution) ?? '';
-        expect(summary).toContain('submitted by the user');
-        expect(summary).toContain('Edited by the user before submitting: amount');
-      });
-
-      it('returns null for a skipped action', () => {
-        const execution: StepExecutionData = {
-          type: 'trigger-action',
-          stepIndex: 1,
-          selectedRecordRef: recordRef,
-          executionResult: { skipped: true },
         };
 
         expect(StepExecutionFormatters.format(execution)).toBeNull();

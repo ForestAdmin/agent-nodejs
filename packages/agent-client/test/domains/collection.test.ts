@@ -2,6 +2,8 @@ import type { ActionEndpointsByCollection } from '../../src/domains/action';
 import type { RelationOptions } from '../../src/domains/relation';
 import type HttpRequester from '../../src/http-requester';
 
+import { PassThrough } from 'stream';
+
 import FieldFormStates from '../../src/action-fields/field-form-states';
 import Collection from '../../src/domains/collection';
 import agentSchemaOf from '../../src/schema/agent-schema';
@@ -311,7 +313,7 @@ describe('Collection', () => {
 
   describe('exportCsv', () => {
     it('should call httpRequester.stream with correct parameters', async () => {
-      const mockStream = {} as any;
+      const mockStream = new PassThrough() as any;
       httpRequester.stream.mockResolvedValue(undefined);
 
       await collection.exportCsv(mockStream);
@@ -325,7 +327,7 @@ describe('Collection', () => {
     });
 
     it('should include fields in header query param', async () => {
-      const mockStream = {} as any;
+      const mockStream = new PassThrough() as any;
       httpRequester.stream.mockResolvedValue(undefined);
 
       await collection.exportCsv(mockStream, { fields: ['id', 'name'] });

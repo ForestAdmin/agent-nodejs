@@ -8,6 +8,7 @@ import type IpWhiteListService from './ip-whitelist';
 import type { IpWhitelistConfiguration } from './ip-whitelist/types';
 import type { McpServerConfigService } from './mcp-server-config';
 import type { ModelCustomizationService } from './model-customizations/types';
+import type { TokenTags } from './permissions/end-user-scope';
 import type RenderingPermissionService from './permissions/rendering-permission';
 import type { RawTree } from './permissions/types';
 import type SchemaService from './schema';
@@ -57,15 +58,18 @@ export default class ForestAdminClientWithCache implements ForestAdminClient {
     renderingId,
     userId,
     collectionName,
+    tokenTags,
   }: {
     renderingId: number | string;
     userId: number | string;
     collectionName: string;
+    tokenTags?: TokenTags;
   }): Promise<RawTree> {
     return this.renderingPermissionService.getScope({
       renderingId,
       collectionName,
       userId,
+      ...(tokenTags && { tokenTags }),
     });
   }
 

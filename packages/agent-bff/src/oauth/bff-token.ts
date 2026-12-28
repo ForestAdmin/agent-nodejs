@@ -12,6 +12,7 @@ export interface IssueBffAccessTokenParams {
   renderingId: number;
   signingKey: Buffer;
   expiresInSeconds: number;
+  issuedAt?: number;
 }
 
 export interface BffAccessTokenPayload {
@@ -36,6 +37,7 @@ export function issueBffAccessToken({
   renderingId,
   signingKey,
   expiresInSeconds,
+  issuedAt,
 }: IssueBffAccessTokenParams): string {
   const payload: BffAccessTokenPayload = {
     type: BFF_ACCESS_TOKEN_TYPE,
@@ -52,8 +54,12 @@ export function issueBffAccessToken({
     tags: user.tags ?? {},
   };
 
-  return jsonwebtoken.sign(payload, signingKey, {
-    algorithm: 'HS256',
-    expiresIn: Math.min(expiresInSeconds, BFF_ACCESS_TOKEN_MAX_EXPIRES_IN),
-  });
+  return jsonwebtoken.sign(
+    { ...payload, iat: issuedAt ?? Math.floor(Date.now() / 1000) },
+    signingKey,
+    {
+      algorithm: 'HS256',
+      expiresIn: Math.min(expiresInSeconds, BFF_ACCESS_TOKEN_MAX_EXPIRES_IN),
+    },
+  );
 }

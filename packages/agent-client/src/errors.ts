@@ -2,6 +2,10 @@
 
 export type AgentFailureKind = 'forbidden' | 'unreachable' | 'timeout' | 'overloaded' | 'failed';
 
+// superagent in a browser cannot tell an offline network from a refused CORS preflight: both end as
+// one error flagged crossDomain, which may come after the request was sent.
+export const BROWSER_NETWORK_ERROR_CODE = 'ERR_NETWORK';
+
 const FORBIDDEN_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 const UNREACHABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
 const OVERLOADED_STATUSES: ReadonlySet<number> = new Set([408, 429]);
@@ -138,7 +142,7 @@ export class AgentUnreachableError extends AgentCallError {
   }
 
   override get mayHaveRun(): boolean {
-    return this.code === 'ECONNRESET';
+    return this.code === 'ECONNRESET' || this.code === BROWSER_NETWORK_ERROR_CODE;
   }
 }
 
@@ -146,6 +150,13 @@ export class RecordNotFoundError extends Error {
   constructor(readonly collectionName: string, readonly recordId: string) {
     super(`Record "${recordId}" of collection "${collectionName}" was not found`);
     this.name = 'RecordNotFoundError';
+  }
+}
+
+export class UnexpectedAgentAnswerError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UnexpectedAgentAnswerError';
   }
 }
 
@@ -241,5 +252,52 @@ export class ApprovalRequestCreationError extends Error {
   constructor(readonly cause: unknown) {
     super('The action requires an approval, but the approval request could not be created.');
     this.name = 'ApprovalRequestCreationError';
+  }
+}
+
+export class AuditTrailUnavailableError extends Error {
+  constructor(message = 'The agent serves no audit trail: it is not configured on it') {
+    super(message);
+    this.name = 'AuditTrailUnavailableError';
+  }
+}
+
+export type ActivityLogBlockedReason =
+  | 'notAuthorized'
+  | 'unavailable'
+  | 'endpointAbsent'
+  | 'dropped';
+
+export class ActivityLogBlockedError extends Error {
+  constructor(readonly reason: ActivityLogBlockedReason, readonly cause?: unknown) {
+    super(
+      `The operation was not performed because its activity log could not be written (${reason})`,
+    );
+    this.name = 'ActivityLogBlockedError';
+  }
+}
+
+export class ChartRouteVariableError extends Error {
+  constructor(readonly variable: string, reason: string) {
+    super(`The chart's route reads "${variable}", ${reason}`);
+    this.name = 'ChartRouteVariableError';
+  }
+}
+
+export type EndUserRefusalReason = 'invalid' | 'not-accepted' | 'agent-cannot-enforce';
+
+const END_USER_REFUSAL_MESSAGES: Record<EndUserRefusalReason, string> = {
+  invalid:
+    'X-Forest-End-User must be one value of 1 to 255 printable ASCII characters, without a comma',
+  'not-accepted': 'X-Forest-End-User is only accepted with a service account key',
+  'agent-cannot-enforce':
+    'The agent does not apply end-user scopes (resolvesEndUserScopes), so it cannot serve an end user',
+};
+
+/** Never carries the header value: an end-user id can be personal data. */
+export class EndUserRefusedError extends Error {
+  constructor(readonly reason: EndUserRefusalReason) {
+    super(END_USER_REFUSAL_MESSAGES[reason]);
+    this.name = 'EndUserRefusedError';
   }
 }

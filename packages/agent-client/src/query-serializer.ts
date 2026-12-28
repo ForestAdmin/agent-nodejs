@@ -11,30 +11,53 @@ export function hasFilters(options?: SelectOptions): boolean {
   return !!options?.filters && Object.keys(options.filters).length > 0;
 }
 
+/** Whether the agent searches the related collections too: only with a search text to extend. */
+export function isSearchExtended(options?: SelectOptions): boolean {
+  return !!searchOf(options) && !!options?.shouldSearchInRelation;
+}
+
+const RELATION_SEPARATOR = '@@@';
+
+export interface ProjectedField {
+  relation?: string;
+  field: string;
+}
+
+/**
+ * The fields a projection names, `relation@@@field` naming one of a relation. Blank entries and
+ * those missing either side are left out. The agent splits what it receives on commas, so
+ * `relation@@@a,b` names two fields of `relation`.
+ */
+export function projectedFieldsOf(fields: string[]): ProjectedField[] {
+  return fields.flatMap(entry => {
+    const separatorIndex = entry.indexOf(RELATION_SEPARATOR);
+    const isRelated = separatorIndex !== -1;
+    const relation = isRelated ? entry.substring(0, separatorIndex).trim() : undefined;
+
+    if (relation === '') return [];
+
+    return (isRelated ? entry.substring(separatorIndex + RELATION_SEPARATOR.length) : entry)
+      .split(',')
+      .map(field => field.trim())
+      .filter(Boolean)
+      .map(field => ({ relation, field }));
+  });
+}
+
 export default class QuerySerializer {
   static serialize(query: SelectOptions, collectionName: string): Record<string, unknown> {
     if (!query) return {};
 
-    const {
-      fields,
-      sort,
-      filters,
-      shouldSearchInRelation,
-      pagination,
-      segmentQuery,
-      connectionName,
-      timezone,
-    } = query;
-    const search = searchOf(query);
+    const { fields, sort, filters, pagination, segmentQuery, connectionName, timezone } = query;
 
     const serialized = {
-      search,
+      search: searchOf(query),
       segmentQuery,
       connectionName,
       timezone,
       sort: QuerySerializer.formatSort(sort),
       filters: QuerySerializer.formatFilters(filters),
-      searchExtended: search && shouldSearchInRelation ? true : undefined,
+      searchExtended: isSearchExtended(query) || undefined,
       'page[size]': pagination?.size,
       'page[number]': pagination?.number,
       ...(fields?.length ? QuerySerializer.formatFields(collectionName, fields) : {}),
@@ -67,43 +90,14 @@ export default class QuerySerializer {
       [projectionName]: [],
     };
 
-    fields.forEach(field => {
-      // Skip empty or whitespace-only field names
-      const trimmedField = field.trim();
-      if (!trimmedField) return;
+    const add = (key: string, name: string) => {
+      projection[key] ??= [];
+      if (!projection[key].includes(name)) projection[key].push(name);
+    };
 
-      if (trimmedField.includes('@@@')) {
-        const separatorIndex = trimmedField.indexOf('@@@');
-        const relatedCollection = trimmedField.substring(0, separatorIndex);
-        const relatedField = trimmedField.substring(separatorIndex + 3);
-        const trimmedRelation = relatedCollection.trim();
-        const trimmedRelatedField = relatedField?.trim();
-
-        // Validate: both relation name and field must be non-empty
-        if (!trimmedRelation || !trimmedRelatedField) {
-          // Skip malformed separators like "@@@field", "relation@@@", or "@@@"
-          return;
-        }
-
-        // Avoid duplicate relation names in the projection array
-        if (!projection[projectionName].includes(trimmedRelation)) {
-          projection[projectionName].push(trimmedRelation);
-        }
-
-        // Add related field to its collection projection
-        const relatedProjectionName = `fields[${trimmedRelation}]`;
-
-        if (!projection[relatedProjectionName]) {
-          projection[relatedProjectionName] = [];
-        }
-
-        if (!projection[relatedProjectionName].includes(trimmedRelatedField)) {
-          projection[relatedProjectionName].push(trimmedRelatedField);
-        }
-      } else if (!projection[projectionName].includes(trimmedField)) {
-        // Avoid duplicate field names
-        projection[projectionName].push(trimmedField);
-      }
+    projectedFieldsOf(fields).forEach(({ relation, field }) => {
+      add(projectionName, relation ?? field);
+      if (relation !== undefined) add(`fields[${relation}]`, field);
     });
 
     // Join per type (`fields[users]=id,name`): an array would serialize as repeated params,

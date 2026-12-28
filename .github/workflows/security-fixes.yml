@@ -54,10 +54,16 @@ jobs:
           git config user.name "forest-security-routine"
           git config user.email "security-routines@forestadmin.com"
 
+      # Opus 5.6 needs Claude Code >= 2.1.354; the pinned action installs 2.1.220.
+      # Kept in RUNNER_TEMP so the agent can't commit it.
+      - name: Install Claude Code
+        run: npm install --prefix "$RUNNER_TEMP/claude-code" @anthropic-ai/claude-code@2.1.354
+
       - name: Run the security-fix agent
         uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b # v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          path_to_claude_code_executable: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
           # Off for scheduled runs so agent output can't leak derived secrets
           # into the repo's Actions logs (GitHub only masks registered secret
           # values). Enable per-run via the workflow_dispatch "debug" input
@@ -66,7 +72,7 @@ jobs:
           github_token: ${{ secrets.SECURITY_GH_PAT }}
           prompt: "Read the file .github/security-fixes-prompt.md in this repository and execute its instructions exactly, from Preflight through the end."
           claude_args: |
-            --model claude-opus-4-7
+            --model claude-opus-5-6
             --max-turns 250
             --allowedTools "Bash,Read,Write,Edit,Glob,Grep,WebFetch,WebSearch"
             --append-system-prompt "This is an unattended scheduled maintenance workflow. You are explicitly authorized to create and switch to the security/<date> branch, commit, push it to origin, and create, update and label the pull request yourself via the GitHub REST API with the token in the GH_PAT environment variable, exactly as the instructions file specifies. Never defer pushing or PR creation to a human, never stop to ask for confirmation, and do not use any built-in branch or PR helper that would override these instructions."

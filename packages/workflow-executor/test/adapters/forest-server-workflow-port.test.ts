@@ -135,6 +135,38 @@ describe('ForestServerWorkflowPort', () => {
       expect(result.malformed).toEqual([]);
     });
 
+    it('warns through its logger about a pending guidance step with an unknown input type', async () => {
+      const logger = jest.fn();
+      const portWithLogger = new ForestServerWorkflowPort({ ...options, logger });
+      mockQuery.mockResolvedValue([
+        makeRun({
+          workflowHistory: [
+            {
+              stepName: 'step-1',
+              stepIndex: 0,
+              done: false,
+              stepDefinition: {
+                type: 'task',
+                taskType: 'guideline',
+                title: 'Task',
+                completionType: 'user-input',
+                inputType: 'date',
+              },
+            },
+          ],
+        } as unknown as Partial<ServerHydratedWorkflowRun>),
+      ]);
+
+      const result = await portWithLogger.getAvailableRuns(1);
+
+      expect(result.pending).toHaveLength(1);
+      expect(logger).toHaveBeenCalledWith(
+        'Warn',
+        'guidance: unknown input type, running the step as free text',
+        { runId: '42', stepId: 'step-1', stepIndex: 0, inputType: 'date' },
+      );
+    });
+
     it('carries the lock each run was claimed under, null when the orchestrator sends none', async () => {
       mockQuery.mockResolvedValue([
         makeRun({ id: 1, lockedAt: '2026-09-30T10:00:00.123Z' }),

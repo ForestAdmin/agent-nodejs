@@ -149,9 +149,9 @@ describe('session token codec', () => {
       expect(codec().newSessionExpiresAt()).toBe(NOW + 3600 * 1000);
     });
 
-    it('should count the remaining whole seconds on the injected clock', () => {
-      expect(codec(KEY, () => STATE.expiresAt - 1500).remainingSeconds(STATE)).toBe(1);
-      expect(codec(KEY, () => STATE.expiresAt).remainingSeconds(STATE)).toBe(0);
+    it('should count the whole seconds left at the issue time', () => {
+      expect(codec().remainingSeconds(STATE, STATE.expiresAt - 1500)).toBe(1);
+      expect(codec().remainingSeconds(STATE, STATE.expiresAt)).toBe(0);
     });
   });
 

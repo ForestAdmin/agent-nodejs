@@ -24,6 +24,50 @@ describe('serializeStepForWire', () => {
 
       expect(result.selectedRecordRef.recordId).toBe('order-1|42');
     });
+
+    it('serializes every record a Bulk action runs once on to the pipe wire format', () => {
+      const step: StepExecutionData = {
+        type: 'trigger-action',
+        stepIndex: 2,
+        selectedRecordRef: makeRecordRef(['order-1', 42]),
+        selectedRecordRefs: [makeRecordRef(['order-1', 42]), makeRecordRef([7])],
+      };
+
+      const result = serializeStepForWire(step) as {
+        selectedRecordRefs: { recordId: unknown }[];
+      };
+
+      expect(result.selectedRecordRefs.map(ref => ref.recordId)).toEqual(['order-1|42', '7']);
+    });
+
+    // PRD-2399: a step skipped because its load was empty has no record, and the run view must load.
+    it.each(['read-record', 'update-record', 'trigger-action'] as const)(
+      'passes a %s step skipped for an empty load through as it is',
+      type => {
+        const step = {
+          type,
+          stepIndex: 3,
+          executionResult: { skipped: true, emptySourceStepIndex: 1 },
+        } as StepExecutionData;
+
+        expect(serializeStepForWire(step)).toEqual({
+          type,
+          stepIndex: 3,
+          executionResult: { skipped: true, emptySourceStepIndex: 1 },
+        });
+      },
+    );
+
+    it('serializes a Get Data that read no record without a selectedRecordRef', () => {
+      const step: StepExecutionData = {
+        type: 'read-record',
+        stepIndex: 1,
+        executionParams: { fields: [{ name: 'city', displayName: 'City' }] },
+        executionResult: { fields: [{ name: 'city', displayName: 'City', value: null }] },
+      };
+
+      expect(serializeStepForWire(step)).toEqual(step);
+    });
   });
 
   describe('load-related-record', () => {

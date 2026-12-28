@@ -1,8 +1,9 @@
-import type { File } from '@forestadmin/datasource-toolkit';
-
-import { makeDataUri } from '@forestadmin/datasource-toolkit';
+import type { File } from '../types';
 
 import { InvalidActionFileValueError } from '../errors';
+
+// Below the argument-count limit of String.fromCharCode in every engine.
+const BASE64_CHUNK_SIZE = 0x8000;
 
 function isFileType(type: string): boolean {
   return type === 'File';
@@ -18,10 +19,38 @@ function isFile(value: unknown): value is File {
   return (
     typeof value === 'object' &&
     value !== null &&
-    Buffer.isBuffer(candidate.buffer) &&
+    candidate.buffer instanceof Uint8Array &&
     typeof candidate.mimeType === 'string' &&
     typeof candidate.name === 'string'
   );
+}
+
+function toBase64(bytes: Uint8Array): string {
+  const NodeBuffer = (globalThis as { Buffer?: typeof Buffer }).Buffer;
+
+  // Node encodes in native code, about a hundred times faster than the loop a browser needs.
+  if (NodeBuffer) {
+    return NodeBuffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+  }
+
+  let binary = '';
+
+  for (let start = 0; start < bytes.length; start += BASE64_CHUNK_SIZE) {
+    binary += String.fromCharCode(...bytes.subarray(start, start + BASE64_CHUNK_SIZE));
+  }
+
+  return btoa(binary);
+}
+
+function makeDataUri({ mimeType, buffer, ...mediaTypes }: File): string {
+  const encoded = Object.entries(mediaTypes)
+    .filter(([, value]) => value)
+    .map(([key, value]) => `${key}=${encodeURIComponent(value as string)}`)
+    .join(';');
+
+  const header = encoded ? `data:${mimeType};${encoded}` : `data:${mimeType}`;
+
+  return `${header};base64,${toBase64(buffer)}`;
 }
 
 function fileError(fieldName: string, detail: string): Error {

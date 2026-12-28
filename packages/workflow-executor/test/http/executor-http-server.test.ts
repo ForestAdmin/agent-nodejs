@@ -4,6 +4,7 @@ import type { WorkflowPort } from '../../src/ports/workflow-port';
 import type RemoteToolFetcher from '../../src/remote-tool-fetcher';
 import type Runner from '../../src/runner';
 
+import http from 'http';
 import jsonwebtoken from 'jsonwebtoken';
 import request from 'supertest';
 
@@ -733,6 +734,236 @@ describe('ExecutorHttpServer', () => {
       expect(response.body).toEqual({
         error: 'The workflow step configuration is invalid. Please check the workflow designer.',
       });
+    });
+  });
+
+  describe('request body', () => {
+    const MB = 1024 * 1024;
+
+    it('accepts a step report of exactly 50 MB', async () => {
+      const runner = createMockRunner();
+      const server = createServer({ runner });
+      const envelope = JSON.stringify({ pendingData: { file: '' } });
+      const pendingData = { file: 'a'.repeat(50 * MB - envelope.length) };
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .send(JSON.stringify({ pendingData }));
+
+      expect(response.status).toBe(200);
+      expect(runner.triggerPoll).toHaveBeenCalledWith('run-1', { pendingData, bearerUserId: 1 });
+    }, 30_000);
+
+    // Announces the body's length without sending it, so a response proves it was never read.
+    async function postAnnouncingBody(
+      server: ExecutorHttpServer,
+      headers: Record<string, string>,
+      contentLength: number,
+    ): Promise<{ status: number; body: unknown }> {
+      const listener = http.createServer(server.callback);
+      await new Promise<void>(resolve => {
+        listener.listen(0, resolve);
+      });
+      const { port } = listener.address() as { port: number };
+
+      try {
+        return await new Promise((resolve, reject) => {
+          const req = http.request(
+            {
+              port,
+              method: 'POST',
+              path: '/runs/run-1/trigger',
+              headers: {
+                ...headers,
+                'Content-Type': 'application/json',
+                'Content-Length': contentLength,
+              },
+            },
+            res => {
+              let raw = '';
+              res.on('data', chunk => {
+                raw += chunk;
+              });
+              res.on('end', () => {
+                req.destroy();
+                resolve({ status: res.statusCode ?? 0, body: JSON.parse(raw) });
+              });
+            },
+          );
+          req.on('error', reject);
+          req.flushHeaders();
+        });
+      } finally {
+        listener.closeAllConnections();
+        await new Promise(resolve => {
+          listener.close(resolve);
+        });
+      }
+    }
+
+    it('rejects a body above 50 MB with a 413', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const server = createServer({ runner, logger });
+
+      const response = await postAnnouncingBody(
+        server,
+        { Authorization: `Bearer ${signToken({ id: 1 })}` },
+        50 * MB + 1,
+      );
+
+      expect(response).toEqual({ status: 413, body: { error: 'Request body too large' } });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+      expect(logger).toHaveBeenCalledWith(
+        'Error',
+        'HTTP request failed',
+        expect.objectContaining({ path: '/runs/run-1/trigger', error: 'request entity too large' }),
+      );
+    });
+
+    it('returns 401 without reading the body when the token is missing', async () => {
+      const runner = createMockRunner();
+      const server = createServer({ runner });
+
+      const response = await postAnnouncingBody(server, {}, 50 * MB + 1);
+
+      expect(response).toEqual({ status: 401, body: { error: 'Unauthorized' } });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+    });
+
+    it('returns 401 without parsing the body when the token is invalid', async () => {
+      const server = createServer();
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 }, 'wrong-secret')}`)
+        .set('Content-Type', 'application/json')
+        .send('{not json');
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ error: 'Unauthorized' });
+    });
+
+    it('returns 401 without parsing the body when the token claims are invalid', async () => {
+      const server = createServer();
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ email: 'no-id@example.com' })}`)
+        .set('Content-Type', 'application/json')
+        .send('{not json');
+
+      expect(response.status).toBe(401);
+      expect(response.body).toEqual({ error: 'Unauthorized' });
+    });
+
+    it('returns 400 when an authenticated body is not valid JSON', async () => {
+      const runner = createMockRunner();
+      const server = createServer({ runner });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .send('{not json');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Invalid request body' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+    });
+
+    it('returns 400 when an authenticated body has an unsupported encoding', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const server = createServer({ runner, logger });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'unknown')
+        .send('{}');
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: 'Invalid request body' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+      expect(logger).not.toHaveBeenCalled();
+    });
+
+    it('returns a logged 500 when an authenticated body fails to decompress', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const server = createServer({ runner, logger });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .set('Content-Type', 'application/json')
+        .set('Content-Encoding', 'gzip')
+        .send('{}');
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({ error: 'Internal server error' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+      expect(logger).toHaveBeenCalledWith('Error', 'Unhandled HTTP error', {
+        method: 'POST',
+        path: '/runs/run-1/trigger',
+        error: expect.stringContaining('incorrect header check'),
+      });
+    });
+
+    it('logs an authenticated body cut off mid-upload', async () => {
+      const runner = createMockRunner();
+      const logger = jest.fn();
+      const logged = new Promise<void>(resolve => {
+        logger.mockImplementation(() => resolve());
+      });
+      const server = createServer({ runner, logger });
+      const listener = http.createServer(server.callback);
+      await new Promise<void>(resolve => {
+        listener.listen(0, resolve);
+      });
+      const { port } = listener.address() as { port: number };
+
+      try {
+        const req = http.request({
+          port,
+          method: 'POST',
+          path: '/runs/run-1/trigger',
+          headers: {
+            Authorization: `Bearer ${signToken({ id: 1 })}`,
+            'Content-Type': 'application/json',
+            'Content-Length': 1000,
+          },
+        });
+        req.on('error', () => {});
+        // Cutting the connection before the parser listens for 'aborted' would go unnoticed.
+        listener.once('request', incoming => {
+          incoming.on('newListener', event => {
+            if (event === 'aborted') setImmediate(() => req.destroy());
+          });
+        });
+        req.write('{"pend');
+
+        await logged;
+      } finally {
+        listener.closeAllConnections();
+        await new Promise(resolve => {
+          listener.close(resolve);
+        });
+      }
+
+      expect(logger).toHaveBeenCalledTimes(1);
+      expect(logger).toHaveBeenCalledWith('Error', 'HTTP request failed', {
+        method: 'POST',
+        path: '/runs/run-1/trigger',
+        httpStatus: 400,
+        error: 'request aborted',
+        stack: expect.any(String),
+      });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
     });
   });
 

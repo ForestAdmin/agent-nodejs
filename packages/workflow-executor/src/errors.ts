@@ -1,75 +1,22 @@
 /* eslint-disable max-classes-per-file */
 import type { MalformedRunInfo } from './ports/workflow-port';
 import type { RecordId } from './types/validated/collection';
-import type { AwaitingInputReason, ErrorKind } from './types/validated/step-outcome';
+import type { AwaitingInputReason } from './types/validated/step-outcome';
 import type { z } from 'zod';
 
-export function causeMessage(error: unknown): string | undefined {
-  const { cause } = (error ?? {}) as { cause?: unknown };
+import { AgentCallError } from '@forestadmin/agent-client';
 
-  return cause instanceof Error ? cause.message : undefined;
-}
+import {
+  AccessDeniedError,
+  NotFoundError,
+  UnavailableError,
+  WorkflowConfigurationError,
+  WorkflowExecutorError,
+  WorkflowOperatorError,
+} from './errors/base';
 
-// Cascades through err.message → err.parent.message (Sequelize) → err.cause.message → err.name,
-// so wrapped infra errors (SequelizeConnectionRefusedError has an empty .message) don't log as empty.
-export function extractErrorMessage(err?: unknown): string | undefined {
-  if (err === undefined) return undefined;
-  if (!(err instanceof Error)) return String(err);
-  if (err.message) return err.message;
-
-  const { parent } = err as { parent?: unknown };
-  if (parent instanceof Error && parent.message) return parent.message;
-
-  const { cause } = err as { cause?: unknown };
-  if (cause instanceof Error && cause.message) return cause.message;
-
-  return err.name || 'Unknown error';
-}
-
-export abstract class WorkflowExecutorError extends Error {
-  readonly userMessage: string;
-  cause?: unknown;
-
-  // The kind of failure, declared once by each family below via defaultErrorKind. The throw site
-  // overrides it only where the same error can be either kind depending on why it was raised.
-  errorKind?: ErrorKind;
-  static readonly defaultErrorKind?: ErrorKind;
-
-  // Set when the error is about a different step than the one being executed.
-  errorSourceStepIndex?: number;
-
-  constructor(message: string, userMessage?: string) {
-    super(message);
-    this.name = this.constructor.name;
-    this.userMessage = userMessage ?? message;
-    this.errorKind = (this.constructor as typeof WorkflowExecutorError).defaultErrorKind;
-  }
-}
-
-// Domain error CATEGORIES (transport-agnostic). toHttpError maps each category to one HTTP status,
-// so a new request-level error gets the right status simply by extending the right category — no
-// per-error binding in the HTTP layer. These are for Runner/request-level outcomes that surface
-// over HTTP; step-execution failures (RecordNotFoundError, …) stay plain WorkflowExecutorError —
-// they never reach toHttpError (the step executor turns them into a step error outcome).
-export abstract class NotFoundError extends WorkflowExecutorError {}
-export abstract class AccessDeniedError extends WorkflowExecutorError {}
-export abstract class UnavailableError extends WorkflowExecutorError {}
-
-// One abstract per classified kind: the family declares it once and a new member joins by extending
-// it. An error extending neither stays unclassified, which is what preserves today's framing.
-export abstract class WorkflowConfigurationError extends WorkflowExecutorError {
-  static override readonly defaultErrorKind: ErrorKind = 'configuration';
-}
-
-export abstract class WorkflowOperatorError extends WorkflowExecutorError {
-  static override readonly defaultErrorKind: ErrorKind = 'operator';
-}
-
-// Kept apart from configuration because its members name the calling Sub-workflow step as the
-// remedy, where most configuration errors name a fix only an Admin can make.
-export abstract class WorkflowCallSiteError extends WorkflowExecutorError {
-  static override readonly defaultErrorKind: ErrorKind = 'call-site';
-}
+export * from './errors/base';
+export * from './errors/record-source-errors';
 
 export class MissingToolCallError extends WorkflowExecutorError {
   constructor() {
@@ -89,6 +36,15 @@ export class MalformedToolCallError extends WorkflowExecutorError {
       "The AI returned an unexpected response. Try rephrasing the step's prompt.",
     );
     this.toolName = toolName;
+  }
+}
+
+export class AiChoiceOutsideOptionsError extends WorkflowExecutorError {
+  constructor(details: string) {
+    super(
+      `AI choice not usable: ${details}`,
+      "The AI's choice did not match the step's options. Choose the options yourself.",
+    );
   }
 }
 
@@ -208,6 +164,23 @@ export class ApprovalOutcomesPerRecordError extends WorkflowConfigurationError {
     super(
       'Trigger Action step with approval branches runs once per record',
       'This step runs once for each record of a Multiple step, where approval branches are not supported. Set its record to a step that loads one record.',
+    );
+  }
+}
+
+export class ConfirmedRecordsMismatchError extends WorkflowOperatorError {
+  constructor(runId: string, stepIndex: number, approvalRequestId?: string) {
+    // A request filed from the form ran nothing yet, and stays open linked to no run: naming it is
+    // the only way the user finds it to reject it.
+    const outcome = approvalRequestId
+      ? ` Nothing ran yet: approval request ${approvalRequestId} stays open, reject it in Approvals if the action must not run.`
+      : ' The action may already have run: check the records it was submitted on.';
+
+    super(
+      `Frontend did not confirm the action on the records the step listed (run "${runId}", step ${stepIndex}${
+        approvalRequestId ? `, approval request ${approvalRequestId} left open` : ''
+      })`,
+      `The form was not submitted on exactly the records this step listed, so the step did not record it.${outcome}`,
     );
   }
 }
@@ -519,6 +492,8 @@ export class McpToolCallLimitError extends WorkflowExecutorError {
 }
 
 export class AgentPortError extends WorkflowExecutorError {
+  readonly httpStatus?: number;
+
   constructor(
     operation: string,
     cause: unknown,
@@ -536,6 +511,8 @@ export class AgentPortError extends WorkflowExecutorError {
         : 'An error occurred while accessing your data.',
     );
     this.cause = cause;
+
+    if (cause instanceof AgentCallError) this.httpStatus = cause.httpStatus;
   }
 }
 
@@ -792,151 +769,6 @@ export class InvalidConfirmedValueError extends WorkflowOperatorError {
     this.invalidFields = invalidFields;
   }
 }
-
-// A "Related to" / "On record" source step ran but loaded no record, so the step that uses it has
-// no source to act on ("no source record"). Distinct from a bad config — the
-// user can continue without. Wording is step-type-neutral (shared by load-related and trigger-action).
-// The kind comes from the throw site: only there is it known whether a candidate was on offer.
-// A Multiple source loaded an empty list: what its records are called, and whether a Sub-workflow
-// call, rather than the failing step itself, was to run once for each.
-export type EmptySourceList = { recordsName?: string; forCall?: boolean };
-
-function emptyListMessage(sourceTitle: string | undefined, list: EmptySourceList): string {
-  const source = sourceTitle ? `"${sourceTitle}"` : 'Its source step';
-  const runner = list.forCall ? 'the Sub-workflow that runs once for each' : 'this step';
-
-  return `${source} loaded no ${list.recordsName ?? 'records'}, so ${runner} has none to run for.`;
-}
-
-export class SourceRecordMissingError extends WorkflowExecutorError {
-  constructor(
-    sourceTitle?: string,
-    options: {
-      errorKind?: ErrorKind;
-      errorSourceStepIndex?: number;
-      emptyList?: EmptySourceList;
-    } = {},
-  ) {
-    const from = sourceTitle ? `"${sourceTitle}"` : 'its source step';
-    super(
-      `Source step ${from} loaded no record`,
-      options.emptyList
-        ? emptyListMessage(sourceTitle, options.emptyList)
-        : `This step uses ${from} as its source, but that step didn't load any record.`,
-    );
-    this.errorKind = options.errorKind ?? this.errorKind;
-    this.errorSourceStepIndex = options.errorSourceStepIndex;
-  }
-}
-
-// One level of fan-out only: the editor and the orchestrator refuse it too, so only a hand-edited
-// or stale workflow gets here.
-export class MultipleOnPerRecordSourceError extends WorkflowConfigurationError {
-  constructor(stepTitle?: string) {
-    const step = stepTitle ? `"${stepTitle}"` : 'This step';
-    super(
-      `Load Related Record ${step} is set to Multiple on a source that already runs once per record`,
-      `${step} loads multiple records from a source that already runs once per record. Set it to "Single record".`,
-    );
-  }
-}
-
-export class MissingConditionQuantifierError extends WorkflowConfigurationError {
-  constructor(option: string, fieldName: string) {
-    super(
-      `Condition on "${fieldName}" for option "${option}" reads per-record data without a quantifier`,
-      `The option "${option}" reads "${fieldName}" from a step that runs once per record without saying whether any, every or no record must match. Reconfigure this decision step.`,
-    );
-  }
-}
-
-export class PerRecordSubWorkflowEndConditionError extends WorkflowConfigurationError {
-  constructor(option: string, sourceStepId: string) {
-    super(
-      `Condition for option "${option}" reads the End of Sub-workflow step "${sourceStepId}", which ran once per record`,
-      `The option "${option}" reads the End of a Sub-workflow step that runs once for each record, so it reached several Ends. A decision cannot read them yet. Reconfigure this decision step.`,
-    );
-  }
-}
-
-export class RecordNotOfferedError extends WorkflowExecutorError {
-  constructor(recordId: string) {
-    super(
-      `Record "${recordId}" was not among the candidates offered`,
-      'A record picked is not among those this step offered. Pick the records again.',
-    );
-  }
-}
-
-// The write-ahead marker was still set: the change was cut off after it started, by a restart or
-// the step timeout, so it may have landed and running it again could apply it twice.
-export class RecordChangeInterruptedError extends WorkflowExecutorError {
-  constructor() {
-    super(
-      'Record change was cut off after it started',
-      'The change on this record was cut off after it started and may already be applied. Check the record before you retry.',
-    );
-  }
-}
-
-// Not SourceRecordMissingError: the source loaded several records and the call carries no record
-// index, as from an orchestrator that opens one call only, so the remedy is the Sub-workflow step.
-export class SourceLoadsSeveralRecordsError extends WorkflowCallSiteError {
-  constructor(stepTitle?: string) {
-    const step = stepTitle ? `"${stepTitle}"` : 'a step';
-    super(
-      `Sub-workflow call pins ${step}, which loads several records`,
-      `The Sub-workflow step that called this workflow takes its record from ${step}, which loads several records. Set its record to a step that loads one.`,
-    );
-  }
-}
-
-// A call opened once per record names its record by position, so a position past the records the
-// Multiple step loaded means the call no longer matches that step.
-export class CallRecordNotLoadedError extends WorkflowCallSiteError {
-  constructor(stepTitle?: string) {
-    const step = stepTitle ? `"${stepTitle}"` : 'a step';
-    super(
-      `Sub-workflow call's record index is past the records ${step} loaded`,
-      `The Sub-workflow step that called this workflow runs once for each record of ${step}, but this run's record is not among the records it loaded. Revise ${step} to load them again.`,
-    );
-  }
-}
-
-// A Sub-workflow runs once per record only on the Multiple step itself: a step loading one record
-// per record of it may have found none for some, leaving those calls without a record.
-export class SourceRunsOncePerRecordError extends WorkflowCallSiteError {
-  constructor(stepTitle?: string) {
-    const step = stepTitle ? `"${stepTitle}"` : 'a step';
-    super(
-      `Sub-workflow call pins ${step}, which runs once per record`,
-      `The Sub-workflow step that called this workflow takes its record from ${step}, which runs once for each record of a Multiple step. Set its record to a step that loads one record.`,
-    );
-  }
-}
-
-// Not SourceRecordMissingError: a record was found and it is the wrong one, so the remedy is the
-// calling Sub-workflow step rather than anything in this workflow.
-export class SourceRecordCollectionMismatchError extends WorkflowCallSiteError {
-  constructor(recordCollectionName: string, calledWorkflowCollectionName: string) {
-    super(
-      `Source record is from ${recordCollectionName}, but the called workflow runs on ${calledWorkflowCollectionName}`,
-      `This workflow runs on ${calledWorkflowCollectionName}, but the step that called it sent a record from ${recordCollectionName}. Set the record on the Sub-workflow step in the calling workflow.`,
-    );
-  }
-}
-
-// Raised on the called workflow's step, whose configuration is correct, so the message points at
-// the Sub-workflow step that set the pin instead.
-export class SourceRecordStepNotReachedError extends WorkflowCallSiteError {
-  constructor(pinnedStepId: string) {
-    super(
-      `Sub-workflow call pins step "${pinnedStepId}", which did not run before the call`,
-      'The Sub-workflow step that called this workflow takes its record from a step that did not run before it. Change the record on that Sub-workflow step.',
-    );
-  }
-}
-
 // Boundary error — surfaces from Runner.start() and is caught at the CLI/HTTP layer, not by step executors.
 export class AgentProbeError extends Error {
   // Manual `cause` assignment: our ES2020 TS target doesn't type the native Error `cause` option.
