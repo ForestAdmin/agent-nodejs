@@ -122,9 +122,9 @@ function pairByContent(
       pairInOrder();
     } else if (!isOnlyRemoving) {
       throw new ValidationError(
-        `Your changes to "${name}" were not saved, because there are too many at once. ` +
-          'Make one change at a time: edit, add or remove a row, save, then make the next change. ' +
-          'If you made only one, someone else changed the list: reload the page and try again.',
+        `Your changes to "${name}" were not saved, because there are too many at once or ` +
+          'someone else changed the list. Reload the page, then make one change at a time: edit, ' +
+          'add or remove a row, and save before the next change.',
       );
     } else if (!places.length || new Set(alike.map(storedText)).size === 1) {
       pairInOrder();
@@ -133,8 +133,9 @@ function pairByContent(
     } else {
       throw new ValidationError(
         `The row was not removed from "${name}", because another row looks the same to you and ` +
-          'they may differ in data you cannot see. Edit the row you want to remove so that it is ' +
-          'different, save, then remove it. Or ask someone with more access to remove it.',
+          'they may differ in data you cannot see. Reload the page, edit the row you want to ' +
+          'remove so that it is different, save, then remove it. Or ask someone with more access ' +
+          'to remove it.',
       );
     }
   });

@@ -83,9 +83,9 @@ describe('hidden keys', () => {
     ])('should refuse several changes that do not tell which is which: %s', (_n, before, sent) => {
       expect(() => restore(before, sent)).toThrow(
         new ValidationError(
-          'Your changes to "lines" were not saved, because there are too many at once. ' +
-            'Make one change at a time: edit, add or remove a row, save, then make the next change. ' +
-            'If you made only one, someone else changed the list: reload the page and try again.',
+          'Your changes to "lines" were not saved, because there are too many at once or ' +
+            'someone else changed the list. Reload the page, then make one change at a time: edit, ' +
+            'add or remove a row, and save before the next change.',
         ),
       );
     });
@@ -96,7 +96,7 @@ describe('hidden keys', () => {
       ['the others having moved', 'x/A b/B c/C x/D', 'c x b'],
     ])('should refuse to remove one that reads as another: %s', (_name, before, sent) => {
       expect(() => restore(before, sent)).toThrow(
-        /^The row was not removed from "lines", because another row looks the same to you/,
+        /^The row was not removed from "lines", because another row looks the same .* Reload the page/,
       );
     });
 

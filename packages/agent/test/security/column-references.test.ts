@@ -726,7 +726,7 @@ describe('scopes on the collections a column holds keys of', () => {
     });
 
     it.each([
-      ['several changes at once', ['a', 'b'], ['edited'], /Make one change at a time/],
+      ['several changes at once', ['a', 'b'], ['edited'], /make one change at a time/],
       ['one of two that read the same removed', ['a', 'a'], ['a'], /looks the same to you/],
     ])(
       'should refuse, saving nothing, a list that would lose a hidden key: %s',
