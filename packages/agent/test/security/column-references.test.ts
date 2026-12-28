@@ -777,9 +777,6 @@ describe('scopes on the collections a column holds keys of', () => {
       });
       delete (fields.ownerCopy as ColumnSchema).references;
       jest.spyOn(orders, 'create').mockResolvedValue([{ id: 1, note: 'n', ownerCopy: EVE }]);
-      jest
-        .spyOn(orders, 'list')
-        .mockResolvedValue([{ id: 1, note: 'n', ownerCopy: EVE, owner: { id: EVE } }]);
       const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
 
       await new Create(services, options, dataSource, 'orders').handleCreate(ctx);
@@ -787,18 +784,12 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(ctx.response.body).toMatchObject({
         data: { attributes: { note: 'n', ownerCopy: null } },
       });
-      expect(orders.list).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 35 }),
-        expect.objectContaining({
-          conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
-        }),
-        ['id', 'note', 'ownerCopy', 'owner:id'],
-      );
+      expect(orders.list).not.toHaveBeenCalled();
     });
 
     it('should not create a record when the scopes cannot be read', async () => {
       const { services, dataSource, context, orders } = setup();
-      jest.spyOn(services.authorization, 'getRelationScopes').mockRejectedValue(new Error('down'));
+      jest.spyOn(services.authorization, 'getHistoryScopes').mockRejectedValue(new Error('down'));
       const ctx = context({ body: { data: { type: 'orders', attributes: { note: 'n' } } } });
 
       await expect(
