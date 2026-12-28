@@ -60,6 +60,8 @@ const RESOLUTIONS = {
   '**/cross-spawn': '^7.1.1',
   '**/glob': '^14.0.6',
   '**/minimatch': '^11.0.8',
+  // semver range parsing (Dependabot #817, patched 7.8.6). umzug pulls @rushstack/node-core-library, which pins ~7.5.4.
+  '**/@rushstack/node-core-library/semver': '^7.8.6',
 };
 
 function generate(packagesDir, outFile) {
