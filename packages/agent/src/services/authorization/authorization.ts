@@ -21,8 +21,10 @@ import {
   Filter,
   ForbiddenError,
   Projection,
+  RecordUtils,
   SchemaUtils,
   UnprocessableError,
+  ValidationError,
 } from '@forestadmin/datasource-toolkit';
 import {
   ChainedSQLQueryError,
@@ -636,7 +638,79 @@ export default class AuthorizationService {
       );
     }
 
+    if (filter) {
+      const kept = sent.filter(({ path }) => !hidden.has(path));
+      await this.assertRestorable(context, collection, kept, written, caller, filter);
+    }
+
     return AuthorizationService.withoutPaths(patch, [...hidden]);
+  }
+
+  /**
+   * The keys left out of a column are put back from the record it was served from. That is not the
+   * one it is saved on when the request links another, and a related record held in the patch was
+   * not served with it.
+   */
+  private async assertRestorable(
+    context: Context,
+    collection: Collection,
+    sent: Array<ColumnImport & { path: string }>,
+    written: Map<string, unknown>,
+    caller: Caller,
+    filter: Filter,
+  ): Promise<void> {
+    await Promise.all(
+      sent
+        .filter(({ relations }) => relations.length)
+        .map(async ({ path, relations }) => {
+          const { columnType } = FieldPathUtils.getColumn(collection, path);
+          if (typeof columnType === 'string' && columnType !== 'Json') return;
+
+          const scopes = await this.collectReferenceScopes(
+            context,
+            collection,
+            new Projection(path),
+          );
+          if (!scopes.length) return;
+
+          const links = relations.flatMap((relation, index) => {
+            const key =
+              relation.type === 'OneToOne' ? relation.originKeyTarget : relation.foreignKey;
+            const at = [...relations.slice(0, index).map(({ name }) => name), key].join(':');
+
+            return written.has(at) ? [at] : [];
+          });
+
+          if (
+            path.includes(':') ||
+            (await this.changesOneOf(links, collection, written, caller, filter))
+          ) {
+            throw new ValidationError(
+              `Your changes were not saved, because "${path}" belongs to a related record and may ` +
+                'hold data you cannot see. Save the other changes first, then change it on the ' +
+                'related record itself.',
+            );
+          }
+        }),
+    );
+  }
+
+  private async changesOneOf(
+    paths: string[],
+    collection: Collection,
+    written: Map<string, unknown>,
+    caller: Caller,
+    filter: Filter,
+  ): Promise<boolean> {
+    if (!paths.length) return false;
+    // A relation the project removed cannot be read through.
+    if (paths.some(path => !FieldPathUtils.getColumn(collection, path))) return true;
+
+    const [stored] = await collection.list(caller, filter, new Projection(...paths));
+
+    return paths.some(
+      path => String(RecordUtils.getFieldValue(stored, path)) !== String(written.get(path)),
+    );
   }
 
   /** The related records a patch holds are crossed, and left out once nothing remains in them. */

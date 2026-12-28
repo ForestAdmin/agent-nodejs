@@ -52,16 +52,23 @@ function namesIn(value: unknown, names: Names = new Map()): Names {
   return names;
 }
 
-/** The interface sends a value as the type its field declares, and a large number as a text. */
+/**
+ * The interface sends a value as the type its field declares, a large number as a text, and
+ * nothing for what it cannot read as a decimal number or a date.
+ */
 function asInterfaceSends(value: unknown, type: Type): unknown {
   if (type === 'Number' && typeof value === 'string') {
     const number = value.includes('.') ? Number.parseFloat(value) : Number.parseInt(value, 10);
+    if (Number.isSafeInteger(number)) return String(number);
+    if (!value.includes('.')) return value;
 
-    return Number.isSafeInteger(number) || value.includes('.') ? String(number) : value;
+    return Number.isNaN(number) ? undefined : String(number);
   }
 
-  if (value instanceof Date || type === 'Date' || type === 'Dateonly') {
-    return new Date(value as string).toJSON() ?? String(value);
+  if (type === 'Boolean') return String(/^(true|t|1)$/i.test(String(value)));
+
+  if (type === 'Date' || type === 'Dateonly') {
+    return new Date(value as string).toJSON() ?? undefined;
   }
 
   return textOf(value);
@@ -73,19 +80,24 @@ function asInterfaceSends(value: unknown, type: Type): unknown {
  * sends them, which gives an empty list or object for a missing one. With `Json`, they are
  * compared as they are. Without `sentNames`, everything counts.
  */
-function comparable(value: unknown, type: Type, sentNames?: Names): unknown {
+function comparable(held: unknown, type: Type, sentNames?: Names): unknown {
+  // A date, a binary or an instance of a class is served as what it gives here.
+  const value = isObject(held) && typeof held.toJSON === 'function' ? held.toJSON() : held;
+
   if (isNil(value)) return undefined;
 
   const isAsStored = type === undefined || type === 'Json';
 
   if (Array.isArray(value)) {
-    const elements = value.map(held => comparable(held, typeOfElements(type), sentNames) ?? null);
+    const elements = value.map(
+      element => comparable(element, typeOfElements(type), sentNames) ?? null,
+    );
 
     return elements.length || isAsStored ? elements : undefined;
   }
 
   if (isHolder(value)) {
-    const held = Object.keys(value)
+    const entries = Object.keys(value)
       .sort()
       .filter(name => {
         const isDeclared = name !== ID && typeIn(type, name) !== undefined;
@@ -102,7 +114,7 @@ function comparable(value: unknown, type: Type, sentNames?: Names): unknown {
       ])
       .filter(([, one]) => one !== undefined);
 
-    return held.length || isAsStored ? Object.fromEntries(held) : undefined;
+    return entries.length || isAsStored ? Object.fromEntries(entries) : undefined;
   }
 
   return isAsStored ? value : asInterfaceSends(value, type);

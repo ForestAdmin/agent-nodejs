@@ -132,7 +132,9 @@ describe('hidden keys', () => {
           tags: ['String'],
           price: 'Number',
           at: 'Date',
+          paid: 'Boolean',
           place: { city: 'String' },
+          extra: 'Json',
         },
       ] as unknown as ColumnType;
       const [A, B, C] = ['a', 'b', 'c'].map(label => ({ label, owner: label.toUpperCase() }));
@@ -166,6 +168,26 @@ describe('hidden keys', () => {
           'a text declared as a number',
           [{ ...A, price: '12.50' }, B, C],
           row => ({ ...row, ...(row.price && { price: 12.5 }) }),
+        ],
+        [
+          'a text with a dot that is no number',
+          [{ ...A, price: 'N.A.' }, B, C],
+          ({ price, ...row }) => ({ ...row, price: null }),
+        ],
+        [
+          'a number declared as a boolean',
+          [{ ...A, paid: 1 }, { ...B, paid: 0 }, C],
+          row => ({ ...row, ...('paid' in row && { paid: row.paid === 1 }) }),
+        ],
+        [
+          'a text declared as a date that is none',
+          [{ ...A, at: 'soon' }, B, C],
+          ({ at, ...row }) => ({ ...row, at: null }),
+        ],
+        [
+          'a binary in a free field',
+          [{ ...A, extra: Buffer.from('x') }, B, C],
+          row => JSON.parse(JSON.stringify(row)),
         ],
         [
           'a text declared as a date',

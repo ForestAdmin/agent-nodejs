@@ -2,18 +2,24 @@ import type {
   AggregateResult,
   Aggregation,
   Caller,
+  ColumnSchema,
   ColumnType,
   DataSource,
   FieldSchema,
-  Filter,
   Operator,
   PaginatedFilter,
-  Projection,
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
 import { DataSourceCustomizer } from '@forestadmin/datasource-customizer';
-import { BaseCollection, BaseDataSource, ForbiddenError } from '@forestadmin/datasource-toolkit';
+import {
+  BaseCollection,
+  BaseDataSource,
+  ConditionTreeLeaf,
+  Filter,
+  ForbiddenError,
+  Projection,
+} from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
 
 import Chart from '../../src/routes/access/chart';
@@ -102,10 +108,12 @@ describe('scopes on the collections a field is imported from', () => {
     scoped = ['customers'],
     customize = () => {},
     nested = false,
+    tags = {},
   }: {
     scoped?: string[];
     customize?: (customizer: DataSourceCustomizer) => void;
     nested?: boolean;
+    tags?: Partial<ColumnSchema>;
   } = {}) => {
     const filterOperators = new Set<Operator>([
       'Equal',
@@ -167,7 +175,7 @@ describe('scopes on the collections a field is imported from', () => {
       {
         id: column('Number', true),
         name: column('String'),
-        tags: column(['String']),
+        tags: { ...column(['String']), ...tags },
         address: column({ city: 'String' }),
         companyCode: column('String'),
         score: column('Number'),
@@ -514,6 +522,61 @@ describe('scopes on the collections a field is imported from', () => {
       await expect(filterOn('companyTitle', 'equal', 'Acme')).rejects.toThrow(ForbiddenError);
       await expect(update(10, { companyTitle: 'Zed' })).rejects.toThrow(ForbiddenError);
       expect(companies.rows[0].title).toBe('Acme');
+    });
+  });
+
+  describe('an imported list of keys', () => {
+    const setupKeys = async () => {
+      const all = await setup({
+        scoped: ['companies'],
+        tags: {
+          references: [{ path: [], foreignCollection: 'companies', foreignKeyTarget: 'id' }],
+        },
+      });
+      const save = (id: number, tags: string[]) =>
+        all.customers.update(
+          factories.caller.build(),
+          new Filter({ conditionTree: new ConditionTreeLeaf('id', 'Equal', id) }),
+          { tags },
+        );
+      await save(1, ['1', '2']);
+      await save(3, ['2']);
+      const tags = async () =>
+        (
+          await all.customers.list(
+            factories.caller.build(),
+            new Filter({}),
+            new Projection('id', 'tags'),
+          )
+        ).map(customer => customer.tags);
+
+      return { ...all, tags };
+    };
+
+    it.each<[string, RecordData]>([
+      ['alone', { customerTags: ['1'] }],
+      [
+        'with the key of the record it is linked to already',
+        { customerId: 1, customerTags: ['1'] },
+      ],
+    ])('should keep the keys left out when it is sent %s', async (_, sent) => {
+      const { update, tags } = await setupKeys();
+
+      await update(10, sent);
+
+      expect(await tags()).toEqual([['1', '2'], ['b'], ['2']]);
+    });
+
+    it.each<[string, RecordData]>([
+      ['with another record to link', { customerId: 3, customerTags: ['1'] }],
+      ['in the related record', { customer: { name: 'Zed', tags: ['1'] } }],
+    ])('should save nothing when it is sent %s', async (_, sent) => {
+      const { update, tags, read } = await setupKeys();
+
+      await expect(update(10, sent)).rejects.toThrow(/change it on the related record itself/);
+
+      expect(await tags()).toEqual([['1', '2'], ['b'], ['2']]);
+      expect((await read('customerName'))[0]).toEqual({ customerName: 'Ann' });
     });
   });
 
