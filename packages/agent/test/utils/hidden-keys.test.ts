@@ -342,7 +342,7 @@ describe('hidden keys', () => {
     }
 
     const error = new DriverError('Duplicate eve');
-    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, () =>
+    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, {}, () =>
       Promise.reject(error),
     ).catch(rewritten => rewritten);
 
@@ -362,7 +362,7 @@ describe('hidden keys', () => {
     const key = new Date('2026-01-02T03:04:05.678Z');
 
     await expect(
-      saveWithoutNamingHiddenKeys({ keys: [key] }, { keys: [] }, () =>
+      saveWithoutNamingHiddenKeys({ keys: [key] }, { keys: [] }, {}, () =>
         Promise.reject(errorOn(key)),
       ),
     ).rejects.toMatchObject({ message: expect.not.stringContaining('2026'), data: undefined });
@@ -381,7 +381,7 @@ describe('hidden keys', () => {
       set() {},
     });
 
-    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, () =>
+    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, {}, () =>
       Promise.reject(new ComputedError('Refused eve')),
     ).catch(rewritten => rewritten);
 
@@ -399,7 +399,7 @@ describe('hidden keys', () => {
     const save = () => Promise.reject(new Error(`Refused ${text} here`));
 
     await expect(
-      saveWithoutNamingHiddenKeys({ files: [key] }, { files: [] }, save),
-    ).rejects.toThrow('The value of "files" could not be saved.');
+      saveWithoutNamingHiddenKeys({ files: [key] }, { files: [] }, {}, save),
+    ).rejects.toThrow('The reason is not shown');
   });
 });

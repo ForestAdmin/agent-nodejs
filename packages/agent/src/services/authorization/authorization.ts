@@ -710,7 +710,7 @@ export default class AuthorizationService {
     filter: Filter,
   ): Promise<boolean> {
     if (!paths.length) return false;
-    // A relation the project removed cannot be read through.
+    // A column the project removed cannot be read.
     if (paths.some(path => !FieldPathUtils.getColumn(collection, path))) return true;
 
     const [stored] = await collection.list(caller, filter, new Projection(...paths));

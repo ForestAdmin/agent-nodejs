@@ -12,6 +12,7 @@ import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
   Filter,
+  Projection,
   RecordValidator,
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
@@ -38,7 +39,25 @@ export default class CreateRoute extends CollectionRoute {
 
     await this.linkOneToOneRelations(context, newRecord, relations);
 
-    context.response.body = serializer.serialize(this.collection, { ...newRecord, ...relations });
+    const served = await this.redact(context, newRecord);
+
+    context.response.body = serializer.serialize(this.collection, { ...served, ...relations });
+  }
+
+  /** The project may have put in the record keys its author is not served. */
+  private async redact(context: Context, record: RecordData): Promise<RecordData> {
+    const { fields } = this.collection.schema;
+    const columns = new Projection(
+      ...Object.keys(record).filter(name => fields[name]?.type === 'Column'),
+    );
+    const scopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.collection,
+      columns,
+    );
+    const [served] = await scopes.redact([record], columns, QueryStringParser.parseCaller(context));
+
+    return served;
   }
 
   private async makeRecord(
