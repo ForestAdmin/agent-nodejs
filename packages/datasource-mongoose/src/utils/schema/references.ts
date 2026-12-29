@@ -155,11 +155,21 @@ export default class ReferencesGenerator {
             break;
           }
 
-          type = isMap ? type.$__schemaType : type.caster;
+          type = isMap ? ReferencesGenerator.getEntries(type, schema) : type.caster;
         }
       });
 
     return { keys: ReferencesGenerator.unique(keys), objects };
+  }
+
+  /** The type of the entries of a map, which most versions of mongoose leave out within a list. */
+  private static getEntries(map: any, { constructor }: Schema): any {
+    if (map.$__schemaType || !map.options?.of) return map.$__schemaType;
+
+    const { of } = map.options;
+    const holder = new (constructor as any)({ map: { type: Map, of } });
+
+    return holder.path('map').$__schemaType;
   }
 
   /** The kinds of an object repeat the fields they share, and objects of several kinds a path. */
