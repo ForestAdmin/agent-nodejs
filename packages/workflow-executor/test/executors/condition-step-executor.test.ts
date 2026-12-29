@@ -1999,17 +1999,70 @@ describe('ConditionStepExecutor', () => {
       const { selectedOption } = await decide(
         taskArgs('selectedOption', 'equal', 'b'),
         [makeTaskExecution(1, ['a']), makeTaskExecution(4, ['b'])],
-        { previousSteps: [makeTaskStep(4)] },
+        {
+          previousSteps: [
+            makeTaskStep(4, {
+              originalStepIndex: 1,
+              outcome: { selectedOptions: toOptions(['b']), generatedByAi: false },
+            }),
+          ],
+        },
       );
 
       expect(selectedOption).toBe('Matched');
     });
 
+    it('reads the reported revised answer when only the replaced one has a row', async () => {
+      const { selectedOption } = await decide(
+        taskArgs('selectedOption', 'equal', 'b'),
+        [makeTaskExecution(1, ['a'])],
+        {
+          previousSteps: [
+            makeTaskStep(4, {
+              originalStepIndex: 1,
+              outcome: { selectedOptions: toOptions(['b']), generatedByAi: false },
+            }),
+          ],
+        },
+      );
+
+      expect(selectedOption).toBe('Matched');
+    });
+
+    it.each(EVERY_OPERATOR)(
+      'counts %s %s as not met when the revised Task was skipped without an answer',
+      async (fieldName, operator, value) => {
+        const { selectedOption, conditions } = await decide(
+          taskArgs(fieldName, operator, value),
+          [makeTaskExecution(1, ['a'])],
+          {
+            previousSteps: [
+              makeTaskStep(4, {
+                originalStepIndex: 1,
+                manuallyCompleted: true,
+                outcome: { error: 'Failed to hydrate run' },
+              }),
+            ],
+          },
+        );
+
+        expect(selectedOption).toBe('Other');
+        expect(conditions).toEqual([{ index: 0, met: null, reason: 'field-not-loaded' }]);
+      },
+    );
+
     it('reads the answer of a Task kept by the revision of another step', async () => {
       const { selectedOption } = await decide(
         taskArgs('selectedOption', 'equal', 'a'),
         [makeTaskExecution(1, ['a'])],
-        { previousSteps: [makeTaskStep(4, { originalStepIndex: 1 })] },
+        {
+          previousSteps: [
+            makeTaskStep(4, {
+              originalStepIndex: 1,
+              outcome: { selectedOptions: toOptions(['a']), generatedByAi: false },
+            }),
+          ],
+        },
       );
 
       expect(selectedOption).toBe('Matched');
