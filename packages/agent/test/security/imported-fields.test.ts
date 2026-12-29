@@ -1230,6 +1230,40 @@ describe('scopes on the collections a field is imported from', () => {
       expect(orders.rows[0].customerId).toBe(customers.rows[3].id);
     });
 
+    it('should do the same when a key whose relation is removed is sent along', async () => {
+      const { update, customers, orders } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('orders', collection => collection.removeField('buyer')),
+      });
+
+      await update(10, { customerId: null, buyerId: 1, customerName: 'Zed' });
+
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid', 'Zed']);
+      expect(orders.rows[0].customerId).toBe(customers.rows[3].id);
+    });
+
+    it('should save a related record in scope sent whole along with its key', async () => {
+      const { update, customers } = await setup();
+
+      await update(10, { customerId: 1, customer: { name: 'Anna' } });
+
+      expect(customers.rows[0].name).toBe('Anna');
+    });
+
+    it('should refuse it when a copy of the key of its hidden record is sent back empty', async () => {
+      const { update, customers, orders } = await setup({
+        customize: customizer =>
+          customizer.customizeCollection('orders', collection =>
+            collection.importField('copy', { path: 'customerId' }),
+          ),
+      });
+
+      await expect(update(20, { copy: null, customerName: 'Zed' })).rejects.toThrow(ForbiddenError);
+
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid']);
+      expect(orders.rows[1].customerId).toBe(2);
+    });
+
     describe('when the whole record is sent back', () => {
       const WHOLE =
         'note,customerId,buyerId,customerName,customerTags,customerCompanyId,companyTitle';

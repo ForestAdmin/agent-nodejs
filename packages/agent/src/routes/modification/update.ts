@@ -106,7 +106,8 @@ export default class UpdateRoute extends CollectionRoute {
 
     const [served] = await scopes.redact([stored], holding, caller);
 
-    return withoutUnchangedHolders(record, stored, served);
+    // Only the columns asked for: the keys read along with them are not in what is served.
+    return withoutUnchangedHolders(record, holding.apply([stored])[0], served);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
