@@ -345,6 +345,16 @@ describe('FieldsGenerator > references', () => {
     });
 
     it.each([
+      ['an object', { type: new Schema({ owner: ref }) }, ['owner']],
+      ['a list', { type: [new Schema({ owner: ref })] }, ['owner']],
+      ['a map', { type: Map, of: new Schema({ owner: ref }) }, ['*', 'owner']],
+    ])('should declare the keys %s holds when it declares a model too', (_name, value, path) => {
+      expect(referencesOf({ value: { ...value, ref: 'person' } }, 'value')).toContainEqual(
+        toPerson(...path),
+      );
+    });
+
+    it.each([
       ['a key alone', { value: byKind, kind: kinds }, [toPerson()]],
       ['a list', { value: [byKind], kind: kinds }, [toPerson()]],
       [

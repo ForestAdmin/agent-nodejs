@@ -130,13 +130,13 @@ export default class ReferencesGenerator {
 
       const isMap = type.instance === 'Map';
       const path = isMap ? [...name, '*'] : name;
-      const models = this.getModelNames(type.options);
 
-      if (models.length) {
-        models.forEach(model =>
-          keys.push({ path, foreignCollection: escape(model), foreignKeyTarget: '_id' }),
-        );
-      } else if (isMap) {
+      // A type declaring a model may hold others.
+      this.getModelNames(type.options).forEach(model =>
+        keys.push({ path, foreignCollection: escape(model), foreignKeyTarget: '_id' }),
+      );
+
+      if (isMap) {
         visit(path, ReferencesGenerator.getEntries(type, schema));
       } else if (type.schema) {
         objects.push({ path, schema: type.schema });
