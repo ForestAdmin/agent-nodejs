@@ -91,59 +91,16 @@ describe('FieldsGenerator > references', () => {
     expect(referencesOf({ value: definition }, 'value')).toEqual(expected);
   });
 
-  it.each([
-    ['keys', ref, [toPerson('*')]],
-    ['lists of keys', [ref], [toPerson('*')]],
-    ['maps of keys', { type: Map, of: ref }, [toPerson('*', '*')]],
-    ['objects', new Schema({ owner: ref }), [toPerson('*', 'owner')]],
-    ['objects declared in place', { owner: ref }, [toPerson('*', 'owner')]],
-    [
-      'objects with a property named type',
-      { type: { type: String }, owner: ref },
-      [toPerson('*', 'owner')],
-    ],
-    ['lists declared by a type', { type: [ref] }, [toPerson('*')]],
-    ['texts', String, undefined],
-    ['texts, by the name of their type', 'String', undefined],
-  ])(
-    'should declare the keys held by a list of maps of %s when mongoose leaves out their type',
-    (_name, of, expected) => {
-      const schema = new Schema({ value: [{ type: Map, of }] });
-      // As versions of mongoose before the one of these tests do.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (schema.path('value') as any).caster.$__schemaType = undefined;
-
-      const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
-
-      expect((fields.value as ColumnSchema).references).toEqual(expected);
-    },
-  );
-
-  it('should read the schema of the entries itself when they are declared without an id', () => {
-    const node = new Schema({ owner: ref });
-    node.add({ kids: [{ type: Map, of: { type: node, _id: false } }] });
-    // As versions of mongoose before the one of these tests do.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (node.path('kids') as any).caster.$__schemaType = undefined;
-
-    const fields = FieldsGenerator.buildFieldsSchema(buildModel(new Schema({ node }), 'order'));
-
-    expect((fields.node as ColumnSchema).references).toContainEqual(
-      toPerson('kids', '*', '**', 'kids', '*', 'owner'),
-    );
-  });
-
-  it('should declare the keys held by a list of maps in a schema with its own type key', () => {
-    const of = { $type: Schema.Types.ObjectId, ref: 'person' };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const schema = new Schema({ value: [{ $type: Map, of }] } as any, { typeKey: '$type' });
-    // As versions of mongoose before the one of these tests do.
+  it('should take a list of maps when mongoose leaves out their type', () => {
+    const schema = new Schema({ value: [{ type: Map, of: ref }], friends: [ref] });
+    // As versions of mongoose before 8.20 do.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (schema.path('value') as any).caster.$__schemaType = undefined;
 
     const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
 
-    expect((fields.value as ColumnSchema).references).toEqual([toPerson('*')]);
+    expect((fields.value as ColumnSchema).references).toBeUndefined();
+    expect((fields.friends as ColumnSchema).references).toEqual([toPerson()]);
   });
 
   it('should declare the keys held by each kind of an embedded object', () => {

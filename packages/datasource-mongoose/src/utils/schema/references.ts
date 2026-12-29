@@ -137,7 +137,8 @@ export default class ReferencesGenerator {
       );
 
       if (isMap) {
-        visit(path, ReferencesGenerator.getEntries(type, schema));
+        // Mongoose before 8.20 gives none to a map held in a list.
+        visit(path, type.$__schemaType);
       } else if (type.schema) {
         objects.push({ path, schema: type.schema });
       } else if (type.schemaTypes) {
@@ -154,27 +155,6 @@ export default class ReferencesGenerator {
       .forEach(([name, ownType]) => visit(name.split('.'), ownType));
 
     return { keys: ReferencesGenerator.unique(keys), objects };
-  }
-
-  /** The type of the entries of a map, which most versions of mongoose leave out within a list. */
-  private static getEntries(map: any, { constructor, options }: any): any {
-    if (map.$__schemaType || !map.options?.of) return map.$__schemaType;
-
-    const { typeKey } = options;
-    // Read as a field: mongoose refuses in a map some of what it takes in one within a list.
-    const read = (entry: any) => new constructor({ entry }, { typeKey }).path('entry');
-
-    const { of } = map.options;
-    if (of.constructor !== Object) return read(of);
-
-    // As mongoose reads it, an object can have a property named type.
-    const isTyped = typeKey in of && !(typeKey === 'type' && of.type?.type);
-    if (!isTyped) return read(new constructor(of, { typeKey }));
-
-    // Turned off, `_id` has mongoose copy a schema, which one holding itself would do forever.
-    const { _id: omitted, ...type } = of;
-
-    return read(type);
   }
 
   /** The kinds of an object repeat the fields they share, and objects of several kinds a path. */
