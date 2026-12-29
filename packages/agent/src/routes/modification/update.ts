@@ -12,7 +12,11 @@ import {
 } from '@forestadmin/datasource-toolkit';
 
 import { isHolder } from '../../utils/held-keys';
-import { restoreHiddenKeys, saveWithoutNamingHiddenKeys } from '../../utils/hidden-keys';
+import {
+  restoreHiddenKeys,
+  saveWithoutNamingHiddenKeys,
+  withKeysLeftOut,
+} from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
@@ -106,7 +110,7 @@ export default class UpdateRoute extends CollectionRoute {
           name,
           stored[name],
           served[name],
-          record[name],
+          withKeysLeftOut(served[name], record[name], scopes.referencesOf(name)),
           scopes.kindFieldsOf(name),
         ),
       ]);

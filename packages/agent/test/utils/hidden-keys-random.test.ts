@@ -1,7 +1,7 @@
 import { ValidationError } from '@forestadmin/datasource-toolkit';
 
 import { withoutKeys } from '../../src/utils/held-keys';
-import { restoreHiddenKeys } from '../../src/utils/hidden-keys';
+import { restoreHiddenKeys, withKeysLeftOut } from '../../src/utils/hidden-keys';
 
 type Row = {
   _id?: number;
@@ -130,9 +130,9 @@ const expectedOf = (stored: Row[], { at, replaced }: Sent) => {
   ]);
 };
 
-/** What the user sees of a row, an empty object being shown as a missing one. */
+/** What the user sees of a row: an empty field, object included, is shown as a missing one. */
 const read = ({ label, owner, place, friends }: Row) =>
-  JSON.stringify([label, owner, place?.city || place?.owner ? place : null, friends]);
+  JSON.stringify([label, owner, place?.city, place?.owner, friends]);
 
 /**
  * Rows that no id tells apart, and that read as they were served, are those served: one swapped for
@@ -154,6 +154,69 @@ function asReceived(served: Row[], rows: Sent[], sent: unknown[]): Sent[] {
       )
     : rows;
 }
+
+describe(`keys served since the list was loaded, over ${SAVES} random saves`, () => {
+  const PATHS = [['owner'], ['place', 'owner']];
+  const references = PATHS.map(path => ({
+    path,
+    foreignCollection: 'people',
+    foreignKeyTarget: '_id',
+  }));
+  const wasHidden = (key: unknown) => /^(hidden|late)/.test(String(key));
+  const serveWith = (rows: Row[], isOut: (key: unknown) => boolean) =>
+    PATHS.reduce((served, path) => withoutKeys(served, path, isOut) as Row[], rows);
+  const keysOf = ({ owner, place }: Partial<Row>) => [owner ?? null, place?.owner ?? null];
+
+  it('should keep each on its row, unless the user replaced it', () => {
+    let kept = 0;
+
+    for (let seed = FIRST_SEED; seed < FIRST_SEED + SAVES; seed += 1) {
+      const random = randomFrom(seed);
+      const keyAt = (name: string) =>
+        [`hidden-${name}`, `late-${name}`, `shown-${name}`, null][random(4)];
+      const stored: Row[] = Array.from({ length: 1 + random(4) }, (_, at) => ({
+        _id: at + 1,
+        label: `label ${random(3)}`,
+        owner: keyAt(`${at}-owner`),
+        place: { city: 'Paris', owner: keyAt(`${at}-place`) },
+        friends: [],
+      }));
+      let rows: Sent[] = serveWith(clone(stored), wasHidden).map((row, at) => ({
+        row,
+        at,
+        replaced: [],
+      }));
+
+      for (let count = random(4); count > 0; count -= 1) {
+        // Removing the whole object is told from leaving it out: the user saw its city.
+        const next = change(rows, random);
+        // Replacing every row at once is refused.
+        const isKept = next.some(({ at }) => at !== undefined) || !next.length;
+        if (isKept && next.every(({ row, at }) => at === undefined || row.place)) rows = next;
+      }
+
+      const served = serveWith(clone(stored), isHidden);
+      const sent = clone(rows).map(({ row }) => row);
+      const saved = restoreHiddenKeys(
+        'lines',
+        clone(stored),
+        served,
+        withKeysLeftOut(served, sent, references),
+      ) as Row[];
+      const expected = rows.map(({ row, at, replaced }) => {
+        if (at === undefined) return keysOf(row);
+        const [owner, place] = keysOf(stored[at]);
+
+        return [replaced.includes('owner') ? row.owner : owner, place];
+      });
+      kept += JSON.stringify(expected).includes('late') ? 1 : 0;
+
+      expect({ seed, keys: saved.map(keysOf) }).toEqual({ seed, keys: expected });
+    }
+
+    expect(kept).toBeGreaterThan(SAVES / 10);
+  });
+});
 
 describe(`the hidden keys of a list, over ${SAVES} random saves`, () => {
   const saves = Array.from({ length: SAVES }, (_, index) => ({

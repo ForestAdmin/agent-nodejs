@@ -1,14 +1,14 @@
-import type { BusinessError, RecordData } from '@forestadmin/datasource-toolkit';
+import type { BusinessError, ColumnReference, RecordData } from '@forestadmin/datasource-toolkit';
 
-import { ValidationError } from '@forestadmin/datasource-toolkit';
+import { SchemaUtils, ValidationError } from '@forestadmin/datasource-toolkit';
 import { HttpError } from 'koa';
 import { isDeepStrictEqual } from 'util';
 
-import { isHolder, isPlainObject, textOf } from './held-keys';
+import { isHolder, isPlainObject, textOf, withoutKeys } from './held-keys';
 
 /*
  * An embedded object or a list is saved whole, as it was served. The keys it holds that the user
- * may not see came back empty or missing: they are put back before the save.
+ * may not see came back missing: they are put back before the save.
  */
 
 const ID = '_id';
@@ -24,6 +24,8 @@ const ownOf = (holder: unknown, name: string) =>
 
 const idOf = (element: unknown) => (isObject(element) ? element[ID] : undefined);
 const hasId = (element: unknown) => !isNil(idOf(element));
+const idsOf = (elements: unknown[]) =>
+  elements.map(element => (hasId(element) ? textOf(idOf(element)) : undefined));
 
 /** Nothing at all, or lists and objects holding nothing: the interface sends one for the other. */
 const isEmpty = (value: unknown): boolean =>
@@ -51,6 +53,47 @@ function isAsServed(served: unknown, sent: unknown): boolean {
   return !isNil(served) && !isNil(sent) && textOf(served) === textOf(sent);
 }
 
+const holdsKeysAlone = (value: unknown, references: ColumnReference[]) =>
+  !isNil(value) &&
+  isEmpty(references.reduce((held, { path }) => withoutKeys(held, path, () => true), value));
+
+/**
+ * What was sent, with the keys at `references` it leaves out: the user may be served now one they
+ * were not when the record was loaded, and emptying one sends null. In a map, leaving out an entry
+ * removes it. Elements that no id tells apart are left as they were sent.
+ */
+export function withKeysLeftOut(
+  served: unknown,
+  sent: unknown,
+  references: ColumnReference[],
+): unknown {
+  if (Array.isArray(served) && Array.isArray(sent)) {
+    const servedIds = idsOf(served);
+
+    return idsOf(sent).map((id, at) => {
+      const element = sent[at];
+      const index = id === undefined ? -1 : servedIds.indexOf(id);
+
+      return index === -1 ? element : withKeysLeftOut(served[index], element, references);
+    });
+  }
+
+  if (!isHolder(served) || !isPlainObject(sent)) return sent;
+  if (hasId(served) && hasId(sent) && textOf(idOf(served)) !== textOf(idOf(sent))) return sent;
+
+  const isMap = references.some(({ path }) => path[0] === '*');
+  const completed = Object.entries(served).flatMap(([name, value]) => {
+    const beneath = SchemaUtils.getReferencesBeneath(references, [name]);
+    const own = ownOf(sent, name);
+    if (!beneath.length) return [];
+    if (own !== undefined) return [[name, withKeysLeftOut(value, own, beneath)]];
+
+    return !isMap && holdsKeysAlone(value, beneath) ? [[name, value]] : [];
+  });
+
+  return { ...sent, ...Object.fromEntries(completed) };
+}
+
 /** The first place of each id. */
 function placesOf(ids: unknown[]): Map<unknown, number> {
   return new Map(ids.map((id, index): [unknown, number] => [id, index]).reverse());
@@ -69,8 +112,6 @@ function pairElements(
 ): { edited: Map<number, number>; kept: Map<number, number> } {
   const edited = new Map<number, number>();
   const kept = new Map<number, number>();
-  const idsOf = (elements: unknown[]) =>
-    elements.map(element => (hasId(element) ? textOf(idOf(element)) : undefined));
   const servedIds = idsOf(served);
   const sentIds = idsOf(sent);
   const places = placesOf(sentIds);
@@ -182,6 +223,11 @@ export function restoreHiddenKeys(
         ? element
         : restoreHiddenKeys(name, stored[index], served[index], element, kindFields);
     });
+  }
+
+  // A map whose every entry was removed may be sent as an empty list.
+  if (isHolder(stored) && Array.isArray(sent) && !sent.length) {
+    return restoreHiddenKeys(name, stored, served, {}, kindFields);
   }
 
   if (!isHolder(stored) || !isPlainObject(sent)) return sent;

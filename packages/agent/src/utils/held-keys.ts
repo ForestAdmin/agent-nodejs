@@ -101,7 +101,11 @@ const unlessSame = <T extends Holder | unknown[]>(value: T, changed: T): T => {
     : changed;
 };
 
-/** The value where a hidden key is null, or missing from the list of keys it was in. */
+/**
+ * The value without the hidden keys: left out of the object, the map or the list they were in, and
+ * null in place of the value itself. One left out is not sent back, so it cannot be taken for one
+ * the user emptied. A change of the audit trail shows null, which tells there was one.
+ */
 export function withoutKeys(
   value: unknown,
   path: string[],
@@ -111,6 +115,13 @@ export function withoutKeys(
   const within = (held: unknown, from: string[]) => withoutKeys(held, from, isHidden, isChange);
 
   if (value === null || value === undefined) return value;
+
+  const leaveOut = (before: Holder, after: Holder) =>
+    isChange
+      ? after
+      : Object.fromEntries(
+          Object.entries(after).filter(([own, held]) => held !== null || before[own] === null),
+        );
 
   const isHiddenKey = (element: unknown) =>
     !path.length &&
@@ -132,11 +143,14 @@ export function withoutKeys(
 
     return unlessSame(
       value,
-      Object.fromEntries(
-        Object.entries(rest.length ? within(value, rest) : value).map(([own, held]) => [
-          own,
-          within(held, path),
-        ]),
+      leaveOut(
+        value,
+        Object.fromEntries(
+          Object.entries(rest.length ? within(value, rest) : value).map(([own, held]) => [
+            own,
+            within(held, path),
+          ]),
+        ),
       ),
     );
   }
@@ -153,8 +167,11 @@ export function withoutKeys(
 
   if (!path.length || !isHolder(places)) return places;
 
-  return unlessSame(value as Holder, {
-    ...places,
-    ...Object.fromEntries(namesIn(places, path).map(own => [own, within(places[own], rest)])),
-  });
+  return unlessSame(
+    value as Holder,
+    leaveOut(places, {
+      ...places,
+      ...Object.fromEntries(namesIn(places, path).map(own => [own, within(places[own], rest)])),
+    }),
+  );
 }

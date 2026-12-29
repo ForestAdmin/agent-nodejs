@@ -1,6 +1,7 @@
 import type {
   Caller,
   Collection,
+  ColumnReference,
   ConditionTree,
   FieldSchema,
   Operator,
@@ -112,6 +113,17 @@ export default class RelationScopes {
   /** The columns that may hold keys their reader is not served. */
   get fieldsHoldingHiddenKeys(): string[] {
     return [...new Set(this.referenceScopes.map(({ field }) => field))];
+  }
+
+  /** Where this column holds keys their reader may not be served. */
+  referencesOf(column: string): ColumnReference[] {
+    return this.referenceScopes
+      .filter(({ field }) => field === column)
+      .map(({ path, targets: [{ collection, key }] }) => ({
+        path,
+        foreignCollection: collection.name,
+        foreignKeyTarget: key,
+      }));
   }
 
   /** The properties telling the kind of an object in this column, whose hidden key goes with it. */

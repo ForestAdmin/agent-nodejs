@@ -218,19 +218,19 @@ describe('scopes on the collections a column holds keys of', () => {
   describe('reading', () => {
     it.each([
       ['a list of keys', { friends: [ANN, EVE] }, { friends: [ANN] }],
-      ['an object', { meta: { note: 'n', owner: EVE } }, { meta: { note: 'n', owner: null } }],
+      ['an object', { meta: { note: 'n', owner: EVE } }, { meta: { note: 'n' } }],
       [
         'a list of objects',
         { lines: [{ label: 'a', owner: ANN }, { label: 'b', owner: BOB }, null] },
-        { lines: [{ label: 'a', owner: ANN }, { label: 'b', owner: null }, null] },
+        { lines: [{ label: 'a', owner: ANN }, { label: 'b' }, null] },
       ],
-      ['a map', { roles: { boss: EVE, peer: ANN } }, { roles: { boss: null, peer: ANN } }],
+      ['a map', { roles: { boss: EVE, peer: ANN } }, { roles: { peer: ANN } }],
       ['nested lists', { friends: [[EVE, ANN], [BOB]] }, { friends: [[ANN], []] }],
       ['a computed column', { ownerCopy: EVE }, { ownerCopy: null }],
       [
         'objects holding others of their kind',
         { tree: { children: [{ owner: ANN, children: [{ owner: EVE, sub: { owner: BOB } }] }] } },
-        { tree: { children: [{ owner: ANN, children: [{ owner: null, sub: { owner: null } }] }] } },
+        { tree: { children: [{ owner: ANN, children: [{ sub: {} }] }] } },
       ],
       ['the key of no record', { friends: ['gone', ANN] }, { friends: [ANN] }],
       ['no value', { friends: null, meta: null }, { friends: null, meta: null }],
@@ -238,7 +238,7 @@ describe('scopes on the collections a column holds keys of', () => {
       [
         'one of two collections',
         { links: [{ target: ANN }, { target: 'red' }, { target: EVE }] },
-        { links: [{ target: ANN }, { target: 'red' }, { target: null }] },
+        { links: [{ target: ANN }, { target: 'red' }, {}] },
       ],
     ])('should serve only the keys in scope held by %s', async (_name, order, expected) => {
       expect(await list(order)).toEqual(expected);
@@ -692,6 +692,70 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(stored).toEqual({ id: 1, ...expected });
     });
 
+    describe('a key served now, that was not when the record was loaded', () => {
+      it.each([
+        [
+          'left out of an object',
+          { meta: { note: 'n', owner: ANN } },
+          { meta: { note: 'edited' } },
+          { meta: { note: 'edited', owner: ANN } },
+        ],
+        [
+          'emptied in an object',
+          { meta: { note: 'n', owner: ANN } },
+          { meta: { note: 'edited', owner: null } },
+          { meta: { note: 'edited', owner: null } },
+        ],
+        [
+          'left out of rows, one of them edited, moved or removed',
+          {
+            products: [
+              { _id: ANN, quantity: 1 },
+              { _id: CARL, quantity: 2 },
+            ],
+            lines: [
+              { _id: 1, label: 'a', owner: ANN },
+              { _id: 2, label: 'b', owner: CARL },
+              { _id: 3, label: 'c', owner: ANN },
+            ],
+          },
+          { lines: [{ _id: '2', label: 'edited' }, { _id: 1, label: 'a' }, { label: 'new' }] },
+          {
+            lines: [
+              { _id: '2', label: 'edited', owner: CARL },
+              { _id: 1, label: 'a', owner: ANN },
+              { label: 'new' },
+            ],
+          },
+        ],
+        [
+          'with the object holding nothing else',
+          { meta: { lines: [{ label: 'a', owner: EVE }], owner: ANN } },
+          { meta: { lines: [{ label: 'a' }] } },
+          { meta: { lines: [{ label: 'a', owner: EVE }], owner: ANN } },
+        ],
+        [
+          'by who removed it from a map',
+          { roles: { boss: ANN, peer: CARL, mate: EVE } },
+          { roles: { peer: CARL } },
+          { roles: { peer: CARL, mate: EVE } },
+        ],
+        [
+          'by who emptied a map, sent as a list',
+          { roles: { boss: ANN, mate: EVE } },
+          { roles: [] },
+          { roles: { mate: EVE } },
+        ],
+      ])('should save it %s', async (_name, order, attributes, expected) => {
+        const { stored } = await save(order, attributes);
+
+        expect(stored).toMatchObject(expected);
+        expect(Object.keys(Object.values(expected)[0]).sort()).toEqual(
+          Object.keys(stored[Object.keys(expected)[0]]).sort(),
+        );
+      });
+    });
+
     it('should refuse, saving nothing, the kind changed of an object holding a hidden key', async () => {
       const events = [
         { _id: 'a', kind: 'Owned', owner: EVE },
@@ -1025,6 +1089,14 @@ describe('scopes on the collections a column holds keys of', () => {
         expect(await saveElement({ lines }, 'lines', 1, { label: 'edited', owner: null })).toEqual([
           { label: 'a', owner: EVE },
           { label: 'edited', owner: BOB },
+        ]);
+      });
+
+      it('should keep a key of the element that was not served when it was loaded', async () => {
+        const lines = [{ label: 'a', owner: ANN }];
+
+        expect(await saveElement({ lines }, 'lines', 0, { label: 'edited' })).toEqual([
+          { label: 'edited', owner: ANN },
         ]);
       });
 

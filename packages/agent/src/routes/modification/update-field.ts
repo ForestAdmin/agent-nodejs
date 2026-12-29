@@ -10,7 +10,11 @@ import {
 } from '@forestadmin/datasource-toolkit';
 
 import { HttpCode } from '../../types';
-import { restoreHiddenKeysAt, saveWithoutNamingHiddenKeys } from '../../utils/hidden-keys';
+import {
+  restoreHiddenKeysAt,
+  saveWithoutNamingHiddenKeys,
+  withKeysLeftOut,
+} from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
@@ -74,7 +78,7 @@ export default class UpdateField extends CollectionRoute {
       stored[field],
       served[field],
       Number(index),
-      subRecord,
+      withKeysLeftOut(served[field]?.[index], subRecord, scopes.referencesOf(field)),
       scopes.kindFieldsOf(field),
     );
     await saveWithoutNamingHiddenKeys(stored, served, () =>
