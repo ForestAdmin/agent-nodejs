@@ -684,8 +684,8 @@ describe('scopes on the collections a field is imported from', () => {
       expect(await tags()).toEqual([['1', '2'], ['b'], ['2'], ['1']]);
     });
 
-    it('should be created with the records on its way when none is linked', async () => {
-      const { create, tags } = await setupKeys(customizer =>
+    it('should create nothing when a record on its way is sent the key of a one-to-one relation', async () => {
+      const { create, tags, companies } = await setupKeys(customizer =>
         customizer.customizeCollection('orders', orders =>
           orders
             .importField('firmCode', { path: 'firm:code' })
@@ -693,9 +693,12 @@ describe('scopes on the collections a field is imported from', () => {
         ),
       );
 
-      await create({ firmCode: 'Z', firmAgentTags: ['1'] });
+      await expect(create({ firmCode: 'Z', firmAgentTags: ['1'] })).rejects.toThrow(
+        /change it on the related record itself/,
+      );
 
-      expect(await tags()).toEqual([['1', '2'], ['b'], ['2'], ['1']]);
+      expect(await tags()).toEqual([['1', '2'], ['b'], ['2']]);
+      expect(companies.rows).toHaveLength(2);
     });
 
     it('should save a key alone with another record to link', async () => {
