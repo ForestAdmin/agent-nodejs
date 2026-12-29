@@ -642,10 +642,8 @@ export default class AuthorizationService {
       );
     }
 
-    if (filter) {
-      const kept = sent.filter(({ path }) => !hidden.has(path));
-      await this.assertReadBeforeSaved(context, collection, kept, caller, filter);
-    }
+    const kept = sent.filter(({ path }) => !hidden.has(path));
+    await this.assertReadBeforeSaved(context, collection, kept, caller, filter);
 
     return AuthorizationService.withoutPaths(patch, [...hidden]);
   }
@@ -653,14 +651,15 @@ export default class AuthorizationService {
   /**
    * Whether a column holds keys the user was not served is read on the record it was served from.
    * That is not the one it is saved on when the request links another, and a related record held in
-   * the patch was not served with it.
+   * the patch was not served with it. A record being created was not served at all: it only changes
+   * those it links.
    */
   private async assertReadBeforeSaved(
     context: Context,
     collection: Collection,
     sent: Array<ColumnImport & { path: string; value: unknown }>,
     caller: Caller,
-    filter: Filter,
+    filter?: Filter,
   ): Promise<void> {
     // An empty key counts here: it unlinks a record the user can see.
     const written = new Map(
@@ -685,6 +684,9 @@ export default class AuthorizationService {
           if (!scopes.length) return;
 
           const links = relations.flatMap((relation, index) => {
+            // Created with the record.
+            if (relation.type === 'OneToOne' && !index && !filter) return [];
+
             const key =
               relation.type === 'OneToOne' ? relation.originKeyTarget : relation.foreignKey;
             const at = [...relations.slice(0, index).map(({ name }) => name), key].join(':');
@@ -711,8 +713,9 @@ export default class AuthorizationService {
     collection: Collection,
     written: Map<string, unknown>,
     caller: Caller,
-    filter: Filter,
+    filter?: Filter,
   ): Promise<boolean> {
+    if (!filter) return paths.some(path => (written.get(path) ?? null) !== null);
     if (!paths.length) return false;
     // A column the project removed cannot be read.
     if (paths.some(path => !FieldPathUtils.getColumn(collection, path))) return true;

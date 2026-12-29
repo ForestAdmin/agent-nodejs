@@ -639,6 +639,35 @@ describe('scopes on the collections a field is imported from', () => {
       expect(orders.rows[0].customerId).toBe(1);
     });
 
+    it.each<[string, RecordData, RecordData]>([
+      ['its key', { customerId: 1 }, {}],
+      ['its relation', {}, { customer: { data: { type: 'customers', id: '1' } } }],
+    ])(
+      'should create nothing when it is sent with a record linked by %s',
+      async (_, key, links) => {
+        const { create, tags, orders } = await setupKeys();
+
+        await Promise.all(
+          [['1'], []].map(customerTags =>
+            expect(create({ ...key, customerTags }, links)).rejects.toThrow(
+              /change it on the related record itself/,
+            ),
+          ),
+        );
+
+        expect(await tags()).toEqual([['1', '2'], ['b'], ['2']]);
+        expect(orders.rows).toHaveLength(3);
+      },
+    );
+
+    it('should be created with the record it belongs to when none is linked', async () => {
+      const { create, tags } = await setupKeys();
+
+      await create({ customerId: null, customerTags: ['1'] });
+
+      expect(await tags()).toEqual([['1', '2'], ['b'], ['2'], ['1']]);
+    });
+
     it('should save a key alone with another record to link', async () => {
       const { update, customers } = await setup({ scoped: ['companies'] });
 
