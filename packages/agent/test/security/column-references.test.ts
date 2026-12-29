@@ -597,6 +597,11 @@ describe('scopes on the collections a column holds keys of', () => {
         { events: [{ _id: 'a', kind: 'Bare' }] },
       ],
       ['something other than a list', { friends: [EVE, ANN] }, { friends: ANN }],
+      [
+        'the id of an element',
+        { lines: [{ _id: 1, label: 'a', owner: EVE }] },
+        { lines: [{ _id: 2, label: 'a' }] },
+      ],
     ])('should refuse, saving nothing, a change to %s', async (_name, order, attributes) => {
       const { services, dataSource, context, orders } = setup({ order });
 
@@ -624,6 +629,11 @@ describe('scopes on the collections a column holds keys of', () => {
         'comes back without the ids of its elements',
         { lines: [{ _id: 1, label: 'a', owner: EVE }] },
         { lines: [{ label: 'a', owner: null }] },
+      ],
+      [
+        'comes back with its numbers as texts',
+        { stock: [{ owner: EVE, quantity: 5 }] },
+        { stock: [{ quantity: '5' }] },
       ],
       ['shows nothing and comes back empty', { meta: { owner: EVE } }, { meta: null }],
       ['is a list served empty, sent back so', { friends: [EVE] }, { friends: [] }],

@@ -90,10 +90,10 @@ describe('LazyJoinDecorator', () => {
       });
 
       test.each([
-        [0, { id: 1, card: { id: 0 } }],
-        ['', { id: 1 }],
-        [null, { id: 1 }],
-      ])('it should read %p as the key it is, or as none', async (key, expected) => {
+        ['fill the relation when the key is 0', 0, { id: 1, card: { id: 0 } }],
+        ['leave the relation out when the key is an empty text', '', { id: 1 }],
+        ['leave the relation out when the key is null', null, { id: 1 }],
+      ])('it should %s', async (_name, key, expected) => {
         jest.spyOn(transactions, 'list').mockResolvedValue([{ id: 1, card_id: key }]);
 
         const records = await decoratedTransactions.list(
