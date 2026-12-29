@@ -277,6 +277,7 @@ describe('FieldsGenerator > references', () => {
   describe('when the model depends on the document', () => {
     const toDotted = { path: [], foreignCollection: 'dotted_name', foreignKeyTarget: '_id' };
     const toOrder = { path: [], foreignCollection: 'order', foreignKeyTarget: '_id' };
+    const toDog = { path: [], foreignCollection: 'Dog', foreignKeyTarget: '_id' };
     const kinds = { type: String, enum: ['person', 'missing', null] };
     const byKind = { type: Schema.Types.ObjectId, refPath: 'kind' };
 
@@ -308,6 +309,27 @@ describe('FieldsGenerator > references', () => {
     ])('should declare the models the path allows, for %s', (_name, definition, expected) => {
       expect(referencesOf(definition, 'value')).toEqual(expected);
     });
+
+    it.each([
+      ['allows another', kinds, { type: String, enum: ['dotted.name'] }, [toPerson(), toDotted]],
+      ['allows any', kinds, String, [toPerson(), toDotted, toOrder, toDog]],
+    ])(
+      'should declare the models a path allows in every kind of the document, when one %s',
+      (_name, ofBase, ofKind, expected) => {
+        const schema = new Schema(
+          { value: [byKind], kind: ofBase },
+          { discriminatorKey: 'species' },
+        );
+        schema.discriminator('Dog', new Schema({ kind: ofKind }));
+
+        const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+        mongoose.deleteModel('Dog');
+        const { references } = fields.value as ColumnSchema;
+
+        expect(references).toHaveLength(expected.length);
+        expect(references).toEqual(expect.arrayContaining(expected));
+      },
+    );
 
     it('should not make a relation of a key whose model is a function', () => {
       const schema = new Schema({ value: { type: String, ref: () => 'person' } });

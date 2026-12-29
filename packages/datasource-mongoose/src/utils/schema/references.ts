@@ -183,11 +183,14 @@ export default class ReferencesGenerator {
     if (!ref && !refPath) return [];
 
     const models = Object.keys(this.model.db.models);
-    const allowed =
-      typeof refPath === 'string' && (this.model.schema.path(refPath) as any)?.enumValues;
-    const named = models.filter(model => allowed && allowed.includes(model));
+    // A child model can allow others on the same path.
+    const schema = this.model.schema as any;
+    const allowed = [schema, ...Object.values<any>(schema.discriminators ?? {})].map(
+      kind => (typeof refPath === 'string' && kind.path(refPath)?.enumValues) || [],
+    );
+    const areKnown = allowed.every(names => models.some(model => names.includes(model)));
 
-    return named.length ? named : models;
+    return areKnown ? models.filter(model => allowed.flat().includes(model)) : models;
   }
 
   /** Undefined when the model depends on the document, as with a function. */
