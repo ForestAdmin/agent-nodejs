@@ -160,13 +160,21 @@ export default class ReferencesGenerator {
   private static getEntries(map: any, { constructor, options }: any): any {
     if (map.$__schemaType || !map.options?.of) return map.$__schemaType;
 
-    // Read as a field: mongoose refuses in a map some of what it takes in one within a list.
-    const { of } = map.options;
     const { typeKey } = options;
-    const isObject = of.constructor === Object && !(typeKey in of);
-    const entry = isObject ? new constructor(of, { typeKey }) : of;
+    // Read as a field: mongoose refuses in a map some of what it takes in one within a list.
+    const read = (entry: any) => new constructor({ entry }, { typeKey }).path('entry');
 
-    return new constructor({ entry }, { typeKey }).path('entry');
+    const { of } = map.options;
+    if (of.constructor !== Object) return read(of);
+
+    // As mongoose reads it, an object can have a property named type.
+    const isTyped = typeKey in of && !(typeKey === 'type' && of.type?.type);
+    if (!isTyped) return read(new constructor(of, { typeKey }));
+
+    // Turned off, `_id` has mongoose copy a schema, which one holding itself would do forever.
+    const { _id: omitted, ...type } = of;
+
+    return read(type);
   }
 
   /** The kinds of an object repeat the fields they share, and objects of several kinds a path. */
