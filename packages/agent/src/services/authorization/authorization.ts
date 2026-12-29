@@ -684,8 +684,8 @@ export default class AuthorizationService {
           if (!scopes.length) return;
 
           const links = relations.flatMap((relation, index) => {
-            // Created with the record.
-            if (relation.type === 'OneToOne' && !index && !filter) return [];
+            // Created with the record that owns it.
+            if (relation.type === 'OneToOne' && !filter) return [];
 
             const key =
               relation.type === 'OneToOne' ? relation.originKeyTarget : relation.foreignKey;
@@ -715,7 +715,8 @@ export default class AuthorizationService {
     caller: Caller,
     filter?: Filter,
   ): Promise<boolean> {
-    if (!filter) return paths.some(path => (written.get(path) ?? null) !== null);
+    // An empty key links nothing: the related record is created too.
+    if (!filter) return paths.some(path => written.get(path));
     if (!paths.length) return false;
     // A column the project removed cannot be read.
     if (paths.some(path => !FieldPathUtils.getColumn(collection, path))) return true;

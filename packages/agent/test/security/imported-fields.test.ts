@@ -334,9 +334,9 @@ describe('scopes on the collections a field is imported from', () => {
       return (ctx.response.body as { data: { attributes: RecordData } }).data.attributes;
     };
 
-    const create = (attributes: RecordData, relationships = {}) =>
-      new Create(services, options, dataSource, 'orders').handleCreate(
-        context({ body: { data: { type: 'orders', attributes, relationships } } }),
+    const create = (attributes: RecordData, relationships = {}, type = 'orders') =>
+      new Create(services, options, dataSource, type).handleCreate(
+        context({ body: { data: { type, attributes, relationships } } }),
       );
 
     return {
@@ -660,10 +660,40 @@ describe('scopes on the collections a field is imported from', () => {
       },
     );
 
-    it('should be created with the record it belongs to when none is linked', async () => {
+    it('should be created with a record that owns the one it belongs to', async () => {
+      const { create, tags } = await setupKeys(customizer =>
+        customizer.customizeCollection('companies', companies =>
+          companies.importField('agentTags', { path: 'agent:tags' }),
+        ),
+      );
+
+      await create({ code: 'Z', agentTags: ['1'] }, {}, 'companies');
+
+      expect(await tags()).toEqual([['1', '2'], ['b'], ['2'], ['1']]);
+    });
+
+    it.each<[string, RecordData]>([
+      ['null', { customerId: null }],
+      ['0', { customerId: 0 }],
+      ['left out', {}],
+    ])('should be created with its record when the key linking it is %s', async (_, key) => {
       const { create, tags } = await setupKeys();
 
-      await create({ customerId: null, customerTags: ['1'] });
+      await create({ ...key, customerTags: ['1'] });
+
+      expect(await tags()).toEqual([['1', '2'], ['b'], ['2'], ['1']]);
+    });
+
+    it('should be created with the records on its way when none is linked', async () => {
+      const { create, tags } = await setupKeys(customizer =>
+        customizer.customizeCollection('orders', orders =>
+          orders
+            .importField('firmCode', { path: 'firm:code' })
+            .importField('firmAgentTags', { path: 'firm:agent:tags' }),
+        ),
+      );
+
+      await create({ firmCode: 'Z', firmAgentTags: ['1'] });
 
       expect(await tags()).toEqual([['1', '2'], ['b'], ['2'], ['1']]);
     });
