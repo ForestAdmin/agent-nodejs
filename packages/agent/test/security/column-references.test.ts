@@ -764,6 +764,22 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(ctx.response.body).toMatchObject({ data: null });
     });
 
+    it('should refuse to edit a list holding the key of no record', async () => {
+      const { orders, services, dataSource, context } = setup({
+        order: { friends: ['gone', ANN] },
+      });
+      const attributes = { friends: [ANN, CARL] };
+      const update = new Update(services, options, dataSource, 'orders').handleUpdate(
+        context({ params: { id: '1' }, body: { data: { id: '1', type: 'orders', attributes } } }),
+      );
+
+      await expect(update).rejects.toThrow(
+        'Your changes were not saved, because "friends" holds data you cannot see or that no ' +
+          'longer exists, so you cannot edit it. Ask someone with more access.',
+      );
+      expect(orders.update).not.toHaveBeenCalled();
+    });
+
     it('should leave a hidden binary key as it is when it comes back empty', async () => {
       const { orders, services, dataSource, context } = setup({ order: {} });
       jest

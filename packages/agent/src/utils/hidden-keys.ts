@@ -47,8 +47,8 @@ const holdsHiddenKeys = (stored: unknown, served: unknown) =>
 export function assertHoldsNoHiddenKey(name: string, stored: unknown, served: unknown): void {
   if (holdsHiddenKeys(stored, served)) {
     throw new ValidationError(
-      `Your changes were not saved, because "${name}" holds data you cannot see, so you cannot ` +
-        'edit it. Ask someone with more access.',
+      `Your changes were not saved, because "${name}" holds data you cannot see or that no longer ` +
+        'exists, so you cannot edit it. Ask someone with more access.',
     );
   }
 }
