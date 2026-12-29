@@ -525,15 +525,14 @@ export default class AuthorizationService {
     );
     const places = new Map<string, ReferenceScope>();
 
-    held.forEach(({ foreignCollection, foreignKeyTarget, kindFields = [], ...rest }) => {
+    held.forEach(({ foreignCollection, foreignKeyTarget, ...rest }) => {
       const { field, path, isForeignKey } = rest;
       const place = JSON.stringify([field, path, isForeignKey]);
 
       if (!places.has(place)) {
-        places.set(place, { field, path, isForeignKey, kindFields: [], targets: [] });
+        places.set(place, { field, path, isForeignKey, targets: [] });
       }
 
-      places.get(place).kindFields.push(...kindFields);
       places.get(place).targets.push({
         collection: collection.dataSource.getCollection(foreignCollection),
         key: foreignKeyTarget,
@@ -645,18 +644,18 @@ export default class AuthorizationService {
 
     if (filter) {
       const kept = sent.filter(({ path }) => !hidden.has(path));
-      await this.assertRestorable(context, collection, kept, caller, filter);
+      await this.assertReadBeforeSaved(context, collection, kept, caller, filter);
     }
 
     return AuthorizationService.withoutPaths(patch, [...hidden]);
   }
 
   /**
-   * The keys left out of a column are put back from the record it was served from. That is not the
-   * one it is saved on when the request links another, and a related record held in the patch was
-   * not served with it.
+   * Whether a column holds keys the user was not served is read on the record it was served from.
+   * That is not the one it is saved on when the request links another, and a related record held in
+   * the patch was not served with it.
    */
-  private async assertRestorable(
+  private async assertReadBeforeSaved(
     context: Context,
     collection: Collection,
     sent: Array<ColumnImport & { path: string; value: unknown }>,

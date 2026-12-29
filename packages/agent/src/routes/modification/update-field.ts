@@ -10,11 +10,7 @@ import {
 } from '@forestadmin/datasource-toolkit';
 
 import { HttpCode } from '../../types';
-import {
-  restoreHiddenKeysAt,
-  saveWithoutNamingHiddenKeys,
-  withKeysLeftOut,
-} from '../../utils/hidden-keys';
+import { assertHoldsNoHiddenKey } from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
@@ -65,29 +61,18 @@ export default class UpdateField extends CollectionRoute {
       projection,
     );
     const [stored] = await this.collection.list(caller, filter, projection);
-    // The place is counted in the list as the user was served it.
     const [served] = await scopes.redact([stored], projection, caller);
 
-    if (index > served[field]?.length) {
+    assertHoldsNoHiddenKey(field, stored[field], served[field]);
+
+    if (index > stored[field]?.length) {
       throw new ValidationError(`Field '${field}' is too short`);
     }
 
+    stored[field][index] = subRecord;
+
     // Update record
-    const references = scopes.referencesOf(field);
-    const list = restoreHiddenKeysAt(
-      field,
-      stored[field],
-      served[field],
-      Number(index),
-      withKeysLeftOut(served[field]?.[index], subRecord, references),
-      references,
-    );
-    await saveWithoutNamingHiddenKeys(
-      stored,
-      served,
-      () => references,
-      () => this.collection.update(caller, filter, { [field]: list }),
-    );
+    await this.collection.update(caller, filter, { [field]: stored[field] });
 
     context.response.status = HttpCode.NoContent;
   }

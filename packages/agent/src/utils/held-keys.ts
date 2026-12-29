@@ -103,8 +103,8 @@ const unlessSame = <T extends Holder | unknown[]>(value: T, changed: T): T => {
 
 /**
  * The value without the hidden keys: left out of the object, the map or the list they were in, and
- * null in place of the value itself. One left out is not sent back, so it cannot be taken for one
- * the user emptied. A change of the audit trail shows null, which tells there was one.
+ * null in place of the value itself. A change of the audit trail shows null, which tells there was
+ * one.
  */
 export function withoutKeys(
   value: unknown,

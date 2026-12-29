@@ -6,9 +6,8 @@ import type {
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
-import { BusinessError, ForbiddenError, ValidationError } from '@forestadmin/datasource-toolkit';
+import { ForbiddenError, ValidationError } from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
-import { HttpError } from 'koa';
 
 import Chart from '../../src/routes/access/chart';
 import Count from '../../src/routes/access/count';
@@ -24,8 +23,6 @@ import * as factories from '../__factories__';
 // Ann and Carl are in the scope on people, Bob and Eve are not. Tags have no scope.
 const [ANN, BOB, CARL, EVE] = ['ann', 'bob', 'carl', 'eve'];
 const SCOPED = ['people', 'files', 'numbers'];
-const WITHHELD =
-  'Your changes could not be saved. The reason is not shown, because it may name data you cannot see.';
 
 describe('scopes on the collections a column holds keys of', () => {
   const options = factories.forestAdminHttpDriverOptions.build();
@@ -87,7 +84,7 @@ describe('scopes on the collections a column holds keys of', () => {
             }),
             events: column.build({
               columnType: [{ _id: 'String', kind: 'String', owner: 'String' }],
-              references: [{ ...to('people', 'owner'), kindFields: [{ name: 'kind', depth: 1 }] }],
+              references: [to('people', 'owner')],
             }),
             stock: column.build({
               columnType: [{ owner: 'String', quantity: 'Number' }],
@@ -545,268 +542,110 @@ describe('scopes on the collections a column holds keys of', () => {
       return { stored, orders, served: ctx.response.body };
     };
 
-    it.each([
+    const REFUSED = /^Your changes were not saved, because "\w+" holds data you cannot see/;
+
+    it.each<[string, RecordData, RecordData]>([
+      ['an object', { meta: { note: 'n', owner: EVE } }, { meta: { note: 'edited', owner: null } }],
+      ['an object that is removed', { meta: { note: 'n', owner: EVE } }, { meta: null }],
       [
-        'an object',
+        'an object whose hidden key is replaced',
         { meta: { note: 'n', owner: EVE } },
-        { meta: { note: 'edited', owner: null } },
-        { meta: { note: 'edited', owner: EVE } },
+        { meta: { note: 'n', owner: ANN } },
       ],
+      ['a list of keys', { friends: [EVE, ANN] }, { friends: [ANN, CARL] }],
+      ['a list of keys served empty', { friends: [EVE] }, { friends: [CARL] }],
+      ['a list of keys that is emptied', { friends: [EVE, ANN] }, { friends: [] }],
       [
-        'a list of keys, in place',
-        { friends: [EVE, ANN, BOB] },
-        { friends: [ANN, CARL] },
-        { friends: [EVE, ANN, BOB, CARL] },
-      ],
-      ['a list served empty', { friends: [EVE] }, { friends: [] }, { friends: [EVE] }],
-      ['a list emptied', { friends: [EVE, ANN] }, { friends: null }, { friends: [EVE] }],
-      [
-        'elements with no id, sent back unchanged',
-        { meta: { note: 'n', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
-        { meta: { note: 'edited', lines: [{ label: 'a', owner: null }, { label: 'b' }] } },
-        { meta: { note: 'edited', lines: [{ label: 'a', owner: EVE }, { label: 'b' }] } },
-      ],
-      [
-        'elements with the same id',
-        {
-          lines: [
-            { _id: 1, label: 'a', owner: EVE },
-            { _id: 1, label: 'b', owner: BOB },
-          ],
-        },
-        {
-          lines: [
-            { _id: 1, label: 'a', owner: null },
-            { _id: 1, label: 'b', owner: null },
-          ],
-        },
-        {
-          lines: [
-            { _id: 1, label: 'a', owner: EVE },
-            { _id: 1, label: 'b', owner: BOB },
-          ],
-        },
-      ],
-      [
-        'an element, but not of its copy',
+        'an element with an id',
         { lines: [{ _id: 1, label: 'a', owner: EVE }] },
-        {
-          lines: [
-            { _id: 1, label: 'a', owner: null },
-            { _id: 1, label: 'a', owner: null },
-          ],
-        },
-        {
-          lines: [
-            { _id: 1, label: 'a', owner: EVE },
-            { _id: 1, label: 'a', owner: null },
-          ],
-        },
+        { lines: [{ _id: 1, label: 'edited' }] },
       ],
       [
-        'an element whose id is hidden',
-        { products: [{ _id: EVE, quantity: 1 }] },
-        { products: [{ _id: null, quantity: 1 }] },
-        { products: [{ _id: EVE, quantity: 1 }] },
+        'an element that holds none, beside one that does',
+        { lines: [{ label: 'a', owner: EVE }, { label: 'b' }] },
+        { lines: [{ label: 'a' }, { label: 'edited' }] },
       ],
       [
-        'an element whose id is hidden and left out',
-        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 1 }] } },
-        { tree: { children: [{ owner: null, quantity: 1 }] } },
-        { tree: { children: [{ _id: EVE, owner: BOB, quantity: 1 }] } },
+        'an element that is added',
+        { lines: [{ label: 'a', owner: EVE }] },
+        { lines: [{ label: 'a' }, { label: 'new' }] },
       ],
       [
-        'a map',
-        { roles: { boss: EVE, peer: ANN } },
-        { roles: { boss: null, peer: CARL } },
-        { roles: { boss: EVE, peer: CARL } },
+        'an element that is removed',
+        { lines: [{ label: 'a', owner: EVE }, { label: 'b' }] },
+        { lines: [{ label: 'b' }] },
       ],
       [
-        'elements with an id, reordered',
-        {
-          lines: [
-            { _id: 1, owner: EVE },
-            { _id: 2, owner: BOB },
-          ],
-        },
-        {
-          lines: [
-            { _id: 2, owner: null },
-            { _id: 1, owner: null },
-          ],
-        },
-        {
-          lines: [
-            { _id: 2, owner: BOB },
-            { _id: 1, owner: EVE },
-          ],
-        },
+        'elements that are reordered',
+        { lines: [{ label: 'a', owner: EVE }, { label: 'b' }] },
+        { lines: [{ label: 'b' }, { label: 'a' }] },
       ],
+      ['a map', { roles: { boss: EVE, peer: ANN } }, { roles: { peer: CARL } }],
       [
-        'an object that shows nothing',
-        { meta: { owner: EVE } },
-        { meta: null },
-        { meta: { owner: EVE } },
+        'a kind, on the object holding the key',
+        { events: [{ _id: 'a', kind: 'Owned', owner: EVE }] },
+        { events: [{ _id: 'a', kind: 'Bare' }] },
       ],
-      ['another field', { friends: [EVE] }, { note: 'edited' }, { friends: [EVE], note: 'edited' }],
-    ])('should keep the hidden keys of %s', async (_name, order, sent, expected) => {
-      const { stored } = await save(order, sent);
-
-      expect(stored).toEqual({ id: 1, ...expected });
-    });
-
-    it.each([
-      [
-        'a key replaced in an object',
-        { meta: { note: 'n', owner: EVE } },
-        { meta: { note: 'n', owner: ANN } },
-        { meta: { note: 'n', owner: ANN } },
-      ],
-      [
-        'an object that is removed',
-        { meta: { note: 'n', owner: EVE } },
-        { meta: null },
-        { meta: null },
-      ],
-      [
-        'a computed column that is emptied',
-        { ownerCopy: EVE },
-        { ownerCopy: null },
-        { ownerCopy: null },
-      ],
-      [
-        'an entry removed from a map',
-        { tree: { children: { one: { note: 'n', owner: EVE }, two: { note: 'm' } } } },
-        { tree: { children: { two: { note: 'm' } } } },
-        { tree: { children: { two: { note: 'm' } } } },
-      ],
-      [
-        'an object whose list is removed',
-        { shelves: [{ _id: 1, note: 'm', stock: [{ _id: 2, owner: EVE }] }] },
-        { shelves: [{ _id: 1, note: 'm' }] },
-        { shelves: [{ _id: 1, note: 'm' }] },
-      ],
-    ])('should save %s as it is sent', async (_name, order, sent, expected) => {
-      const { stored } = await save(order, sent);
-
-      expect(stored).toEqual({ id: 1, ...expected });
-    });
-
-    describe('a key served now, that was not when the record was loaded', () => {
-      it.each([
-        [
-          'left out of an object',
-          { meta: { note: 'n', owner: ANN } },
-          { meta: { note: 'edited' } },
-          { meta: { note: 'edited', owner: ANN } },
-        ],
-        [
-          'emptied in an object',
-          { meta: { note: 'n', owner: ANN } },
-          { meta: { note: 'edited', owner: null } },
-          { meta: { note: 'edited', owner: null } },
-        ],
-        [
-          'left out of rows, one of them edited, moved or removed',
-          {
-            products: [
-              { _id: ANN, quantity: 1 },
-              { _id: CARL, quantity: 2 },
-            ],
-            lines: [
-              { _id: 1, label: 'a', owner: ANN },
-              { _id: 2, label: 'b', owner: CARL },
-              { _id: 3, label: 'c', owner: ANN },
-            ],
-          },
-          { lines: [{ _id: '2', label: 'edited' }, { _id: 1, label: 'a' }, { label: 'new' }] },
-          {
-            lines: [
-              { _id: '2', label: 'edited', owner: CARL },
-              { _id: 1, label: 'a', owner: ANN },
-              { label: 'new' },
-            ],
-          },
-        ],
-        [
-          'with the object holding nothing else',
-          { meta: { lines: [{ label: 'a', owner: EVE }], owner: ANN } },
-          { meta: { lines: [{ label: 'a' }] } },
-          { meta: { lines: [{ label: 'a', owner: EVE }], owner: ANN } },
-        ],
-        [
-          'by who removed it from a map',
-          { roles: { boss: ANN, peer: CARL, mate: EVE } },
-          { roles: { peer: CARL } },
-          { roles: { peer: CARL, mate: EVE } },
-        ],
-        [
-          'by who emptied a map, sent as a list',
-          { roles: { boss: ANN, mate: EVE } },
-          { roles: [] },
-          { roles: { mate: EVE } },
-        ],
-      ])('should save it %s', async (_name, order, attributes, expected) => {
-        const { stored } = await save(order, attributes);
-
-        expect(stored).toMatchObject(expected);
-        expect(Object.keys(Object.values(expected)[0]).sort()).toEqual(
-          Object.keys(stored[Object.keys(expected)[0]]).sort(),
-        );
-      });
-    });
-
-    it('should refuse, saving nothing, the kind changed of an object holding a hidden key', async () => {
-      const events = [
-        { _id: 'a', kind: 'Owned', owner: EVE },
-        { _id: 'b', kind: 'Owned', owner: ANN },
-      ];
-      const change = (at: number) =>
-        save(
-          { events },
-          {
-            events: [{ ...events[0], owner: null }, events[1]].map((event, index) =>
-              index === at ? { ...event, kind: 'Bare' } : event,
-            ),
-          },
-        );
-
-      await expect(change(0)).rejects.toThrow('because you changed "kind"');
-      expect((await change(1)).stored.events).toEqual([events[0], { ...events[1], kind: 'Bare' }]);
-    });
-
-    it('should keep the hidden key of one element edited at its place, with no id', async () => {
-      const { services, dataSource, context, stored } = setup({
-        order: { lines: [EVE, BOB].map(owner => ({ label: 'a', owner })) },
-      });
-
-      await new UpdateField(services, options, dataSource, 'orders').handleUpdate(
-        context({
-          params: { id: '1', field: 'lines', index: 1 },
-          body: { data: { attributes: { label: 'edited', owner: null } } },
-        }),
-      );
-
-      expect(stored.lines).toEqual([
-        { label: 'a', owner: EVE },
-        { label: 'edited', owner: BOB },
-      ]);
-    });
-
-    it('should refuse, saving nothing, an element edited where another one now is', async () => {
-      const { services, dataSource, context, orders } = setup({
-        order: { lines: [EVE, BOB].map((owner, _id) => ({ _id, label: 'a', owner })) },
-      });
+      ['something other than a list', { friends: [EVE, ANN] }, { friends: ANN }],
+    ])('should refuse, saving nothing, a change to %s', async (_name, order, attributes) => {
+      const { services, dataSource, context, orders } = setup({ order });
 
       await expect(
-        new UpdateField(services, options, dataSource, 'orders').handleUpdate(
+        new Update(services, options, dataSource, 'orders').handleUpdate(
           context({
-            params: { id: '1', field: 'lines', index: 0 },
-            body: { data: { attributes: { _id: 1, label: 'edited', owner: null } } },
+            params: { id: '1' },
+            body: {
+              data: { id: '1', type: 'orders', attributes: { note: 'edited', ...attributes } },
+            },
           }),
         ),
-      ).rejects.toThrow(/^Your changes to "lines" were not saved, because another row is now/);
+      ).rejects.toThrow(attributes.friends === ANN ? ValidationError : REFUSED);
       expect(orders.update).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, RecordData, RecordData]>([
+      ['is not sent', { friends: [EVE] }, {}],
+      [
+        'comes back as it was served',
+        { meta: { note: 'n', owner: EVE, lines: [{ label: 'a', owner: BOB }] } },
+        { meta: { note: 'n', owner: null, lines: [{ label: 'a' }] } },
+      ],
+      [
+        'comes back without the ids of its elements',
+        { lines: [{ _id: 1, label: 'a', owner: EVE }] },
+        { lines: [{ label: 'a', owner: null }] },
+      ],
+      ['shows nothing and comes back empty', { meta: { owner: EVE } }, { meta: null }],
+      ['is a list served empty, sent back so', { friends: [EVE] }, { friends: [] }],
+    ])(
+      'should save the other fields, leaving as it is one with a hidden key that %s',
+      async (_name, order, attributes) => {
+        const { stored, orders } = await save(order, { note: 'edited', ...attributes });
+
+        expect(stored).toEqual({ id: 1, ...order, note: 'edited' });
+        expect((orders.update as jest.Mock).mock.calls[0][2]).toEqual({ note: 'edited' });
+      },
+    );
+
+    it('should save nothing when all that is sent came back as it was served', async () => {
+      const { orders, served } = await save({ friends: [EVE, ANN] }, { friends: [ANN] });
+
+      expect(orders.update).not.toHaveBeenCalled();
+      expect(served).toMatchObject({ data: { attributes: { friends: [ANN] } } });
+    });
+
+    it.each<[string, RecordData, RecordData]>([
+      [
+        'an object whose key is in scope',
+        { meta: { note: 'n', owner: ANN } },
+        { meta: { note: 'edited', owner: null } },
+      ],
+      ['a list whose keys are in scope', { friends: [ANN] }, { friends: [ANN, CARL] }],
+      ['a computed column that is emptied', { ownerCopy: EVE }, { ownerCopy: null }],
+    ])('should save %s as it is sent', async (_name, order, attributes) => {
+      const { stored } = await save(order, attributes);
+
+      expect(stored).toEqual({ id: 1, ...attributes });
     });
 
     it('should not serve the hidden keys a hook puts in a record created', async () => {
@@ -869,12 +708,6 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(orders.create).not.toHaveBeenCalled();
     });
 
-    it('should serve the saved record without the keys put back', async () => {
-      const { served } = await save({ friends: [EVE, ANN] }, { friends: [ANN, CARL] });
-
-      expect(served).toMatchObject({ data: { attributes: { friends: [ANN, CARL] } } });
-    });
-
     it('should save what is sent when the scope does not apply to related records', async () => {
       const { orders } = await save({ friends: [EVE, ANN] }, { friends: [ANN] }, false);
 
@@ -885,130 +718,6 @@ describe('scopes on the collections a column holds keys of', () => {
         }),
         { friends: [ANN] },
       );
-    });
-
-    it.each<[string, RecordData[] | null]>([
-      ['one element added', [{ label: 'a' }, { label: 'b' }, { label: 'new' }]],
-      ['one element removed', [{ label: 'b' }]],
-      ['the list emptied', []],
-      ['the list removed', null],
-    ])(
-      'should refuse, saving nothing, a list with no ids that would lose a hidden key: %s',
-      async (_name, lines) => {
-        const { services, dataSource, context, orders } = setup({
-          order: {
-            lines: [
-              { label: 'a', owner: EVE },
-              { label: 'b', owner: BOB },
-            ],
-          },
-        });
-        const attributes = { note: 'edited', lines };
-
-        await expect(
-          new Update(services, options, dataSource, 'orders').handleUpdate(
-            context({
-              params: { id: '1' },
-              body: { data: { id: '1', type: 'orders', attributes } },
-            }),
-          ),
-        ).rejects.toThrow(/^Your changes to "lines" were not saved, .* have no id/);
-        expect(orders.update).not.toHaveBeenCalled();
-      },
-    );
-
-    describe.each([
-      ['a record', Update, { id: '1' }, { friends: ['zz'] }],
-      ['one element', UpdateField, { id: '1', field: 'friends', index: 0 }, 'zz'],
-    ])('refused for %s', (_name, Route, params, attributes) => {
-      const refuse = async (error: Error) => {
-        const { services, dataSource, context, orders } = setup({ order: { friends: [EVE, ANN] } });
-        (orders.update as jest.Mock).mockRejectedValue(error);
-
-        return new Route(services, options, dataSource, 'orders')
-          .handleUpdate(
-            context({
-              params,
-              body: { data: { id: '1', type: 'orders', attributes } },
-            }),
-          )
-          .then(
-            () => null,
-            thrown => thrown,
-          );
-      };
-
-      it.each([
-        ['message', new ValidationError(`Cast failed for value "[ '${EVE}', 'zz' ]"`)],
-        ['data', new BusinessError('Refused', { friends: [EVE] })],
-        ['property names', new BusinessError('Refused', { [EVE]: 'refused' })],
-        ['status', new ForbiddenError(`Not allowed on ${EVE}`)],
-      ])('should not name in its %s a key put back', async (_part, error) => {
-        const thrown = await refuse(error);
-
-        expect(thrown).toBeInstanceOf(error.constructor);
-        expect(thrown.message).toBe(WITHHELD);
-        expect(thrown.data).toBeUndefined();
-        expect(thrown.cause).toBe(error);
-        // Written in the logs only.
-        expect(thrown.stack).toBe(error.stack);
-      });
-
-      it.each([
-        ['an HTTP error', { status: 422 }, HttpError.prototype],
-        [
-          'a business error of another copy of the toolkit',
-          { isBusinessError: true, baseBusinessErrorName: 'ForbiddenError' },
-          Error.prototype,
-        ],
-      ])('should keep what gives %s its status', async (_type, kept, prototype) => {
-        const error = Object.assign(new Error(`Refused ${EVE}`), kept);
-
-        const thrown = await refuse(Object.setPrototypeOf(error, prototype));
-
-        expect(Object.getPrototypeOf(thrown)).toBe(prototype);
-        expect(thrown).toMatchObject({
-          message: WITHHELD,
-          ...kept,
-        });
-      });
-
-      it('should keep an error that names no key put back', async () => {
-        const error = new ValidationError('Locked by accounting');
-
-        expect(await refuse(error)).toBe(error);
-      });
-
-      it('should keep nothing else of an error that names a key put back', async () => {
-        const error = Object.freeze(
-          Object.assign(new Error(`Duplicate ${EVE}`), { keyValue: { friends: EVE } }),
-        );
-
-        const thrown = await refuse(error);
-
-        expect(thrown.message).toBe(WITHHELD);
-        expect(thrown.keyValue).toBeUndefined();
-      });
-
-      it('should not fail on the data of an error that holds itself', async () => {
-        const data: RecordData = {};
-        data.self = data;
-        const error = Object.assign(new Error('Refused'), { data });
-
-        expect(await refuse(error)).toBe(error);
-      });
-
-      it('should keep a failure one, with its cause', async () => {
-        const error = new Error(`Timed out after ${EVE}`);
-
-        const thrown = await refuse(error);
-
-        expect(thrown).not.toBeInstanceOf(BusinessError);
-        expect(thrown).toMatchObject({
-          message: WITHHELD,
-          cause: error,
-        });
-      });
     });
 
     it('should answer when the record is gone', async () => {
@@ -1072,44 +781,39 @@ describe('scopes on the collections a column holds keys of', () => {
         return stored[field];
       };
 
-      it('should count the places of the list as it was served', async () => {
-        expect(await saveElement({ friends: [EVE, ANN, BOB] }, 'friends', 0, CARL)).toEqual([
-          EVE,
-          CARL,
-          BOB,
+      it.each<[string, RecordData, string, unknown]>([
+        ['a list of keys', { friends: [EVE, ANN] }, 'friends', CARL],
+        [
+          'a list of objects',
+          { lines: [{ label: 'a' }, { label: 'b', owner: EVE }] },
+          'lines',
+          { label: 'edited' },
+        ],
+      ])(
+        'should refuse to change it in %s with a hidden key',
+        async (_name, order, field, attributes) => {
+          const before = structuredClone(order);
+
+          await expect(saveElement(order, field, 0, attributes)).rejects.toThrow(REFUSED);
+          expect(order).toEqual(before);
+        },
+      );
+
+      it('should save it in a list whose keys are in scope', async () => {
+        const lines = [{ label: 'a', owner: ANN }, { label: 'b' }];
+
+        expect(await saveElement({ lines }, 'lines', 1, { label: 'edited' })).toEqual([
+          { label: 'a', owner: ANN },
+          { label: 'edited' },
         ]);
       });
 
-      it('should keep the hidden keys of the element and of the others', async () => {
-        const lines = [
-          { label: 'a', owner: EVE },
-          { label: 'b', owner: BOB },
-        ];
-
-        expect(await saveElement({ lines }, 'lines', 1, { label: 'edited', owner: null })).toEqual([
-          { label: 'a', owner: EVE },
-          { label: 'edited', owner: BOB },
-        ]);
+      it('should add one at the end of the list', async () => {
+        expect(await saveElement({ friends: [ANN] }, 'friends', 1, CARL)).toEqual([ANN, CARL]);
       });
 
-      it('should keep a key of the element that was not served when it was loaded', async () => {
-        const lines = [{ label: 'a', owner: ANN }];
-
-        expect(await saveElement({ lines }, 'lines', 0, { label: 'edited' })).toEqual([
-          { label: 'edited', owner: ANN },
-        ]);
-      });
-
-      it('should add an element at the end of the list as it was served', async () => {
-        expect(await saveElement({ friends: [EVE, ANN] }, 'friends', 1, CARL)).toEqual([
-          EVE,
-          ANN,
-          CARL,
-        ]);
-      });
-
-      it('should refuse a place past the end of the list as it was served', async () => {
-        await expect(saveElement({ friends: [EVE, BOB] }, 'friends', 1, ANN)).rejects.toThrow(
+      it('should refuse a place past the end of the list', async () => {
+        await expect(saveElement({ friends: [ANN] }, 'friends', 2, CARL)).rejects.toThrow(
           "Field 'friends' is too short",
         );
       });

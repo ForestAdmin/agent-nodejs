@@ -11,12 +11,7 @@ import {
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
-import { isHolder } from '../../utils/held-keys';
-import {
-  restoreHiddenKeys,
-  saveWithoutNamingHiddenKeys,
-  withKeysLeftOut,
-} from '../../utils/hidden-keys';
+import { withoutUnchangedHolders } from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
@@ -78,7 +73,7 @@ export default class UpdateRoute extends CollectionRoute {
     context.response.body = this.services.serializer.serialize(this.collection, updateResult);
   }
 
-  /** Columns are saved whole: those holding keys the user was not served are read first. */
+  /** Columns are saved whole: those that may hold keys the user was not served are read first. */
   private async save(
     context: Context,
     caller: Caller,
@@ -101,19 +96,9 @@ export default class UpdateRoute extends CollectionRoute {
     }
 
     const [served] = await scopes.redact([stored], holding, caller);
-    const restored = holding
-      // A key that is the whole value is emptied by the user who sends it empty.
-      .filter(name => isHolder(stored[name]))
-      .map(name => {
-        const references = scopes.referencesOf(name);
-        const sent = withKeysLeftOut(served[name], record[name], references);
+    const edited = withoutUnchangedHolders(record, stored, served);
 
-        return [name, restoreHiddenKeys(name, stored[name], served[name], sent, references)];
-      });
-
-    await saveWithoutNamingHiddenKeys(stored, served, scopes.referencesOf.bind(scopes), () =>
-      this.collection.update(caller, filter, { ...record, ...Object.fromEntries(restored) }),
-    );
+    if (Object.keys(edited).length) await this.collection.update(caller, filter, edited);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
