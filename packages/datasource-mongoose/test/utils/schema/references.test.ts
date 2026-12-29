@@ -331,6 +331,23 @@ describe('FieldsGenerator > references', () => {
       },
     );
 
+    it('should declare the models a path allows in every kind of the objects that hold it', () => {
+      const owner = { type: String, refPath: 'events.kind' };
+      const event = new Schema({ owner, kind: kinds }, { discriminatorKey: 'type' });
+      const schema = new Schema({ events: [event] });
+      (schema.path('events') as Schema.Types.DocumentArray).discriminator(
+        'Other',
+        new Schema({ kind: { type: String, enum: ['dotted.name'] } }),
+      );
+
+      const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+
+      expect((fields.events as ColumnSchema).references).toEqual([
+        toPerson('owner'),
+        { ...toDotted, path: ['owner'] },
+      ]);
+    });
+
     it('should not make a relation of a key whose model is a function', () => {
       const schema = new Schema({ value: { type: String, ref: () => 'person' } });
 

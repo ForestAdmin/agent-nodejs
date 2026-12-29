@@ -183,14 +183,30 @@ export default class ReferencesGenerator {
     if (!ref && !refPath) return [];
 
     const models = Object.keys(this.model.db.models);
-    // A child model can allow others on the same path.
-    const schema = this.model.schema as any;
-    const allowed = [schema, ...Object.values<any>(schema.discriminators ?? {})].map(
-      kind => (typeof refPath === 'string' && kind.path(refPath)?.enumValues) || [],
-    );
+    const allowed =
+      typeof refPath === 'string'
+        ? ReferencesGenerator.getAllowed(this.model.schema, refPath)
+        : [[]];
     const areKnown = allowed.every(names => models.some(model => names.includes(model)));
 
     return areKnown ? models.filter(model => allowed.flat().includes(model)) : models;
+  }
+
+  /** The values a path allows in each kind of the document, and of the objects that lead to it. */
+  private static getAllowed(schema: Schema, path: string): string[][] {
+    const kinds = Object.values<Schema>((schema as any).discriminators ?? {});
+
+    return [schema, ...kinds].flatMap(kind => {
+      const paths = kind.paths as Record<string, any>;
+      if (paths[path]) return [paths[path].enumValues ?? []];
+      const holder = Object.keys(paths).find(
+        name => path.startsWith(`${name}.`) && paths[name].schema,
+      );
+
+      return holder
+        ? ReferencesGenerator.getAllowed(paths[holder].schema, path.slice(holder.length + 1))
+        : [[]];
+    });
   }
 
   /** Undefined when the model depends on the document, as with a function. */
