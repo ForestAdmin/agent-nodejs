@@ -40,7 +40,7 @@ function isAsServed(served: unknown, sent: unknown): boolean {
   return !isNil(served) && !isNil(sent) && textOf(served) === textOf(sent);
 }
 
-// A key that is the whole value is emptied by the user who sends it empty.
+// A key that is the whole value can be replaced: nothing else is lost with it.
 const holdsHiddenKeys = (stored: unknown, served: unknown) =>
   isHolder(stored) && !isDeepStrictEqual(stored, served);
 
@@ -64,7 +64,7 @@ export function withoutUnchangedHolders(
 ): RecordData {
   const edited = Object.entries(patch).filter(
     ([name, sent]) =>
-      !holdsHiddenKeys(stored[name], served[name]) || !isAsServed(served[name], sent),
+      isDeepStrictEqual(stored[name], served[name]) || !isAsServed(served[name], sent),
   );
   edited.forEach(([name]) => assertHoldsNoHiddenKey(name, stored[name], served[name]));
 

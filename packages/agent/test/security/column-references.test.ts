@@ -637,6 +637,7 @@ describe('scopes on the collections a column holds keys of', () => {
       ],
       ['shows nothing and comes back empty', { meta: { owner: EVE } }, { meta: null }],
       ['is a list served empty, sent back so', { friends: [EVE] }, { friends: [] }],
+      ['is the key itself, sent back empty', { ownerCopy: EVE }, { ownerCopy: null }],
     ])(
       'should save the other fields, leaving as it is one with a hidden key that %s',
       async (_name, order, attributes) => {
@@ -661,7 +662,8 @@ describe('scopes on the collections a column holds keys of', () => {
         { meta: { note: 'edited', owner: null } },
       ],
       ['a list whose keys are in scope', { friends: [ANN] }, { friends: [ANN, CARL] }],
-      ['a computed column that is emptied', { ownerCopy: EVE }, { ownerCopy: null }],
+      ['a key in scope that is emptied', { ownerCopy: ANN }, { ownerCopy: null }],
+      ['a hidden key that is replaced', { ownerCopy: EVE }, { ownerCopy: ANN }],
     ])('should save %s as it is sent', async (_name, order, attributes) => {
       const { stored } = await save(order, attributes);
 
@@ -762,10 +764,8 @@ describe('scopes on the collections a column holds keys of', () => {
       expect(ctx.response.body).toMatchObject({ data: null });
     });
 
-    it('should clear a binary key', async () => {
-      const { orders, services, stored, dataSource, context } = setup({
-        order: {},
-      });
+    it('should leave a hidden binary key as it is when it comes back empty', async () => {
+      const { orders, services, dataSource, context } = setup({ order: {} });
       jest
         .spyOn(orders, 'list')
         .mockResolvedValue([{ id: 1, ownerCopy: Buffer.from('0aff', 'hex') }]);
@@ -776,14 +776,7 @@ describe('scopes on the collections a column holds keys of', () => {
         }),
       );
 
-      expect(orders.update).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 35, timezone: 'Europe/Paris' }),
-        expect.objectContaining({
-          conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
-        }),
-        { ownerCopy: null },
-      );
-      expect(stored).toEqual({ id: 1, ownerCopy: null });
+      expect(orders.update).not.toHaveBeenCalled();
     });
 
     describe('one element of a list', () => {
