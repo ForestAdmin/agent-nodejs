@@ -194,7 +194,7 @@ export interface TriggerRecordActionStepExecutionData
   executionResult?:
     | {
         success: true;
-        // Absent when submissionOutcome is 'pending-approval' (no result exists yet).
+        // On 'pending-approval' no result exists yet: holds at most the `fieldLabels` of the submission.
         actionResult?: unknown;
         // Defaults to 'executed' semantics when absent (formless / legacy flows).
         submissionOutcome?: TriggerActionSubmissionOutcome;

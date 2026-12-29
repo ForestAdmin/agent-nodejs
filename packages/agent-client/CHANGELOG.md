@@ -1,3 +1,17 @@
+# @forestadmin/agent-client [1.28.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.27.0...@forestadmin/agent-client@1.28.0) (2026-12-23)
+
+
+### Features
+
+* **agent-bff:** act for the end user named by an optional X-Forest-End-User ([#2182](https://github.com/ForestAdmin/agent-nodejs/issues/2182)) ([a64f3f3](https://github.com/ForestAdmin/agent-nodejs/commit/a64f3f37e8346857622978630eef5ab98fa3c979))
+
+# @forestadmin/agent-client [1.27.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.26.0...@forestadmin/agent-client@1.27.0) (2026-12-23)
+
+
+### Features
+
+* **workflow-executor:** store the field labels of a Trigger Action submission [PRD-763] ([#2168](https://github.com/ForestAdmin/agent-nodejs/issues/2168)) ([2de028a](https://github.com/ForestAdmin/agent-nodejs/commit/2de028afb97443aeab5bfe7b60340d9dcc0771fd))
+
 # @forestadmin/agent-client [1.26.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-client@1.25.1...@forestadmin/agent-client@1.26.0) (2026-12-23)
 
 

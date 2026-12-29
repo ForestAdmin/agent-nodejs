@@ -1028,7 +1028,9 @@ describe('ForestOAuthProvider', () => {
       const provider = createProvider();
 
       await expect(
-        provider.verifyAccessToken('valid-access-token', { endUserHeader: ['user-42'] }),
+        provider.verifyAccessToken('valid-access-token', {
+          endUserHeader: { values: ['user-42'], agrees: true },
+        }),
       ).rejects.toMatchObject({ name: 'EndUserRefusedError', reason: 'not-accepted' });
       expect(jsonwebtoken.verify).not.toHaveBeenCalled();
     });
@@ -1303,11 +1305,11 @@ describe('ForestOAuthProvider', () => {
     it('should hand the request end user to the authenticator and carry the one it resolved', async () => {
       mockAuthenticate.mockResolvedValue({ ...AUTHENTICATED, endUserId: 'user-42' });
 
-      const result = await createProvider().verifyAccessToken(CREDENTIAL, {
-        endUserHeader: ['user-42'],
-      });
+      const endUserHeader = { values: ['user-42'], agrees: true };
 
-      expect(mockAuthenticate).toHaveBeenCalledWith(PARSED, { endUserHeader: ['user-42'] });
+      const result = await createProvider().verifyAccessToken(CREDENTIAL, { endUserHeader });
+
+      expect(mockAuthenticate).toHaveBeenCalledWith(PARSED, { endUserHeader });
       expect(result.extra).toEqual(expect.objectContaining({ endUserId: 'user-42' }));
     });
 

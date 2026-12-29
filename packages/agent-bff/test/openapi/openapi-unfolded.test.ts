@@ -635,9 +635,12 @@ describe('the unfolded document', () => {
     expect(document.info.description).toContain('not filtered by the permissions');
   });
 
-  it('should reuse the timezone header parameter instead of inlining it per path', () => {
+  it('should reuse the shared header parameters instead of inlining them per path', () => {
     Object.values(paths).forEach(path => {
-      expect(path.post.parameters).toEqual([{ $ref: '#/components/parameters/XForestTimezone' }]);
+      expect(path.post.parameters).toEqual([
+        { $ref: '#/components/parameters/XForestTimezone' },
+        { $ref: '#/components/parameters/XForestEndUser' },
+      ]);
     });
   });
 

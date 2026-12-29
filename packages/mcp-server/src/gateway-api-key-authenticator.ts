@@ -1,3 +1,4 @@
+import type { EndUserHeader } from '@forestadmin/agent-client';
 import type {
   GatewayApiKeyClient,
   ParsedGatewayApiKey,
@@ -33,8 +34,8 @@ export interface AuthenticatedGatewayApiKey {
 }
 
 export interface AuthenticateOptions {
-  /** The `X-Forest-End-User` values of this one request (`req.headersDistinct`). */
-  endUserHeader?: readonly string[] | string;
+  /** The `X-Forest-End-User` of this one request (`endUserHeaderOf`). */
+  endUserHeader?: EndUserHeader;
 }
 
 export interface GatewayApiKeyAuthenticatorOptions {
@@ -88,7 +89,8 @@ export default class GatewayApiKeyAuthenticator {
     { endUserHeader }: AuthenticateOptions = {},
   ): Promise<AuthenticatedGatewayApiKey> {
     const identity = await this.resolveIdentity(parsedKey);
-    const endUserId = resolveEndUser({ acceptsEndUser: true, headerValues: endUserHeader });
+    const endUserId =
+      endUserHeader && resolveEndUser({ acceptsEndUser: true, header: endUserHeader });
 
     return this.mint(identity, endUserId);
   }

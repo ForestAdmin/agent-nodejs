@@ -5,6 +5,7 @@ import type {
   AgentActionClientOptions,
 } from './agent-action-client';
 import type { AgentTransport } from '../agent/agent-transport';
+import type { WarnForEndUserRead } from '../end-user/warn-for-end-user-read';
 import type { Logger } from '../ports/logger-port';
 import type ReadModelStore from '../read-model/read-model-store';
 import type { Context, Middleware } from 'koa';
@@ -110,6 +111,7 @@ export interface ActionRoutesMiddlewareOptions {
   transport: AgentTransport;
   logger: Logger;
   forestServerUrl: string;
+  warnForEndUserRead?: WarnForEndUserRead;
   createClient?: (options: AgentActionClientOptions) => AgentActionClient;
   /** Bounds the execute call alone; agent-client allows it 30 s when omitted. */
   actionTimeoutMs?: number;
@@ -251,6 +253,7 @@ export default function createActionRoutesMiddleware({
   transport,
   logger,
   forestServerUrl,
+  warnForEndUserRead = () => undefined,
   createClient = defaultCreateAgentActionClient,
   actionTimeoutMs,
 }: ActionRoutesMiddlewareOptions): Middleware {
@@ -293,6 +296,8 @@ export default function createActionRoutesMiddleware({
     });
 
     const params = { collection, actionName, recordIds, timezone: ctx.state.timezone as string };
+
+    warnForEndUserRead(ctx, { operation: verb, collection, projection: 'none' });
 
     const action = await callAgent(() => client.loadAction(params), logger);
 

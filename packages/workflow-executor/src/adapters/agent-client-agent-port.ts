@@ -361,8 +361,19 @@ export default class AgentClientAgentPort implements AgentPort {
 
       return {
         fields: fields.map(
-          ({ name, type, value, isRequired, description, widget, enumValues, allowedValues }) => ({
+          ({
             name,
+            label,
+            type,
+            value,
+            isRequired,
+            description,
+            widget,
+            enumValues,
+            allowedValues,
+          }) => ({
+            name,
+            ...(label ? { label } : {}),
             type,
             value,
             isRequired,

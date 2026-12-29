@@ -533,6 +533,27 @@ describe('generateOpenApiDocument', () => {
     expect(parameters).toContainEqual({ $ref: '#/components/parameters/XForestTimezone' });
   });
 
+  it('should declare the end-user header on every route but the AI relay, which refuses a key', () => {
+    const reference = { $ref: '#/components/parameters/XForestEndUser' };
+    const operations = Object.entries(document.paths ?? {}).flatMap(([path, methods]) =>
+      Object.entries(methods as Record<string, { parameters?: unknown[] }>).map(
+        ([method, { parameters = [] }]) => ({
+          name: `${method} ${path}`,
+          declared: parameters.some(
+            parameter => JSON.stringify(parameter) === JSON.stringify(reference),
+          ),
+        }),
+      ),
+    );
+
+    expect(document.components?.parameters).toMatchObject({
+      XForestEndUser: { name: 'X-Forest-End-User', in: 'header', required: false },
+    });
+    expect(operations.filter(({ declared }) => !declared).map(({ name }) => name)).toEqual([
+      `post ${AI_QUERY_PATH}`,
+    ]);
+  });
+
   it('should describe an invalid filter operator under 400, the status it actually returns', () => {
     const list = listResponses();
 

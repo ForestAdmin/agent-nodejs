@@ -415,6 +415,26 @@ describe('ConditionStepDefinitionSchema deterministic conditions', () => {
       });
     });
 
+    it('rejects a condition without a field', () => {
+      expect(issuesOf({ operator: 'equal', value: 'opt-1' })).toEqual([
+        {
+          key: 'fieldName',
+          message: 'a task source only exposes the "selectedOption" and "selectedOptions" fields',
+        },
+      ]);
+    });
+
+    it('rejects the "count" quantifier', () => {
+      expect(
+        issuesOf({
+          fieldName: 'selectedOption',
+          operator: 'equal',
+          value: 'opt-1',
+          quantifier: 'count',
+        }),
+      ).toEqual([{ key: 'quantifier', message: 'a task source takes no quantifier' }]);
+    });
+
     it.each(['userInput', 'end', 'constructor'])('rejects the "%s" field', fieldName => {
       expect(issuesOf({ fieldName, operator: 'equal', value: 'opt-1' })).toEqual([
         {

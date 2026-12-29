@@ -11,9 +11,9 @@ import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { Express } from 'express';
 
 import {
-  END_USER_HEADER,
   EndUserRefusedError,
   createRemoteAgentClient,
+  endUserHeaderOf,
 } from '@forestadmin/agent-client';
 import { normalizeDomainList, parseGatewayApiKey } from '@forestadmin/forestadmin-client';
 import { authorizationHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/authorize.js';
@@ -129,31 +129,6 @@ function bearerTokenOf(req: express.Request): string | undefined {
   const [type, token] = (req.headers.authorization ?? '').split(' ');
 
   return type?.toLowerCase() === 'bearer' && token ? token : undefined;
-}
-
-/**
- * The `X-Forest-End-User` values of a request as received (`headersDistinct`, built from
- * `rawHeaders`), and whether `req.headers` still names the same: a host app's middleware that
- * sets, replaces or deletes the header changes only `req.headers`, so the two disagree.
- */
-function endUserHeaderOf(req: express.Request): {
-  values: readonly string[] | undefined;
-  agrees: boolean;
-} {
-  const received = req.headersDistinct[END_USER_HEADER];
-  const parsed = req.headers[END_USER_HEADER];
-  const parsedValues = parsed === undefined ? undefined : ([] as string[]).concat(parsed);
-
-  if (received === undefined && parsedValues === undefined) {
-    return { values: undefined, agrees: true };
-  }
-
-  if (received !== undefined && parsedValues !== undefined) {
-    // Node joins repeated lines of an unknown header with ", " in `req.headers`.
-    if (parsedValues.join(', ') === received.join(', ')) return { values: received, agrees: true };
-  }
-
-  return { values: [...(received ?? []), ...(parsedValues ?? [])], agrees: false };
 }
 
 /**
@@ -574,13 +549,9 @@ export default class ForestMCPServer {
       let outcome: Promise<AuthInfo>;
 
       try {
-        const endUserHeader = endUserHeaderOf(req);
-        // Verified first, so a credential that accepts no end user still answers 400.
         const authInfo = await oauthProvider.verifyAccessToken(token, {
-          endUserHeader: endUserHeader.values,
+          endUserHeader: endUserHeaderOf(req),
         });
-
-        if (!endUserHeader.agrees) throw new EndUserRefusedError('invalid');
 
         outcome = Promise.resolve(authInfo);
       } catch (error) {
