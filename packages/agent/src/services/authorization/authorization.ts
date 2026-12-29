@@ -36,6 +36,7 @@ import {
 import { HttpCode } from '../../types';
 import ConditionTreeParser from '../../utils/condition-tree-parser';
 import FieldPathUtils from '../../utils/field-path';
+import { isEmpty } from '../../utils/hidden-keys';
 import QueryStringParser from '../../utils/query-string';
 import RelationScopes, { readsThrough } from '../../utils/relation-scopes';
 
@@ -634,8 +635,6 @@ export default class AuthorizationService {
       }),
     );
 
-    const isEmpty = (value: unknown) =>
-      value === null || value === undefined || (Array.isArray(value) && !value.length);
     const refused = sent.find(({ path, value }) => hidden.has(path) && !isEmpty(value));
 
     if (refused) {

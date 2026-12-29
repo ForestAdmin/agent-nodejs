@@ -109,11 +109,13 @@ describe('scopes on the collections a field is imported from', () => {
     customize = () => {},
     nested = false,
     tags = {},
+    infos = {},
   }: {
     scoped?: string[];
     customize?: (customizer: DataSourceCustomizer) => void;
     nested?: boolean;
     tags?: Partial<ColumnSchema>;
+    infos?: Partial<ColumnSchema>;
   } = {}) => {
     const filterOperators = new Set<Operator>([
       'Equal',
@@ -178,6 +180,7 @@ describe('scopes on the collections a field is imported from', () => {
         name: column('String'),
         tags: { ...column(['String']), ...tags },
         address: column({ city: 'String' }),
+        infos: { ...column('Json'), ...infos },
         companyCode: column('String'),
         score: column('Number'),
         country: column('String'),
@@ -616,6 +619,34 @@ describe('scopes on the collections a field is imported from', () => {
       expect((await read('customerName'))[0]).toEqual({ customerName: 'Ann' });
     });
 
+    it('should save nothing when it is a Json column sent with another record to link', async () => {
+      const { update, customers, orders } = await setup({
+        scoped: ['companies'],
+        infos: {
+          references: [{ path: ['owner'], foreignCollection: 'companies', foreignKeyTarget: 'id' }],
+        },
+        customize: customizer =>
+          customizer.customizeCollection('orders', collection =>
+            collection.importField('customerInfos', { path: 'customer:infos' }),
+          ),
+      });
+
+      await expect(update(10, { customerId: 3, customerInfos: { note: 'new' } })).rejects.toThrow(
+        /change it on the related record itself/,
+      );
+
+      expect(customers.rows.map(({ infos }) => infos)).toEqual([undefined, undefined, undefined]);
+      expect(orders.rows[0].customerId).toBe(1);
+    });
+
+    it('should save a key alone with another record to link', async () => {
+      const { update, customers } = await setup({ scoped: ['companies'] });
+
+      await update(10, { customerId: 3, customerCompanyId: 1 });
+
+      expect(customers.rows.map(({ companyId }) => companyId)).toEqual([1, 2, 1]);
+    });
+
     it('should save nothing when it is sent with the key a one-to-one relation goes by', async () => {
       const { update, tags, companies } = await setupKeys(customizer =>
         customizer.customizeCollection('companies', collection =>
@@ -1027,6 +1058,35 @@ describe('scopes on the collections a field is imported from', () => {
 
       expect(customers.rows[1].name).toBe('Bob');
       expect(orders.rows[1].note).toBe('new');
+    });
+
+    it.each([null, {}, { city: null }])(
+      'should leave a hidden object as it is when it is sent back as %p',
+      async sent => {
+        const { update, customers, orders } = await setup({
+          customize: customizer =>
+            customizer.customizeCollection('orders', collection =>
+              collection.importField('customerAddress', { path: 'customer:address' }),
+            ),
+        });
+
+        await update(20, { note: 'new', customerAddress: sent });
+        await expect(update(20, { customerAddress: { city: 'Rome' } })).rejects.toThrow(
+          ForbiddenError,
+        );
+
+        expect(customers.rows[1].address).toEqual({ city: 'Berlin' });
+        expect(orders.rows[1].note).toBe('new');
+      },
+    );
+
+    it('should create the record it is saved on when the same request unlinks a hidden one', async () => {
+      const { update, customers, orders } = await setup();
+
+      await update(20, { customerId: null, customerName: 'Zed' });
+
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid', 'Zed']);
+      expect(orders.rows[1].customerId).toBe(customers.rows[3].id);
     });
 
     it('should save it as before when no scope applies to related records', async () => {

@@ -367,11 +367,44 @@ describe('hidden keys', () => {
     ['a number against letters', 8, 'people8', true],
     ['a longer number', 8, 'at most 80', false],
   ])('should look in the message of a refused save for %s', async (_name, owner, text, isNamed) => {
-    const thrown = await saveWithoutNamingHiddenKeys({ owner }, { owner: null }, () =>
+    const thrown = await saveWithoutNamingHiddenKeys({ owner }, { owner: null }, [], () =>
       Promise.reject(new BusinessError(`Refused ${text}`)),
     ).catch(rewritten => rewritten);
 
     expect(thrown.message.includes(text)).toBe(!isNamed);
+  });
+
+  it.each([
+    ['a declared property left out', { path: ['owner'] }, 'Each owner needs a label', true],
+    ['an entry of a map left out', { path: ['*'] }, 'Each owner needs a label', false],
+  ])('should %s be named by a refused save: %#', async (_name, { path }, message, isNamed) => {
+    const reference = { path, foreignCollection: 'people', foreignKeyTarget: 'id' };
+    const save = () => Promise.reject(new BusinessError(message));
+
+    const thrown = await saveWithoutNamingHiddenKeys(
+      { lines: { owner: 'eve' } },
+      { lines: {} },
+      [reference],
+      save,
+    ).catch(error => error);
+
+    expect(thrown.message === message).toBe(isNamed);
+  });
+
+  it.each([
+    ['of a column', (value: unknown) => value],
+    ['inside another', (value: unknown) => ({ place: value })],
+  ])('should put back no key in an object %s replaced by one with another id', (_name, hold) => {
+    const restore = (id: number) =>
+      restoreHiddenKeys(
+        'column',
+        hold({ _id: 1, owner: 'eve' }),
+        hold({ _id: 1 }),
+        hold({ _id: id, label: 'new' }),
+      );
+
+    expect(restore(1)).toEqual(hold({ _id: 1, label: 'new', owner: 'eve' }));
+    expect(restore(2)).toEqual(hold({ _id: 2, label: 'new' }));
   });
 
   it('should not pass for the error of a library it no longer holds the details of', async () => {
@@ -381,7 +414,7 @@ describe('hidden keys', () => {
     }
 
     const error = new DriverError('Duplicate eve');
-    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, () =>
+    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, [], () =>
       Promise.reject(error),
     ).catch(rewritten => rewritten);
 
@@ -401,7 +434,7 @@ describe('hidden keys', () => {
     const key = new Date('2026-01-02T03:04:05.678Z');
 
     await expect(
-      saveWithoutNamingHiddenKeys({ keys: [key] }, { keys: [] }, () =>
+      saveWithoutNamingHiddenKeys({ keys: [key] }, { keys: [] }, [], () =>
         Promise.reject(errorOn(key)),
       ),
     ).rejects.toMatchObject({ message: expect.not.stringContaining('2026'), data: undefined });
@@ -420,7 +453,7 @@ describe('hidden keys', () => {
       set() {},
     });
 
-    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, () =>
+    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, [], () =>
       Promise.reject(new ComputedError('Refused eve')),
     ).catch(rewritten => rewritten);
 
@@ -439,7 +472,7 @@ describe('hidden keys', () => {
     const save = () => Promise.reject(new Error(`Refused ${text} here`));
 
     await expect(
-      saveWithoutNamingHiddenKeys({ files: [key] }, { files: [] }, save),
+      saveWithoutNamingHiddenKeys({ files: [key] }, { files: [] }, [], save),
     ).rejects.toThrow('The reason is not shown');
   });
 });

@@ -365,6 +365,7 @@ describe('column references across the decorator stack', () => {
       'orders',
       'title',
       { field: 'title', operator: 'IContains', value: 'abc' },
+      [],
     ],
     [
       'the column of a related record',
@@ -372,10 +373,11 @@ describe('column references across the decorator stack', () => {
       'stores',
       'managerId',
       { field: 'ownerId', operator: 'In', value: ['store'] },
+      [{ field: 'managerId', operator: 'IContains', value: 'abc' }],
     ],
   ])(
     'should leave an imported field out of a search excluding a collection once %s gets a relation to it',
-    async (_name, path, holder, foreignKey, searched) => {
+    async (_name, path, holder, foreignKey, searched, searchedStores) => {
       const { customizer, dataSource } = setup();
       addStores(dataSource);
       customizer.customizeCollection('orders', orders =>
@@ -389,7 +391,8 @@ describe('column references across the decorator stack', () => {
       );
       const orders = (await customizer.getDataSource(logger)).getCollection('orders');
       const list = jest.spyOn(dataSource.getCollection('orders'), 'list').mockResolvedValue([]);
-      jest.spyOn(dataSource.getCollection('stores'), 'list').mockResolvedValue([{ id: 'store' }]);
+      const listStores = jest.spyOn(dataSource.getCollection('stores'), 'list');
+      listStores.mockResolvedValue([{ id: 'store' }]);
       const search = (searchExcludedCollections?: string[]) =>
         orders.list(
           caller,
@@ -405,6 +408,12 @@ describe('column references across the decorator stack', () => {
       expect(list).toHaveBeenCalledTimes(1);
       expect(list).toHaveBeenCalledWith(caller, expect.anything(), ['id']);
       expect(list.mock.calls[0][1].conditionTree.toPlainObject()).toEqual(searched);
+      expect(
+        listStores.mock.calls.map(([, filter]) => filter.conditionTree.toPlainObject()),
+      ).toEqual(searchedStores);
+      searchedStores.forEach(() =>
+        expect(listStores).toHaveBeenCalledWith(caller, expect.anything(), ['id']),
+      );
     },
   );
 

@@ -127,13 +127,18 @@ describe('LazyJoinDecorator', () => {
       });
 
       test('it should fill every relation sharing a foreign key', async () => {
-        jest.spyOn(transactions, 'list').mockResolvedValue([{ card_id: 2 }, { card_id: null }]);
+        const spy = jest.spyOn(transactions, 'list');
+        spy.mockResolvedValue([{ card_id: 2 }, { card_id: null }]);
+        const caller = factories.caller.build();
+        const filter = factories.filter.build();
 
         const records = await decoratedTransactions.list(
-          factories.caller.build(),
-          factories.filter.build(),
+          caller,
+          filter,
           new Projection('card:id', 'owner:id'),
         );
+
+        expect(spy).toHaveBeenCalledWith(caller, filter, new Projection('card_id'));
 
         expect(records).toStrictEqual([{ card: { id: 2 }, owner: { id: 2 } }, {}]);
       });
@@ -309,18 +314,31 @@ describe('LazyJoinDecorator', () => {
 
     describe('when group by the pk of relations sharing a foreign key', () => {
       test('it should fill every one', async () => {
-        jest
-          .spyOn(transactions, 'aggregate')
-          .mockResolvedValue([{ value: 1, group: { card_id: 2 } }]);
+        const spy = jest.spyOn(transactions, 'aggregate');
+        spy.mockResolvedValue([{ value: 1, group: { card_id: 2 } }]);
+        const caller = factories.caller.build();
+        const filter = factories.filter.build();
 
         const result = await decoratedTransactions.aggregate(
-          factories.caller.build(),
-          factories.filter.build(),
+          caller,
+          filter,
           new Aggregation({
             operation: 'Count',
             groups: [{ field: 'card:id' }, { field: 'owner:id' }],
           }),
         );
+
+        expect(spy.mock.calls).toEqual([
+          [
+            caller,
+            filter,
+            new Aggregation({
+              operation: 'Count',
+              groups: [{ field: 'card_id' }, { field: 'card_id' }],
+            }),
+            undefined,
+          ],
+        ]);
 
         expect(result).toEqual([{ value: 1, group: { 'card:id': 2, 'owner:id': 2 } }]);
       });

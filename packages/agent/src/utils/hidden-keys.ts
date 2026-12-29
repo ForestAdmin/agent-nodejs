@@ -24,11 +24,13 @@ const ownOf = (holder: unknown, name: string) =>
 
 const idOf = (element: unknown) => (isObject(element) ? element[ID] : undefined);
 const hasId = (element: unknown) => !isNil(idOf(element));
+const isAnother = (one: unknown, other: unknown) =>
+  hasId(one) && hasId(other) && textOf(idOf(one)) !== textOf(idOf(other));
 const idsOf = (elements: unknown[]) =>
   elements.map(element => (hasId(element) ? textOf(idOf(element)) : undefined));
 
 /** Nothing at all, or lists and objects holding nothing: the interface sends one for the other. */
-const isEmpty = (value: unknown): boolean =>
+export const isEmpty = (value: unknown): boolean =>
   isNil(value) ||
   (Array.isArray(value) && !value.length) ||
   (isPlainObject(value) && Object.values(value).every(isEmpty));
@@ -79,7 +81,7 @@ export function withKeysLeftOut(
   }
 
   if (!isHolder(served) || !isPlainObject(sent)) return sent;
-  if (hasId(served) && hasId(sent) && textOf(idOf(served)) !== textOf(idOf(sent))) return sent;
+  if (isAnother(served, sent)) return sent;
 
   const isMap = references.some(({ path }) => path[0] === '*');
   const completed = Object.entries(served).flatMap(([name, value]) => {
@@ -253,6 +255,8 @@ export function restoreHiddenKeys(
   }
 
   if (!isHolder(stored) || !isPlainObject(sent)) return sent;
+  // Replaced, as an element of a list is by one with another id.
+  if (isAnother(stored, sent)) return sent;
 
   const changed = changedKindOf(stored, served, sent, references);
 
@@ -296,10 +300,7 @@ export function restoreHiddenKeysAt(
     return restoreHiddenKeys(name, stored, served, list, references);
   }
 
-  const isAnother =
-    hasId(sent) && hasId(served[index]) && textOf(idOf(sent)) !== textOf(idOf(served[index]));
-
-  if (isAnother && !isDeepStrictEqual(stored, served)) {
+  if (isAnother(sent, served[index]) && !isDeepStrictEqual(stored, served)) {
     throw new ValidationError(
       `Your changes to "${name}" were not saved, because another row is now at this place. Reload ` +
         'the record, then edit the row again.',
@@ -336,16 +337,20 @@ function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   ]);
 }
 
-/** Runs a save, without letting its refusal write out a key the user was not served. */
+/**
+ * Runs a save, without letting its refusal write out a key the user was not served. The properties
+ * declared to hold keys at `references` can be named, even where they were left out.
+ */
 export async function saveWithoutNamingHiddenKeys(
   stored: RecordData,
   served: RecordData,
+  references: ColumnReference[],
   save: () => Promise<void>,
 ): Promise<void> {
   try {
     await save();
   } catch (error) {
-    const shown = new Set(textsIn(served));
+    const shown = new Set([...textsIn(served), ...references.flatMap(({ path }) => path)]);
     const { message, data } = error as BusinessError;
     const written = [message, ...textsIn(data)].join('\n');
     // Digits are part of many a number that is not the key.
