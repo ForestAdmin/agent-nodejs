@@ -96,6 +96,8 @@ describe('FieldsGenerator > references', () => {
     ['lists of keys', [ref], [toPerson('*')]],
     ['maps of keys', { type: Map, of: ref }, [toPerson('*', '*')]],
     ['objects', new Schema({ owner: ref }), [toPerson('*', 'owner')]],
+    ['objects declared in place', { owner: ref }, [toPerson('*', 'owner')]],
+    ['lists declared by a type', { type: [ref] }, [toPerson('*')]],
     ['texts', String, undefined],
   ])(
     'should declare the keys held by a list of maps of %s when mongoose leaves out their type',

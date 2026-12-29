@@ -160,10 +160,13 @@ export default class ReferencesGenerator {
   private static getEntries(map: any, { constructor, options }: any): any {
     if (map.$__schemaType || !map.options?.of) return map.$__schemaType;
 
-    // Read as a list, crossed like any other: mongoose refuses in a map some of what it takes there.
-    const holder = new constructor({ list: [map.options.of] }, { typeKey: options.typeKey });
+    // Read as a field: mongoose refuses in a map some of what it takes in one within a list.
+    const { of } = map.options;
+    const { typeKey } = options;
+    const isObject = of.constructor === Object && !(typeKey in of);
+    const entry = isObject ? new constructor(of, { typeKey }) : of;
 
-    return holder.path('list');
+    return new constructor({ entry }, { typeKey }).path('entry');
   }
 
   /** The kinds of an object repeat the fields they share, and objects of several kinds a path. */
