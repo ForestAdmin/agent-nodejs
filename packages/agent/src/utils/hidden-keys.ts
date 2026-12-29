@@ -4,7 +4,7 @@ import { SchemaUtils, ValidationError } from '@forestadmin/datasource-toolkit';
 import { HttpError } from 'koa';
 import { isDeepStrictEqual } from 'util';
 
-import { isHolder, isPlainObject, textOf, withoutKeys } from './held-keys';
+import { isHolder, isPlainObject, keysAt, textOf, withoutKeys } from './held-keys';
 
 /*
  * An embedded object or a list is saved whole, as it was served. The keys it holds that the user
@@ -182,16 +182,38 @@ function restoreInKeys(stored: unknown[], served: unknown[], sent: unknown[]): u
 }
 
 /**
- * What to store in the column `name` for the value `sent` back in place of the one `served`. An
- * object holding a hidden key keeps its kind, told by any of the `kindFields` it has: a datasource
- * drops, without a word, what another kind does not have.
+ * The property telling the kind of an object that hides a key others of its kinds do not have, when
+ * it was changed: a datasource drops the key then, without a word.
+ */
+function changedKindOf(
+  stored: unknown,
+  served: unknown,
+  sent: unknown,
+  references: ColumnReference[],
+): string | undefined {
+  return references
+    .filter(({ path }) => keysAt(stored, path).length > keysAt(served, path).length)
+    .flatMap(({ path, kindFields = [] }) => {
+      // `**` may stand for no name.
+      const depths = [path.length, ...(path[0] === '**' ? [path.length - 1] : [])];
+
+      return kindFields.filter(({ depth }) => depths.includes(depth)).map(({ name }) => name);
+    })
+    .find(
+      name => !isNil(ownOf(stored, name)) && !isAsServed(ownOf(stored, name), ownOf(sent, name)),
+    );
+}
+
+/**
+ * What to store in the column `name` for the value `sent` back in place of the one `served`, which
+ * holds keys at `references`.
  */
 export function restoreHiddenKeys(
   name: string,
   stored: unknown,
   served: unknown,
   sent: unknown,
-  kindFields: string[] = [],
+  references: ColumnReference[] = [],
 ): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
   if (isEmpty(served) && isEmpty(sent)) return stored;
@@ -221,20 +243,18 @@ export function restoreHiddenKeys(
 
       return index === undefined
         ? element
-        : restoreHiddenKeys(name, stored[index], served[index], element, kindFields);
+        : restoreHiddenKeys(name, stored[index], served[index], element, references);
     });
   }
 
   // A map whose every entry was removed may be sent as an empty list.
   if (isHolder(stored) && Array.isArray(sent) && !sent.length) {
-    return restoreHiddenKeys(name, stored, served, {}, kindFields);
+    return restoreHiddenKeys(name, stored, served, {}, references);
   }
 
   if (!isHolder(stored) || !isPlainObject(sent)) return sent;
 
-  const changed = kindFields.find(
-    field => !isNil(ownOf(stored, field)) && !isAsServed(ownOf(stored, field), ownOf(sent, field)),
-  );
+  const changed = changedKindOf(stored, served, sent, references);
 
   if (changed) {
     throw new ValidationError(
@@ -247,7 +267,13 @@ export function restoreHiddenKeys(
   const restored = Object.entries(stored)
     .map(([property, value]) => [
       property,
-      restoreHiddenKeys(name, value, ownOf(served, property), ownOf(sent, property), kindFields),
+      restoreHiddenKeys(
+        name,
+        value,
+        ownOf(served, property),
+        ownOf(sent, property),
+        SchemaUtils.getReferencesBeneath(references, [property]),
+      ),
     ])
     .filter(([, value]) => value !== undefined);
 
@@ -261,13 +287,13 @@ export function restoreHiddenKeysAt(
   served: unknown[],
   index: number,
   sent: unknown,
-  kindFields: string[] = [],
+  references: ColumnReference[] = [],
 ): unknown {
   if (stored.length !== served.length) {
     const list = [...served];
     list[index] = sent;
 
-    return restoreHiddenKeys(name, stored, served, list, kindFields);
+    return restoreHiddenKeys(name, stored, served, list, references);
   }
 
   const isAnother =
@@ -281,7 +307,7 @@ export function restoreHiddenKeysAt(
   }
 
   const list = [...stored];
-  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent, kindFields);
+  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent, references);
 
   return list;
 }

@@ -73,13 +73,14 @@ export default class UpdateField extends CollectionRoute {
     }
 
     // Update record
+    const references = scopes.referencesOf(field);
     const list = restoreHiddenKeysAt(
       field,
       stored[field],
       served[field],
       Number(index),
-      withKeysLeftOut(served[field]?.[index], subRecord, scopes.referencesOf(field)),
-      scopes.kindFieldsOf(field),
+      withKeysLeftOut(served[field]?.[index], subRecord, references),
+      references,
     );
     await saveWithoutNamingHiddenKeys(stored, served, () =>
       this.collection.update(caller, filter, { [field]: list }),

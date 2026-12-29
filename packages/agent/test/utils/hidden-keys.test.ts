@@ -45,6 +45,7 @@ describe('hidden keys', () => {
   );
 
   describe('of an object that has a kind', () => {
+    const REFUSED = 'because you changed "kind"';
     const REFUSAL =
       'Your changes to "events" were not saved, because you changed "kind" where it holds data ' +
       'you cannot see, which would be lost. Put "kind" back to what it was, or ask someone with ' +
@@ -54,15 +55,22 @@ describe('hidden keys', () => {
       { _id: 2, kind: 'Owned', label: 'b', at: { owner: 'ann' } },
     ];
     const served = [{ ...stored[0], at: { owner: null as string } }, stored[1]];
+    const toOwner = (path: string[], ...depths: number[]) => ({
+      path,
+      foreignCollection: 'people',
+      foreignKeyTarget: '_id',
+      kindFields: depths.map(depth => ({ name: 'kind', depth })),
+    });
+    const references = [toOwner(['at', 'owner'], 2)];
     const restore = (sent: unknown) =>
-      restoreHiddenKeys('events', stored, served, sent, ['kind', 'other']);
+      restoreHiddenKeys('events', stored, served, sent, references);
 
     it.each(['Bare', null, undefined])('should refuse its kind changed to %p', kind => {
       expect(() => restore([{ ...served[0], kind }, served[1]])).toThrow(
         new ValidationError(REFUSAL),
       );
       expect(() =>
-        restoreHiddenKeysAt('events', stored, served, 0, { ...served[0], kind }, ['kind']),
+        restoreHiddenKeysAt('events', stored, served, 0, { ...served[0], kind }, references),
       ).toThrow(new ValidationError(REFUSAL));
     });
 
@@ -76,6 +84,52 @@ describe('hidden keys', () => {
         { _id: 2, kind: 'Bare' },
       ]);
       expect(restore([served[1]])).toEqual([stored[1]]);
+    });
+
+    it('should save another property of the same name, on an object that holds it or beside', () => {
+      const value = {
+        kind: 'note',
+        event: { kind: 'Owned', kinds: [{ kind: 'a' }], owner: 'eve' },
+      };
+      const { owner, ...event } = value.event;
+      const change = (sent: unknown) =>
+        restoreHiddenKeys('meta', value, { ...value, event }, sent, [
+          toOwner(['event', 'owner'], 1),
+        ]);
+
+      expect(change({ kind: 'memo', event: { ...event, kinds: [{ kind: 'b' }] } })).toEqual({
+        kind: 'memo',
+        event: { kind: 'Owned', kinds: [{ kind: 'b' }], owner },
+      });
+      expect(() => change({ kind: 'note', event: { ...event, kind: 'Bare' } })).toThrow(REFUSED);
+    });
+
+    it('should save it changed when what it would lose was served', () => {
+      const value = { kind: 'Owned', owner: 'ann', author: 'eve' };
+      const author = { path: ['author'], foreignCollection: 'people', foreignKeyTarget: '_id' };
+
+      expect(
+        restoreHiddenKeys('meta', value, { kind: 'Owned', owner: 'ann' }, { kind: 'Bare' }, [
+          toOwner(['owner'], 1),
+          author,
+        ]),
+      ).toEqual({ kind: 'Bare', author: 'eve' });
+    });
+
+    it('should refuse it changed on an object that others of its kind hold, at any depth', () => {
+      const tree = (kind: string, owner?: string) => ({
+        kind: 'Group',
+        children: [{ _id: 1, kind, children: [{ _id: 2, kind: 'Card', ...(owner && { owner }) }] }],
+      });
+      const change = (sent: unknown) =>
+        restoreHiddenKeys('meta', tree('Group', 'eve'), tree('Group'), sent, [
+          toOwner(['children', 'owner'], 2),
+          toOwner(['children', '**', 'children', 'owner'], 4, 2),
+        ]);
+
+      expect(change(tree('Group'))).toEqual(tree('Group', 'eve'));
+      expect(() => change(tree('Bare'))).toThrow(REFUSED);
+      expect(() => change({ ...tree('Group'), kind: 'Bare' })).toThrow(REFUSED);
     });
   });
 

@@ -66,7 +66,7 @@ export type ReferenceScope = {
   field: string;
   path: string[];
   isForeignKey?: boolean;
-  kindFields?: string[];
+  kindFields?: ColumnReference['kindFields'];
   targets: Array<{ collection: Collection; key: string; scope: ConditionTree | null }>;
 };
 
@@ -119,18 +119,12 @@ export default class RelationScopes {
   referencesOf(column: string): ColumnReference[] {
     return this.referenceScopes
       .filter(({ field }) => field === column)
-      .map(({ path, targets: [{ collection, key }] }) => ({
+      .map(({ path, kindFields, targets: [{ collection, key }] }) => ({
         path,
+        kindFields,
         foreignCollection: collection.name,
         foreignKeyTarget: key,
       }));
-  }
-
-  /** The properties telling the kind of an object in this column, whose hidden key goes with it. */
-  kindFieldsOf(column: string): string[] {
-    return this.referenceScopes
-      .filter(({ field }) => field === column)
-      .flatMap(({ kindFields }) => kindFields ?? []);
   }
 
   /**

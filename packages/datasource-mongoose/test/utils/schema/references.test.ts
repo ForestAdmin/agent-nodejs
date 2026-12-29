@@ -16,10 +16,10 @@ describe('FieldsGenerator > references', () => {
     foreignKeyTarget: '_id',
   });
 
-  const ofKind = (reference: ReturnType<typeof toPerson>, ...kindFields: string[]) => ({
-    ...reference,
-    kindFields,
-  });
+  const ofKind = (
+    reference: ReturnType<typeof toPerson>,
+    ...kindFields: Array<[name: string, depth: number]>
+  ) => ({ ...reference, kindFields: kindFields.map(([name, depth]) => ({ name, depth })) });
 
   const leadsTo = (value: unknown, [name, ...rest]: string[]): boolean => {
     if (Array.isArray(value)) return value.some(element => leadsTo(element, [name, ...rest]));
@@ -96,7 +96,9 @@ describe('FieldsGenerator > references', () => {
 
     const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
 
-    expect((fields.events as ColumnSchema).references).toEqual([ofKind(toPerson('owner'), 'kind')]);
+    expect((fields.events as ColumnSchema).references).toEqual([
+      ofKind(toPerson('owner'), ['kind', 1]),
+    ]);
   });
 
   it('should name the fields that tell which kinds hold a key, and none when all do', () => {
@@ -116,13 +118,13 @@ describe('FieldsGenerator > references', () => {
     expect((fields.events as ColumnSchema).references).toEqual(
       expect.arrayContaining([
         toPerson('author'),
-        ofKind(toPerson('lines', 'buyer'), 'lineKind'),
-        ofKind(toPerson('group', 'buyer'), 'kind', 'lineKind'),
+        ofKind(toPerson('lines', 'buyer'), ['lineKind', 1]),
+        ofKind(toPerson('group', 'buyer'), ['kind', 2], ['lineKind', 1]),
         {
           path: ['at', 'by'],
           foreignCollection: 'dotted_name',
           foreignKeyTarget: '_id',
-          kindFields: ['kind'],
+          kindFields: [{ name: 'kind', depth: 2 }],
         },
       ]),
     );
@@ -157,8 +159,8 @@ describe('FieldsGenerator > references', () => {
 
     expect((fields.events as ColumnSchema).references).toEqual([
       toPerson('author'),
-      ofKind(toPerson('children', 'author'), 'kind'),
-      ofKind(toPerson('children', '**', 'children', 'author'), 'kind'),
+      ofKind(toPerson('children', 'author'), ['kind', 2]),
+      ofKind(toPerson('children', '**', 'children', 'author'), ['kind', 4], ['kind', 2]),
     ]);
   });
 
@@ -175,8 +177,8 @@ describe('FieldsGenerator > references', () => {
 
     expect((fields.sections as ColumnSchema).references).toEqual([
       toPerson('events', 'author'),
-      ofKind(toPerson('events', 'children', 'author'), 'kind'),
-      ofKind(toPerson('events', 'children', '**', 'children', 'author'), 'kind'),
+      ofKind(toPerson('events', 'children', 'author'), ['kind', 2]),
+      ofKind(toPerson('events', 'children', '**', 'children', 'author'), ['kind', 4], ['kind', 2]),
     ]);
   });
 
@@ -214,9 +216,14 @@ describe('FieldsGenerator > references', () => {
     const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
 
     expect((fields.blocks as ColumnSchema).references).toEqual([
-      ofKind(toPerson('card', 'link', 'owner'), 'kind'),
-      ofKind(toPerson('children', 'card', 'link', 'owner'), 'kind'),
-      ofKind(toPerson('children', '**', 'children', 'card', 'link', 'owner'), 'kind'),
+      ofKind(toPerson('card', 'link', 'owner'), ['kind', 3]),
+      ofKind(toPerson('children', 'card', 'link', 'owner'), ['kind', 4], ['kind', 3]),
+      ofKind(
+        toPerson('children', '**', 'children', 'card', 'link', 'owner'),
+        ['kind', 6],
+        ['kind', 4],
+        ['kind', 3],
+      ),
     ]);
   });
 
@@ -262,12 +269,18 @@ describe('FieldsGenerator > references', () => {
     const { references } = fields.blocks as ColumnSchema;
 
     expect(references.length).toBeLessThan(1000);
+    expect(new Set(references.map(({ path }) => path.join())).size).toBe(references.length);
     expect(references).toEqual(
       expect.arrayContaining([
         toPerson('ownerA'),
-        ofKind(toPerson('listB', 'at', 'by'), 'kindA'),
+        ofKind(toPerson('listB', 'at', 'by'), ['kindA', 3]),
         ...names.map(name =>
-          ofKind(toPerson('listB', '**', `list${name}`, `owner${name}`), 'kindA'),
+          ofKind(
+            toPerson('listB', '**', `list${name}`, `owner${name}`),
+            ['kindA', 4],
+            // The list the user entered first, then those it leads to.
+            ...[...new Set(['B', ...names])].map((held): [string, number] => [`kind${held}`, 2]),
+          ),
         ),
       ]),
     );

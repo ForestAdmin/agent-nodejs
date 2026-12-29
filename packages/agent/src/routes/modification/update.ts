@@ -104,16 +104,12 @@ export default class UpdateRoute extends CollectionRoute {
     const restored = holding
       // A key that is the whole value is emptied by the user who sends it empty.
       .filter(name => isHolder(stored[name]))
-      .map(name => [
-        name,
-        restoreHiddenKeys(
-          name,
-          stored[name],
-          served[name],
-          withKeysLeftOut(served[name], record[name], scopes.referencesOf(name)),
-          scopes.kindFieldsOf(name),
-        ),
-      ]);
+      .map(name => {
+        const references = scopes.referencesOf(name);
+        const sent = withKeysLeftOut(served[name], record[name], references);
+
+        return [name, restoreHiddenKeys(name, stored[name], served[name], sent, references)];
+      });
 
     await saveWithoutNamingHiddenKeys(stored, served, () =>
       this.collection.update(caller, filter, { ...record, ...Object.fromEntries(restored) }),

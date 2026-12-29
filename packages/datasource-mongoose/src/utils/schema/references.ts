@@ -8,9 +8,11 @@ import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
 import { escape } from '../helpers';
 
+type Kind = ColumnReference['kindFields'][number];
+
 type SchemaContent = {
   keys: ColumnReference[];
-  objects: Array<{ path: string[]; schema: Schema; kindFields?: string[] }>;
+  objects: Array<Pick<ColumnReference, 'path' | 'kindFields'> & { schema: Schema }>;
 };
 
 /**
@@ -133,10 +135,10 @@ export default class ReferencesGenerator {
       .forEach(([name, ownType]) => {
         const path = name.split('.');
         // The kind of the document is a column of its own.
-        const ofKind = !schema.paths[name] &&
-          schema !== this.model.schema && {
-            kindFields: [(schema as any).options.discriminatorKey as string],
-          };
+        const isOfKind = !schema.paths[name] && schema !== this.model.schema;
+        const { discriminatorKey } = (schema as any).options;
+        const ofKind = () =>
+          isOfKind && { kindFields: [{ name: discriminatorKey, depth: path.length }] };
         let type = ownType;
 
         // Lists and maps are crossed until a key, an object or any other value.
@@ -152,14 +154,14 @@ export default class ReferencesGenerator {
                 path,
                 foreignCollection: escape(model),
                 foreignKeyTarget: '_id',
-                ...ofKind,
+                ...ofKind(),
               }),
             );
             break;
           }
 
           if (!isMap && type.schema) {
-            objects.push({ path, schema: type.schema, ...ofKind });
+            objects.push({ path, schema: type.schema, ...ofKind() });
             break;
           }
 
@@ -170,9 +172,20 @@ export default class ReferencesGenerator {
     return { keys: ReferencesGenerator.unique(keys), objects };
   }
 
-  /** The kinds of an object repeat the fields they share. */
+  /** The kinds of an object repeat the fields they share, and objects of several kinds a path. */
   private static unique(references: ColumnReference[]): ColumnReference[] {
-    return [...new Map(references.map(one => [JSON.stringify(one), one])).values()];
+    const places = new Map<string, { reference: ColumnReference; kinds: Map<string, Kind> }>();
+
+    references.forEach(({ kindFields = [], ...reference }) => {
+      const place = JSON.stringify(reference);
+      if (!places.has(place)) places.set(place, { reference, kinds: new Map() });
+      kindFields.forEach(kind => places.get(place).kinds.set(JSON.stringify(kind), kind));
+    });
+
+    return [...places.values()].map(({ reference, kinds }) => ({
+      ...reference,
+      ...(kinds.size && { kindFields: [...kinds.values()] }),
+    }));
   }
 
   /** Every model a key may refer to: all of them when it depends on the document. */
@@ -196,19 +209,16 @@ export default class ReferencesGenerator {
     return typeof ref === 'string' ? ref : (ref as Model<unknown>)?.modelName;
   }
 
-  private static withPrefix<Held extends { path: string[]; kindFields?: string[] }>(
+  private static withPrefix<Held extends Pick<ColumnReference, 'path' | 'kindFields'>>(
     prefix: string[],
     held: Held[],
-    kindFields: string[] = [],
+    kindFields: ColumnReference['kindFields'] = [],
   ): Held[] {
     return held.map(one => {
-      const names = [...new Set([...kindFields, ...(one.kindFields ?? [])])];
+      const above = kindFields.map(({ name, depth }) => ({ name, depth: depth + one.path.length }));
+      const all = [...above, ...(one.kindFields ?? [])];
 
-      return {
-        ...one,
-        path: [...prefix, ...one.path],
-        ...(names.length && { kindFields: names }),
-      };
+      return { ...one, path: [...prefix, ...one.path], ...(all.length && { kindFields: all }) };
     });
   }
 }

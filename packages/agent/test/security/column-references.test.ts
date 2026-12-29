@@ -87,7 +87,7 @@ describe('scopes on the collections a column holds keys of', () => {
             }),
             events: column.build({
               columnType: [{ _id: 'String', kind: 'String', owner: 'String' }],
-              references: [{ ...to('people', 'owner'), kindFields: ['kind'] }],
+              references: [{ ...to('people', 'owner'), kindFields: [{ name: 'kind', depth: 1 }] }],
             }),
             stock: column.build({
               columnType: [{ owner: 'String', quantity: 'Number' }],
