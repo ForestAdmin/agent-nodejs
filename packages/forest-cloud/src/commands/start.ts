@@ -16,8 +16,6 @@ export default (program: Command, context: MakeCommands) => {
     logger,
     getCurrentVersion,
     buildHttpServer,
-    login,
-    getEnvironmentVariables,
     generateDatasourceConfigFile,
     distPathManager,
   } = context;
@@ -41,11 +39,7 @@ export default (program: Command, context: MakeCommands) => {
         await checkLatestVersion(logger.spinner, getCurrentVersion(), HttpServer.getLatestVersion);
 
         logger.info('Starting agent locally…');
-        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(
-          login,
-          logger,
-          getEnvironmentVariables,
-        );
+        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);
         validateEnvironmentVariables(vars);
 
         // Check that /d.forest/.environments does contains env secret yet

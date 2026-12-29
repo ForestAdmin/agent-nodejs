@@ -1,4 +1,4 @@
-import type { EnvironmentVariables } from './types';
+import type { EnvironmentVariables, UserEnvironment } from './types';
 
 import fsSync from 'fs';
 import os from 'os';
@@ -13,6 +13,7 @@ import { getEnvironmentVariables } from './services/environment-variables';
 import EventSubscriber from './services/event-subscriber';
 import generateDatasourceConfigFile from './services/generate-datasource-config-file';
 import HttpServer from './services/http-server';
+import ServerTrust from './services/server-trust';
 
 const buildHttpServer = (envs: EnvironmentVariables): HttpServer => {
   return new HttpServer(envs.FOREST_SERVER_URL, envs.FOREST_ENV_SECRET, envs.FOREST_AUTH_TOKEN);
@@ -30,13 +31,16 @@ function getCurrentVersion() {
   return version;
 }
 
-export default function buildCommands() {
+export default function buildCommands(userEnvironment: UserEnvironment) {
+  const logger = createLogger();
+
   return makeCommands({
     getEnvironmentVariables,
     buildHttpServer,
     buildEventSubscriber,
-    login,
-    logger: createLogger(),
+    login: (serverUrl: string) => login(logger, serverUrl, userEnvironment.variables),
+    logger,
+    serverTrust: new ServerTrust(userEnvironment, logger),
     getCurrentVersion,
     generateDatasourceConfigFile,
     bootstrapPathManager: new BootstrapPathManager(os.tmpdir(), os.homedir()),

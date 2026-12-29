@@ -9,15 +9,8 @@ import { updateTypingsWithCustomizations } from '../services/update-typings';
 import { loginIfMissingAuthAndReturnEnvironmentVariables } from '../shared';
 
 export default (program: Command, context: MakeCommands) => {
-  const {
-    logger,
-    getCurrentVersion,
-    buildHttpServer,
-    distPathManager,
-    bootstrapPathManager,
-    login,
-    getEnvironmentVariables,
-  } = context;
+  const { logger, getCurrentVersion, buildHttpServer, distPathManager, bootstrapPathManager } =
+    context;
   program
     .command('update-typings')
     .description(
@@ -29,11 +22,7 @@ export default (program: Command, context: MakeCommands) => {
         await checkLatestVersion(logger.spinner, getCurrentVersion(), HttpServer.getLatestVersion);
 
         logger.spinner.start('Updating typings');
-        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(
-          login,
-          logger,
-          getEnvironmentVariables,
-        );
+        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);
         validateEnvironmentVariables(vars);
 
         const datasources = await buildHttpServer(vars).getDatasources();

@@ -1,3 +1,4 @@
+import type ServerTrust from '../../src/services/server-trust';
 import type { EnvironmentVariables, MakeCommands } from '../../src/types';
 
 import fs from 'fs';
@@ -100,6 +101,7 @@ export const setupCommandArguments = (
     login,
     getCurrentVersion,
     generateDatasourceConfigFile,
+    serverTrust: { ensureTrusted: jest.fn() } as unknown as ServerTrust,
     distPathManager: new DistPathManager(tmpdir),
     bootstrapPathManager: new BootstrapPathManager(tmpdir, tmpdir, tmpdir),
   };

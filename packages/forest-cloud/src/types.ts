@@ -2,6 +2,7 @@ import type BootstrapPathManager from './services/bootstrap-path-manager';
 import type DistPathManager from './services/dist-path-manager';
 import type EventSubscriber from './services/event-subscriber';
 import type HttpServer from './services/http-server';
+import type ServerTrust from './services/server-trust';
 import type {
   CollectionCustomizer,
   DataSourceChartDefinition,
@@ -75,6 +76,12 @@ export type EnvironmentVariables = {
   NODE_TLS_REJECT_UNAUTHORIZED: string;
 };
 
+/** What the user set outside the project: captured before the .env file is loaded. */
+export type UserEnvironment = {
+  variables: NodeJS.ProcessEnv;
+  homeDirectory: string;
+};
+
 export type MakeCommands = {
   buildEventSubscriber: BuildEventSubscriber;
   buildHttpServer: BuildHttpServer;
@@ -85,6 +92,7 @@ export type MakeCommands = {
   distPathManager: DistPathManager;
   logger: Logger;
   login: Login;
+  serverTrust: ServerTrust;
 };
 
 export type Spinner = {
@@ -106,7 +114,7 @@ export type Logger = {
   debug: (text?: string, prefix?: string) => void;
 };
 
-export type Login = (logger: Logger) => Promise<void>;
+export type Login = (serverUrl: string) => Promise<void>;
 
 export type BuildHttpServer = (envs: EnvironmentVariables) => HttpServer;
 

@@ -25,15 +25,8 @@ const askToOverwriteCustomizationsOrAbortCommand = async (
 };
 
 export default (program: Command, context: MakeCommands) => {
-  const {
-    logger,
-    getCurrentVersion,
-    distPathManager,
-    buildEventSubscriber,
-    buildHttpServer,
-    getEnvironmentVariables,
-    login,
-  } = context;
+  const { logger, getCurrentVersion, distPathManager, buildEventSubscriber, buildHttpServer } =
+    context;
   const { spinner } = logger;
 
   program
@@ -45,11 +38,7 @@ export default (program: Command, context: MakeCommands) => {
         await checkLatestVersion(spinner, getCurrentVersion(), HttpServer.getLatestVersion);
 
         spinner.start('Publishing code customizations');
-        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(
-          login,
-          logger,
-          getEnvironmentVariables,
-        );
+        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);
         validateEnvironmentVariables(vars);
         const httpServer = buildHttpServer(vars);
         if (!options.force) await askToOverwriteCustomizationsOrAbortCommand(logger, httpServer);

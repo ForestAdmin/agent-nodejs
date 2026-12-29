@@ -73,7 +73,7 @@ function isRunningWithOptions(options: { tail: number; from: string; to: string 
 }
 
 export default (program: Command, context: MakeCommands) => {
-  const { logger, getCurrentVersion, login, getEnvironmentVariables, buildHttpServer } = context;
+  const { logger, getCurrentVersion, buildHttpServer } = context;
   program
     .command('logs')
     .option(
@@ -105,11 +105,7 @@ export default (program: Command, context: MakeCommands) => {
           const to = options.to ?? 'now';
 
           await checkLatestVersion(spinner, getCurrentVersion(), HttpServer.getLatestVersion);
-          const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(
-            login,
-            logger,
-            getEnvironmentVariables,
-          );
+          const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);
 
           vars.FOREST_ENV_SECRET = options.envSecret || vars.FOREST_ENV_SECRET;
           validateMissingForestEnvSecret(vars.FOREST_ENV_SECRET, 'logs');

@@ -27,12 +27,35 @@ describe('login', () => {
 
       const logger: Logger = { write: jest.fn() } as unknown as Logger;
 
-      await expect(login(logger)).rejects.toThrow('Login failed');
+      await expect(login(logger, 'https://the.checked.server', { PATH: '/bin' })).rejects.toThrow(
+        'Login failed',
+      );
 
-      expect(exec).toHaveBeenCalledWith(expect.any(String));
       expect(process.stdout.on).toHaveBeenCalledWith('data', expect.any(Function));
       expect(process.stderr.on).toHaveBeenCalledWith('data', expect.any(Function));
       expect(process.on).toHaveBeenCalledWith('close', expect.any(Function));
+    });
+  });
+
+  it('should run forest-cli with the variables of the user and the checked server', async () => {
+    const subProcess = {
+      stdout: { on: jest.fn((_, cb) => cb('Login successful')) },
+      stderr: { on: jest.fn() },
+      on: jest.fn((_, cb) => cb()),
+    };
+    (exec as unknown as jest.Mock).mockReturnValue(subProcess);
+
+    await login({ write: jest.fn() } as unknown as Logger, 'https://the.checked.server', {
+      PATH: '/bin',
+      FOREST_URL: 'https://another.server',
+    });
+
+    expect(exec).toHaveBeenCalledWith(expect.stringMatching(/forest-cli\/bin\/run login$/), {
+      env: {
+        PATH: '/bin',
+        FOREST_URL: 'https://the.checked.server',
+        FOREST_SERVER_URL: 'https://the.checked.server',
+      },
     });
   });
 });

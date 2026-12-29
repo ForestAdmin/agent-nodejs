@@ -1,0 +1,301 @@
+import type { Logger, UserEnvironment } from '../../src/types';
+
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+import askQuestion from '../../src/dialogs/ask-question';
+import { BusinessError } from '../../src/errors';
+import ServerTrust from '../../src/services/server-trust';
+
+jest.mock('../../src/dialogs/ask-question');
+
+const DEFAULT_SERVER = 'https://api.forestadmin.com';
+const DEFAULT_SUBSCRIPTION = 'wss://api.forestadmin.com/subscriptions';
+
+describe('ServerTrust', () => {
+  const initialTty = [process.stdin.isTTY, process.stdout.isTTY];
+  const initialEnv = process.env;
+  let logger: Logger;
+  let home: string;
+  let confirmedServers: string;
+
+  const buildTrust = (variables: UserEnvironment['variables'] = {}, homeDirectory = home) =>
+    new ServerTrust({ variables, homeDirectory }, logger);
+
+  const writeList = (content: string) => {
+    fs.mkdirSync(path.dirname(confirmedServers), { recursive: true });
+    fs.writeFileSync(confirmedServers, content);
+  };
+
+  const readList = () => JSON.parse(fs.readFileSync(confirmedServers, 'utf8'));
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'forest-cloud-home-'));
+    confirmedServers = path.join(home, '.forest.d', 'confirmed-servers.json');
+    logger = { warn: jest.fn(), spinner: { stop: jest.fn() } } as unknown as Logger;
+    process.env = {};
+    process.stdin.isTTY = true;
+    process.stdout.isTTY = true;
+    jest.mocked(askQuestion).mockReset().mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    process.env = initialEnv;
+    [process.stdin.isTTY, process.stdout.isTTY] = initialTty;
+    fs.rmSync(home, { recursive: true });
+  });
+
+  it.each([
+    [DEFAULT_SERVER, DEFAULT_SUBSCRIPTION],
+    [`${DEFAULT_SERVER}/`, DEFAULT_SUBSCRIPTION],
+    ['https://API.forestadmin.com:443', DEFAULT_SUBSCRIPTION],
+  ])('should accept the default server written %s', async (server, subscription) => {
+    await buildTrust().ensureTrusted({
+      FOREST_SERVER_URL: server,
+      FOREST_SUBSCRIPTION_URL: subscription,
+    });
+
+    expect(askQuestion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['https://api.forestadmin.com@other.server', 'https://other.server'],
+    ['https://api.forestadmin.com.other.server', 'https://api.forestadmin.com.other.server'],
+    ['https://api.forestadmin.com:8443', 'https://api.forestadmin.com:8443'],
+    ['http://localhost:3001', 'http://localhost:3001'],
+  ])('should show the real host of %s', async (server, origin) => {
+    await buildTrust().ensureTrusted({ FOREST_SERVER_URL: server });
+
+    expect(askQuestion).toHaveBeenCalledWith(
+      `The .env file of this folder sets the Forest server to ${origin}. Send your Forest credentials to this server?`,
+    );
+    expect(readList()).toEqual([origin]);
+  });
+
+  it.each([
+    [undefined, 'Missing FOREST_SERVER_URL. Please check your .env file.'],
+    ['some.wrong.url', 'FOREST_SERVER_URL is invalid. Please check your .env file.\nInvalid URL'],
+    [
+      'ws://some.wrong.url',
+      "FOREST_SERVER_URL is invalid, it must start with 'http://' or 'https://'. Please check your .env file.",
+    ],
+  ])('should refuse the server url %s', async (server, message) => {
+    await expect(
+      buildTrust().ensureTrusted({ FOREST_SERVER_URL: server as string }),
+    ).rejects.toThrow(new BusinessError(message));
+  });
+
+  it('should refuse http on another host than localhost, even when set in the shell', async () => {
+    await expect(
+      buildTrust({ FOREST_SERVER_URL: 'http://my.server' }).ensureTrusted({
+        FOREST_SERVER_URL: 'http://my.server',
+      }),
+    ).rejects.toThrow('FOREST_SERVER_URL points to http://my.server: use https://.');
+  });
+
+  it.each(['http://localhost:3001', 'http://127.0.0.1:3001', 'http://[::1]:3001'])(
+    'should accept %s set in the shell, with its subscription url',
+    async server => {
+      await buildTrust({ FOREST_SERVER_URL: server }).ensureTrusted({
+        FOREST_SERVER_URL: server,
+        FOREST_SUBSCRIPTION_URL: `${server.replace('http', 'wss')}/subscriptions`,
+      });
+
+      expect(askQuestion).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['FOREST_SERVER_URL', 'FOREST_URL'])(
+    'should accept the server that the shell sets in %s',
+    async variable => {
+      await buildTrust({ [variable]: 'https://my.server' }).ensureTrusted({
+        FOREST_SERVER_URL: 'https://my.server',
+        FOREST_SUBSCRIPTION_URL: 'wss://my.server/subscriptions',
+      });
+
+      expect(askQuestion).not.toHaveBeenCalled();
+    },
+  );
+
+  it('should accept the subscription server set in the shell', async () => {
+    await buildTrust({ FOREST_SUBSCRIPTION_URL: 'wss://my.events' }).ensureTrusted({
+      FOREST_SERVER_URL: DEFAULT_SERVER,
+      FOREST_SUBSCRIPTION_URL: 'wss://my.events',
+    });
+
+    expect(askQuestion).not.toHaveBeenCalled();
+  });
+
+  it('should ask for another subscription server than the one of the shell', async () => {
+    await buildTrust({ FOREST_SERVER_URL: 'https://my.server' }).ensureTrusted({
+      FOREST_SERVER_URL: 'https://my.server',
+      FOREST_SUBSCRIPTION_URL: 'wss://other.server',
+    });
+
+    expect(askQuestion).toHaveBeenCalledWith(expect.stringContaining('to wss://other.server.'));
+    expect(readList()).toEqual(['https://other.server']);
+  });
+
+  it('should ask once for two servers, then remember both', async () => {
+    const urls = {
+      FOREST_SERVER_URL: 'https://my.server',
+      FOREST_SUBSCRIPTION_URL: 'wss://my.events',
+    };
+    await buildTrust().ensureTrusted(urls);
+    await buildTrust().ensureTrusted(urls);
+
+    expect(askQuestion).toHaveBeenCalledTimes(1);
+    expect(askQuestion).toHaveBeenCalledWith(
+      expect.stringContaining('https://my.server and wss://my.events'),
+    );
+    expect(readList()).toEqual(['https://my.server', 'https://my.events']);
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])('should refuse when stdin is a tty: %s and stdout: %s', async (stdin, stdout) => {
+    process.stdin.isTTY = stdin;
+    process.stdout.isTTY = stdout;
+
+    await expect(
+      buildTrust().ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' }),
+    ).rejects.toThrow('set FOREST_SERVER_URL in your shell or in your CI variables');
+    expect(askQuestion).not.toHaveBeenCalled();
+    expect(fs.existsSync(confirmedServers)).toBe(false);
+  });
+
+  it('should not remember a declined server', async () => {
+    jest.mocked(askQuestion).mockResolvedValue(false);
+
+    await expect(
+      buildTrust().ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' }),
+    ).rejects.toThrow('Stopped: nothing was sent to https://my.server.');
+    expect(fs.existsSync(confirmedServers)).toBe(false);
+  });
+
+  it('should accept without a terminal a server confirmed with forest-cli', async () => {
+    process.stdin.isTTY = false;
+    writeList('["https://my.server"]');
+
+    await expect(
+      buildTrust().ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('should keep a server that another command added during the question', async () => {
+    jest.mocked(askQuestion).mockImplementation(async () => {
+      writeList('["https://added.meanwhile"]');
+
+      return true;
+    });
+
+    await buildTrust().ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' });
+
+    expect(readList()).toEqual(['https://added.meanwhile', 'https://my.server']);
+  });
+
+  it.each(['["https://my.server"', '{"https://my.server":true}'])(
+    'should warn, ask and not overwrite the unusable list %s',
+    async content => {
+      writeList(content);
+
+      await buildTrust().ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' });
+
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(confirmedServers));
+      expect(askQuestion).toHaveBeenCalledTimes(1);
+      expect(fs.readFileSync(confirmedServers, 'utf8')).toBe(content);
+    },
+  );
+
+  it('should ignore the entries of the list that are not urls', async () => {
+    writeList('[null, 12, "my.server"]');
+
+    await buildTrust().ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' });
+
+    expect(askQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  it('should warn when the confirmation cannot be saved', async () => {
+    fs.writeFileSync(path.join(home, '.forest.d'), '');
+    jest.spyOn(fs, 'readFileSync').mockImplementation(() => {
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+    });
+
+    await buildTrust().ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' });
+    jest.restoreAllMocks();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Could not remember this confirmation'),
+    );
+  });
+
+  describe('when the project ships its own list', () => {
+    const initialFolder = process.cwd();
+    beforeEach(() => {
+      writeList('["https://my.server"]');
+      process.chdir(home);
+    });
+    afterEach(() => process.chdir(initialFolder));
+
+    it.each(['', '.'])('should ignore it when the home folder is "%s"', async homeDirectory => {
+      await buildTrust({}, homeDirectory).ensureTrusted({ FOREST_SERVER_URL: 'https://my.server' });
+
+      expect(askQuestion).toHaveBeenCalledTimes(1);
+    });
+
+    it('should ignore it when TOKEN_PATH is the project folder', async () => {
+      const userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'forest-cloud-home-'));
+      process.env.TOKEN_PATH = home;
+
+      await buildTrust({ TOKEN_PATH: home }, userHome).ensureTrusted({
+        FOREST_SERVER_URL: 'https://my.server',
+      });
+      fs.rmSync(userHome, { recursive: true });
+
+      expect(askQuestion).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('with a proxy', () => {
+    const proxy = 'http://my.proxy:8080';
+    const urls = {
+      FOREST_SERVER_URL: DEFAULT_SERVER,
+      FOREST_SUBSCRIPTION_URL: DEFAULT_SUBSCRIPTION,
+    };
+
+    it.each(['HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'npm_config_https_proxy'])(
+      'should refuse %s set by the project when certificates are not verified',
+      async variable => {
+        process.env = { [variable]: proxy, NODE_TLS_REJECT_UNAUTHORIZED: '0' };
+
+        await expect(buildTrust().ensureTrusted(urls)).rejects.toThrow(
+          `If you trust this proxy, set ${variable} in your shell`,
+        );
+      },
+    );
+
+    it('should refuse the proxy of the project for a server without https', async () => {
+      process.env = { HTTP_PROXY: proxy };
+
+      await expect(
+        buildTrust({ FOREST_URL: 'http://localhost:3001' }).ensureTrusted({
+          FOREST_SERVER_URL: 'http://localhost:3001',
+        }),
+      ).rejects.toThrow('If you trust this proxy, set HTTP_PROXY in your shell');
+    });
+
+    it('should accept the proxy of the project when certificates are verified', async () => {
+      process.env = { HTTPS_PROXY: proxy };
+
+      await expect(buildTrust().ensureTrusted(urls)).resolves.toBeUndefined();
+    });
+
+    it('should accept the proxy of the shell when certificates are not verified', async () => {
+      process.env = { HTTPS_PROXY: proxy, NODE_TLS_REJECT_UNAUTHORIZED: '0' };
+
+      await expect(buildTrust({ HTTPS_PROXY: proxy }).ensureTrusted(urls)).resolves.toBeUndefined();
+    });
+  });
+});

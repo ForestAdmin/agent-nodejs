@@ -13,7 +13,7 @@ import {
 import { loginIfMissingAuthAndReturnEnvironmentVariables } from '../shared';
 
 export default (program: Command, context: MakeCommands) => {
-  const { logger, buildHttpServer, bootstrapPathManager, login, getEnvironmentVariables } = context;
+  const { logger, buildHttpServer, bootstrapPathManager } = context;
 
   program
     .command('bootstrap')
@@ -29,11 +29,7 @@ export default (program: Command, context: MakeCommands) => {
         logger.spinner.start('Bootstrapping project');
         bootstrapPathManager.folderName = folderName;
 
-        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(
-          login,
-          logger,
-          getEnvironmentVariables,
-        );
+        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);
 
         vars.FOREST_ENV_SECRET = options.envSecret || vars.FOREST_ENV_SECRET;
         validateMissingForestEnvSecret(vars.FOREST_ENV_SECRET, 'bootstrap');
