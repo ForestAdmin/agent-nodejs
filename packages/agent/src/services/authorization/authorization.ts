@@ -684,8 +684,8 @@ export default class AuthorizationService {
           if (!scopes.length) return;
 
           const links = relations.flatMap((relation, index) => {
-            // Created with the record.
-            if (relation.type === 'OneToOne' && !index && !filter) return [];
+            // Created with the record, unless a further relation links it to another.
+            if (relation.type === 'OneToOne' && relations.length === 1 && !filter) return [];
 
             const key =
               relation.type === 'OneToOne' ? relation.originKeyTarget : relation.foreignKey;

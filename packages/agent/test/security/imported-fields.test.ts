@@ -701,6 +701,32 @@ describe('scopes on the collections a field is imported from', () => {
       expect(companies.rows).toHaveLength(2);
     });
 
+    it('should create nothing when its one-to-one relation leads to a record linked by the same key', async () => {
+      const { create, companies, customers } = await setup({
+        scoped: ['companies'],
+        tags: {
+          references: [{ path: [], foreignCollection: 'companies', foreignKeyTarget: 'id' }],
+        },
+        customize: customizer =>
+          customizer.customizeCollection('customers', collection =>
+            collection
+              .addOneToOneRelation('mate', 'customers', {
+                originKey: 'companyId',
+                originKeyTarget: 'companyId',
+              })
+              .importField('mateRefs', { path: 'mate:company:refs' }),
+          ),
+      });
+      companies.rows[0].refs = ['1', '2'];
+
+      await expect(create({ companyId: 1, mateRefs: ['1'] }, {}, 'customers')).rejects.toThrow(
+        /change it on the related record itself/,
+      );
+
+      expect(companies.rows[0].refs).toEqual(['1', '2']);
+      expect(customers.rows).toHaveLength(3);
+    });
+
     it('should save a key alone with another record to link', async () => {
       const { update, customers } = await setup({ scoped: ['companies'] });
 
