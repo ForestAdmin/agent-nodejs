@@ -638,7 +638,8 @@ export default class AuthorizationService {
 
     if (refused) {
       throw new ForbiddenError(
-        `You cannot edit '${refused.name}': your scope hides the record it belongs to.`,
+        `Your changes were not saved, because "${refused.name}" belongs to a record you cannot ` +
+          'see, so you cannot edit it. Ask someone with more access.',
       );
     }
 

@@ -37,17 +37,28 @@ export default class UpdateRoute extends CollectionRoute {
     // Deserialize the record.
     const filter = new Filter({ conditionTree });
     const sent = this.deserializeForUpdate(context.request.body);
+    // An empty foreign key unlinks a record: one served so must be left out before imports are read.
     const record = await this.services.authorization.withoutHiddenImports(
       context,
       this.collection,
-      sent,
+      await this.withoutUnchanged('foreignKeys', context, caller, filter, sent),
       caller,
       filter,
     );
 
     // Perform the update and return the updated record.
     if (Object.keys(record).length || !Object.keys(sent).length) {
-      await this.save(context, caller, filter, record);
+      const edited = await this.withoutUnchanged(
+        'fieldsHoldingHiddenKeys',
+        context,
+        caller,
+        filter,
+        record,
+      );
+
+      if (Object.keys(edited).length || !Object.keys(record).length) {
+        await this.collection.update(caller, filter, edited);
+      }
     }
 
     const projection = await this.services.authorization.redactProjection(
@@ -74,31 +85,28 @@ export default class UpdateRoute extends CollectionRoute {
   }
 
   /** Columns are saved whole: those that may hold keys the user was not served are read first. */
-  private async save(
+  private async withoutUnchanged(
+    compared: 'foreignKeys' | 'fieldsHoldingHiddenKeys',
     context: Context,
     caller: Caller,
     filter: Filter,
     record: RecordData,
-  ): Promise<void> {
+  ): Promise<RecordData> {
     const columns = new Projection(...Object.keys(record));
     const scopes = await this.services.authorization.getRelationScopes(
       context,
       this.collection,
       columns,
     );
-    const holding = new Projection(...scopes.fieldsHoldingHiddenKeys);
-    const [stored] = holding.length ? await this.collection.list(caller, filter, holding) : [];
+    const holding = new Projection(...scopes[compared].filter(name => name in record));
+    if (!holding.length) return record;
 
-    if (!stored) {
-      await this.collection.update(caller, filter, record);
-
-      return;
-    }
+    const [stored] = await this.collection.list(caller, filter, scopes.withRelatedKeys(holding));
+    if (!stored) return record;
 
     const [served] = await scopes.redact([stored], holding, caller);
-    const edited = withoutUnchangedHolders(record, stored, served);
 
-    if (Object.keys(edited).length) await this.collection.update(caller, filter, edited);
+    return withoutUnchangedHolders(record, stored, served);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

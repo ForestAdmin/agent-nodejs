@@ -112,6 +112,18 @@ export default class RelationScopes {
     return [...new Set(this.referenceScopes.map(({ field }) => field))];
   }
 
+  /** The foreign keys that may be served empty, those whose relation was removed included. */
+  get foreignKeys(): string[] {
+    const removed = this.referenceScopes.filter(({ isForeignKey }) => isForeignKey);
+
+    return [
+      ...new Set([
+        ...this.scopes.map(({ foreignKey }) => foreignKey).filter(Boolean),
+        ...removed.map(({ field }) => field),
+      ]),
+    ];
+  }
+
   /**
    * A condition on a field of a related record holds only where that record is in scope or
    * absent, so a query reads related records the way they are served. A condition no empty value

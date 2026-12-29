@@ -752,7 +752,7 @@ describe('scopes on the collections a field is imported from', () => {
         });
 
         await expect(create({ companyId: 2, mateTitle: 'New' }, {}, 'customers')).rejects.toThrow(
-          /scope hides the record/,
+          /belongs to a record you cannot see/,
         );
 
         expect(companies.rows[1].title).toBe('Umbrella');
@@ -1173,7 +1173,8 @@ describe('scopes on the collections a field is imported from', () => {
 
       await expect(update(20, { note: 'new', customerName: 'Zed' })).rejects.toThrow(
         new ForbiddenError(
-          "You cannot edit 'customerName': your scope hides the record it belongs to.",
+          'Your changes were not saved, because "customerName" belongs to a record you cannot ' +
+            'see, so you cannot edit it. Ask someone with more access.',
         ),
       );
       expect(customers.rows[1].name).toBe('Bob');
@@ -1209,13 +1210,92 @@ describe('scopes on the collections a field is imported from', () => {
       },
     );
 
-    it('should create the record it is saved on when the same request unlinks a hidden one', async () => {
+    it('should refuse it when the key of its hidden record is sent back empty', async () => {
       const { update, customers, orders } = await setup();
 
-      await update(20, { customerId: null, customerName: 'Zed' });
+      await expect(update(20, { customerId: null, customerName: 'Zed' })).rejects.toThrow(
+        ForbiddenError,
+      );
+
+      expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid']);
+      expect(orders.rows[1].customerId).toBe(2);
+    });
+
+    it('should create the record it is saved on when the same request unlinks one in scope', async () => {
+      const { update, customers, orders } = await setup();
+
+      await update(10, { customerId: null, customerName: 'Zed' });
 
       expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid', 'Zed']);
-      expect(orders.rows[1].customerId).toBe(customers.rows[3].id);
+      expect(orders.rows[0].customerId).toBe(customers.rows[3].id);
+    });
+
+    describe('when the whole record is sent back', () => {
+      const WHOLE =
+        'note,customerId,buyerId,customerName,customerTags,customerCompanyId,companyTitle';
+
+      it('should save the field changed, and leave as it is a key served empty', async () => {
+        const { read, update, customers, companies, orders } = await setup();
+        const before = structuredClone([customers.rows, companies.rows]);
+        const [, served] = await read(WHOLE);
+
+        const answer = await update(20, { ...served, note: 'new' });
+
+        expect(served).toMatchObject({ note: 'y', customerId: null, customerName: null });
+        expect(orders.rows[1]).toEqual({ id: 20, note: 'new', customerId: 2, buyerId: 1 });
+        expect([customers.rows, companies.rows]).toEqual(before);
+        expect(answer).toMatchObject({ note: 'new', customerId: null });
+      });
+
+      it('should do the same with a key whose relation is removed', async () => {
+        const { read, update, customers, orders } = await setup({
+          customize: customizer =>
+            customizer.customizeCollection('orders', collection =>
+              collection.importField('buyerName', { path: 'buyer:name' }).removeField('buyer'),
+            ),
+        });
+        orders.rows[0].buyerId = 2;
+        const [served] = await read('note,buyerId,buyerName');
+
+        await update(10, { ...served, note: 'new' });
+
+        expect(served).toEqual({ note: 'x', buyerId: null, buyerName: null });
+        expect(orders.rows[0]).toMatchObject({ note: 'new', buyerId: 2 });
+        expect(customers.rows[1].name).toBe('Bob');
+      });
+
+      it('should save nothing when no field is changed', async () => {
+        const { update, orders } = await setup();
+        const save = jest.spyOn(orders, 'update');
+
+        await update(20, { customerId: null });
+
+        expect(save).not.toHaveBeenCalled();
+      });
+    });
+
+    it('should link another record in place of a hidden one', async () => {
+      const { update, orders } = await setup();
+      await update(20, { note: 'new', customerId: 1 });
+
+      expect(orders.rows[1]).toMatchObject({ note: 'new', customerId: 1 });
+    });
+
+    it('should unlink a record in scope', async () => {
+      const { update, orders } = await setup();
+      await update(10, { note: 'new', customerId: null });
+
+      expect(orders.rows[0]).toMatchObject({ note: 'new', customerId: null });
+    });
+
+    it('should unlink any record, and read nothing more, when no scope applies to related records', async () => {
+      const { update, customers, orders } = await setup({ scoped: [] });
+      const lists = [customers, orders].map(collection => jest.spyOn(collection, 'list'));
+      await update(20, { customerId: null });
+
+      expect(orders.rows[1].customerId).toBeNull();
+      // To answer.
+      expect(lists.map(list => list.mock.calls.length)).toEqual([0, 1]);
     });
 
     it('should save it as before when no scope applies to related records', async () => {
