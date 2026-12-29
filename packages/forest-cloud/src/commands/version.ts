@@ -4,10 +4,9 @@ import type { Command } from 'commander';
 import actionRunner from '../dialogs/action-runner';
 import checkLatestVersion from '../dialogs/check-latest-version';
 import { BusinessError } from '../errors';
-import HttpServer from '../services/http-server';
 
 export default (program: Command, context: MakeCommands) => {
-  const { logger, getCurrentVersion } = context;
+  const { logger, getCurrentVersion, getLatestVersion } = context;
 
   program.option('-v, --version', 'Output the version number').action(
     actionRunner(logger.spinner, async (_, command) => {
@@ -21,7 +20,7 @@ export default (program: Command, context: MakeCommands) => {
       // we want to display before to display the warning
       const version = getCurrentVersion();
       logger.log(version);
-      await checkLatestVersion(logger.spinner, version, HttpServer.getLatestVersion);
+      await checkLatestVersion(logger.spinner, version, getLatestVersion);
     }),
   );
 };

@@ -87,6 +87,7 @@ export type MakeCommands = {
   buildHttpServer: BuildHttpServer;
   getEnvironmentVariables: () => Promise<EnvironmentVariables>;
   getCurrentVersion: () => string;
+  getLatestVersion: GetLatestVersion;
   generateDatasourceConfigFile: (path: string) => Promise<void>;
   bootstrapPathManager: BootstrapPathManager;
   distPathManager: DistPathManager;
@@ -114,7 +115,14 @@ export type Logger = {
   debug: (text?: string, prefix?: string) => void;
 };
 
-export type Login = (serverUrl: string) => Promise<void>;
+export type LoginVariables = Pick<
+  EnvironmentVariables,
+  'FOREST_SERVER_URL' | 'TOKEN_PATH' | 'NODE_TLS_REJECT_UNAUTHORIZED'
+>;
+
+export type Login = (variables: LoginVariables) => Promise<void>;
+
+export type GetLatestVersion = (packageName: string) => Promise<string>;
 
 export type BuildHttpServer = (envs: EnvironmentVariables) => HttpServer;
 

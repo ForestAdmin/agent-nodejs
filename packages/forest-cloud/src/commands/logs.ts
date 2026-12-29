@@ -10,7 +10,6 @@ import {
   validateEnvironmentVariables,
   validateMissingForestEnvSecret,
 } from '../services/environment-variables';
-import HttpServer from '../services/http-server';
 import { loginIfMissingAuthAndReturnEnvironmentVariables } from '../shared';
 
 const levelToLog = {
@@ -73,7 +72,7 @@ function isRunningWithOptions(options: { tail: number; from: string; to: string 
 }
 
 export default (program: Command, context: MakeCommands) => {
-  const { logger, getCurrentVersion, buildHttpServer } = context;
+  const { logger, getCurrentVersion, getLatestVersion, buildHttpServer } = context;
   program
     .command('logs')
     .option(
@@ -104,7 +103,7 @@ export default (program: Command, context: MakeCommands) => {
           const from = options.from ?? 'now-1M';
           const to = options.to ?? 'now';
 
-          await checkLatestVersion(spinner, getCurrentVersion(), HttpServer.getLatestVersion);
+          await checkLatestVersion(spinner, getCurrentVersion(), getLatestVersion);
           const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);
 
           vars.FOREST_ENV_SECRET = options.envSecret || vars.FOREST_ENV_SECRET;

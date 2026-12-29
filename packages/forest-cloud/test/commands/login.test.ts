@@ -15,7 +15,7 @@ describe('login command', () => {
     expect(setup.serverTrust.ensureTrusted).toHaveBeenCalledWith({
       FOREST_SERVER_URL: 'https://some.wrong.url',
     });
-    expect(login).toHaveBeenCalledWith('https://some.wrong.url');
+    expect(login).toHaveBeenCalledWith({ FOREST_SERVER_URL: 'https://some.wrong.url' });
     expect(cmd.outputs).toEqual([
       cmd.spinner.start('Logging in'),
       cmd.spinner.stop(),

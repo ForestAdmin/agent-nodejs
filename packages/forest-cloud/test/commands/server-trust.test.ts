@@ -6,6 +6,7 @@ import path from 'path';
 
 import CommandTester from './command-tester';
 import { environmentVariables, setupCommandArguments } from './utils';
+import { BusinessError } from '../../src/errors';
 import ServerTrust from '../../src/services/server-trust';
 
 const SERVER = 'https://unknown.server';
@@ -136,7 +137,32 @@ describe('trust in the Forest server', () => {
 
     await cmd.run();
 
-    expect(login).toHaveBeenCalledWith(SERVER);
+    expect(login).toHaveBeenCalledWith(expect.objectContaining({ FOREST_SERVER_URL: SERVER }));
+  });
+
+  it.each([
+    ['bootstrap', ['bootstrap', 'project']],
+    ['logs', ['logs']],
+    ['publish', ['publish', '--force']],
+    ['start', ['start']],
+    ['update-typings', ['update-typings']],
+  ])('should log in to the server that was checked before running %s', async (_, argv) => {
+    setTerminal(false);
+    const { cmd, login } = setup(
+      argv,
+      {
+        FOREST_SERVER_URL: SERVER,
+        FOREST_SUBSCRIPTION_URL: 'wss://unknown.server/subscriptions',
+        FOREST_AUTH_TOKEN: null,
+      },
+      { FOREST_SERVER_URL: SERVER },
+    );
+    login.mockRejectedValue(new BusinessError('stop here'));
+
+    await cmd.run();
+
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(login).toHaveBeenCalledWith(expect.objectContaining({ FOREST_SERVER_URL: SERVER }));
   });
 
   it('should ask nothing when the shell sets the server', async () => {

@@ -1,3 +1,4 @@
+import type HttpServer from '../../src/services/http-server';
 import type ServerTrust from '../../src/services/server-trust';
 import type { EnvironmentVariables, MakeCommands } from '../../src/types';
 
@@ -7,7 +8,6 @@ import path from 'path';
 
 import BootstrapPathManager from '../../src/services/bootstrap-path-manager';
 import DistPathManager from '../../src/services/dist-path-manager';
-import HttpServer from '../../src/services/http-server';
 
 export type MakeCommandsForTests = Omit<MakeCommands, 'logger'>;
 const presignedPost = {
@@ -75,8 +75,6 @@ export const setupCommandArguments = (
     } as unknown as HttpServer;
   };
 
-  HttpServer.getLatestVersion = options?.getLatestVersion || getCurrentVersionMock;
-
   const buildEventSubscriber = jest.fn().mockReturnValue({
     destroy: jest.fn(),
     subscribeToCodeCustomization:
@@ -100,6 +98,7 @@ export const setupCommandArguments = (
     buildEventSubscriber,
     login,
     getCurrentVersion,
+    getLatestVersion: options?.getLatestVersion || getCurrentVersionMock,
     generateDatasourceConfigFile,
     serverTrust: { ensureTrusted: jest.fn() } as unknown as ServerTrust,
     distPathManager: new DistPathManager(tmpdir),

@@ -13,19 +13,25 @@ type ServerUrls = Pick<EnvironmentVariables, 'FOREST_SERVER_URL'> &
 type Server = { variable: keyof ServerUrls; url: URL };
 
 const LOOPBACK_HOSTNAME = /^(localhost|127(\.\d+){3}|\[::1\])$/;
-const PROXY_VARIABLE = /^(npm_config_)?(https?|all)_proxy$/i;
+const PROXY_VARIABLE = {
+  'http:': /^(npm_config_)?(http|all)_proxy$/i,
+  'https:': /^(npm_config_)?(https|all)_proxy$/i,
+};
 
-function getHost(url: unknown): string | null {
+function getOrigin(url: string): string | null {
   try {
-    return new URL(url as string).host || null;
+    return new URL(url).origin;
   } catch {
     return null;
   }
 }
 
-/** The list is shared with forest-cli, which only knows http(s) origins. */
-function getHttpOrigin(url: URL): string {
-  return url.protocol === 'http:' ? url.origin : `https://${url.host}`;
+/** A trusted server may also receive the subscription, but not the other way round. */
+function isAmong(origins: string[], { url }: Server): boolean {
+  return (
+    origins.includes(url.origin) ||
+    (url.protocol === 'wss:' && origins.includes(`https://${url.host}`))
+  );
 }
 
 /** Decides whether the user's credentials may be sent to the configured Forest servers. */
@@ -40,19 +46,18 @@ export default class ServerTrust {
 
   async ensureTrusted(urls: ServerUrls): Promise<void> {
     const servers = this.parseServers(urls);
-    this.refuseReadableTraffic(servers);
+    this.refuseReadableTraffic(servers[0].url);
 
-    const chosenHosts = this.getHostsChosenByUser();
-    const otherServers = servers.filter(({ url }) => !chosenHosts.includes(url.host));
+    const chosenOrigins = this.getOriginsChosenByUser();
+    const otherServers = servers.filter(server => !isAmong(chosenOrigins, server));
     if (!otherServers.length) return;
 
     const confirmedOrigins = this.readConfirmedOrigins();
-    const confirmedHosts = confirmedOrigins?.map(getHost) ?? [];
-    const unknownServers = otherServers.filter(({ url }) => !confirmedHosts.includes(url.host));
+    const unknownServers = otherServers.filter(server => !isAmong(confirmedOrigins ?? [], server));
     if (!unknownServers.length) return;
 
     await this.confirm(unknownServers);
-    if (confirmedOrigins) this.remember(unknownServers.map(({ url }) => getHttpOrigin(url)));
+    if (confirmedOrigins) this.remember(unknownServers.map(({ url }) => url.origin));
   }
 
   private get confirmedOriginsFile(): string {
@@ -65,7 +70,7 @@ export default class ServerTrust {
 
     if (serverUrl.protocol === 'http:' && !LOOPBACK_HOSTNAME.test(serverUrl.hostname)) {
       throw new BusinessError(
-        `FOREST_SERVER_URL points to ${serverUrl.origin}: use https://. http:// is accepted for localhost only.`,
+        `The Forest server is set to ${serverUrl.origin}: use https://. http:// is accepted for localhost only.`,
       );
     }
 
@@ -83,15 +88,13 @@ export default class ServerTrust {
     return servers;
   }
 
-  private refuseReadableTraffic(servers: Server[]): void {
-    const isEncrypted =
-      process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' &&
-      servers.every(({ url }) => url.protocol !== 'http:');
+  private refuseReadableTraffic({ protocol }: URL): void {
+    const isEncrypted = process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' && protocol !== 'http:';
     if (isEncrypted) return;
 
     const proxyVariable = Object.keys(process.env).find(
       name =>
-        PROXY_VARIABLE.test(name) &&
+        PROXY_VARIABLE[protocol].test(name) &&
         process.env[name] &&
         process.env[name] !== this.userEnvironment.variables[name],
     );
@@ -105,7 +108,7 @@ export default class ServerTrust {
     }
   }
 
-  private getHostsChosenByUser(): string[] {
+  private getOriginsChosenByUser(): string[] {
     const { FOREST_SERVER_URL, FOREST_URL, FOREST_SUBSCRIPTION_URL } =
       this.userEnvironment.variables;
 
@@ -114,7 +117,7 @@ export default class ServerTrust {
       FOREST_SERVER_URL,
       FOREST_URL,
       FOREST_SUBSCRIPTION_URL,
-    ].map(getHost);
+    ].map(getOrigin);
   }
 
   private async confirm(servers: Server[]): Promise<void> {

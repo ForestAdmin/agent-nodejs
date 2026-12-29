@@ -1,7 +1,7 @@
 import type { Logger } from '../../src/types';
 
 import { exec } from 'child_process';
-import { beforeEach } from 'node:test';
+import path from 'path';
 
 import login from '../../src/externals/login';
 
@@ -10,6 +10,12 @@ jest.mock('child_process', () => ({
 }));
 
 describe('login', () => {
+  const variables = {
+    FOREST_SERVER_URL: 'https://the.checked.server',
+    TOKEN_PATH: '/home/user',
+    NODE_TLS_REJECT_UNAUTHORIZED: '1',
+  };
+
   beforeEach(() => {
     (exec as unknown as jest.Mock).mockClear();
   });
@@ -27,9 +33,7 @@ describe('login', () => {
 
       const logger: Logger = { write: jest.fn() } as unknown as Logger;
 
-      await expect(login(logger, 'https://the.checked.server', { PATH: '/bin' })).rejects.toThrow(
-        'Login failed',
-      );
+      await expect(login(logger, variables, { PATH: '/bin' })).rejects.toThrow('Login failed');
 
       expect(process.stdout.on).toHaveBeenCalledWith('data', expect.any(Function));
       expect(process.stderr.on).toHaveBeenCalledWith('data', expect.any(Function));
@@ -45,17 +49,42 @@ describe('login', () => {
     };
     (exec as unknown as jest.Mock).mockReturnValue(subProcess);
 
-    await login({ write: jest.fn() } as unknown as Logger, 'https://the.checked.server', {
+    await login({ write: jest.fn() } as unknown as Logger, variables, {
       PATH: '/bin',
       FOREST_URL: 'https://another.server',
     });
 
     expect(exec).toHaveBeenCalledWith(expect.stringMatching(/forest-cli\/bin\/run login$/), {
+      cwd: path.dirname(require.resolve('forest-cli/bin/run')),
       env: {
         PATH: '/bin',
         FOREST_URL: 'https://the.checked.server',
         FOREST_SERVER_URL: 'https://the.checked.server',
+        TOKEN_PATH: '/home/user',
+        NODE_TLS_REJECT_UNAUTHORIZED: '1',
       },
     });
+  });
+
+  it('should resolve a relative TOKEN_PATH from the folder of the command', async () => {
+    const subProcess = {
+      stdout: { on: jest.fn((_, cb) => cb('Login successful')) },
+      stderr: { on: jest.fn() },
+      on: jest.fn((_, cb) => cb()),
+    };
+    (exec as unknown as jest.Mock).mockReturnValue(subProcess);
+
+    await login(
+      { write: jest.fn() } as unknown as Logger,
+      { ...variables, TOKEN_PATH: './tokens' },
+      {},
+    );
+
+    expect(exec).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        env: expect.objectContaining({ TOKEN_PATH: path.join(process.cwd(), 'tokens') }),
+      }),
+    );
   });
 });

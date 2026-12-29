@@ -7,7 +7,6 @@ import actionRunner from '../dialogs/action-runner';
 import checkLatestVersion from '../dialogs/check-latest-version';
 import { BusinessError } from '../errors';
 import { validateEnvironmentVariables } from '../services/environment-variables';
-import HttpServer from '../services/http-server';
 import { startingAgent } from '../services/starting-agent-locally';
 import { loginIfMissingAuthAndReturnEnvironmentVariables } from '../shared';
 
@@ -15,6 +14,7 @@ export default (program: Command, context: MakeCommands) => {
   const {
     logger,
     getCurrentVersion,
+    getLatestVersion,
     buildHttpServer,
     generateDatasourceConfigFile,
     distPathManager,
@@ -36,7 +36,7 @@ export default (program: Command, context: MakeCommands) => {
     )
     .action(
       actionRunner(logger.spinner, async () => {
-        await checkLatestVersion(logger.spinner, getCurrentVersion(), HttpServer.getLatestVersion);
+        await checkLatestVersion(logger.spinner, getCurrentVersion(), getLatestVersion);
 
         logger.info('Starting agent locally…');
         const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);

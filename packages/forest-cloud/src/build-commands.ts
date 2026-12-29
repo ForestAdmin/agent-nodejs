@@ -1,4 +1,4 @@
-import type { EnvironmentVariables, UserEnvironment } from './types';
+import type { EnvironmentVariables, LoginVariables, UserEnvironment } from './types';
 
 import fsSync from 'fs';
 import os from 'os';
@@ -13,6 +13,7 @@ import { getEnvironmentVariables } from './services/environment-variables';
 import EventSubscriber from './services/event-subscriber';
 import generateDatasourceConfigFile from './services/generate-datasource-config-file';
 import HttpServer from './services/http-server';
+import latestVersion from './services/latest-version';
 import ServerTrust from './services/server-trust';
 
 const buildHttpServer = (envs: EnvironmentVariables): HttpServer => {
@@ -38,10 +39,12 @@ export default function buildCommands(userEnvironment: UserEnvironment) {
     getEnvironmentVariables,
     buildHttpServer,
     buildEventSubscriber,
-    login: (serverUrl: string) => login(logger, serverUrl, userEnvironment.variables),
+    login: (variables: LoginVariables) => login(logger, variables, userEnvironment.variables),
     logger,
     serverTrust: new ServerTrust(userEnvironment, logger),
     getCurrentVersion,
+    getLatestVersion: (packageName: string) =>
+      latestVersion(packageName, userEnvironment.variables),
     generateDatasourceConfigFile,
     bootstrapPathManager: new BootstrapPathManager(os.tmpdir(), os.homedir()),
     distPathManager: new DistPathManager(),

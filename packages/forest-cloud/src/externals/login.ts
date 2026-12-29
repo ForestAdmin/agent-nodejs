@@ -1,19 +1,27 @@
-import type { Logger } from '../types';
+import type { Logger, LoginVariables } from '../types';
 
 import { exec } from 'child_process';
+import path from 'path';
 
 export default async function login(
   logger: Logger,
-  serverUrl: string,
+  variables: LoginVariables,
   userVariables: NodeJS.ProcessEnv,
 ) {
   return new Promise<void>((resolve, reject) => {
     let hasLoginSuccess = false;
     const pathForest = require.resolve('forest-cli/bin/run');
     const subProcess = exec(`node ${pathForest} login`, {
-      // forest-cli loads the .env file itself and reads FOREST_URL first:
-      // both variables are set so that it uses the server that was checked
-      env: { ...userVariables, FOREST_URL: serverUrl, FOREST_SERVER_URL: serverUrl },
+      // forest-cli loads the .env file of its working folder: it must not be the project
+      cwd: path.dirname(pathForest),
+      env: {
+        ...userVariables,
+        // forest-cli reads FOREST_URL first
+        FOREST_URL: variables.FOREST_SERVER_URL,
+        FOREST_SERVER_URL: variables.FOREST_SERVER_URL,
+        TOKEN_PATH: path.resolve(variables.TOKEN_PATH),
+        NODE_TLS_REJECT_UNAUTHORIZED: variables.NODE_TLS_REJECT_UNAUTHORIZED,
+      },
     });
     subProcess.stderr.on('data', data => {
       logger.write(data, 'stderr');

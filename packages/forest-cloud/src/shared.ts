@@ -17,7 +17,7 @@ export const loginIfMissingAuthAndReturnEnvironmentVariables = async ({
   // must be sure to stop the spinner before calling login
   // because the spinner will clear the process.stdout
   logger.spinner.stop();
-  await login(vars.FOREST_SERVER_URL);
+  await login(vars);
 
   return getEnvironmentVariables();
 };

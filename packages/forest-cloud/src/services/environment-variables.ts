@@ -22,19 +22,32 @@ export const defaultEnvs = Object.freeze({
   TOKEN_PATH: homedir(),
 });
 
+/** Every client must read the same host as the one that is checked, whatever its URL parser. */
+function normalizeServerUrl(serverUrl: string): string {
+  try {
+    const { protocol, origin, pathname } = new URL(serverUrl);
+    if (!['http:', 'https:'].includes(protocol)) return serverUrl;
+
+    return `${origin}${pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return serverUrl;
+  }
+}
+
 export async function getEnvironmentVariables(): Promise<EnvironmentVariables> {
   const tokenPath = process.env.TOKEN_PATH || defaultEnvs.TOKEN_PATH;
 
-  const FOREST_SERVER_URL =
-    process.env.FOREST_SERVER_URL || process.env.FOREST_URL || defaultEnvs.FOREST_SERVER_URL;
+  const FOREST_SERVER_URL = normalizeServerUrl(
+    process.env.FOREST_SERVER_URL || process.env.FOREST_URL || defaultEnvs.FOREST_SERVER_URL,
+  );
 
   let FOREST_SUBSCRIPTION_URL;
 
   if (FOREST_SERVER_URL !== defaultEnvs.FOREST_SERVER_URL && !process.env.FOREST_SUBSCRIPTION_URL) {
     // for lumberjacks: if FOREST_SERVER_URL is not default, we can guess the subscription url
-    FOREST_SUBSCRIPTION_URL = `${FOREST_SERVER_URL.replace(/^https?:\/\//, 'wss://').replace(
-      /\/$/,
-      '',
+    FOREST_SUBSCRIPTION_URL = `${FOREST_SERVER_URL.replace(
+      /^https?:\/\//,
+      'wss://',
     )}/subscriptions`;
   } else {
     FOREST_SUBSCRIPTION_URL =

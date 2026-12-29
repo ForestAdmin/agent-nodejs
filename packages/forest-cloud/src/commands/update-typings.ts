@@ -4,13 +4,18 @@ import type { Command } from 'commander';
 import actionRunner from '../dialogs/action-runner';
 import checkLatestVersion from '../dialogs/check-latest-version';
 import { validateEnvironmentVariables } from '../services/environment-variables';
-import HttpServer from '../services/http-server';
 import { updateTypingsWithCustomizations } from '../services/update-typings';
 import { loginIfMissingAuthAndReturnEnvironmentVariables } from '../shared';
 
 export default (program: Command, context: MakeCommands) => {
-  const { logger, getCurrentVersion, buildHttpServer, distPathManager, bootstrapPathManager } =
-    context;
+  const {
+    logger,
+    getCurrentVersion,
+    getLatestVersion,
+    buildHttpServer,
+    distPathManager,
+    bootstrapPathManager,
+  } = context;
   program
     .command('update-typings')
     .description(
@@ -19,7 +24,7 @@ export default (program: Command, context: MakeCommands) => {
     )
     .action(
       actionRunner(logger.spinner, async () => {
-        await checkLatestVersion(logger.spinner, getCurrentVersion(), HttpServer.getLatestVersion);
+        await checkLatestVersion(logger.spinner, getCurrentVersion(), getLatestVersion);
 
         logger.spinner.start('Updating typings');
         const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);

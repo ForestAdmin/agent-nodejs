@@ -7,13 +7,12 @@ export default async function askQuestion(question: string): Promise<boolean> {
       output: process.stdout,
     });
 
-    rl.question(`${question} (yes/no) `, answer => {
-      if (answer.toLowerCase() !== 'yes' && answer.toLowerCase() !== 'y') {
-        resolve(false);
-      }
+    // Ctrl-C and Ctrl-D close the prompt without an answer
+    rl.once('close', () => resolve(false));
 
+    rl.question(`${question} (yes/no) `, answer => {
+      resolve(['yes', 'y'].includes(answer.toLowerCase()));
       rl.close();
-      resolve(true);
     });
   });
 }
