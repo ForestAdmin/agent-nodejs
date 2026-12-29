@@ -814,6 +814,14 @@ export default class AuthorizationService {
       if (isLinkedByOrigin && !index && !filter) return undefined;
 
       const key = isLinkedByOrigin ? relation.originKeyTarget : relation.foreignKey;
+      const before = relations[index - 1];
+
+      // Created with the key of the record that holds it, which may link the next one.
+      if (!filter && before?.type === 'OneToOne' && before.originKey === key) {
+        return written.get(
+          [...relations.slice(0, index - 1).map(one => one.name), before.originKeyTarget].join(':'),
+        );
+      }
 
       return written.get([...relations.slice(0, index).map(one => one.name), key].join(':'));
     });

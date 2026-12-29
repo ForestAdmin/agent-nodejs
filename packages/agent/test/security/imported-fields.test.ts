@@ -727,6 +727,47 @@ describe('scopes on the collections a field is imported from', () => {
       expect(customers.rows).toHaveLength(3);
     });
 
+    describe('when a one-to-one relation leads to a company linked by the same key', () => {
+      const setupMate = () =>
+        setup({
+          scoped: ['companies'],
+          customize: customizer =>
+            customizer.customizeCollection('customers', collection =>
+              collection
+                .addOneToOneRelation('mate', 'customers', {
+                  originKey: 'companyId',
+                  originKeyTarget: 'companyId',
+                })
+                .importField('mateTitle', { path: 'mate:company:title' }),
+            ),
+        });
+
+      it.each([
+        ['with customers', 2],
+        ['without any', null],
+      ])('should not change one out of scope, %s', async (_, companyId) => {
+        const { create, companies, customers } = await setupMate();
+        customers.rows.slice(1).forEach(row => {
+          row.companyId = companyId;
+        });
+
+        await expect(create({ companyId: 2, mateTitle: 'New' }, {}, 'customers')).rejects.toThrow(
+          /scope hides the record/,
+        );
+
+        expect(companies.rows[1].title).toBe('Umbrella');
+        expect(customers.rows).toHaveLength(3);
+      });
+
+      it('should change one the scope allows', async () => {
+        const { create, companies } = await setupMate();
+
+        await create({ companyId: 1, mateTitle: 'New' }, {}, 'customers');
+
+        expect(companies.rows.map(({ title }) => title)).toEqual(['New', 'Umbrella']);
+      });
+    });
+
     it('should save a key alone with another record to link', async () => {
       const { update, customers } = await setup({ scoped: ['companies'] });
 
