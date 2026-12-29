@@ -552,6 +552,16 @@ describe('scopes on the collections a column holds keys of', () => {
         { meta: { note: 'n', owner: EVE } },
         { meta: { note: 'n', owner: ANN } },
       ],
+      [
+        'an object that comes back without one of its properties',
+        { meta: { note: 'n', label: 'a', owner: EVE } },
+        { meta: { note: 'n' } },
+      ],
+      [
+        'an element that comes back without one of its properties',
+        { lines: [{ _id: 1, label: 'a', note: 'n', owner: EVE }] },
+        { lines: [{ _id: 1, label: 'a' }] },
+      ],
       ['a list of keys', { friends: [EVE, ANN] }, { friends: [ANN, CARL] }],
       ['a list of keys served empty', { friends: [EVE] }, { friends: [CARL] }],
       ['a list of keys that is emptied', { friends: [EVE, ANN] }, { friends: [] }],
