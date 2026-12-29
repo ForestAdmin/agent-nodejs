@@ -111,8 +111,7 @@ export default class UpdateRoute extends CollectionRoute {
         return [name, restoreHiddenKeys(name, stored[name], served[name], sent, references)];
       });
 
-    const references = holding.flatMap(name => scopes.referencesOf(name));
-    await saveWithoutNamingHiddenKeys(stored, served, references, () =>
+    await saveWithoutNamingHiddenKeys(stored, served, scopes.referencesOf.bind(scopes), () =>
       this.collection.update(caller, filter, { ...record, ...Object.fromEntries(restored) }),
     );
   }

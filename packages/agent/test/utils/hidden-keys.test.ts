@@ -1,4 +1,6 @@
 /* eslint-disable max-classes-per-file */
+import type { RecordData } from '@forestadmin/datasource-toolkit';
+
 import { BusinessError, ValidationError } from '@forestadmin/datasource-toolkit';
 
 import {
@@ -367,44 +369,81 @@ describe('hidden keys', () => {
     ['a number against letters', 8, 'people8', true],
     ['a longer number', 8, 'at most 80', false],
   ])('should look in the message of a refused save for %s', async (_name, owner, text, isNamed) => {
-    const thrown = await saveWithoutNamingHiddenKeys({ owner }, { owner: null }, [], () =>
-      Promise.reject(new BusinessError(`Refused ${text}`)),
+    const thrown = await saveWithoutNamingHiddenKeys(
+      { owner },
+      { owner: null },
+      () => [],
+      () => Promise.reject(new BusinessError(`Refused ${text}`)),
     ).catch(rewritten => rewritten);
 
     expect(thrown.message.includes(text)).toBe(!isNamed);
   });
 
-  it.each([
-    ['a declared property left out', { path: ['owner'] }, 'Each owner needs a label', true],
-    ['an entry of a map left out', { path: ['*'] }, 'Each owner needs a label', false],
-  ])('should %s be named by a refused save: %#', async (_name, { path }, message, isNamed) => {
-    const reference = { path, foreignCollection: 'people', foreignKeyTarget: 'id' };
-    const save = () => Promise.reject(new BusinessError(message));
+  it.each<[string, string[], RecordData, string, boolean]>([
+    ['a declared property', ['owner'], { owner: 'eve' }, 'Each owner needs a label', true],
+    ['one deeper', ['**', 'owner'], { a: { owner: 'eve' } }, 'Each owner needs a label', true],
+    ['a key written as its property', ['owner'], { owner: 'owner' }, 'No owner found', false],
+    ['an entry of a map', ['*'], { eve: 'x1' }, 'Bad entry eve', false],
+    ['an entry of a map deeper', ['**', '*'], { a: { eve: 'x1' } }, 'Bad entry eve', false],
+  ])(
+    'should let a refused save name what was left out only if it is no data: %s',
+    async (_name, path, stored, message, isNamed) => {
+      const reference = { path, foreignCollection: 'people', foreignKeyTarget: 'id' };
 
-    const thrown = await saveWithoutNamingHiddenKeys(
-      { lines: { owner: 'eve' } },
-      { lines: {} },
-      [reference],
-      save,
-    ).catch(error => error);
+      const thrown = await saveWithoutNamingHiddenKeys(
+        { place: stored },
+        { place: {} },
+        () => [reference],
+        () => Promise.reject(new BusinessError(message)),
+      ).catch(error => error);
 
-    expect(thrown.message === message).toBe(isNamed);
-  });
+      expect(thrown.message === message).toBe(isNamed);
+    },
+  );
 
-  it.each([
-    ['of a column', (value: unknown) => value],
-    ['inside another', (value: unknown) => ({ place: value })],
-  ])('should put back no key in an object %s replaced by one with another id', (_name, hold) => {
-    const restore = (id: number) =>
-      restoreHiddenKeys(
-        'column',
-        hold({ _id: 1, owner: 'eve' }),
-        hold({ _id: 1 }),
-        hold({ _id: id, label: 'new' }),
-      );
+  describe('of an object with an id', () => {
+    const reference = { path: ['owner'], foreignCollection: 'people', foreignKeyTarget: 'id' };
+    const stored = { _id: 1, kind: 'a', owner: 'eve', rows: [{ by: 'eve' }] };
+    const served = { _id: 1, kind: 'a', rows: [{}] };
 
-    expect(restore(1)).toEqual(hold({ _id: 1, label: 'new', owner: 'eve' }));
-    expect(restore(2)).toEqual(hold({ _id: 2, label: 'new' }));
+    it.each([
+      ['of a column', (value: unknown) => value],
+      ['inside another', (value: unknown) => ({ place: value })],
+      ['inside an element', (value: unknown) => [{ _id: 9, place: value }]],
+    ])('should refuse one %s that comes back with another id', (_name, hold) => {
+      const restore = (sent: unknown) =>
+        restoreHiddenKeys('column', hold(stored), hold(served), hold(sent));
+
+      expect(restore({ ...served, label: 'new' })).toEqual(hold({ ...stored, label: 'new' }));
+      expect(() => restore({ ...served, _id: 2 })).toThrow(/came back with another "_id"/);
+      expect(() => restore({ _id: 2, kind: 'b' })).toThrow(ValidationError);
+      expect(restore(null)).toEqual(hold(null));
+    });
+
+    it('should save one with another id when it holds no hidden key', () => {
+      expect(restoreHiddenKeys('column', served, served, { _id: 2 })).toEqual({ _id: 2 });
+    });
+
+    it('should put back what is hidden in the id itself', () => {
+      const parted = { _id: { tenant: 'eve', n: 1 }, label: 'a', owner: 'eve' };
+      const shown = { _id: { n: 1 }, label: 'a' };
+
+      expect(restoreHiddenKeys('column', parted, shown, { ...shown, label: 'b' })).toEqual({
+        ...parted,
+        label: 'b',
+      });
+      expect(restoreHiddenKeys('column', [parted], [shown], [shown])).toEqual([parted]);
+    });
+
+    it('should not take an entry of a map for an id', () => {
+      const entries = { ...reference, path: ['*'] };
+
+      expect(
+        restoreHiddenKeys('column', { _id: 'ann', b: 'eve' }, { _id: 'ann' }, { _id: 'cid' }, [
+          entries,
+        ]),
+      ).toEqual({ _id: 'cid', b: 'eve' });
+    });
   });
 
   it('should not pass for the error of a library it no longer holds the details of', async () => {
@@ -414,8 +453,11 @@ describe('hidden keys', () => {
     }
 
     const error = new DriverError('Duplicate eve');
-    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, [], () =>
-      Promise.reject(error),
+    const thrown = await saveWithoutNamingHiddenKeys(
+      { owner: 'eve' },
+      { owner: null },
+      () => [],
+      () => Promise.reject(error),
     ).catch(rewritten => rewritten);
 
     expect(thrown).toBeInstanceOf(Error);
@@ -434,8 +476,11 @@ describe('hidden keys', () => {
     const key = new Date('2026-01-02T03:04:05.678Z');
 
     await expect(
-      saveWithoutNamingHiddenKeys({ keys: [key] }, { keys: [] }, [], () =>
-        Promise.reject(errorOn(key)),
+      saveWithoutNamingHiddenKeys(
+        { keys: [key] },
+        { keys: [] },
+        () => [],
+        () => Promise.reject(errorOn(key)),
       ),
     ).rejects.toMatchObject({ message: expect.not.stringContaining('2026'), data: undefined });
   });
@@ -453,8 +498,11 @@ describe('hidden keys', () => {
       set() {},
     });
 
-    const thrown = await saveWithoutNamingHiddenKeys({ owner: 'eve' }, { owner: null }, [], () =>
-      Promise.reject(new ComputedError('Refused eve')),
+    const thrown = await saveWithoutNamingHiddenKeys(
+      { owner: 'eve' },
+      { owner: null },
+      () => [],
+      () => Promise.reject(new ComputedError('Refused eve')),
     ).catch(rewritten => rewritten);
 
     expect(thrown).toBeInstanceOf(ComputedError);
@@ -472,7 +520,7 @@ describe('hidden keys', () => {
     const save = () => Promise.reject(new Error(`Refused ${text} here`));
 
     await expect(
-      saveWithoutNamingHiddenKeys({ files: [key] }, { files: [] }, [], save),
+      saveWithoutNamingHiddenKeys({ files: [key] }, { files: [] }, () => [], save),
     ).rejects.toThrow('The reason is not shown');
   });
 });

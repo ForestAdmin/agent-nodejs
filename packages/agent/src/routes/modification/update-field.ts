@@ -82,8 +82,11 @@ export default class UpdateField extends CollectionRoute {
       withKeysLeftOut(served[field]?.[index], subRecord, references),
       references,
     );
-    await saveWithoutNamingHiddenKeys(stored, served, references, () =>
-      this.collection.update(caller, filter, { [field]: list }),
+    await saveWithoutNamingHiddenKeys(
+      stored,
+      served,
+      () => references,
+      () => this.collection.update(caller, filter, { [field]: list }),
     );
 
     context.response.status = HttpCode.NoContent;

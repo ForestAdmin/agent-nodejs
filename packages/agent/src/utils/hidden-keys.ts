@@ -255,8 +255,15 @@ export function restoreHiddenKeys(
   }
 
   if (!isHolder(stored) || !isPlainObject(sent)) return sent;
-  // Replaced, as an element of a list is by one with another id.
-  if (isAnother(stored, sent)) return sent;
+
+  // An entry of a map can be named as an id.
+  if (!references.some(({ path }) => path[0] === '*') && isAnother(served, sent)) {
+    throw new ValidationError(
+      `Your changes to "${name}" were not saved, because an object in it came back with another ` +
+        '"_id", and it holds data you cannot see, which would be lost. Reload the record, then ' +
+        'edit it again. To replace the object, empty it and save first.',
+    );
+  }
 
   const changed = changedKindOf(stored, served, sent, references);
 
@@ -313,8 +320,19 @@ export function restoreHiddenKeysAt(
   return list;
 }
 
-/** What a value writes out, the names in it included. One that holds itself is crossed once. */
-function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
+/** Whether names there are data, as those of the entries of a map, and not properties declared. */
+const holdsNames = (references: ColumnReference[]) =>
+  references.some(({ path }) => !path.length || path[path[0] === '**' ? 1 : 0] === '*');
+
+/**
+ * What a value writes out, the names in it included, but for the properties declared to hold what
+ * is at `references` when they are given. One that holds itself is crossed once.
+ */
+function textsIn(
+  value: unknown,
+  references?: ColumnReference[],
+  crossed = new Set<unknown>(),
+): string[] {
   if (isNil(value) || crossed.has(value)) return [];
   // A binary is written out as a data URI or in hexadecimal.
   if (Buffer.isBuffer(value)) return [String(value), textOf(value), value.toString('base64')];
@@ -332,25 +350,25 @@ function textsIn(value: unknown, crossed = new Set<unknown>()): string[] {
   crossed.add(value);
 
   return Object.entries(value).flatMap(([name, held]) => [
-    ...(Array.isArray(value) ? [] : [name]),
-    ...textsIn(held, crossed),
+    ...(Array.isArray(value) || (references && !holdsNames(references)) ? [] : [name]),
+    ...textsIn(held, references && SchemaUtils.getReferencesBeneath(references, [name]), crossed),
   ]);
 }
 
 /**
  * Runs a save, without letting its refusal write out a key the user was not served. The properties
- * declared to hold keys at `references` can be named, even where they were left out.
+ * declared to hold keys can be named, even where they were left out.
  */
 export async function saveWithoutNamingHiddenKeys(
   stored: RecordData,
   served: RecordData,
-  references: ColumnReference[],
+  referencesOf: (column: string) => ColumnReference[],
   save: () => Promise<void>,
 ): Promise<void> {
   try {
     await save();
   } catch (error) {
-    const shown = new Set([...textsIn(served), ...references.flatMap(({ path }) => path)]);
+    const shown = new Set(textsIn(served));
     const { message, data } = error as BusinessError;
     const written = [message, ...textsIn(data)].join('\n');
     // Digits are part of many a number that is not the key.
@@ -359,7 +377,11 @@ export async function saveWithoutNamingHiddenKeys(
       !shown.has(text) &&
       (!/^\d+$/.test(text) || new RegExp(`(^|\\D)${text}($|\\D)`).test(written));
 
-    if (!textsIn(stored).some(isNamed)) throw error;
+    const isAnyNamed = Object.entries(stored).some(([column, value]) =>
+      textsIn(value, referencesOf(column)).some(isNamed),
+    );
+
+    if (!isAnyNamed) throw error;
 
     // An error served with its message keeps its type, so its status, without what else it carries.
     // Any other is a failure. The stack and the cause are for the logs only.
