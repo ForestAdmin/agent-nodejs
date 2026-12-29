@@ -1,4 +1,4 @@
-import type { RecordData } from '@forestadmin/datasource-toolkit';
+import type { ColumnSchema, RecordData } from '@forestadmin/datasource-toolkit';
 
 import { DataSourceCustomizer } from '@forestadmin/datasource-customizer';
 import { ConditionTreeLeaf, Filter, Projection } from '@forestadmin/datasource-toolkit';
@@ -63,6 +63,37 @@ it('should send as numbers the texts an integer column may refuse, and the other
         '9007199254740993',
       ]),
     }),
+    new Projection('id'),
+  );
+});
+
+it('should compare UUIDs whatever their case', async () => {
+  const id = '1f80c7d6-b3ad-4422-a1e9-983c8084d729';
+  const people = collectionOf('people', async () => [{ id }]);
+  (people.schema.fields.id as ColumnSchema).columnType = 'Uuid';
+  const scopes = new RelationScopes([], undefined, [
+    { field: 'ids', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
+  ]);
+  const ids = [id.toUpperCase(), id.replace('1f', '2f')];
+  const records = [{ ids }];
+  await scopes.redactHeldKeys(records, factories.caller.build());
+
+  expect(records).toEqual([{ ids: [ids[0]] }]);
+});
+
+it('should hide an object held where a key is expected, and not look it up', async () => {
+  const people = collectionOf('people', async () => [{ id: 'ann' }]);
+  const scopes = new RelationScopes([], undefined, [
+    { field: 'ownerId', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
+  ]);
+  const records = [{ ownerId: 'ann' }, { ownerId: { id: 'eve' } }];
+  const caller = factories.caller.build();
+  await scopes.redactHeldKeys(records, caller);
+
+  expect(records).toEqual([{ ownerId: 'ann' }, { ownerId: null }]);
+  expect(people.list).toHaveBeenCalledWith(
+    caller,
+    new Filter({ conditionTree: new ConditionTreeLeaf('id', 'In', ['ann']) }),
     new Projection('id'),
   );
 });

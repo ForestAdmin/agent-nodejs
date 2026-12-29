@@ -47,6 +47,17 @@ describe('held keys', () => {
     });
   });
 
+  it('should serve a deep value in a time that follows its size', () => {
+    const items = Array.from({ length: 20000 }, () => ({ owner: 'ann' }));
+    let value: unknown = { owner: 'eve', items };
+    for (let depth = 0; depth < 200; depth += 1) value = { owner: 'ann', next: value };
+    const start = Date.now();
+    const served = withoutKeys(value, ['**', 'owner'], key => key === 'eve');
+
+    expect(Date.now() - start).toBeLessThan(2000);
+    expect(keysAt(served, ['**', 'owner'])).not.toContain('eve');
+  });
+
   it('should cross each level of nested places once', () => {
     let value: unknown = { owner: 'eve' };
     // Crossed twice by level, it would not end.

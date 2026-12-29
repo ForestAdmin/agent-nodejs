@@ -15,6 +15,12 @@ export const isHolder = (value: unknown): value is Holder =>
   !(value instanceof Date) &&
   !Buffer.isBuffer(value);
 
+export const isPlainObject = (value: unknown): value is Holder => {
+  const prototype = isHolder(value) ? Object.getPrototypeOf(value) : undefined;
+
+  return prototype === null || (isHolder(prototype) && !Object.getPrototypeOf(prototype));
+};
+
 const isList = (value: unknown): value is Holder => {
   const names = isHolder(value) ? Object.keys(value) : [];
 
@@ -51,6 +57,8 @@ export function textOf(key: unknown): string {
 
   // The key it is compared with is served in hexadecimal, or as a data URI too.
   if (Buffer.isBuffer(queried)) return queried.toString('hex');
+  // As it is sent back.
+  if (queried instanceof Date) return String(queried.toJSON());
 
   return typeof queried === 'object' && queried !== null
     ? JSON.stringify(queried)
@@ -84,7 +92,16 @@ export function keysAt(value: unknown, path: string[], isChange = false): unknow
   return [...inPlaces, ...namesIn(value, path).flatMap(own => within(value[own], rest))];
 }
 
-/** A copy of the value where a hidden key is null, or missing from the list of keys it was in. */
+/** The value itself when each part of it was left as it is, whatever its class. */
+const unlessSame = <T extends Holder | unknown[]>(value: T, changed: T): T => {
+  const [before, after] = [Object.values(value), Object.values(changed)];
+
+  return before.length === after.length && before.every((held, at) => Object.is(held, after[at]))
+    ? value
+    : changed;
+};
+
+/** The value where a hidden key is null, or missing from the list of keys it was in. */
 export function withoutKeys(
   value: unknown,
   path: string[],
@@ -102,21 +119,25 @@ export function withoutKeys(
     keysAt(element, path, isChange).some(isHidden);
 
   if (Array.isArray(value)) {
-    return value.filter(element => !isHiddenKey(element)).map(element => within(element, path));
+    return unlessSame(
+      value,
+      value.filter(element => !isHiddenKey(element)).map(element => within(element, path)),
+    );
   }
 
   const [name, ...rest] = path;
 
   if (name === '**') {
     if (!isHolder(value)) return within(value, rest);
-    // Most of what any depth leads to holds no key: it is served as it is, whatever its class.
-    if (!keysAt(value, path, isChange).some(isHidden)) return value;
 
-    return Object.fromEntries(
-      Object.entries(rest.length ? within(value, rest) : value).map(([own, held]) => [
-        own,
-        within(held, path),
-      ]),
+    return unlessSame(
+      value,
+      Object.fromEntries(
+        Object.entries(rest.length ? within(value, rest) : value).map(([own, held]) => [
+          own,
+          within(held, path),
+        ]),
+      ),
     );
   }
 
@@ -132,8 +153,8 @@ export function withoutKeys(
 
   if (!path.length || !isHolder(places)) return places;
 
-  return {
+  return unlessSame(value as Holder, {
     ...places,
     ...Object.fromEntries(namesIn(places, path).map(own => [own, within(places[own], rest)])),
-  };
+  });
 }

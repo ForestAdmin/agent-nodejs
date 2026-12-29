@@ -16,7 +16,7 @@ import {
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
-import { asQueried, keysAt, textOf, withoutKeys } from './held-keys';
+import { asQueried, isPlainObject, keysAt, textOf, withoutKeys } from './held-keys';
 
 /**
  * The operators no missing value meets, in a database or in memory, so a condition using one never
@@ -223,7 +223,7 @@ export default class RelationScopes {
         keys.forEach(key => {
           // One the column cannot hold would fail the query for all the others: nothing tells then.
           const sought = RelationScopes.asSought(target, key);
-          if (sought !== undefined) lookup.keys.set(textOf(key), sought);
+          if (sought !== undefined) lookup.keys.set(RelationScopes.textAt(target, key), sought);
           else if (target.scope) lookup.outOfScope.add(RelationScopes.loosely(textOf(key)));
         });
       });
@@ -244,7 +244,7 @@ export default class RelationScopes {
             ? await collection.list(caller, new Filter({ conditionTree }), new Projection(key))
             : [];
 
-          return new Set(found.map(record => textOf(record[key])));
+          return new Set(found.map(record => RelationScopes.textAt(lookup, record[key])));
         };
 
         lookup.shown = await find([...keys.values()], scope);
@@ -275,7 +275,7 @@ export default class RelationScopes {
       const isHidden = (key: unknown) => {
         const text = textOf(key);
         const found = targets.map(target => lookups.get(nameOf(target)));
-        const others = found.filter(({ shown }) => !shown.has(text));
+        const others = found.filter(one => !one.shown.has(RelationScopes.textAt(one, key)));
 
         return (
           others.length === found.length ||
@@ -295,13 +295,25 @@ export default class RelationScopes {
     });
   }
 
+  /** A key as it compares with those of the column. A database reads a UUID in either case. */
+  private static textAt(
+    { collection, key: name }: ReferenceScope['targets'][number],
+    key: unknown,
+  ): string {
+    const field = collection.schema.fields[name];
+    const text = textOf(key);
+
+    return field?.type === 'Column' && field.columnType === 'Uuid' ? text.toLowerCase() : text;
+  }
+
   /** Undefined when the column cannot hold the key, or the collection does not serve the column. */
   private static asSought(
     { collection, key: name }: ReferenceScope['targets'][number],
     key: unknown,
   ): unknown {
     const field = collection.schema.fields[name];
-    if (!field) return undefined;
+    // An object is no key, and a database may refuse the lookup of all the others with it.
+    if (!field || isPlainObject(key)) return undefined;
 
     const type = field.type === 'Column' && field.columnType;
 

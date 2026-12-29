@@ -132,6 +132,17 @@ describe('hidden keys', () => {
         expect(restore([A, B, C], change(hide([A, B, C])))).toEqual(expected);
       });
 
+      it('should say how to replace every row, when none comes back with its id', () => {
+        expect(() => restore([A, B], [NEW])).toThrow(
+          new ValidationError(
+            'Your changes to "lines" were not saved, because it holds data you cannot see, and ' +
+              'none of its rows came back with its id. To replace every row, remove them all and ' +
+              'save, then add the new ones.',
+          ),
+        );
+        expect(restore([A, B], [])).toEqual([]);
+      });
+
       it('should put back the keys of elements that read the same', () => {
         const alike = [A, { ...B, label: 'a' }];
 
@@ -232,6 +243,46 @@ describe('hidden keys', () => {
         expect(restore(stored, [one, two])).toEqual(stored);
       });
     });
+  });
+
+  it('should keep a list without ids holding a date, sent back as text', () => {
+    const at = new Date('2026-01-02T03:04:05.678Z');
+    const stored = [{ at, owner: 'eve' }];
+    const restore = (sent: unknown) =>
+      restoreHiddenKeys('lines', stored, [{ at, owner: null }], [{ at: sent, owner: null }]);
+
+    expect(restore(at.toISOString())).toEqual(stored);
+    expect(() => restore('2026-01-02T03:04:06.678Z')).toThrow(ValidationError);
+  });
+
+  it('should put back many keys in a list of keys in a time that follows their number', () => {
+    const keysOf = (name: string) => Array.from({ length: 100000 }, (_, at) => `${name}${at}`);
+    const [hidden, sent] = [keysOf('a'), keysOf('b')];
+    const start = Date.now();
+
+    expect(restoreHiddenKeys('friends', hidden, [], sent)).toHaveLength(200000);
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
+  it('should put each key back at its place, or last when the list is now shorter', () => {
+    const stored = ['h0', 'a', 'h1', 'b', 'c', 'h2'];
+    const restore = (sent: string[]) => restoreHiddenKeys('friends', stored, ['a', 'b', 'c'], sent);
+
+    expect(restore(['a', 'b', 'c'])).toEqual(stored);
+    expect(restore(['c', 'b', 'a', 'd'])).toEqual(['h0', 'c', 'h1', 'b', 'a', 'h2', 'd']);
+    expect(restore(['a'])).toEqual(['h0', 'a', 'h1', 'h2']);
+  });
+
+  it.each([
+    ['a text against other letters', 'eve', 'people_eve', true],
+    ['a number against letters', 8, 'people8', true],
+    ['a longer number', 8, 'at most 80', false],
+  ])('should look in the message of a refused save for %s', async (_name, owner, text, isNamed) => {
+    const thrown = await saveWithoutNamingHiddenKeys({ owner }, { owner: null }, () =>
+      Promise.reject(new BusinessError(`Refused ${text}`)),
+    ).catch(rewritten => rewritten);
+
+    expect(thrown.message.includes(text)).toBe(!isNamed);
   });
 
   it('should not pass for the error of a library it no longer holds the details of', async () => {

@@ -1,10 +1,10 @@
 import type { BusinessError, RecordData } from '@forestadmin/datasource-toolkit';
 
-import { ValidationError, escapeRegExp } from '@forestadmin/datasource-toolkit';
+import { ValidationError } from '@forestadmin/datasource-toolkit';
 import { HttpError } from 'koa';
 import { isDeepStrictEqual } from 'util';
 
-import { isHolder, textOf } from './held-keys';
+import { isHolder, isPlainObject, textOf } from './held-keys';
 
 /*
  * An embedded object or a list is saved whole, as it was served. The keys it holds that the user
@@ -17,12 +17,6 @@ type Holder = Record<string, unknown>;
 
 const isNil = (value: unknown) => value === null || value === undefined;
 const isObject = (value: unknown): value is Holder => typeof value === 'object' && value !== null;
-
-const isPlainObject = (value: unknown): value is Holder => {
-  const prototype = isObject(value) ? Object.getPrototypeOf(value) : undefined;
-
-  return prototype === null || (isObject(prototype) && !Object.getPrototypeOf(prototype));
-};
 
 // An entry of a map can be named as a property every object has, `constructor` for one.
 const ownOf = (holder: unknown, name: string) =>
@@ -104,6 +98,14 @@ function pairElements(
     rest.every((at, rank) => isAsServed(served[untold[rank]], sent[at]));
 
   if (!isUnchanged) {
+    if (!isSentWithIds && servedIds.some(id => id !== undefined)) {
+      throw new ValidationError(
+        `Your changes to "${name}" were not saved, because it holds data you cannot see, and none ` +
+          'of its rows came back with its id. To replace every row, remove them all and save, then ' +
+          'add the new ones.',
+      );
+    }
+
     throw new ValidationError(
       `Your changes to "${name}" were not saved, because some of its rows hold data you cannot ` +
         'see, and those rows have no id to tell them apart. You can still edit one row at a time ' +
@@ -118,18 +120,24 @@ function pairElements(
 
 function restoreInKeys(stored: unknown[], served: unknown[], sent: unknown[]): unknown[] {
   const present = new Set(sent.map(textOf));
-  const kept = [...sent];
+  const restored: unknown[] = [];
   let shown = 0;
+  let taken = 0;
 
   stored.forEach((key, index) => {
     if (shown < served.length && isDeepStrictEqual(key, served[shown])) {
       shown += 1;
     } else if (!present.has(textOf(key))) {
-      kept.splice(index, 0, key);
+      while (restored.length < index && taken < sent.length) {
+        restored.push(sent[taken]);
+        taken += 1;
+      }
+
+      restored.push(key);
     }
   });
 
-  return kept;
+  return restored.concat(sent.slice(taken));
 }
 
 /** What to store in the column `name` for the value `sent` back in place of the one `served`. */
@@ -250,8 +258,11 @@ export async function saveWithoutNamingHiddenKeys(
     const shown = new Set(textsIn(served));
     const { message, data } = error as BusinessError;
     const written = [message, ...textsIn(data)].join('\n');
+    // Digits are part of many a number that is not the key.
     const isNamed = (text: string) =>
-      !shown.has(text) && new RegExp(`(^|[^\\w])${escapeRegExp(text)}($|[^\\w])`).test(written);
+      written.includes(text) &&
+      !shown.has(text) &&
+      (!/^\d+$/.test(text) || new RegExp(`(^|\\D)${text}($|\\D)`).test(written));
 
     if (!textsIn(stored).some(isNamed)) throw error;
 
