@@ -44,13 +44,15 @@ export type ColumnSchemaValidation = Array<{ operator: Operator; value?: unknown
  * the property names leading to them, `*` standing for every entry of a map and `**` for any number
  * of names, none included. Lists are crossed without being named, and an empty path is the value
  * itself. Where a place has several, its key belongs to one of them, but a foreign key belongs to all
- * of those its relations lead to.
+ * of those its relations lead to. `kindFields` names the properties telling the kind of the objects
+ * that hold it, when others of their kinds do not: a datasource may drop the key with the kind.
  */
 export type ColumnReference = {
   path: string[];
   foreignCollection: string;
   foreignKeyTarget: string;
   isForeignKey?: boolean;
+  kindFields?: string[];
 };
 
 /**

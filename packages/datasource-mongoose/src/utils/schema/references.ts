@@ -10,7 +10,7 @@ import { escape } from '../helpers';
 
 type SchemaContent = {
   keys: ColumnReference[];
-  objects: Array<{ path: string[]; schema: Schema }>;
+  objects: Array<{ path: string[]; schema: Schema; kindFields?: string[] }>;
 };
 
 /**
@@ -54,8 +54,8 @@ export default class ReferencesGenerator {
   private inSchema(schema: Schema): ColumnReference[] {
     const { withPrefix } = ReferencesGenerator;
     const next = (from: Schema, referencesOf: (held: Schema) => ColumnReference[]) =>
-      this.readThrough(from).objects.flatMap(({ path, schema: held }) =>
-        withPrefix(path, referencesOf(held)),
+      this.readThrough(from).objects.flatMap(({ path, schema: held, kindFields }) =>
+        withPrefix(path, referencesOf(held), kindFields),
       );
     const keysOf = (held: Schema) => this.readThrough(held).keys;
     const atAnyDepth = (held: Schema) => [
@@ -80,14 +80,14 @@ export default class ReferencesGenerator {
       const { keys, objects } = this.read(schema);
       const content = { keys: [...keys], objects: [] };
 
-      objects.forEach(({ path, schema: held }) => {
+      objects.forEach(({ path, schema: held, kindFields }) => {
         if (this.isLoop(held)) {
-          content.objects.push({ path, schema: held });
+          content.objects.push({ path, schema: held, kindFields });
         } else {
           const beneath = this.readThrough(held);
-          content.keys.push(...ReferencesGenerator.withPrefix(path, beneath.keys));
+          content.keys.push(...ReferencesGenerator.withPrefix(path, beneath.keys, kindFields));
           content.objects.push(
-            ...beneath.objects.map(one => ({ ...one, path: [...path, ...one.path] })),
+            ...ReferencesGenerator.withPrefix(path, beneath.objects, kindFields),
           );
         }
       });
@@ -132,6 +132,11 @@ export default class ReferencesGenerator {
       .filter(([name]) => !name.includes('$*'))
       .forEach(([name, ownType]) => {
         const path = name.split('.');
+        // The kind of the document is a column of its own.
+        const ofKind = !schema.paths[name] &&
+          schema !== this.model.schema && {
+            kindFields: [(schema as any).options.discriminatorKey as string],
+          };
         let type = ownType;
 
         // Lists and maps are crossed until a key, an object or any other value.
@@ -143,13 +148,18 @@ export default class ReferencesGenerator {
 
           if (models.length) {
             models.forEach(model =>
-              keys.push({ path, foreignCollection: escape(model), foreignKeyTarget: '_id' }),
+              keys.push({
+                path,
+                foreignCollection: escape(model),
+                foreignKeyTarget: '_id',
+                ...ofKind,
+              }),
             );
             break;
           }
 
           if (!isMap && type.schema) {
-            objects.push({ path, schema: type.schema });
+            objects.push({ path, schema: type.schema, ...ofKind });
             break;
           }
 
@@ -186,7 +196,19 @@ export default class ReferencesGenerator {
     return typeof ref === 'string' ? ref : (ref as Model<unknown>)?.modelName;
   }
 
-  private static withPrefix(prefix: string[], references: ColumnReference[]): ColumnReference[] {
-    return references.map(reference => ({ ...reference, path: [...prefix, ...reference.path] }));
+  private static withPrefix<Held extends { path: string[]; kindFields?: string[] }>(
+    prefix: string[],
+    held: Held[],
+    kindFields: string[] = [],
+  ): Held[] {
+    return held.map(one => {
+      const names = [...new Set([...kindFields, ...(one.kindFields ?? [])])];
+
+      return {
+        ...one,
+        path: [...prefix, ...one.path],
+        ...(names.length && { kindFields: names }),
+      };
+    });
   }
 }

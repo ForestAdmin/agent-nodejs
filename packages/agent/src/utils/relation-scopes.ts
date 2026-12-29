@@ -59,11 +59,13 @@ export type RelationScope = {
  * one by kind of embedded object: a key is served when any of them shows its record, a collection
  * with no scope showing all of its own. A foreign key serves all its relations at once: it is also
  * hidden when it leads to a record out of the scope of any of them, as on the record holding it.
+ * `kindFields` are those of its `ColumnReference`.
  */
 export type ReferenceScope = {
   field: string;
   path: string[];
   isForeignKey?: boolean;
+  kindFields?: string[];
   targets: Array<{ collection: Collection; key: string; scope: ConditionTree | null }>;
 };
 
@@ -110,6 +112,13 @@ export default class RelationScopes {
   /** The columns that may hold keys their reader is not served. */
   get fieldsHoldingHiddenKeys(): string[] {
     return [...new Set(this.referenceScopes.map(({ field }) => field))];
+  }
+
+  /** The properties telling the kind of an object in this column, whose hidden key goes with it. */
+  kindFieldsOf(column: string): string[] {
+    return this.referenceScopes
+      .filter(({ field }) => field === column)
+      .flatMap(({ kindFields }) => kindFields ?? []);
   }
 
   /**

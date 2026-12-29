@@ -16,6 +16,11 @@ describe('FieldsGenerator > references', () => {
     foreignKeyTarget: '_id',
   });
 
+  const ofKind = (reference: ReturnType<typeof toPerson>, ...kindFields: string[]) => ({
+    ...reference,
+    kindFields,
+  });
+
   const leadsTo = (value: unknown, [name, ...rest]: string[]): boolean => {
     if (Array.isArray(value)) return value.some(element => leadsTo(element, [name, ...rest]));
     if (name === undefined) return true;
@@ -91,7 +96,53 @@ describe('FieldsGenerator > references', () => {
 
     const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
 
-    expect((fields.events as ColumnSchema).references).toEqual([toPerson('owner')]);
+    expect((fields.events as ColumnSchema).references).toEqual([ofKind(toPerson('owner'), 'kind')]);
+  });
+
+  it('should name the fields that tell which kinds hold a key, and none when all do', () => {
+    const line = new Schema({ label: String }, { discriminatorKey: 'lineKind' });
+    const event = new Schema({ author: ref, lines: [line] }, { discriminatorKey: 'kind' });
+    const other = { type: Schema.Types.ObjectId, ref: 'dotted.name' };
+    const schema = new Schema({ events: [event] });
+    const events = schema.path('events') as Schema.Types.DocumentArray;
+    (event.path('lines') as Schema.Types.DocumentArray).discriminator(
+      'Sold',
+      new Schema({ buyer: ref }),
+    );
+    events.discriminator('Group', new Schema({ group: [line], at: { by: other } }));
+
+    const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+
+    expect((fields.events as ColumnSchema).references).toEqual(
+      expect.arrayContaining([
+        toPerson('author'),
+        ofKind(toPerson('lines', 'buyer'), 'lineKind'),
+        ofKind(toPerson('group', 'buyer'), 'kind', 'lineKind'),
+        {
+          path: ['at', 'by'],
+          foreignCollection: 'dotted_name',
+          foreignKeyTarget: '_id',
+          kindFields: ['kind'],
+        },
+      ]),
+    );
+  });
+
+  it('should declare every collection a foreign key leads to when a kind of the model changes it', () => {
+    const schema = new Schema({ boss: ref, owner: ref }, { discriminatorKey: 'species' });
+    schema.discriminator(
+      'Dog',
+      new Schema({ boss: { type: Schema.Types.ObjectId, ref: 'dotted.name' } }),
+    );
+
+    const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+    mongoose.deleteModel('Dog');
+
+    expect((fields.boss as ColumnSchema).references).toEqual([
+      toPerson(),
+      { path: [], foreignCollection: 'dotted_name', foreignKeyTarget: '_id' },
+    ]);
+    expect((fields.owner as ColumnSchema).references).toBeUndefined();
   });
 
   it('should declare the keys held at any depth by an object holding others of its kind', () => {
@@ -106,8 +157,8 @@ describe('FieldsGenerator > references', () => {
 
     expect((fields.events as ColumnSchema).references).toEqual([
       toPerson('author'),
-      toPerson('children', 'author'),
-      toPerson('children', '**', 'children', 'author'),
+      ofKind(toPerson('children', 'author'), 'kind'),
+      ofKind(toPerson('children', '**', 'children', 'author'), 'kind'),
     ]);
   });
 
@@ -124,8 +175,8 @@ describe('FieldsGenerator > references', () => {
 
     expect((fields.sections as ColumnSchema).references).toEqual([
       toPerson('events', 'author'),
-      toPerson('events', 'children', 'author'),
-      toPerson('events', 'children', '**', 'children', 'author'),
+      ofKind(toPerson('events', 'children', 'author'), 'kind'),
+      ofKind(toPerson('events', 'children', '**', 'children', 'author'), 'kind'),
     ]);
   });
 
@@ -163,9 +214,9 @@ describe('FieldsGenerator > references', () => {
     const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
 
     expect((fields.blocks as ColumnSchema).references).toEqual([
-      toPerson('card', 'link', 'owner'),
-      toPerson('children', 'card', 'link', 'owner'),
-      toPerson('children', '**', 'children', 'card', 'link', 'owner'),
+      ofKind(toPerson('card', 'link', 'owner'), 'kind'),
+      ofKind(toPerson('children', 'card', 'link', 'owner'), 'kind'),
+      ofKind(toPerson('children', '**', 'children', 'card', 'link', 'owner'), 'kind'),
     ]);
   });
 
@@ -214,8 +265,10 @@ describe('FieldsGenerator > references', () => {
     expect(references).toEqual(
       expect.arrayContaining([
         toPerson('ownerA'),
-        toPerson('listB', 'at', 'by'),
-        ...names.map(name => toPerson('listB', '**', `list${name}`, `owner${name}`)),
+        ofKind(toPerson('listB', 'at', 'by'), 'kindA'),
+        ...names.map(name =>
+          ofKind(toPerson('listB', '**', `list${name}`, `owner${name}`), 'kindA'),
+        ),
       ]),
     );
   });

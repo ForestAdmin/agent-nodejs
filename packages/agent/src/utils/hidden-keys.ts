@@ -140,12 +140,17 @@ function restoreInKeys(stored: unknown[], served: unknown[], sent: unknown[]): u
   return restored.concat(sent.slice(taken));
 }
 
-/** What to store in the column `name` for the value `sent` back in place of the one `served`. */
+/**
+ * What to store in the column `name` for the value `sent` back in place of the one `served`. An
+ * object holding a hidden key keeps its kind, told by any of the `kindFields` it has: a datasource
+ * drops, without a word, what another kind does not have.
+ */
 export function restoreHiddenKeys(
   name: string,
   stored: unknown,
   served: unknown,
   sent: unknown,
+  kindFields: string[] = [],
 ): unknown {
   if (isDeepStrictEqual(stored, served)) return sent;
   if (isEmpty(served) && isEmpty(sent)) return stored;
@@ -175,16 +180,28 @@ export function restoreHiddenKeys(
 
       return index === undefined
         ? element
-        : restoreHiddenKeys(name, stored[index], served[index], element);
+        : restoreHiddenKeys(name, stored[index], served[index], element, kindFields);
     });
   }
 
   if (!isHolder(stored) || !isPlainObject(sent)) return sent;
 
+  const changed = kindFields.find(
+    field => !isNil(ownOf(stored, field)) && !isAsServed(ownOf(stored, field), ownOf(sent, field)),
+  );
+
+  if (changed) {
+    throw new ValidationError(
+      `Your changes to "${name}" were not saved, because you changed "${changed}" where it holds ` +
+        `data you cannot see, which would be lost. Put "${changed}" back to what it was, or ask ` +
+        'someone with more access.',
+    );
+  }
+
   const restored = Object.entries(stored)
     .map(([property, value]) => [
       property,
-      restoreHiddenKeys(name, value, ownOf(served, property), ownOf(sent, property)),
+      restoreHiddenKeys(name, value, ownOf(served, property), ownOf(sent, property), kindFields),
     ])
     .filter(([, value]) => value !== undefined);
 
@@ -198,12 +215,13 @@ export function restoreHiddenKeysAt(
   served: unknown[],
   index: number,
   sent: unknown,
+  kindFields: string[] = [],
 ): unknown {
   if (stored.length !== served.length) {
     const list = [...served];
     list[index] = sent;
 
-    return restoreHiddenKeys(name, stored, served, list);
+    return restoreHiddenKeys(name, stored, served, list, kindFields);
   }
 
   const isAnother =
@@ -217,7 +235,7 @@ export function restoreHiddenKeysAt(
   }
 
   const list = [...stored];
-  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent);
+  list[index] = restoreHiddenKeys(name, stored[index], served[index], sent, kindFields);
 
   return list;
 }

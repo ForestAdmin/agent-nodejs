@@ -85,6 +85,10 @@ describe('scopes on the collections a column holds keys of', () => {
                 to('people', 'children', '_id'),
               ],
             }),
+            events: column.build({
+              columnType: [{ _id: 'String', kind: 'String', owner: 'String' }],
+              references: [{ ...to('people', 'owner'), kindFields: ['kind'] }],
+            }),
             stock: column.build({
               columnType: [{ owner: 'String', quantity: 'Number' }],
               references: [to('people', 'owner')],
@@ -686,6 +690,25 @@ describe('scopes on the collections a column holds keys of', () => {
       const { stored } = await save(order, sent);
 
       expect(stored).toEqual({ id: 1, ...expected });
+    });
+
+    it('should refuse, saving nothing, the kind changed of an object holding a hidden key', async () => {
+      const events = [
+        { _id: 'a', kind: 'Owned', owner: EVE },
+        { _id: 'b', kind: 'Owned', owner: ANN },
+      ];
+      const change = (at: number) =>
+        save(
+          { events },
+          {
+            events: [{ ...events[0], owner: null }, events[1]].map((event, index) =>
+              index === at ? { ...event, kind: 'Bare' } : event,
+            ),
+          },
+        );
+
+      await expect(change(0)).rejects.toThrow('because you changed "kind"');
+      expect((await change(1)).stored.events).toEqual([events[0], { ...events[1], kind: 'Bare' }]);
     });
 
     it('should keep the hidden key of one element edited at its place, with no id', async () => {

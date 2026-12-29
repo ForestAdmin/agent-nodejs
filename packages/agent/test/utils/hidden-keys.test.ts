@@ -44,6 +44,41 @@ describe('hidden keys', () => {
     },
   );
 
+  describe('of an object that has a kind', () => {
+    const REFUSAL =
+      'Your changes to "events" were not saved, because you changed "kind" where it holds data ' +
+      'you cannot see, which would be lost. Put "kind" back to what it was, or ask someone with ' +
+      'more access.';
+    const stored = [
+      { _id: 1, kind: 'Owned', label: 'a', at: { owner: 'eve' } },
+      { _id: 2, kind: 'Owned', label: 'b', at: { owner: 'ann' } },
+    ];
+    const served = [{ ...stored[0], at: { owner: null as string } }, stored[1]];
+    const restore = (sent: unknown) =>
+      restoreHiddenKeys('events', stored, served, sent, ['kind', 'other']);
+
+    it.each(['Bare', null, undefined])('should refuse its kind changed to %p', kind => {
+      expect(() => restore([{ ...served[0], kind }, served[1]])).toThrow(
+        new ValidationError(REFUSAL),
+      );
+      expect(() =>
+        restoreHiddenKeysAt('events', stored, served, 0, { ...served[0], kind }, ['kind']),
+      ).toThrow(new ValidationError(REFUSAL));
+    });
+
+    it('should save another change, the kind of one that hides nothing, and its removal', () => {
+      expect(restore([{ ...served[0], label: 'edited' }, served[1]])).toEqual([
+        { ...stored[0], label: 'edited' },
+        stored[1],
+      ]);
+      expect(restore([served[0], { _id: 2, kind: 'Bare' }])).toEqual([
+        stored[0],
+        { _id: 2, kind: 'Bare' },
+      ]);
+      expect(restore([served[1]])).toEqual([stored[1]]);
+    });
+  });
+
   it('should put back the entry of a map named as a property every object has', () => {
     expect(
       restoreHiddenKeys(
