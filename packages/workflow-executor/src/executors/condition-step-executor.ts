@@ -399,7 +399,7 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     );
     if (!sourceStep) return { found: false, reason: 'source-step-not-reached' };
 
-    const optionIds = this.readSelectedOptionIds(sourceStep, stepExecutions);
+    const optionIds = ConditionStepExecutor.readSelectedOptionIds(sourceStep, stepExecutions);
     if (!optionIds.length) return { found: false, reason: 'field-not-loaded' };
 
     if (condition.fieldName === TASK_SELECTED_OPTIONS_FIELD_NAME) {
@@ -411,18 +411,21 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       : { found: false, reason: 'field-not-loaded' };
   }
 
-  // The outcome carries the answer too, for a run store that has no row for the Task.
-  private readSelectedOptionIds(sourceStep: Step, stepExecutions: StepExecutionData[]): string[] {
-    const { stepOutcome } = sourceStep;
+  // Never the row at `originalStepIndex`: a revised Task carries it too, and that row holds the
+  // answer it replaced. A copied Task reports the answer it kept.
+  private static readSelectedOptionIds(
+    { stepOutcome }: Step,
+    stepExecutions: StepExecutionData[],
+  ): string[] {
     // A timed-out Task keeps running and can save its answer after the operator skipped it.
     if (stepOutcome.status === 'error') return [];
 
-    const execution = this.resolveStepExecution(sourceStep, stepExecutions);
+    const execution = stepExecutions.find(({ stepIndex }) => stepIndex === stepOutcome.stepIndex);
     const stored =
       execution?.type === 'guidance' ? execution.executionResult?.selectedOptions : undefined;
     const reported = stepOutcome.type === 'guidance' ? stepOutcome.selectedOptions : undefined;
 
-    return (stored ?? reported ?? []).map(({ id }) => id);
+    return (reported ?? stored ?? []).map(({ id }) => id);
   }
 
   private static toConditionValue(
