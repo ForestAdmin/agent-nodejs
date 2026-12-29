@@ -1550,6 +1550,161 @@ describe('ConditionStepExecutor', () => {
     });
   });
 
+  describe('deterministic evaluation of the option an earlier Decision selected', () => {
+    function selectedOptionArgs(
+      operator: 'equal' | 'not_equal' | 'in' | 'not_in',
+      value: string | string[],
+    ): ConditionPreRecordedArgs {
+      return {
+        optionConditions: [
+          {
+            option: 'Approved path',
+            aggregator: 'and',
+            conditions: [
+              {
+                sourceType: 'decision',
+                sourceStepId: 'decision-1',
+                fieldName: 'selectedOption',
+                operator,
+                value,
+              },
+            ],
+          },
+        ],
+        fallbackOption: 'Other',
+      };
+    }
+
+    function makeDecisionStep(
+      stepId: string,
+      stepIndex: number,
+      selectedOption?: string,
+      executionType: ConditionStepDefinition['executionType'] = StepExecutionMode.Manual,
+    ): Step {
+      return {
+        stepDefinition: makeStep({ options: ['Approved', 'Rejected', 'Escalated'], executionType }),
+        stepOutcome: {
+          type: 'condition',
+          stepId,
+          stepIndex,
+          status: 'success',
+          ...(selectedOption !== undefined && { selectedOption }),
+        },
+      };
+    }
+
+    function makeDecisionContext(
+      preRecordedArgs: ConditionPreRecordedArgs,
+      overrides: Partial<ExecutionContext<ConditionStepDefinition>>,
+    ) {
+      const runStore = makeMockRunStore();
+      const context = makeContext({
+        runStore,
+        stepDefinition: makeDeterministicStep(preRecordedArgs),
+        ...overrides,
+      });
+
+      return { context, runStore };
+    }
+
+    it.each([
+      ['equal', 'Approved', 'Approved path'],
+      ['equal', 'Rejected', 'Other'],
+      ['not_equal', 'Rejected', 'Approved path'],
+      ['not_equal', 'Approved', 'Other'],
+      ['in', ['Rejected', 'Approved'], 'Approved path'],
+      ['in', ['Rejected', 'Escalated'], 'Other'],
+      ['not_in', ['Rejected', 'Escalated'], 'Approved path'],
+      ['not_in', ['Rejected', 'Approved'], 'Other'],
+    ] as const)(
+      'with %s %j on a Decision that selected Approved, selects %s',
+      async (operator, value, expectedOption) => {
+        const { context } = makeDecisionContext(
+          selectedOptionArgs(operator, value as string | string[]),
+          { previousSteps: [makeDecisionStep('decision-1', 0, 'Approved')] },
+        );
+
+        const result = await new ConditionStepExecutor(context).execute();
+
+        expect(result.stepOutcome).toMatchObject({
+          status: 'success',
+          selectedOption: expectedOption,
+        });
+      },
+    );
+
+    it.each([StepExecutionMode.Manual, StepExecutionMode.FullyAutomated] as const)(
+      'reads the option of a %s Decision',
+      async executionType => {
+        const { context } = makeDecisionContext(selectedOptionArgs('equal', 'Approved'), {
+          previousSteps: [makeDecisionStep('decision-1', 0, 'Approved', executionType)],
+        });
+
+        const result = await new ConditionStepExecutor(context).execute();
+
+        expect(result.stepOutcome).toMatchObject({ selectedOption: 'Approved path' });
+      },
+    );
+
+    it('uses the most recent occurrence of a Decision repeated by a loop', async () => {
+      const { context } = makeDecisionContext(selectedOptionArgs('equal', 'Approved'), {
+        previousSteps: [
+          makeDecisionStep('decision-1', 0, 'Rejected'),
+          makeDecisionStep('decision-1', 1, 'Approved'),
+          makeDecisionStep('decision-2', 2, 'Rejected'),
+        ],
+      });
+
+      const result = await new ConditionStepExecutor(context).execute();
+
+      expect(result.stepOutcome).toMatchObject({ selectedOption: 'Approved path' });
+    });
+
+    it('ignores the same Decision run by another call of the workflow', async () => {
+      const { context } = makeDecisionContext(selectedOptionArgs('equal', 'Approved'), {
+        previousSteps: [
+          makeDecisionStep('decision-1', 1, 'Approved'),
+          makeDecisionStep('decision-1', 5, 'Rejected'),
+        ],
+        callScope: { currentFrameStepIndexes: [0, 1, 2] },
+      });
+
+      const result = await new ConditionStepExecutor(context).execute();
+
+      expect(result.stepOutcome).toMatchObject({ selectedOption: 'Approved path' });
+    });
+
+    it.each([
+      ['no Decision ran', []],
+      ['only another Decision ran', [makeDecisionStep('decision-2', 0, 'Approved')]],
+      ['the Decision reports no option', [makeDecisionStep('decision-1', 0)]],
+    ])('counts even "is not" as not met, and says so, when %s', async (_label, previousSteps) => {
+      const { context, runStore } = makeDecisionContext(
+        selectedOptionArgs('not_equal', 'Rejected'),
+        { previousSteps },
+      );
+
+      const result = await new ConditionStepExecutor(context).execute();
+
+      expect(result.stepOutcome).toMatchObject({ selectedOption: 'Other' });
+      expect(runStore.saveStepExecution).toHaveBeenCalledWith(
+        'run-1',
+        expect.objectContaining({
+          executionParams: expect.objectContaining({
+            evaluations: [
+              {
+                option: 'Approved path',
+                outcome: 'not-matched',
+                conditions: [{ index: 0, met: null, reason: 'source-step-not-reached' }],
+              },
+            ],
+            usedFallback: true,
+          }),
+        }),
+      );
+    });
+  });
+
   describe('deterministic evaluation of a Sub-workflow End', () => {
     function endArgs(
       operator: 'equal' | 'not_equal' | 'in' | 'not_in',
