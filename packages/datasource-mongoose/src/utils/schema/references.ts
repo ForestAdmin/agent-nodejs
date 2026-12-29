@@ -183,7 +183,8 @@ export default class ReferencesGenerator {
     const { ref, refPath } = options;
     const name = ReferencesGenerator.getModelName(ref);
 
-    if (name) return [name];
+    // Mongoose follows the path when both are set.
+    if (name && !refPath) return [name];
     if (!ref && !refPath) return [];
 
     const models = Object.keys(this.model.db.models);
