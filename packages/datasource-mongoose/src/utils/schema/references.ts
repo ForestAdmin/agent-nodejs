@@ -124,40 +124,34 @@ export default class ReferencesGenerator {
     const keys: ColumnReference[] = [];
     const objects: SchemaContent['objects'] = [];
 
+    // Lists, maps and values of several types are crossed until a key, an object or any other value.
+    const visit = (name: string[], type: any): void => {
+      if (!type) return;
+
+      const isMap = type.instance === 'Map';
+      const path = isMap ? [...name, '*'] : name;
+      const models = this.getModelNames(type.options);
+
+      if (models.length) {
+        models.forEach(model =>
+          keys.push({ path, foreignCollection: escape(model), foreignKeyTarget: '_id' }),
+        );
+      } else if (isMap) {
+        visit(path, ReferencesGenerator.getEntries(type, schema));
+      } else if (type.schema) {
+        objects.push({ path, schema: type.schema });
+      } else if (type.schemaTypes) {
+        type.schemaTypes.forEach((one: any) => visit(path, one));
+      } else {
+        visit(path, type.caster);
+      }
+    };
+
     [schema, ...Object.values<Schema>((schema as any).discriminators ?? {})]
       .flatMap(({ paths }) => Object.entries<any>(paths))
       // The entries of a map are read from the map.
       .filter(([name]) => !name.includes('$*'))
-      .forEach(([name, ownType]) => {
-        const path = name.split('.');
-        let type = ownType;
-
-        // Lists and maps are crossed until a key, an object or any other value.
-        while (type) {
-          const isMap = type.instance === 'Map';
-          if (isMap) path.push('*');
-
-          const models = this.getModelNames(type.options);
-
-          if (models.length) {
-            models.forEach(model =>
-              keys.push({
-                path,
-                foreignCollection: escape(model),
-                foreignKeyTarget: '_id',
-              }),
-            );
-            break;
-          }
-
-          if (!isMap && type.schema) {
-            objects.push({ path, schema: type.schema });
-            break;
-          }
-
-          type = isMap ? ReferencesGenerator.getEntries(type, schema) : type.caster;
-        }
-      });
+      .forEach(([name, ownType]) => visit(name.split('.'), ownType));
 
     return { keys: ReferencesGenerator.unique(keys), objects };
   }

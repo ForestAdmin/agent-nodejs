@@ -71,6 +71,16 @@ describe('FieldsGenerator > references', () => {
       [{ type: Map, of: String, ref: 'person' }],
       [toPerson('*')],
     ],
+    [
+      'a value of one type among several',
+      { type: Schema.Types.Union, of: [ref, String] },
+      [toPerson()],
+    ],
+    [
+      'a list of values of one type among several',
+      [{ type: Schema.Types.Union, of: [String, new Schema({ owner: ref })] }],
+      [toPerson('owner')],
+    ],
     ['a map of objects', { type: Map, of: new Schema({ owner: ref }) }, [toPerson('*', 'owner')]],
     [
       'a model named with a dot',
