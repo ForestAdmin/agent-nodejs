@@ -316,6 +316,9 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       case 'record':
         return ConditionStepExecutor.toConditionValue(await readRecordSource(condition), condition);
 
+      case 'decision':
+        return this.resolveSelectedOptionValue(condition);
+
       /* istanbul ignore next — the schema only lets a known source type through */
       default: {
         const unknownSourceType: never = condition.sourceType;
@@ -423,6 +426,21 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     const reported = stepOutcome.type === 'guidance' ? stepOutcome.selectedOptions : undefined;
 
     return (reported ?? stored ?? []).map(({ id }) => id);
+  }
+
+  // Read from the outcome, not the run store: it is what the orchestrator routed the run on, and an
+  // operator's pick is always there.
+  private resolveSelectedOptionValue(condition: DeterministicCondition): ResolvedConditionValue {
+    const outcome = findLatestStepInFrame(
+      this.context.previousSteps,
+      StepType.Condition,
+      condition.sourceStepId,
+      this.context.callScope?.currentFrameStepIndexes,
+    )?.stepOutcome;
+
+    return outcome?.type === 'condition' && outcome.selectedOption !== undefined
+      ? { found: true, value: outcome.selectedOption }
+      : { found: false, reason: 'source-step-not-reached' };
   }
 
   private static toConditionValue(

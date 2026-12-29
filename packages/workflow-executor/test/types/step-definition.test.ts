@@ -259,6 +259,88 @@ describe('ConditionStepDefinitionSchema deterministic conditions', () => {
     ]);
   });
 
+  describe('a Decision source', () => {
+    function parseSelectedOptionCondition(condition: Record<string, unknown>) {
+      return ConditionStepDefinitionSchema.safeParse({
+        ...base,
+        preRecordedArgs: {
+          ...preRecordedArgs,
+          optionConditions: [
+            {
+              option: 'High value',
+              aggregator: 'and',
+              conditions: [
+                {
+                  sourceType: 'decision',
+                  sourceStepId: 'decision-1',
+                  fieldName: 'selectedOption',
+                  ...condition,
+                },
+              ],
+            },
+          ],
+        },
+      });
+    }
+
+    it.each([
+      ['equal', 'Approved'],
+      ['not_equal', 'Approved'],
+      ['in', ['Approved', 'Rejected']],
+      ['not_in', ['Approved']],
+    ])('accepts %s with %j', (operator, value) => {
+      const result = parseSelectedOptionCondition({ operator, value });
+
+      expect(
+        result.success && result.data.preRecordedArgs?.optionConditions[0].conditions[0],
+      ).toEqual({
+        sourceType: 'decision',
+        sourceStepId: 'decision-1',
+        fieldName: 'selectedOption',
+        operator,
+        value,
+      });
+    });
+
+    it.each([
+      [
+        'another field',
+        { fieldName: 'end', operator: 'equal', value: 'Approved' },
+        'a decision source only exposes the "selectedOption" field',
+      ],
+      [
+        'a quantifier',
+        { operator: 'equal', value: 'Approved', quantifier: 'any' },
+        'a selected option takes no quantifier',
+      ],
+      [
+        'the count quantifier',
+        { operator: 'equal', value: 'Approved', quantifier: 'count' },
+        'a selected option takes no quantifier',
+      ],
+      [
+        'an operator that does not apply',
+        { operator: 'contains', value: 'Appr' },
+        'the "contains" operator does not apply to a selected option',
+      ],
+      ['an empty option', { operator: 'equal', value: '' }, 'the "equal" operator takes an option'],
+      [
+        'an empty list',
+        { operator: 'in', value: [] },
+        'the "in" operator takes a non-empty list of options',
+      ],
+      [
+        'a relation path',
+        { operator: 'equal', value: 'Approved', relationPath: ['owner'] },
+        'only a record source follows a relation path',
+      ],
+    ])('rejects %s', (_label, condition, message) => {
+      const result = parseSelectedOptionCondition(condition);
+
+      expect(!result.success && result.error.issues.map(issue => issue.message)).toEqual([message]);
+    });
+  });
+
   describe('a sub-workflow End source', () => {
     function parseEndCondition(condition: Record<string, unknown>) {
       return ConditionStepDefinitionSchema.safeParse({
