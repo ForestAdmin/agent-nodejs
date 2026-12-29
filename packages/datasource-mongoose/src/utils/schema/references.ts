@@ -157,13 +157,13 @@ export default class ReferencesGenerator {
   }
 
   /** The type of the entries of a map, which most versions of mongoose leave out within a list. */
-  private static getEntries(map: any, { constructor }: Schema): any {
+  private static getEntries(map: any, { constructor, options }: any): any {
     if (map.$__schemaType || !map.options?.of) return map.$__schemaType;
 
-    const { of } = map.options;
-    const holder = new (constructor as any)({ map: { type: Map, of } });
+    // Read as a list, crossed like any other: mongoose refuses in a map some of what it takes there.
+    const holder = new constructor({ list: [map.options.of] }, { typeKey: options.typeKey });
 
-    return holder.path('map').$__schemaType;
+    return holder.path('list');
   }
 
   /** The kinds of an object repeat the fields they share, and objects of several kinds a path. */

@@ -111,6 +111,19 @@ describe('FieldsGenerator > references', () => {
     },
   );
 
+  it('should declare the keys held by a list of maps in a schema with its own type key', () => {
+    const of = { $type: Schema.Types.ObjectId, ref: 'person' };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const schema = new Schema({ value: [{ $type: Map, of }] } as any, { typeKey: '$type' });
+    // As versions of mongoose before the one of these tests do.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (schema.path('value') as any).caster.$__schemaType = undefined;
+
+    const fields = FieldsGenerator.buildFieldsSchema(buildModel(schema, 'order'));
+
+    expect((fields.value as ColumnSchema).references).toEqual([toPerson('*')]);
+  });
+
   it('should declare the keys held by each kind of an embedded object', () => {
     const event = new Schema({ label: String }, { discriminatorKey: 'kind' });
     const schema = new Schema({ events: [event] });
