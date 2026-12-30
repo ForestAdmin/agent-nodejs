@@ -1,3 +1,10 @@
+## @forestadmin/datasource-zendesk [1.0.17](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-zendesk@1.0.16...@forestadmin/datasource-zendesk@1.0.17) (2026-12-30)
+
+
+### Bug Fixes
+
+* **datasource-zendesk:** validate the subdomain and refuse redirects ([#2194](https://github.com/ForestAdmin/agent-nodejs/issues/2194)) ([ec84668](https://github.com/ForestAdmin/agent-nodejs/commit/ec846689bdb6fc5b809eb7da26045fc19815fd11))
+
 ## @forestadmin/datasource-zendesk [1.0.16](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/datasource-zendesk@1.0.15...@forestadmin/datasource-zendesk@1.0.16) (2026-12-21)
 
 
