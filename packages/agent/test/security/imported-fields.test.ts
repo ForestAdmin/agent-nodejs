@@ -1488,6 +1488,26 @@ describe('scopes on the collections a field is imported from', () => {
         },
       );
 
+      it('should do the same when the relation is declared on the copy', async () => {
+        const { update, create, customers } = await setupLinked({
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer.customizeCollection('orders', collection =>
+              collection
+                .importField('scoreCopy', { path: 'customer:score' })
+                .addManyToOneRelation('scored', 'companies', { foreignKey: 'scoreCopy' }),
+            ),
+        });
+        customers.rows[2].score = 2;
+
+        await update(30, { customerId: 3, scoreCopy: null });
+        await create({ customerId: 3, scoreCopy: null });
+        expect(customers.rows[2].score).toBe(2);
+
+        customers.rows[2].score = 1;
+        await update(30, { customerId: 3, scoreCopy: null });
+        expect(customers.rows[2].score).toBeNull();
+      });
+
       it('should empty the key of a record in scope', async () => {
         const { update, create, customers } = await setupLinked();
 

@@ -856,8 +856,11 @@ export default class AuthorizationService {
     const linked = AuthorizationService.findLinked(collection, relations, written, filter);
     if (!linked?.condition) return false;
 
-    const references = await this.collectReferenceScopes(context, collection, new Projection(path));
-    const keys = references.filter(({ isForeignKey }) => isForeignKey);
+    // The relation may be declared on the imported field, as well as on the key it comes from.
+    const references = SchemaUtils.getReferences(collection.schema, path)
+      .filter(({ isForeignKey }) => isForeignKey)
+      .map(reference => ({ field: path, ...reference }));
+    const keys = await this.resolveReferenceScopes(context, collection, references);
     if (!keys.length) return false;
 
     const { target, condition, further } = linked;
