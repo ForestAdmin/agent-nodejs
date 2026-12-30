@@ -1,3 +1,10 @@
+## @forestadmin/forest-cloud [1.12.310](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.309...@forestadmin/forest-cloud@1.12.310) (2026-12-30)
+
+
+### Bug Fixes
+
+* **forest-cloud:** ask before using a server set only in the .env file ([#2190](https://github.com/ForestAdmin/agent-nodejs/issues/2190)) ([9366e12](https://github.com/ForestAdmin/agent-nodejs/commit/9366e12025f89c8851d2ef67edc0c2afbb5e0e24))
+
 ## @forestadmin/forest-cloud [1.12.309](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/forest-cloud@1.12.308...@forestadmin/forest-cloud@1.12.309) (2026-12-23)
 
 
