@@ -8,6 +8,7 @@ import type {
   PausedConditionExecutionParams,
   StepExecutionData,
 } from '../types/step-execution-data';
+import type { Step } from '../types/validated/execution';
 import type {
   ConditionStepDefinition,
   DeterministicCondition,
@@ -33,6 +34,7 @@ import { isPerRecordExecution, isSkippedForNoRecord } from '../types/step-execut
 import {
   StepExecutionMode,
   StepType,
+  TASK_SELECTED_OPTIONS_FIELD_NAME,
   isDeterministicConditionStep,
 } from '../types/validated/step-definition';
 
@@ -308,6 +310,9 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       case 'sub-workflow':
         return this.resolveSubWorkflowEndValue(option, condition);
 
+      case 'task':
+        return this.resolveTaskValue(condition);
+
       case 'record':
         return ConditionStepExecutor.toConditionValue(await readRecordSource(condition), condition);
 
@@ -379,6 +384,36 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     }
 
     return { found: true, value: call.endStepId };
+  }
+
+  private resolveTaskValue(condition: DeterministicCondition): ResolvedConditionValue {
+    // Inside a call, only this call's own steps: another call of the workflow repeats the id.
+    const sourceStep = findLatestStepInFrame(
+      this.context.previousSteps,
+      StepType.Guidance,
+      condition.sourceStepId,
+      this.context.callScope?.currentFrameStepIndexes,
+    );
+    if (!sourceStep) return { found: false, reason: 'source-step-not-reached' };
+
+    const optionIds = ConditionStepExecutor.readSelectedOptionIds(sourceStep);
+    if (!optionIds.length) return { found: false, reason: 'field-not-loaded' };
+
+    if (condition.fieldName === TASK_SELECTED_OPTIONS_FIELD_NAME) {
+      return { found: true, value: optionIds };
+    }
+
+    return optionIds.length === 1
+      ? { found: true, value: optionIds[0] }
+      : { found: false, reason: 'field-not-loaded' };
+  }
+
+  // Only what the Task reported, never its stored row: a Task completed by hand or errored by the
+  // orchestrator can leave there an answer nobody accepted.
+  private static readSelectedOptionIds({ stepOutcome }: Step): string[] {
+    if (stepOutcome.type !== 'guidance' || stepOutcome.status === 'error') return [];
+
+    return (stepOutcome.selectedOptions ?? []).map(({ id }) => id);
   }
 
   // Read from the outcome, not the run store: it is what the orchestrator routed the run on, and an

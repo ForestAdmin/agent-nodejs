@@ -431,6 +431,27 @@ describe('evaluateOperator', () => {
     });
   });
 
+  describe('includes / not_includes / includes_any', () => {
+    it.each([
+      ['includes', ['a', 'b'], 'a', true],
+      ['includes', ['a', 'b'], 'c', false],
+      ['not_includes', ['a', 'b'], 'c', true],
+      ['not_includes', ['a', 'b'], 'a', false],
+      ['includes_any', ['a', 'b'], ['c', 'b'], true],
+      ['includes_any', ['a', 'b'], ['c', 'd'], false],
+      ['includes_any', ['a', 'b'], [], false],
+    ] as const)('evaluates %s on %j against %j as %s', (operator, actual, expected, met) => {
+      expect(ev(operator, actual, expected)).toBe(met);
+    });
+
+    it.each(['includes', 'not_includes', 'includes_any'] as const)(
+      'is not met with %s when the actual is not a list',
+      operator => {
+        expect(ev(operator, 'a', operator === 'includes_any' ? ['b'] : 'b')).toBe(false);
+      },
+    );
+  });
+
   describe('before / after', () => {
     it('orders two instants strictly', () => {
       expect(ev('before', '2026-01-01T00:00:00Z', '2026-06-01T00:00:00Z')).toBe(true);
