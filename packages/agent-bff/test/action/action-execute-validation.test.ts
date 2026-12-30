@@ -510,6 +510,39 @@ describe('execute input validation', () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it('accepts a value picked from the options of a static String dropdown', async () => {
+    const execute = jest.fn(async () => ({ success: 'Done' }));
+    const form = makeAction({
+      fields: [
+        {
+          name: 'reasonCode',
+          type: 'String',
+          value: null,
+          isRequired: true,
+          widgetEdit: {
+            name: 'dropdown',
+            parameters: { static: { options: [{ label: 'Fraud suspicion', value: 'FRAUD' }] } },
+          },
+        },
+      ],
+      execute,
+    });
+    const app = execApp(clientOf(form));
+
+    const loaded = await request(app.callback())
+      .post('/agent/v1/users/actions/approve/form')
+      .send({ recordIds: ['42'] });
+    const picked = loaded.body.fields[0].enumValues[0];
+    const response = await request(app.callback())
+      .post('/agent/v1/users/actions/approve/execute')
+      .send({ recordIds: ['42'], values: { reasonCode: picked } });
+
+    expect(picked).toBe('FRAUD');
+    expect(response.status).toBe(200);
+    expect(form.setFields).toHaveBeenCalledWith({ reasonCode: 'FRAUD' });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores a leftover enums array on a typed field and a malformed options array', async () => {
     const execute = jest.fn(async () => ({ success: 'Done' }));
     const form = makeAction({

@@ -15,6 +15,7 @@ interface FakeField {
   value: unknown;
   isRequired: boolean;
   enumValues?: string[];
+  widgetEdit?: { name: string; parameters: Record<string, unknown> };
 }
 
 function fieldStub(f: FakeField) {
@@ -25,8 +26,10 @@ function fieldStub(f: FakeField) {
     getReference: () => null,
     getValue: () => f.value,
     isRequired: () => f.isRequired,
-    getPlainField: () => ({}),
-    getMultipleChoiceField: () => ({ getOptions: () => undefined }),
+    getPlainField: () => (f.widgetEdit ? { widgetEdit: f.widgetEdit } : {}),
+    getMultipleChoiceField: () => ({
+      getOptions: () => (f.widgetEdit?.parameters.static as { options?: unknown[] })?.options,
+    }),
   };
 }
 
@@ -66,7 +69,7 @@ describe('mapActionForm', () => {
     ]);
   });
 
-  it('emits enumValues only for Enum fields', () => {
+  it('emits enumValues for an Enum field, not for a String field without a choice widget', () => {
     const action = actionWith([
       { name: 'reason', type: 'String', value: null, isRequired: false },
       { name: 'status', type: 'Enum', value: null, isRequired: false, enumValues: ['a', 'b'] },
@@ -86,6 +89,104 @@ describe('mapActionForm', () => {
     const result = mapForm(action, [], []);
 
     expect(result.fields[0]).toMatchObject({ name: 'tiers', enumValues: ['a', 'b'] });
+  });
+
+  const dropdown = (options: unknown[], searchType: 'dynamic' | null = null) => ({
+    name: 'dropdown',
+    parameters: { searchType, static: { options } },
+  });
+
+  it('emits the option values of a String field with a static dropdown, not their labels', () => {
+    const action = actionWith([
+      {
+        name: 'reasonCode',
+        type: 'String',
+        value: null,
+        isRequired: true,
+        widgetEdit: dropdown([
+          { label: 'Customer request', value: 'CUSTOMER_REQUEST' },
+          { label: 'Fraud suspicion', value: 'FRAUD' },
+          'OTHER',
+        ]),
+      },
+    ]);
+
+    const result = mapForm(action);
+
+    expect(result.fields[0]).toEqual({
+      name: 'reasonCode',
+      type: 'String',
+      value: null,
+      isRequired: true,
+      enumValues: ['CUSTOMER_REQUEST', 'FRAUD', 'OTHER'],
+      enumLabels: ['Customer request', 'Fraud suspicion', 'OTHER'],
+    });
+  });
+
+  it('drops an option without a string value from both enumValues and enumLabels', () => {
+    const action = actionWith([
+      {
+        name: 'reasonCode',
+        type: 'String',
+        value: null,
+        isRequired: false,
+        widgetEdit: dropdown([
+          { label: 'None', value: null },
+          { label: 'Fraud suspicion', value: 'FRAUD' },
+        ]),
+      },
+    ]);
+
+    const result = mapForm(action);
+
+    expect(result.fields[0]).toMatchObject({
+      enumValues: ['FRAUD'],
+      enumLabels: ['Fraud suspicion'],
+    });
+  });
+
+  it('keeps the enumValues of an Enum field that also has a dropdown widget', () => {
+    const action = actionWith([
+      {
+        name: 'status',
+        type: 'Enum',
+        value: null,
+        isRequired: false,
+        enumValues: ['a', 'b'],
+        widgetEdit: dropdown([{ label: 'Other', value: 'other' }]),
+      },
+    ]);
+
+    const result = mapForm(action);
+
+    expect(result.fields[0].enumValues).toEqual(['a', 'b']);
+    expect(result.fields[0]).not.toHaveProperty('enumLabels');
+  });
+
+  it.each([
+    ['a dynamic dropdown', 'String', dropdown(['a'], 'dynamic')],
+    [
+      'a radio group',
+      'String',
+      { name: 'radio button', parameters: { static: { options: ['a'] } } },
+    ],
+    [
+      'a checkbox group',
+      ['String'],
+      { name: 'checkboxes', parameters: { static: { options: ['a'] } } },
+    ],
+    ['a Number dropdown', 'Number', dropdown([{ label: 'One', value: 1 }])],
+    ['a String list dropdown', ['String'], dropdown(['a'])],
+    ['a static dropdown without options', 'String', dropdown([])],
+  ])('emits no enumValues nor enumLabels for %s', (_, type, widgetEdit) => {
+    const action = actionWith([
+      { name: 'f', type: type as string, value: null, isRequired: false, widgetEdit },
+    ]);
+
+    const result = mapForm(action);
+
+    expect(result.fields[0]).not.toHaveProperty('enumValues');
+    expect(result.fields[0]).not.toHaveProperty('enumLabels');
   });
 
   it('sets enumValues to null when an Enum field has no options', () => {

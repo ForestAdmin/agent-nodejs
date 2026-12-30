@@ -26,13 +26,20 @@ const ActionFormResponseFieldSchema = z
     value: z.unknown().optional(),
     isRequired: z.boolean(),
     enumValues: z.union([z.array(z.string()), z.null()]).optional(),
+    enumLabels: z.array(z.string()).optional(),
   })
   .openapi('ActionFormResponseField', {
     description:
       'A form field with its current value. `value` is the resolved value at load time: absent ' +
       'when the field carries none (the resolved value was undefined), an explicit null is ' +
-      'serialized as null. `enumValues` is present only on an Enum field, and null when the ' +
-      'agent declares no options.',
+      'serialized as null. `enumValues` lists the choices of a field. On an Enum field it holds ' +
+      'the values the field accepts, null when the agent declares no options. On a String field ' +
+      'with a dropdown widget of static options, it holds the option values offered to clients: ' +
+      'submit one of them, not its label. The Gateway does not reject another value there, the ' +
+      'agent decides. An option whose value is null is left out: leave the field empty to choose ' +
+      'it. A dropdown that searches its options on the agent carries none. `enumLabels` is ' +
+      'present only on such a String dropdown: the label of each `enumValues` entry, same length ' +
+      'and order, for display only.',
   });
 
 export const ActionFormResponseSchema = z

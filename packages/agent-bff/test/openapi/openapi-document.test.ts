@@ -1009,6 +1009,29 @@ describe('the documented action responses', () => {
     ]);
   });
 
+  it('should say enumValues also lists the option values of a static String dropdown', () => {
+    const field = schemas.ActionFormResponseField as { description: string };
+
+    expect(field.description).toContain('String field with a dropdown widget of static options');
+  });
+
+  it('should say the static dropdown choices are advisory and leave out a null option', () => {
+    const field = schemas.ActionFormResponseField as { description: string };
+
+    expect(field.description).toContain('The Gateway does not reject another value there');
+    expect(field.description).toContain('An option whose value is null is left out');
+  });
+
+  it('should type enumLabels as an optional string list', () => {
+    const field = schemas.ActionFormResponseField as unknown as {
+      properties: { enumLabels: unknown };
+      required: string[];
+    };
+
+    expect(field.properties.enumLabels).toEqual({ type: 'array', items: { type: 'string' } });
+    expect(field.required).not.toContain('enumLabels');
+  });
+
   it('should say invalidated names relations, not collections', () => {
     const success = schemas.ActionResultSuccess as { description: string };
 

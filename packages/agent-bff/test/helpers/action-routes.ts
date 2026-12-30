@@ -41,6 +41,10 @@ export interface FakeField {
   isRequired: boolean;
   enumValues?: string[];
   reference?: string | null;
+  widgetEdit?: {
+    name: string;
+    parameters: { static?: { options?: { label: string; value: string }[] } };
+  };
 }
 
 export function makeAction({
@@ -92,8 +96,10 @@ export function makeAction({
         getReference: () => f.reference ?? null,
         getValue: () => f.value,
         isRequired: () => f.isRequired,
-        getPlainField: () => ({}),
-        getMultipleChoiceField: () => ({ getOptions: () => undefined }),
+        getPlainField: () => (f.widgetEdit ? { widgetEdit: f.widgetEdit } : {}),
+        getMultipleChoiceField: () => ({
+          getOptions: () => f.widgetEdit?.parameters.static?.options,
+        }),
       })),
     getEnumField: (name: string) => ({
       getOptions: () => state.fields.find(f => f.name === name)?.enumValues,
