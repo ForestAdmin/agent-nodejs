@@ -150,6 +150,36 @@ describe('action routes middleware', () => {
     expect(response.body.skippedFields).toEqual(['ghost']);
   });
 
+  it('reads the dropdown enumValues from the field options, not from the submitted values', async () => {
+    const form = makeAction({
+      fields: [
+        {
+          name: 'reasonCode',
+          type: 'String',
+          value: null,
+          isRequired: false,
+          widgetEdit: {
+            name: 'dropdown',
+            parameters: { static: { options: [{ label: 'Fraud suspicion', value: 'FRAUD' }] } },
+          },
+        },
+      ],
+      skipped: ['enumValues'],
+    });
+    const app = buildApp(storeOf(readModel), clientOf(form));
+
+    const response = await request(app.callback())
+      .post('/agent/v1/users/actions/approve/form')
+      .send({ recordIds: ['7'], values: { enumValues: ['INJECTED'] } });
+
+    expect(response.body.fields[0]).toMatchObject({
+      name: 'reasonCode',
+      enumValues: ['FRAUD'],
+      enumLabels: ['Fraud suspicion'],
+    });
+    expect(response.body.skippedFields).toEqual(['enumValues']);
+  });
+
   it('reports canExecute true when every required field has a value', async () => {
     const form = makeAction({
       fields: [{ name: 'reason', type: 'String', value: 'ok', isRequired: true }],
