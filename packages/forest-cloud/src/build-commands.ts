@@ -1,4 +1,4 @@
-import type { EnvironmentVariables } from './types';
+import type { EnvironmentVariables, LoginVariables, UserEnvironment } from './types';
 
 import fsSync from 'fs';
 import os from 'os';
@@ -13,6 +13,9 @@ import { getEnvironmentVariables } from './services/environment-variables';
 import EventSubscriber from './services/event-subscriber';
 import generateDatasourceConfigFile from './services/generate-datasource-config-file';
 import HttpServer from './services/http-server';
+import latestVersion from './services/latest-version';
+import ServerTrust from './services/server-trust';
+import refuseNetworkTokenPath from './services/token-path';
 
 const buildHttpServer = (envs: EnvironmentVariables): HttpServer => {
   return new HttpServer(envs.FOREST_SERVER_URL, envs.FOREST_ENV_SECRET, envs.FOREST_AUTH_TOKEN);
@@ -30,14 +33,22 @@ function getCurrentVersion() {
   return version;
 }
 
-export default function buildCommands() {
+export default function buildCommands(userEnvironment: UserEnvironment) {
+  const logger = createLogger();
+
   return makeCommands({
-    getEnvironmentVariables,
+    getEnvironmentVariables: async () => {
+      refuseNetworkTokenPath(userEnvironment);
+
+      return getEnvironmentVariables();
+    },
     buildHttpServer,
     buildEventSubscriber,
-    login,
-    logger: createLogger(),
+    login: (variables: LoginVariables) => login(logger, variables, userEnvironment),
+    logger,
+    serverTrust: new ServerTrust(userEnvironment, logger),
     getCurrentVersion,
+    getLatestVersion: (packageName: string) => latestVersion(packageName, userEnvironment),
     generateDatasourceConfigFile,
     bootstrapPathManager: new BootstrapPathManager(os.tmpdir(), os.homedir()),
     distPathManager: new DistPathManager(),

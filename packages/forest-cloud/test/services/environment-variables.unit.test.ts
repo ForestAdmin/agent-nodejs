@@ -37,6 +37,30 @@ describe('environment-variables', () => {
         });
       });
 
+      it.each([
+        ['HTTPS://My.Server', 'https://my.server'],
+        ['https://my.server:443/', 'https://my.server'],
+        ['https://my.server/some/path/', 'https://my.server/some/path'],
+        ['https://user@my.server', 'https://my.server'],
+      ])('should normalize the server url %s', async (serverUrl, expected) => {
+        process.env.FOREST_SERVER_URL = serverUrl;
+        delete process.env.FOREST_SUBSCRIPTION_URL;
+
+        expect(await getEnvironmentVariables()).toMatchObject({
+          FOREST_SERVER_URL: expected,
+          FOREST_SUBSCRIPTION_URL: `${expected.replace('https', 'wss')}/subscriptions`,
+        });
+      });
+
+      it.each(['not a url', 'ws://my.server', 'httpx://toto'])(
+        'should keep the unusable server url %s for its validation',
+        async serverUrl => {
+          process.env.FOREST_SERVER_URL = serverUrl;
+
+          expect(await getEnvironmentVariables()).toMatchObject({ FOREST_SERVER_URL: serverUrl });
+        },
+      );
+
       it('should accept FOREST_URL as alternative to FOREST_SERVER_URL', async () => {
         process.env.FOREST_ENV_SECRET = 'abc';
         process.env.FOREST_URL = 'https://the.forest.server.url';

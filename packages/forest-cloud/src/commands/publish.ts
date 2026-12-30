@@ -1,3 +1,4 @@
+import type HttpServer from '../services/http-server';
 import type { Logger, MakeCommands } from '../types';
 import type { Command } from 'commander';
 
@@ -6,7 +7,6 @@ import askToOverwriteCustomizations from '../dialogs/ask-to-overwrite-customizat
 import checkLatestVersion from '../dialogs/check-latest-version';
 import { BusinessError } from '../errors';
 import { validateEnvironmentVariables } from '../services/environment-variables';
-import HttpServer from '../services/http-server';
 import publish from '../services/publish';
 import { loginIfMissingAuthAndReturnEnvironmentVariables } from '../shared';
 
@@ -28,11 +28,10 @@ export default (program: Command, context: MakeCommands) => {
   const {
     logger,
     getCurrentVersion,
+    getLatestVersion,
     distPathManager,
     buildEventSubscriber,
     buildHttpServer,
-    getEnvironmentVariables,
-    login,
   } = context;
   const { spinner } = logger;
 
@@ -42,14 +41,10 @@ export default (program: Command, context: MakeCommands) => {
     .option('-f, --force', 'Force the publication without asking for confirmation')
     .action(
       actionRunner(spinner, async (options: { force: boolean }) => {
-        await checkLatestVersion(spinner, getCurrentVersion(), HttpServer.getLatestVersion);
+        await checkLatestVersion(spinner, getCurrentVersion(), getLatestVersion);
 
         spinner.start('Publishing code customizations');
-        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(
-          login,
-          logger,
-          getEnvironmentVariables,
-        );
+        const vars = await loginIfMissingAuthAndReturnEnvironmentVariables(context);
         validateEnvironmentVariables(vars);
         const httpServer = buildHttpServer(vars);
         if (!options.force) await askToOverwriteCustomizationsOrAbortCommand(logger, httpServer);

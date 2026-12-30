@@ -1,12 +1,11 @@
-import type HttpServer from '../services/http-server';
-import type { Spinner } from '../types';
+import type { GetLatestVersion, Spinner } from '../types';
 
 import { CloudToolkitVersionError } from '../errors';
 
 export default async function checkLatestVersion(
   spinner: Spinner,
   customerVersion: string,
-  getLatestVersion: typeof HttpServer.getLatestVersion,
+  getLatestVersion: GetLatestVersion,
 ): Promise<void> {
   let version: string;
 

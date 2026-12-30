@@ -4,7 +4,6 @@ import type { CodeCustomizationDetails, Log } from '../types';
 import * as axios from 'axios';
 import * as fs from 'fs';
 
-import latestVersion from './latest-version';
 import { BusinessError, ValidationError } from '../errors';
 
 async function handledAxios<T>(
@@ -150,10 +149,6 @@ export default class HttpServer {
         { errorMessage: `Failed to retrieve logs` },
       )
     ).logs;
-  }
-
-  static async getLatestVersion(packageName: string): Promise<string> {
-    return latestVersion(packageName);
   }
 
   async getOrCreateNewDevelopmentEnvironment() {

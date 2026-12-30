@@ -91,7 +91,9 @@ describe('bootstrap command', () => {
         cmd.spinner.stop(),
       ]);
 
-      expect(setup.login).toHaveBeenCalled();
+      expect(setup.login).toHaveBeenCalledWith(
+        expect.objectContaining({ FOREST_SERVER_URL: defaultEnvs.FOREST_SERVER_URL }),
+      );
       await expect(fs.access(setup.bootstrapPathManager.folder)).resolves.not.toThrow();
       expect(await fs.readFile(setup.bootstrapPathManager.index, 'utf-8')).toContain(
         'export default function customizeAgent(agent: Agent<Schema>) {',
@@ -147,7 +149,9 @@ describe('bootstrap command', () => {
         cmd.spinner.stop(),
       ]);
 
-      expect(setup.login).toHaveBeenCalled();
+      expect(setup.login).toHaveBeenCalledWith(
+        expect.objectContaining({ FOREST_SERVER_URL: 'https://my-awesome-server.com' }),
+      );
       const generateDotEnv = await fs.readFile(setup.bootstrapPathManager.env, 'utf-8');
       expect(generateDotEnv.replace(/\s/, '')).toContain(
         'FOREST_SERVER_URL=https://my-awesome-server.com',

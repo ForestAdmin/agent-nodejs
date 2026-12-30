@@ -2,6 +2,7 @@ import type BootstrapPathManager from './services/bootstrap-path-manager';
 import type DistPathManager from './services/dist-path-manager';
 import type EventSubscriber from './services/event-subscriber';
 import type HttpServer from './services/http-server';
+import type ServerTrust from './services/server-trust';
 import type {
   CollectionCustomizer,
   DataSourceChartDefinition,
@@ -75,16 +76,25 @@ export type EnvironmentVariables = {
   NODE_TLS_REJECT_UNAUTHORIZED: string;
 };
 
+/** What the user set outside the project: captured before the .env file is loaded. */
+export type UserEnvironment = {
+  variables: NodeJS.ProcessEnv;
+  homeDirectory: string;
+  temporaryDirectory: string;
+};
+
 export type MakeCommands = {
   buildEventSubscriber: BuildEventSubscriber;
   buildHttpServer: BuildHttpServer;
   getEnvironmentVariables: () => Promise<EnvironmentVariables>;
   getCurrentVersion: () => string;
+  getLatestVersion: GetLatestVersion;
   generateDatasourceConfigFile: (path: string) => Promise<void>;
   bootstrapPathManager: BootstrapPathManager;
   distPathManager: DistPathManager;
   logger: Logger;
   login: Login;
+  serverTrust: ServerTrust;
 };
 
 export type Spinner = {
@@ -106,7 +116,14 @@ export type Logger = {
   debug: (text?: string, prefix?: string) => void;
 };
 
-export type Login = (logger: Logger) => Promise<void>;
+export type LoginVariables = Pick<
+  EnvironmentVariables,
+  'FOREST_SERVER_URL' | 'TOKEN_PATH' | 'NODE_TLS_REJECT_UNAUTHORIZED'
+>;
+
+export type Login = (variables: LoginVariables) => Promise<void>;
+
+export type GetLatestVersion = (packageName: string) => Promise<string>;
 
 export type BuildHttpServer = (envs: EnvironmentVariables) => HttpServer;
 
