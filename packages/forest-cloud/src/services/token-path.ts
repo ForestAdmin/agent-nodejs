@@ -29,7 +29,7 @@ function readLink(link: string): string | null {
   }
 }
 
-function findFirstLink(target: string) {
+function followFirstLink(target: string): string | null {
   const { root } = path.parse(target);
   const names = target.slice(root.length).split(path.sep);
 
@@ -38,7 +38,9 @@ function findFirstLink(target: string) {
     const destination = readLink(link);
 
     if (destination !== null) {
-      return { folder: path.dirname(link), destination, rest: names.slice(index + 1) };
+      return isRemote(destination)
+        ? destination
+        : path.resolve(path.dirname(link), destination, ...names.slice(index + 1));
     }
   }
 
@@ -47,16 +49,10 @@ function findFirstLink(target: string) {
 
 /** Links are read one by one: fs.realpath would contact the other machine. */
 function findRemotePath(target: string): string | null {
-  let current = target;
+  let current: string | null = target;
 
-  for (let links = 0; links <= MAX_LINKS; links += 1) {
-    if (isRemote(current)) return current;
-
-    const link = findFirstLink(current);
-    if (!link) return null;
-    if (isRemote(link.destination)) return link.destination;
-
-    current = path.resolve(link.folder, link.destination, ...link.rest);
+  for (let links = 0; links <= MAX_LINKS && current !== null && !isRemote(current); links += 1) {
+    current = followFirstLink(current);
   }
 
   return current;
