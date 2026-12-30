@@ -1,6 +1,5 @@
 import type {
   Caller,
-  Collection,
   ManyToOneSchema,
   OneToOneSchema,
   RecordData,
@@ -74,17 +73,15 @@ export default class UpdateRelationCollectionDecorator extends CollectionDecorat
     return projection;
   }
 
-  /** Whether a patch gives no value, to the related record nor to those it leads to. */
-  private static isBlank(collection: Collection, patch: RecordData): boolean {
-    return Object.entries(patch ?? {}).every(([name, value]) => {
-      const schema = SchemaUtils.getField(collection.schema, name, collection.name);
-      if (value === null || value === undefined || value === '') return true;
+  /** Whether a value holds nothing to save, however deep: an empty text, list or object included. */
+  private static isBlank(value: unknown): boolean {
+    if (value === null || value === undefined || value === '') return true;
+    if (Array.isArray(value)) return value.length === 0;
 
-      return (
-        (schema.type === 'ManyToOne' || schema.type === 'OneToOne') &&
-        this.isBlank(collection.dataSource.getCollection(schema.foreignCollection), value)
-      );
-    });
+    return (
+      Object.getPrototypeOf(value) === Object.prototype &&
+      Object.values(value).every(UpdateRelationCollectionDecorator.isBlank)
+    );
   }
 
   /**
@@ -104,7 +101,7 @@ export default class UpdateRelationCollectionDecorator extends CollectionDecorat
     const updates = records.filter(r => r[key]);
 
     // Emptying the fields of a related record that does not exist leaves nothing to create.
-    if (creates.length > 0 && !UpdateRelationCollectionDecorator.isBlank(relation, patch)) {
+    if (creates.length > 0 && !UpdateRelationCollectionDecorator.isBlank(patch)) {
       if (schema.type === 'ManyToOne') {
         // Create many-to-one relations
         const [subRecord] = await relation.create(caller, [patch]);
