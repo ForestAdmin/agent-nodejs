@@ -1,5 +1,9 @@
 import childProcess from 'child_process';
 
+// The commands wait for npm without any message. Its own --fetch-timeout does not cover the
+// connection, so a network that drops the packets would block them for minutes.
+const TIMEOUT_IN_MS = 15_000;
+
 export default async function latestVersion(
   packageName: string,
   userVariables: NodeJS.ProcessEnv,
@@ -8,9 +12,11 @@ export default async function latestVersion(
     let stdOut = '';
     let stdErr = '';
 
-    const result = childProcess.spawn('npm', ['--loglevel=error', 'view', packageName, 'version'], {
-      env: userVariables,
-    });
+    const result = childProcess.spawn(
+      'npm',
+      ['--loglevel=error', '--fetch-retries=0', 'view', packageName, 'version'],
+      { env: userVariables, timeout: TIMEOUT_IN_MS },
+    );
 
     result.on('error', reject);
     result.stderr.on('data', d => {
@@ -21,7 +27,8 @@ export default async function latestVersion(
     });
 
     result.once('close', code => {
-      if (!code) {
+      // the code is null when npm was stopped by the timeout
+      if (code === 0) {
         resolve(stdOut.trim());
       } else {
         reject(new Error(`Error while retrieving the version:${stdErr.trim()}`));

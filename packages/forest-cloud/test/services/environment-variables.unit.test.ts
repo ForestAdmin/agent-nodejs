@@ -52,7 +52,7 @@ describe('environment-variables', () => {
         });
       });
 
-      it.each(['not a url', 'ws://my.server'])(
+      it.each(['not a url', 'ws://my.server', 'httpx://toto'])(
         'should keep the unusable server url %s for its validation',
         async serverUrl => {
           process.env.FOREST_SERVER_URL = serverUrl;
