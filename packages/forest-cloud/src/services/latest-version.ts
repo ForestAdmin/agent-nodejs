@@ -15,7 +15,8 @@ function runNpmView(packageName: string, cwd: string, env: NodeJS.ProcessEnv): P
 
     const npm = childProcess.spawn(
       'npm',
-      ['--loglevel=error', '--fetch-retries=0', 'view', packageName, 'version'],
+      // npm also reads the configuration of the parent folders, except with --global
+      ['--global', '--loglevel=error', '--fetch-retries=0', 'view', packageName, 'version'],
       { cwd, env },
     );
 

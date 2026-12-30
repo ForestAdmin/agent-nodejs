@@ -16,6 +16,8 @@ describe('command', () => {
     process.env = { ...initialEnv, FOREST_URL: 'https://from.shell' };
     delete process.env.HOME;
     delete process.env.TMPDIR;
+    delete process.env.SSL_CERT_FILE;
+    delete process.env.SSL_CERT_DIR;
     jest.spyOn(os, 'homedir').mockImplementation(() => process.env.HOME ?? '/home/user');
     jest.spyOn(os, 'tmpdir').mockImplementation(() => process.env.TMPDIR ?? '/tmp');
     process.chdir(folder);
@@ -47,4 +49,23 @@ describe('command', () => {
     expect(homeDirectory).toBe('/home/user');
     expect(temporaryDirectory).toBe('/tmp');
   });
+
+  it.each(['SSL_CERT_FILE', 'SSL_CERT_DIR'])(
+    'should only keep %s when the shell sets it',
+    variable => {
+      const load = () =>
+        jest.isolateModules(() => {
+          // eslint-disable-next-line global-require
+          require('../src/command');
+        });
+      fs.writeFileSync('.env', `${variable}=/from/project`);
+
+      load();
+      expect(process.env).not.toHaveProperty(variable);
+
+      process.env[variable] = '/from/shell';
+      load();
+      expect(process.env[variable]).toBe('/from/shell');
+    },
+  );
 });

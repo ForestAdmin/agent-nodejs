@@ -14,4 +14,10 @@ const userEnvironment = {
 };
 
 configDotenv();
+
+// Some builds of Node.js trust the certificates of these variables: only the user can set them
+['SSL_CERT_FILE', 'SSL_CERT_DIR']
+  .filter(name => !(name in userEnvironment.variables))
+  .forEach(name => delete process.env[name]);
+
 buildCommands(userEnvironment).parseAsync();

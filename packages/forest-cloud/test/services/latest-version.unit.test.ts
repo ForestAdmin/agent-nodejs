@@ -61,7 +61,7 @@ describe('latestVersion', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
     expect(spawn).toHaveBeenCalledWith(
       'npm',
-      ['--loglevel=error', '--fetch-retries=0', 'view', 'some-package', 'version'],
+      ['--global', '--loglevel=error', '--fetch-retries=0', 'view', 'some-package', 'version'],
       { cwd: expect.any(String), env: { PATH: '/bin' } },
     );
     const { cwd } = spawn.mock.calls[0][2];

@@ -419,25 +419,6 @@ describe('ServerTrust', () => {
       },
     );
 
-    it.each(['SSL_CERT_FILE', 'SSL_CERT_DIR'])(
-      'should refuse the proxy of the project when it also sets %s',
-      async variable => {
-        process.env = { HTTPS_PROXY: proxy, [variable]: './certificates' };
-
-        await expect(buildTrust().ensureTrusted(urls)).rejects.toThrow(
-          'If you trust this proxy, set HTTPS_PROXY in your shell',
-        );
-      },
-    );
-
-    it('should accept the proxy of the project with the certificates of the shell', async () => {
-      process.env = { HTTPS_PROXY: proxy, SSL_CERT_FILE: '/etc/ssl/cert.pem' };
-
-      await expect(
-        buildTrust({ SSL_CERT_FILE: '/etc/ssl/cert.pem' }).ensureTrusted(urls),
-      ).resolves.toBeUndefined();
-    });
-
     it('should ignore an empty proxy variable', async () => {
       process.env = { HTTPS_PROXY: '', NODE_TLS_REJECT_UNAUTHORIZED: '0' };
 
