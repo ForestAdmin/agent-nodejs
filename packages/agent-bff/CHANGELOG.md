@@ -1,3 +1,18 @@
+## @forestadmin/agent-bff [1.51.1](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.51.0...@forestadmin/agent-bff@1.51.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **agent-bff:** send the options of a static string dropdown in the action form ([#2192](https://github.com/ForestAdmin/agent-nodejs/issues/2192)) ([36da96e](https://github.com/ForestAdmin/agent-nodejs/commit/36da96e42bdeb9c13a05209247fec6afce2cc959))
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/agent-client:** upgraded to 1.28.1
+
 # @forestadmin/agent-bff [1.51.0](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent-bff@1.50.5...@forestadmin/agent-bff@1.51.0) (2026-12-23)
 
 
