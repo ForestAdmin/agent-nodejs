@@ -521,6 +521,67 @@ describe('ExecutorHttpServer', () => {
       });
     });
 
+    it('checks access to the run for the calling user before triggering it', async () => {
+      const calls: string[] = [];
+      const runner = createMockRunner({
+        triggerPoll: jest.fn().mockImplementation(async () => {
+          calls.push('triggerPoll');
+        }),
+      });
+      const workflowPort = createMockWorkflowPort({
+        hasRunAccess: jest.fn().mockImplementation(async () => {
+          calls.push('hasRunAccess');
+
+          return true;
+        }),
+      });
+      const server = createServer({ runner, workflowPort });
+
+      const response = await request(server.callback)
+        .post('/runs/run-42/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 7 })}`);
+
+      expect(response.status).toBe(200);
+      expect(workflowPort.hasRunAccess).toHaveBeenCalledWith(
+        'run-42',
+        expect.objectContaining({ id: 7 }),
+      );
+      expect(calls).toEqual(['hasRunAccess', 'triggerPoll']);
+    });
+
+    it('returns 403 and does not trigger the run when hasRunAccess returns false', async () => {
+      const runner = createMockRunner();
+      const workflowPort = createMockWorkflowPort({
+        hasRunAccess: jest.fn().mockResolvedValue(false),
+      });
+      const server = createServer({ runner, workflowPort });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`)
+        .send({ pendingData: { userConfirmed: true } });
+
+      expect(response.status).toBe(403);
+      expect(response.body).toEqual({ error: 'Forbidden' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+    });
+
+    it('returns 503 and does not trigger the run when hasRunAccess throws', async () => {
+      const runner = createMockRunner();
+      const workflowPort = createMockWorkflowPort({
+        hasRunAccess: jest.fn().mockRejectedValue(new Error('orchestrator down')),
+      });
+      const server = createServer({ runner, workflowPort, logger: jest.fn() });
+
+      const response = await request(server.callback)
+        .post('/runs/run-1/trigger')
+        .set('Authorization', `Bearer ${signToken({ id: 1 })}`);
+
+      expect(response.status).toBe(503);
+      expect(response.body).toEqual({ error: 'Service unavailable' });
+      expect(runner.triggerPoll).not.toHaveBeenCalled();
+    });
+
     it('returns 401 and logs the invalid claims when the token carries no numeric id', async () => {
       const logger = jest.fn();
       const runner = createMockRunner();
