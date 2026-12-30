@@ -616,7 +616,8 @@ export default class AuthorizationService {
     const hidden = new Set<string>();
 
     await Promise.all(
-      sent.map(async ({ path, relations }) => {
+      sent.map(async column => {
+        const { path, relations } = column;
         const through = relations.map(relation => relation.name).join(':');
 
         if (!lookups.has(through)) {
@@ -629,6 +630,7 @@ export default class AuthorizationService {
         const isHidden = await Promise.all([
           lookups.get(through),
           this.isUnidentified(context, collection, path),
+          this.isLinkedKeyHidden(context, collection, column, written, caller, filter),
         ]);
         if (isHidden.some(Boolean)) hidden.add(path);
       }),
@@ -812,7 +814,81 @@ export default class AuthorizationService {
     caller: Caller,
     filter?: Filter,
   ): Promise<boolean> {
-    // It is saved on the record the same request links, if any, rather than on the stored one.
+    const linked = AuthorizationService.findLinked(collection, relations, written, filter);
+
+    if (!linked) {
+      if (!filter) return false;
+
+      const stored = await this.collectImportScopes(context, collection, relations);
+
+      return this.readsHidden(collection, stored, filter.conditionTree, caller);
+    }
+
+    if (!linked.condition) return false;
+
+    const { target, condition, further } = linked;
+    const [ownScope, scopes] = await Promise.all([
+      this.getScopeForRelatedRecords(target, context),
+      this.collectImportScopes(context, target, further),
+    ]);
+
+    return (
+      (await this.readsHidden(target, scopes, condition, caller)) ||
+      (ownScope && this.isOutOfScope(target, condition, ownScope, caller))
+    );
+  }
+
+  /**
+   * Whether an imported key sent empty is that of a record the user cannot see, on the record the
+   * same request links: they were not served that one, so nothing told them the key is not empty.
+   */
+  private async isLinkedKeyHidden(
+    context: Context,
+    collection: Collection,
+    { path, relations, column, value }: ColumnImport & { path: string; value: unknown },
+    written: Map<string, unknown>,
+    caller: Caller,
+    filter?: Filter,
+  ): Promise<boolean> {
+    // Sent inside its related record, it is refused instead.
+    if (!isEmpty(value) || path.includes(':')) return false;
+
+    const linked = AuthorizationService.findLinked(collection, relations, written, filter);
+    if (!linked?.condition) return false;
+
+    const references = await this.collectReferenceScopes(context, collection, new Projection(path));
+    const keys = references.filter(({ isForeignKey }) => isForeignKey);
+    if (!keys.length) return false;
+
+    const { target, condition, further } = linked;
+    const at = [...further.map(({ name }) => name), column].join(':');
+    const holders = await target.list(
+      caller,
+      new Filter({ conditionTree: condition }),
+      new Projection(at).withPks(target),
+    );
+    const stored = holders
+      .map(holder => ({ [path]: RecordUtils.getFieldValue(holder, at) ?? null }))
+      .filter(held => held[path] !== null);
+    await new RelationScopes([], undefined, keys).redactHeldKeys(stored, caller);
+
+    return stored.some(held => held[path] === null);
+  }
+
+  /**
+   * The last record on the way that the request links, which what it sends is saved on rather than
+   * on the stored one, and the relations that lead further. It has no condition when unlinked.
+   */
+  private static findLinked(
+    collection: Collection,
+    relations: ColumnImport['relations'],
+    written: Map<string, unknown>,
+    filter?: Filter,
+  ): {
+    target: Collection;
+    condition: ConditionTree | null;
+    further: ColumnImport['relations'];
+  } | null {
     const keys = relations.map((relation, index) => {
       const isLinkedByOrigin = relation.type === 'OneToOne';
       // The one record of a one-to-one relation is created with the one that holds it.
@@ -835,32 +911,22 @@ export default class AuthorizationService {
       -1,
     );
 
-    if (linked === -1) {
-      if (!filter) return false;
-
-      const stored = await this.collectImportScopes(context, collection, relations);
-
-      return this.readsHidden(collection, stored, filter.conditionTree, caller);
-    }
-
-    if (keys[linked] === null) return false;
+    if (linked === -1) return null;
 
     const relation = relations[linked];
-    const target = collection.dataSource.getCollection(relation.foreignCollection);
-    const [ownScope, scopes] = await Promise.all([
-      this.getScopeForRelatedRecords(target, context),
-      this.collectImportScopes(context, target, relations.slice(linked + 1)),
-    ]);
-    const isLinked = new ConditionTreeLeaf(
-      relation.type === 'OneToOne' ? relation.originKey : relation.foreignKeyTarget,
-      'Equal',
-      keys[linked],
-    );
 
-    return (
-      (await this.readsHidden(target, scopes, isLinked, caller)) ||
-      (ownScope && this.isOutOfScope(target, isLinked, ownScope, caller))
-    );
+    return {
+      target: collection.dataSource.getCollection(relation.foreignCollection),
+      condition:
+        keys[linked] === null
+          ? null
+          : new ConditionTreeLeaf(
+              relation.type === 'OneToOne' ? relation.originKey : relation.foreignKeyTarget,
+              'Equal',
+              keys[linked],
+            ),
+      further: relations.slice(linked + 1),
+    };
   }
 
   /** Whether a record matching the condition reads one that a scope hides. */

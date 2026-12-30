@@ -1387,6 +1387,136 @@ describe('scopes on the collections a field is imported from', () => {
       });
     });
 
+    describe('when a copy of a key is sent empty with the link to another record', () => {
+      // Cid's company, the second one, is out of scope.
+      const setupLinked = (overrides = {}) => setup({ scoped: ['companies'], ...overrides });
+
+      it('should save the link, and leave as it is the key of a record out of scope', async () => {
+        const { read, update, customers, orders } = await setupLinked();
+        const [, , served] = await read('note,customerId,customerCompanyId');
+
+        await update(30, { ...served, note: 'new', customerId: 3 });
+
+        expect(served.customerCompanyId).toBeNull();
+        expect(orders.rows[2]).toMatchObject({ note: 'new', customerId: 3 });
+        expect(customers.rows[2].companyId).toBe(2);
+      });
+
+      it('should do the same when another record was linked before', async () => {
+        const { update, customers, orders } = await setupLinked();
+
+        await update(10, { customerId: 3, customerCompanyId: null });
+
+        expect(orders.rows[0].customerId).toBe(3);
+        expect(customers.rows.map(({ companyId }) => companyId)).toEqual([1, 2, 2]);
+      });
+
+      it('should do the same on a record created', async () => {
+        const { create, customers, orders } = await setupLinked();
+
+        await create({ note: 'copy', customerId: 3, customerCompanyId: null });
+
+        expect(orders.rows[3]).toMatchObject({ note: 'copy', customerId: 3 });
+        expect(customers.rows[2].companyId).toBe(2);
+      });
+
+      it('should do the same through a one-to-one relation', async () => {
+        const { update, customers, companies } = await setupLinked({
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer.customizeCollection('companies', collection =>
+              collection.importField('agentCompanyId', { path: 'agent:companyId' }),
+            ),
+        });
+
+        await update(1, { code: 'C', agentCompanyId: null }, 'companies');
+
+        expect(companies.rows[0].code).toBe('C');
+        expect(customers.rows[2].companyId).toBe(2);
+      });
+
+      it('should do the same when the relation of the key is removed', async () => {
+        const { update, customers, orders } = await setupLinked({
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer
+              .customizeCollection('orders', collection => collection.removeField('companyTitle'))
+              .customizeCollection('customers', collection => collection.removeField('company')),
+        });
+
+        await update(30, { customerId: 3, customerCompanyId: null });
+
+        expect(orders.rows[2].customerId).toBe(3);
+        expect(customers.rows[2].companyId).toBe(2);
+      });
+
+      it('should do the same when the key itself is removed', async () => {
+        const { update, customers, orders } = await setupLinked({
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer
+              .customizeCollection('orders', collection => collection.removeField('companyTitle'))
+              .customizeCollection('customers', collection => collection.removeField('companyId')),
+        });
+
+        await update(30, { customerId: 3, customerCompanyId: null });
+
+        expect(orders.rows[2].customerId).toBe(3);
+        expect(customers.rows[2].companyId).toBe(2);
+      });
+
+      it.each([false, true])(
+        'should do the same through two relations, the second removed: %p',
+        async isRemoved => {
+          const { update, customers, dataSource } = await setupLinked({
+            customize: (customizer: DataSourceCustomizer) => {
+              customizer.customizeCollection('lines', collection =>
+                collection.importField('companyId', { path: 'order:customer:companyId' }),
+              );
+              if (isRemoved) {
+                customizer.customizeCollection('orders', collection =>
+                  collection.removeField('customer'),
+                );
+              }
+            },
+          });
+          const lines = dataSource.getCollection('lines');
+          expect(lines.schema.fields.companyId).toBeDefined();
+          customers.rows[0].companyId = 2;
+
+          await update(2, { orderId: 10, companyId: null }, 'lines');
+
+          expect(customers.rows[0].companyId).toBe(2);
+        },
+      );
+
+      it('should empty the key of a record in scope', async () => {
+        const { update, create, customers } = await setupLinked();
+
+        await update(30, { customerId: 1, customerCompanyId: null });
+        expect(customers.rows[0].companyId).toBeNull();
+
+        customers.rows[0].companyId = 1;
+        await create({ customerId: 1, customerCompanyId: null });
+        expect(customers.rows[0].companyId).toBeNull();
+      });
+
+      it('should save the key of a record in scope', async () => {
+        const { update, customers } = await setupLinked();
+
+        await update(30, { customerId: 3, customerCompanyId: 1 });
+
+        expect(customers.rows[2].companyId).toBe(1);
+      });
+
+      it('should empty it, and read nothing more, when no scope applies to related records', async () => {
+        const { update, customers, companies } = await setupLinked({ scoped: [] });
+        const lists = [customers, companies].map(collection => jest.spyOn(collection, 'list'));
+
+        await update(30, { customerId: 3, customerCompanyId: null });
+
+        expect(customers.rows[2].companyId).toBeNull();
+        expect(lists.map(list => list.mock.calls.length)).toEqual([0, 0]);
+      });
+    });
+
     it('should link another record in place of a hidden one', async () => {
       const { update, orders } = await setup();
       await update(20, { note: 'new', customerId: 1 });
