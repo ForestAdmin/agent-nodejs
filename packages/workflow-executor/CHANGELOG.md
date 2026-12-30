@@ -1,3 +1,10 @@
+## @forestadmin/workflow-executor [1.52.3](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.52.2...@forestadmin/workflow-executor@1.52.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **workflow-executor:** check run access before triggering a step ([#2193](https://github.com/ForestAdmin/agent-nodejs/issues/2193)) ([9215fb9](https://github.com/ForestAdmin/agent-nodejs/commit/9215fb9e3e447d7ff10fd432564bf538b5848505))
+
 ## @forestadmin/workflow-executor [1.52.2](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/workflow-executor@1.52.1...@forestadmin/workflow-executor@1.52.2) (2026-12-30)
 
 
