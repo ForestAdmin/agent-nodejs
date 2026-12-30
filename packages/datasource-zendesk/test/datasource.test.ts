@@ -76,4 +76,19 @@ describe('createZendeskDataSource (factory)', () => {
 
     expect((ds as ZendeskDataSource).client).toBe(client);
   });
+
+  it('rejects at startup when the subdomain is not a single DNS label', async () => {
+    const factory = createZendeskDataSource({
+      subdomain: 'acme.support',
+      email: 'jane@acme.com',
+      apiToken: 'tk_123',
+    });
+
+    await expect(
+      factory(
+        () => undefined,
+        async () => undefined,
+      ),
+    ).rejects.toThrow("Zendesk client has an invalid 'subdomain'");
+  });
 });
