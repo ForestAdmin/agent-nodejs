@@ -62,12 +62,12 @@ describe('build commands', () => {
     const networkFolder = '\\\\server\\share';
     const variables = { FOREST_SERVER_URL: 'https://my.server' };
     process.env.TOKEN_PATH = networkFolder;
-    const resolve = jest.spyOn(path, 'resolve').mockImplementation(path.win32.resolve);
+    const separator = jest.replaceProperty(path, 'sep', '\\');
     const existsSync = jest.spyOn(fs, 'existsSync');
 
     await buildCommands({ variables, ...directories }).parseAsync(['login'], { from: 'user' });
     const checkedPaths = existsSync.mock.calls.map(([checkedPath]) => String(checkedPath));
-    resolve.mockRestore();
+    separator.restore();
     existsSync.mockRestore();
 
     expect(login).not.toHaveBeenCalled();

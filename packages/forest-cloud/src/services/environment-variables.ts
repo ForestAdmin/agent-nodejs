@@ -8,7 +8,7 @@ import path from 'path';
 import { BusinessError } from '../errors';
 
 const getTokenFromToolbelt = async (baseTokenPath: string): Promise<string | null> => {
-  const tokenPath = path.join(baseTokenPath, '.forest.d', '.forestrc');
+  const tokenPath = path.resolve(baseTokenPath, '.forest.d', '.forestrc');
 
   if (fs.existsSync(tokenPath)) return readFile(tokenPath, 'utf8');
 

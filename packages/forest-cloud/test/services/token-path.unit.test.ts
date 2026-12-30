@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 
 import { BusinessError } from '../../src/errors';
 import refuseNetworkTokenPath from '../../src/services/token-path';
@@ -44,18 +45,48 @@ describe('refuseNetworkTokenPath with the paths of Windows', () => {
     '/\\server\\share\\folder',
     '\\\\?\\UNC\\server\\share',
     '\\\\.\\UNC\\server\\share',
+    '\\\\server',
+    '//server',
+    '\\\\?\\GLOBALROOT\\Device\\x',
+    '\\??\\UNC\\server\\share',
   ])('should refuse the network folder %s of the project', tokenPath => {
     expect(check(tokenPath)).toThrow(BusinessError);
-    expect(check(tokenPath)).toThrow(/saved on the network, in .*set TOKEN_PATH in your shell/);
+    expect(check(tokenPath)).toThrow(/saved on another machine, in .*set TOKEN_PATH in your shell/);
     expect(readlinkSync).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, '', 'C:\\Users\\me', 'D:\\tokens', '\\tokens'])(
-    'should accept %p',
+  it.each([
+    undefined,
+    '',
+    'C:\\Users\\me',
+    'D:\\tokens',
+    '\\tokens',
+    '\\\\?\\C:\\tokens',
+    '//./D:/tokens',
+  ])('should accept %p', tokenPath => {
+    expect(check(tokenPath)).not.toThrow();
+  });
+
+  it.each(['./tokens', '.', '\\tokens'])(
+    'should refuse the folder %s of a project on the network',
     tokenPath => {
-      expect(check(tokenPath)).not.toThrow();
+      const { resolve } = path;
+      jest
+        .spyOn(path, 'resolve')
+        .mockImplementation((...parts) => resolve('\\\\server\\share\\project', ...parts));
+
+      expect(check(tokenPath)).toThrow(/on another machine, in \\\\server\\share\\/);
     },
   );
+
+  it('should refuse a folder that names a drive but resolves to the network', () => {
+    // the result depends on the version of Node.js
+    jest
+      .spyOn(path, 'resolve')
+      .mockImplementation(folder => (folder === 'D:\\me' ? folder : '\\\\?\\UNC\\server\\share'));
+
+    expect(check('//?/C:/tokens', { homeDirectory: 'D:\\me' })).toThrow(BusinessError);
+  });
 
   it('should accept a network folder that the user chose', () => {
     expect(check('\\\\server\\share', { userTokenPath: '\\\\server\\share' })).not.toThrow();
@@ -79,20 +110,24 @@ describe('refuseNetworkTokenPath with the paths of Windows', () => {
       ['a parent folder', 'C:\\project'],
       ['.forest.d', 'C:\\project\\tokens\\.forest.d'],
       ['.forestrc', 'C:\\project\\tokens\\.forest.d\\.forestrc'],
+      ['the .forestrc of older versions', 'C:\\project\\tokens\\.forestrc'],
     ])('should refuse a network target for %s', (_, link) => {
       links = { [link]: '\\\\server\\share' };
 
-      expect(check('C:\\project\\tokens')).toThrow(/on the network, in \\\\server\\share/);
+      expect(check('C:\\project\\tokens')).toThrow(/on another machine, in \\\\server\\share/);
     });
 
-    it.each(['//server/share', '\\\\?\\UNC\\server\\share', '\\??\\GLOBALROOT\\Device\\x'])(
-      'should refuse the target %s',
-      target => {
-        links = { 'C:\\project\\tokens': target };
+    it.each([
+      '//server/share',
+      '\\\\server',
+      '\\\\server\\',
+      '\\\\?\\UNC\\server\\share',
+      '\\??\\GLOBALROOT\\Device\\x',
+    ])('should refuse the target %s', target => {
+      links = { 'C:\\project\\tokens': target };
 
-        expect(check('C:\\project\\tokens')).toThrow(BusinessError);
-      },
-    );
+      expect(check('C:\\project\\tokens')).toThrow(BusinessError);
+    });
 
     it('should follow several links, relative ones included, without opening the last', () => {
       links = {
@@ -101,20 +136,29 @@ describe('refuseNetworkTokenPath with the paths of Windows', () => {
         'D:\\data\\first': '\\\\server\\share',
       };
 
-      expect(check('C:\\project\\tokens')).toThrow(/\\\\server\\share\\\.forest\.d\\\.forestrc/);
+      expect(check('C:\\project\\tokens')).toThrow(/on another machine, in \\\\server\\share\./);
       expect(readlinkSync).not.toHaveBeenCalledWith(expect.stringMatching(/^\\\\/));
     });
 
-    it('should accept a local target', () => {
-      links = { 'C:\\project\\tokens': 'D:\\tokens' };
+    it.each(['D:\\tokens', '\\\\?\\D:\\tokens', '..\\tokens2'])(
+      'should accept the local target %s',
+      target => {
+        links = { 'C:\\project\\tokens': target };
 
-      expect(check('C:\\project\\tokens')).not.toThrow();
+        expect(check('C:\\project\\tokens')).not.toThrow();
+      },
+    );
+
+    it('should follow the links of a target on a drive', () => {
+      links = { 'C:\\project\\tokens': '\\\\?\\D:\\data', '\\\\?\\D:\\data': '\\\\server' };
+
+      expect(check('C:\\project\\tokens')).toThrow(BusinessError);
     });
 
-    it('should end on links that lead to each other', () => {
+    it('should refuse links that lead to each other', () => {
       links = { 'C:\\a': 'C:\\b', 'C:\\b': 'C:\\a' };
 
-      expect(check('C:\\a')).not.toThrow();
+      expect(check('C:\\a')).toThrow(BusinessError);
     });
 
     it('should not read the links of the home folder', () => {
