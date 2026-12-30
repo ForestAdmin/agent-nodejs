@@ -1470,6 +1470,7 @@ describe('scopes on the collections a field is imported from', () => {
               customizer.customizeCollection('lines', collection =>
                 collection.importField('companyId', { path: 'order:customer:companyId' }),
               );
+
               if (isRemoved) {
                 customizer.customizeCollection('orders', collection =>
                   collection.removeField('customer'),
