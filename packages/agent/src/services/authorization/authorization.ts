@@ -653,7 +653,8 @@ export default class AuthorizationService {
    * Whether a column holds keys the user was not served is read on the record it was served from.
    * That is not the one it is saved on when the request links another, and a related record held in
    * the patch was not served with it. A record being created was not served at all: it only changes
-   * those it links.
+   * those it links. A foreign key a related record holds may have been served empty too: sent so, it
+   * would unlink a record the user was not shown.
    */
   private async assertReadBeforeSaved(
     context: Context,
@@ -673,16 +674,19 @@ export default class AuthorizationService {
     await Promise.all(
       sent
         .filter(({ relations }) => relations.length)
-        .map(async ({ path, relations }) => {
+        .map(async ({ path, relations, value }) => {
           const { columnType } = FieldPathUtils.getColumn(collection, path);
-          if (typeof columnType === 'string' && columnType !== 'Json') return;
+          const isInRelated = path.includes(':');
+          const holdsKeys = typeof columnType !== 'string' || columnType === 'Json';
+          if (!holdsKeys && !(isInRelated && value === null)) return;
 
-          const scopes = await this.collectReferenceScopes(
-            context,
-            collection,
-            new Projection(path),
-          );
-          if (!scopes.length) return;
+          const projection = new Projection(path);
+          const mayBeHidden = holdsKeys
+            ? (await this.collectReferenceScopes(context, collection, projection)).length
+            : (await this.getRelationScopes(context, collection, projection)).foreignKeys.includes(
+                path,
+              );
+          if (!mayBeHidden) return;
 
           const links = relations.flatMap((relation, index) => {
             // Created with the record, unless a further relation links it to another.
@@ -696,7 +700,7 @@ export default class AuthorizationService {
           });
 
           if (
-            path.includes(':') ||
+            isInRelated ||
             (await this.changesOneOf(links, collection, written, caller, filter))
           ) {
             throw new ValidationError(

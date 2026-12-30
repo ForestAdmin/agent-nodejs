@@ -19,6 +19,7 @@ import {
   Filter,
   ForbiddenError,
   Projection,
+  ValidationError,
 } from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
 
@@ -1305,6 +1306,84 @@ describe('scopes on the collections a field is imported from', () => {
         await update(20, { customerId: null });
 
         expect(save).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when a related record is sent with its own key empty', () => {
+      const setupHiddenCompany = async (options = {}) => {
+        const built = await setup({ scoped: ['companies'], ...options });
+        built.customers.rows[0].companyId = 2;
+
+        return built;
+      };
+
+      it('should refuse it, and save nothing', async () => {
+        const { update, customers, orders } = await setupHiddenCompany();
+
+        await expect(
+          update(10, { note: 'new', customer: { name: 'Anna', companyId: null } }),
+        ).rejects.toThrow(
+          new ValidationError(
+            'Your changes were not saved, because "customer:companyId" belongs to a related ' +
+              'record and may hold data you cannot see. Save the other changes first, then change ' +
+              'it on the related record itself.',
+          ),
+        );
+
+        expect(customers.rows[0]).toMatchObject({ name: 'Ann', companyId: 2 });
+        expect(orders.rows[0].note).toBe('x');
+      });
+
+      it('should refuse it when the relation of the key is removed', async () => {
+        const { update, customers } = await setupHiddenCompany({
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer
+              .customizeCollection('orders', collection => collection.removeField('companyTitle'))
+              .customizeCollection('customers', collection => collection.removeField('company')),
+        });
+
+        await expect(update(10, { customer: { companyId: null } })).rejects.toThrow(
+          ValidationError,
+        );
+
+        expect(customers.rows[0].companyId).toBe(2);
+      });
+
+      it('should save the key of another record', async () => {
+        const { update, customers } = await setupHiddenCompany();
+
+        await update(10, { customer: { companyId: 1 } });
+
+        expect(customers.rows[0].companyId).toBe(1);
+      });
+
+      it('should save it, and read nothing more, when no scope applies to related records', async () => {
+        const { update, customers, orders } = await setupHiddenCompany({ scoped: [] });
+        const list = jest.spyOn(orders, 'list');
+
+        await update(10, { customer: { companyId: null } });
+
+        expect(customers.rows[0].companyId).toBeNull();
+        // To find the customer, then to answer.
+        expect(list).toHaveBeenCalledTimes(2);
+      });
+
+      it('should save its other fields sent empty', async () => {
+        const { update, customers } = await setupHiddenCompany({
+          scoped: ['customers', 'companies'],
+        });
+
+        await update(10, { customer: { score: null } });
+
+        expect(customers.rows[0]).toMatchObject({ score: null, companyId: 2 });
+      });
+
+      it('should leave a copy of the key as it is', async () => {
+        const { update, customers } = await setupHiddenCompany();
+
+        await update(10, { note: 'new', customerCompanyId: null });
+
+        expect(customers.rows[0].companyId).toBe(2);
       });
     });
 
