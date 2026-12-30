@@ -1015,6 +1015,13 @@ describe('the documented action responses', () => {
     expect(field.description).toContain('String field with a dropdown widget of static options');
   });
 
+  it('should say the static dropdown choices are advisory and leave out a null option', () => {
+    const field = schemas.ActionFormResponseField as { description: string };
+
+    expect(field.description).toContain('The Gateway does not reject another value there');
+    expect(field.description).toContain('An option whose value is null is left out');
+  });
+
   it('should type enumLabels as an optional string list', () => {
     const field = schemas.ActionFormResponseField as unknown as {
       properties: { enumLabels: unknown };
