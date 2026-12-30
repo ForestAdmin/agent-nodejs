@@ -1310,8 +1310,8 @@ describe('scopes on the collections a field is imported from', () => {
     });
 
     describe('when a related record is sent with its own key empty', () => {
-      const setupHiddenCompany = async (options = {}) => {
-        const built = await setup({ scoped: ['companies'], ...options });
+      const setupHiddenCompany = async (overrides = {}) => {
+        const built = await setup({ scoped: ['companies'], ...overrides });
         built.customers.rows[0].companyId = 2;
 
         return built;
