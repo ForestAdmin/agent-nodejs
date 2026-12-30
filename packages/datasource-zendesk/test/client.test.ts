@@ -45,6 +45,76 @@ describe('createZendeskClient', () => {
 
     expect(client.baseUrl).toBe(BASE_URL);
   });
+
+  it.each(['acme', 'acme-support', 'acme42', '42acme', 'Acme', 'a', 'a'.repeat(63)])(
+    'accepts the single-label subdomain %j',
+    subdomain => {
+      const client = createZendeskClient({ ...OPTIONS, subdomain });
+
+      expect(client.baseUrl).toBe(`https://${subdomain}.zendesk.com/api/v2`);
+    },
+  );
+
+  it.each([
+    'acme#',
+    'acme?',
+    'acme/',
+    'acme\\',
+    'acme@',
+    'acme:',
+    'acme.support',
+    'acme_support',
+    'acme support',
+    ' acme',
+    'acme\n',
+    'acm\u00e9',
+    'a'.repeat(64),
+  ])('throws ZendeskConfigurationError naming the option for the subdomain %j', subdomain => {
+    const create = () => createZendeskClient({ ...OPTIONS, subdomain });
+
+    expect(create).toThrow(ZendeskConfigurationError);
+    expect(create).toThrow(
+      "Zendesk client has an invalid 'subdomain': expected 1 to 63 letters, digits or hyphens",
+    );
+  });
+});
+
+describe('ZendeskHttpClient redirects', () => {
+  const OTHER_ORIGIN = 'https://other.example.com';
+
+  it.each([301, 302, 303, 307, 308])(
+    'rejects with the status of a %i response and does not request its location',
+    async status => {
+      const client = new ZendeskHttpClient(OPTIONS);
+      const location = nock(OTHER_ORIGIN)
+        .get('/tickets/1.json')
+        .reply(200, { ticket: { id: 1 } });
+
+      nock(BASE_URL)
+        .get('/tickets/1.json')
+        .reply(status, undefined, { location: `${OTHER_ORIGIN}/tickets/1.json` });
+
+      await expect(client.findTicket(1)).rejects.toMatchObject({ name: 'ZendeskApiError', status });
+      expect(location.isDone()).toBe(false);
+    },
+  );
+
+  it('does not send an update to the location of a redirect', async () => {
+    const client = new ZendeskHttpClient(OPTIONS);
+    const location = nock(OTHER_ORIGIN)
+      .put('/tickets/1.json')
+      .reply(200, { ticket: { id: 1 } });
+
+    nock(BASE_URL)
+      .put('/tickets/1.json')
+      .reply(307, undefined, { location: `${OTHER_ORIGIN}/tickets/1.json` });
+
+    await expect(client.updateTicket(1, { status: 'solved' })).rejects.toMatchObject({
+      name: 'ZendeskApiError',
+      status: 307,
+    });
+    expect(location.isDone()).toBe(false);
+  });
 });
 
 describe('ZendeskHttpClient.search', () => {
