@@ -36,6 +36,7 @@ import {
 import { HttpCode } from '../../types';
 import ConditionTreeParser from '../../utils/condition-tree-parser';
 import FieldPathUtils from '../../utils/field-path';
+import { isPlainObject } from '../../utils/held-keys';
 import { isEmpty } from '../../utils/hidden-keys';
 import QueryStringParser from '../../utils/query-string';
 import RelationScopes, { readsThrough } from '../../utils/relation-scopes';
@@ -677,17 +678,17 @@ export default class AuthorizationService {
       sent
         .filter(({ relations }) => relations.length)
         .map(async ({ path, relations, value }) => {
-          const { columnType } = FieldPathUtils.getColumn(collection, path);
           const isInRelated = path.includes(':');
-          const holdsKeys = typeof columnType !== 'string' || columnType === 'Json';
+          const holdsKeys = AuthorizationService.holdsKeys(collection, path);
           if (!holdsKeys && !(isInRelated && value === null)) return;
 
           const projection = new Projection(path);
-          const mayBeHidden = holdsKeys
-            ? (await this.collectReferenceScopes(context, collection, projection)).length
-            : (await this.getRelationScopes(context, collection, projection)).foreignKeys.includes(
+          const mayBeHidden =
+            (await this.collectReferenceScopes(context, collection, projection)).length ||
+            (!holdsKeys &&
+              (await this.getRelationScopes(context, collection, projection)).foreignKeys.includes(
                 path,
-              );
+              ));
           if (!mayBeHidden) return;
 
           const links = relations.flatMap((relation, index) => {
@@ -713,6 +714,13 @@ export default class AuthorizationService {
           }
         }),
     );
+  }
+
+  /** Whether a column holds keys inside its value, rather than being one. */
+  private static holdsKeys(collection: Collection, path: string): boolean {
+    const { columnType } = FieldPathUtils.getColumn(collection, path);
+
+    return typeof columnType !== 'string' || columnType === 'Json';
   }
 
   private async changesOneOf(
@@ -856,9 +864,11 @@ export default class AuthorizationService {
     const linked = AuthorizationService.findLinked(collection, relations, written, filter);
     if (!linked?.condition) return false;
 
-    // The relation may be declared on the imported field, as well as on the key it comes from.
+    // The relation may be declared on the imported field, as well as on the key it comes from. A
+    // key may also be declared without one, but a column holding several is refused instead.
+    const holdsKeys = AuthorizationService.holdsKeys(collection, path);
     const references = SchemaUtils.getReferences(collection.schema, path)
-      .filter(({ isForeignKey }) => isForeignKey)
+      .filter(reference => reference.isForeignKey || (!holdsKeys && !reference.path.length))
       .map(reference => ({ field: path, ...reference }));
     const keys = await this.resolveReferenceScopes(context, collection, references);
     if (!keys.length) return false;
@@ -868,10 +878,21 @@ export default class AuthorizationService {
     const holders = await target.list(
       caller,
       new Filter({ conditionTree: condition }),
-      new Projection(at).withPks(target),
+      // A relation further on may be removed, and its own ids are not needed.
+      new Projection().withPks(target).union([at]),
     );
+    // Flattened out of an imported object, the key is inside what is read.
+    const [, ...inside] = path.split('@@@');
     const stored = holders
-      .map(holder => ({ [path]: RecordUtils.getFieldValue(holder, at) ?? null }))
+      .map(holder => {
+        const read = RecordUtils.getFieldValue(holder, at) ?? null;
+        const key =
+          inside.length && isPlainObject(read)
+            ? RecordUtils.getFieldValue(read, inside.join(':')) ?? null
+            : read;
+
+        return { [path]: key };
+      })
       .filter(held => held[path] !== null);
     await new RelationScopes([], undefined, keys).redactHeldKeys(stored, caller);
 

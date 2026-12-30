@@ -104,6 +104,7 @@ class InMemoryCollection extends BaseCollection {
 // Ann, and her company, are in the scopes. Bob and his are not.
 describe('scopes on the collections a field is imported from', () => {
   const options = factories.forestAdminHttpDriverOptions.build();
+  const companyKey = { path: [], foreignCollection: 'companies', foreignKeyTarget: 'id' };
 
   const setup = async ({
     scoped = ['customers'],
@@ -111,12 +112,14 @@ describe('scopes on the collections a field is imported from', () => {
     nested = false,
     tags = {},
     infos = {},
+    score = {},
   }: {
     scoped?: string[];
     customize?: (customizer: DataSourceCustomizer) => void;
     nested?: boolean;
     tags?: Partial<ColumnSchema>;
     infos?: Partial<ColumnSchema>;
+    score?: Partial<ColumnSchema>;
   } = {}) => {
     const filterOperators = new Set<Operator>([
       'Equal',
@@ -183,7 +186,7 @@ describe('scopes on the collections a field is imported from', () => {
         address: column({ city: 'String' }),
         infos: { ...column('Json'), ...infos },
         companyCode: column('String'),
-        score: column('Number'),
+        score: { ...column('Number'), ...score },
         country: column('String'),
         companyId: column('Number'),
         company: factories.manyToOneSchema.build({
@@ -1349,6 +1352,17 @@ describe('scopes on the collections a field is imported from', () => {
         expect(customers.rows[0].companyId).toBe(2);
       });
 
+      it('should refuse it when the key is declared without a relation', async () => {
+        const { update, customers } = await setupHiddenCompany({
+          score: { references: [companyKey] },
+        });
+        customers.rows[0].score = 2;
+
+        await expect(update(10, { customer: { score: null } })).rejects.toThrow(ValidationError);
+
+        expect(customers.rows[0].score).toBe(2);
+      });
+
       it('should save the key of another record', async () => {
         const { update, customers } = await setupHiddenCompany();
 
@@ -1506,6 +1520,77 @@ describe('scopes on the collections a field is imported from', () => {
         customers.rows[2].score = 1;
         await update(30, { customerId: 3, scoreCopy: null });
         expect(customers.rows[2].score).toBeNull();
+      });
+
+      it('should save it when the key is that of no record, the second relation removed', async () => {
+        const { update, create, orders } = await setupLinked({
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer
+              .customizeCollection('lines', collection =>
+                collection.importField('companyId', { path: 'order:customer:companyId' }),
+              )
+              .customizeCollection('orders', collection => collection.removeField('customer')),
+        });
+        const lines = orders.dataSource.getCollection('lines') as InMemoryCollection;
+
+        await create({ orderId: 30, companyId: null }, {}, 'lines');
+        await update(1, { orderId: 30, companyId: null }, 'lines');
+
+        expect(lines.rows.map(({ orderId }) => orderId)).toEqual([30, 20, 30]);
+      });
+
+      it('should do the same when the copy is declared as a key without a relation', async () => {
+        const { update, create, customers } = await setupLinked({
+          score: { references: [companyKey] },
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer.customizeCollection('orders', collection =>
+              collection.importField('scoreCopy', { path: 'customer:score' }),
+            ),
+        });
+        customers.rows[2].score = 2;
+
+        await update(30, { customerId: 3, scoreCopy: null });
+        await create({ customerId: 3, scoreCopy: null });
+        expect(customers.rows[2].score).toBe(2);
+
+        customers.rows[2].score = 1;
+        await update(30, { customerId: 3, scoreCopy: null });
+        expect(customers.rows[2].score).toBeNull();
+      });
+
+      it('should do the same when the key is flattened out of an imported object', async () => {
+        const { update, customers } = await setupLinked({
+          customize: (customizer: DataSourceCustomizer) =>
+            customizer.customizeCollection('orders', collection =>
+              collection
+                .importField('customerInfos', { path: 'customer:infos' })
+                // As the flattener plugin does.
+                .use(async () => {
+                  const { importedFrom } = collection.schema.fields.customerInfos as ColumnSchema;
+
+                  collection
+                    .addField('customerInfos@@@companyId', {
+                      columnType: 'Number',
+                      dependencies: ['customerInfos'],
+                      getValues: records => records.map(one => one.customerInfos?.companyId),
+                      references: [companyKey],
+                      ...{ importedFrom },
+                    })
+                    .replaceFieldWriting('customerInfos@@@companyId', companyId => ({
+                      customerInfos: { companyId },
+                    }));
+                }),
+            ),
+        });
+        const values = { customerId: 3, 'customerInfos@@@companyId': null };
+        customers.rows[2].infos = { companyId: 2 };
+
+        await update(30, values);
+        expect(customers.rows[2].infos).toEqual({ companyId: 2 });
+
+        customers.rows[2].infos = { companyId: 1 };
+        await update(30, values);
+        expect(customers.rows[2].infos).toEqual({ companyId: null });
       });
 
       it('should empty the key of a record in scope', async () => {
