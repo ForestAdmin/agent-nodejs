@@ -15,6 +15,7 @@ import generateDatasourceConfigFile from './services/generate-datasource-config-
 import HttpServer from './services/http-server';
 import latestVersion from './services/latest-version';
 import ServerTrust from './services/server-trust';
+import refuseNetworkTokenPath from './services/token-path';
 
 const buildHttpServer = (envs: EnvironmentVariables): HttpServer => {
   return new HttpServer(envs.FOREST_SERVER_URL, envs.FOREST_ENV_SECRET, envs.FOREST_AUTH_TOKEN);
@@ -36,7 +37,11 @@ export default function buildCommands(userEnvironment: UserEnvironment) {
   const logger = createLogger();
 
   return makeCommands({
-    getEnvironmentVariables,
+    getEnvironmentVariables: async () => {
+      refuseNetworkTokenPath(userEnvironment);
+
+      return getEnvironmentVariables();
+    },
     buildHttpServer,
     buildEventSubscriber,
     login: (variables: LoginVariables) => login(logger, variables, userEnvironment),

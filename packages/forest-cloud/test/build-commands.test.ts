@@ -18,6 +18,7 @@ describe('build commands', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    process.exitCode = 0;
     process.env = { FOREST_SERVER_URL: 'https://my.server', TOKEN_PATH: '/project' };
     process.stdin.isTTY = false;
   });
@@ -54,6 +55,23 @@ describe('build commands', () => {
     });
 
     expect(login).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('should not read nor log in with a network token folder set by the project', async () => {
+    const networkFolder = '\\\\server\\share';
+    const variables = { FOREST_SERVER_URL: 'https://my.server' };
+    process.env.TOKEN_PATH = networkFolder;
+    const resolve = jest.spyOn(path, 'resolve').mockImplementation(path.win32.resolve);
+    const existsSync = jest.spyOn(fs, 'existsSync');
+
+    await buildCommands({ variables, ...directories }).parseAsync(['login'], { from: 'user' });
+    const checkedPaths = existsSync.mock.calls.map(([checkedPath]) => String(checkedPath));
+    resolve.mockRestore();
+    existsSync.mockRestore();
+
+    expect(login).not.toHaveBeenCalled();
+    expect(checkedPaths.filter(checkedPath => checkedPath.includes(networkFolder))).toEqual([]);
     expect(process.exitCode).toBe(1);
   });
 
