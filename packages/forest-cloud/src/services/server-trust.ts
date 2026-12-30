@@ -14,9 +14,10 @@ type Server = { variable: keyof ServerUrls; url: URL };
 
 const LOOPBACK_HOSTNAME = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 const PROXY_VARIABLE = {
-  'http:': /^(npm_config_)?(http|all)_proxy$/i,
-  'https:': /^(npm_config_)?(https|all)_proxy$/i,
+  'http:': /^(http|all)_proxy$/i,
+  'https:': /^(https|all)_proxy$/i,
 };
+const CERTIFICATES_VARIABLE = /^ssl_cert_(file|dir)$/i;
 
 function getOrigin(url: string): string | null {
   try {
@@ -89,15 +90,13 @@ export default class ServerTrust {
   }
 
   private refuseReadableTraffic({ protocol }: URL): void {
-    const isEncrypted = process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' && protocol !== 'http:';
+    const isEncrypted =
+      protocol !== 'http:' &&
+      process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' &&
+      !this.findProjectVariable(CERTIFICATES_VARIABLE);
     if (isEncrypted) return;
 
-    const proxyVariable = Object.keys(process.env).find(
-      name =>
-        PROXY_VARIABLE[protocol].test(name) &&
-        process.env[name] &&
-        process.env[name] !== this.userEnvironment.variables[name],
-    );
+    const proxyVariable = this.findProjectVariable(PROXY_VARIABLE[protocol]);
 
     if (proxyVariable) {
       throw new BusinessError(
@@ -106,6 +105,15 @@ export default class ServerTrust {
           `If you trust this proxy, set ${proxyVariable} in your shell or in your CI variables instead of the .env file.`,
       );
     }
+  }
+
+  private findProjectVariable(pattern: RegExp): string | undefined {
+    return Object.keys(process.env).find(
+      name =>
+        pattern.test(name) &&
+        process.env[name] &&
+        process.env[name] !== this.userEnvironment.variables[name],
+    );
   }
 
   private getOriginsChosenByUser(): string[] {

@@ -1,15 +1,15 @@
-import type { Logger, LoginVariables } from '../types';
+import type { Logger, LoginVariables, UserEnvironment } from '../types';
 
-import { exec } from 'child_process';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
+import { execFile } from 'child_process';
 import path from 'path';
+
+import runInEmptyFolder from '../services/empty-folder';
 
 function runForestCliLogin(logger: Logger, cwd: string, env: NodeJS.ProcessEnv): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let hasLoginSuccess = false;
     const pathForest = require.resolve('forest-cli/bin/run');
-    const subProcess = exec(`node ${pathForest} login`, { cwd, env });
+    const subProcess = execFile(process.execPath, [pathForest, 'login'], { cwd, env });
 
     subProcess.on('error', reject);
 
@@ -32,22 +32,16 @@ function runForestCliLogin(logger: Logger, cwd: string, env: NodeJS.ProcessEnv):
 export default async function login(
   logger: Logger,
   variables: LoginVariables,
-  userVariables: NodeJS.ProcessEnv,
+  { variables: userVariables, temporaryDirectory }: UserEnvironment,
 ) {
-  // forest-cli loads the .env file of its working folder, so it gets an empty one. The folder of
-  // its package would not do: with Yarn Plug'n'Play, it is inside a zip archive.
-  const emptyFolder = await mkdtemp(path.join(tmpdir(), 'forest-cloud-login-'));
-
-  try {
-    await runForestCliLogin(logger, emptyFolder, {
+  await runInEmptyFolder(temporaryDirectory, folder =>
+    runForestCliLogin(logger, folder, {
       ...userVariables,
       // forest-cli reads FOREST_URL first
       FOREST_URL: variables.FOREST_SERVER_URL,
       FOREST_SERVER_URL: variables.FOREST_SERVER_URL,
       TOKEN_PATH: path.resolve(variables.TOKEN_PATH),
       NODE_TLS_REJECT_UNAUTHORIZED: variables.NODE_TLS_REJECT_UNAUTHORIZED,
-    });
-  } finally {
-    await rm(emptyFolder, { recursive: true, force: true });
-  }
+    }),
+  );
 }

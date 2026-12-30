@@ -36,7 +36,10 @@ describe('trust in the Forest server', () => {
     });
     const buildHttpServer = jest.fn(context.buildHttpServer);
     const logger = { warn: jest.fn(), spinner: { stop: jest.fn() } } as unknown as Logger;
-    const serverTrust = new ServerTrust({ variables: userVariables, homeDirectory: home }, logger);
+    const serverTrust = new ServerTrust(
+      { variables: userVariables, homeDirectory: home, temporaryDirectory: os.tmpdir() },
+      logger,
+    );
     const cmd = new CommandTester({ ...context, buildHttpServer, serverTrust }, argv);
 
     const expectNothingSent = () => {
@@ -126,6 +129,21 @@ describe('trust in the Forest server', () => {
         cmd.spinner.fail(
           'The .env file of this folder sets the Forest server to wss://unknown.server. Your confirmation is needed to send your Forest credentials there, and it cannot be asked without a terminal. If you trust this server, set FOREST_SUBSCRIPTION_URL in your shell or in your CI variables instead of the .env file.',
         ),
+      );
+    });
+
+    it('should send nothing when the user declines', async () => {
+      setTerminal(true);
+      const { cmd, expectNothingSent } = setup(argv, {
+        FOREST_SUBSCRIPTION_URL: 'wss://unknown.server/subscriptions',
+      });
+      cmd.answerToQuestion(QUESTION.replace(SERVER, 'wss://unknown.server'), 'no');
+
+      await cmd.run();
+
+      expectNothingSent();
+      expect(cmd.outputs).toContainEqual(
+        cmd.spinner.fail('Stopped: nothing was sent to wss://unknown.server.'),
       );
     });
   });

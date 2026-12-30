@@ -30,6 +30,14 @@ describe('askQuestion', () => {
     await expect(result).resolves.toBe(expected);
   });
 
+  it('should stop reading the terminal once it has the answer', async () => {
+    const result = askQuestion('Continue?');
+    input.write('yes\n');
+    await result;
+
+    expect(input.isPaused()).toBe(true);
+  });
+
   it('should read a prompt closed without an answer as a refusal', async () => {
     const result = askQuestion('Continue?');
     input.end();

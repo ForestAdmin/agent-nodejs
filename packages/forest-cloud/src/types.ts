@@ -80,6 +80,7 @@ export type EnvironmentVariables = {
 export type UserEnvironment = {
   variables: NodeJS.ProcessEnv;
   homeDirectory: string;
+  temporaryDirectory: string;
 };
 
 export type MakeCommands = {

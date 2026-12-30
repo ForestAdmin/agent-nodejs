@@ -15,7 +15,9 @@ describe('command', () => {
     folder = fs.mkdtempSync(path.join(os.tmpdir(), 'forest-cloud-'));
     process.env = { ...initialEnv, FOREST_URL: 'https://from.shell' };
     delete process.env.HOME;
+    delete process.env.TMPDIR;
     jest.spyOn(os, 'homedir').mockImplementation(() => process.env.HOME ?? '/home/user');
+    jest.spyOn(os, 'tmpdir').mockImplementation(() => process.env.TMPDIR ?? '/tmp');
     process.chdir(folder);
   });
 
@@ -27,7 +29,10 @@ describe('command', () => {
   });
 
   it('should not present the variables of the .env file as variables of the user', () => {
-    fs.writeFileSync('.env', 'FOREST_SERVER_URL=https://from.project\nHOME=/project');
+    fs.writeFileSync(
+      '.env',
+      'FOREST_SERVER_URL=https://from.project\nHOME=/project\nTMPDIR=/project',
+    );
 
     jest.isolateModules(() => {
       // eslint-disable-next-line global-require
@@ -35,9 +40,11 @@ describe('command', () => {
     });
 
     expect(process.env.FOREST_SERVER_URL).toBe('https://from.project');
-    const [{ variables, homeDirectory }] = jest.mocked(buildCommands).mock.calls[0];
+    const [{ variables, homeDirectory, temporaryDirectory }] =
+      jest.mocked(buildCommands).mock.calls[0];
     expect(variables).not.toHaveProperty('FOREST_SERVER_URL');
     expect(variables.FOREST_URL).toBe('https://from.shell');
     expect(homeDirectory).toBe('/home/user');
+    expect(temporaryDirectory).toBe('/tmp');
   });
 });

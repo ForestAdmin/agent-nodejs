@@ -1,14 +1,15 @@
 import type { Logger } from '../../src/types';
 
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import EventEmitter from 'events';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 import login from '../../src/externals/login';
 
 jest.mock('child_process', () => ({
-  exec: jest.fn(),
+  execFile: jest.fn(),
 }));
 
 describe('login', () => {
@@ -17,20 +18,32 @@ describe('login', () => {
     TOKEN_PATH: '/home/user',
     NODE_TLS_REJECT_UNAUTHORIZED: '1',
   };
+  const buildUser = (userVariables: NodeJS.ProcessEnv = {}) => ({
+    variables: userVariables,
+    homeDirectory: '/home/user',
+    temporaryDirectory: os.tmpdir(),
+  });
   let logger: Logger;
   let workingFolder: string;
   let workingFolderContent: string[];
 
-  const mockForestCli = (run: (subProcess: EventEmitter, stdout: EventEmitter) => void) => {
-    jest.mocked(exec).mockImplementation(((_: string, { cwd }: { cwd: string }) => {
+  const mockForestCli = (
+    run: (subProcess: EventEmitter, stdout: EventEmitter, stderr: EventEmitter) => void,
+  ) => {
+    jest.mocked(execFile).mockImplementation(((
+      _: string,
+      __: string[],
+      { cwd }: { cwd: string },
+    ) => {
       workingFolder = cwd;
       workingFolderContent = fs.readdirSync(cwd);
       const stdout = new EventEmitter();
-      const subProcess = Object.assign(new EventEmitter(), { stdout, stderr: new EventEmitter() });
-      setImmediate(() => run(subProcess, stdout));
+      const stderr = new EventEmitter();
+      const subProcess = Object.assign(new EventEmitter(), { stdout, stderr });
+      setImmediate(() => run(subProcess, stdout, stderr));
 
       return subProcess;
-    }) as unknown as typeof exec);
+    }) as unknown as typeof execFile);
   };
 
   const succeed = (subProcess: EventEmitter, stdout: EventEmitter) => {
@@ -39,26 +52,32 @@ describe('login', () => {
   };
 
   beforeEach(() => {
-    jest.mocked(exec).mockReset();
+    jest.mocked(execFile).mockReset();
     logger = { write: jest.fn() } as unknown as Logger;
   });
 
   it('should reject when the "login successful" message is not received', async () => {
-    mockForestCli((subProcess, stdout) => {
-      stdout.emit('data', 'Wrong code');
+    mockForestCli((subProcess, stdout, stderr) => {
+      stdout.emit('data', 'Logging in');
+      stderr.emit('data', 'Wrong code');
       subProcess.emit('close');
     });
 
-    await expect(login(logger, variables, { PATH: '/bin' })).rejects.toThrow('Login failed');
+    await expect(login(logger, variables, buildUser({ PATH: '/bin' }))).rejects.toThrow(
+      'Login failed',
+    );
 
-    expect(logger.write).toHaveBeenCalledWith('Wrong code', 'stdout');
+    expect(logger.write).toHaveBeenCalledWith('Logging in', 'stdout');
+    expect(logger.write).toHaveBeenCalledWith('Wrong code', 'stderr');
     expect(fs.existsSync(workingFolder)).toBe(false);
   });
 
   it('should reject when forest-cli cannot be started', async () => {
     mockForestCli(subProcess => subProcess.emit('error', new Error('spawn ENOTDIR')));
 
-    await expect(login(logger, variables, { PATH: '/bin' })).rejects.toThrow('spawn ENOTDIR');
+    await expect(login(logger, variables, buildUser({ PATH: '/bin' }))).rejects.toThrow(
+      'spawn ENOTDIR',
+    );
 
     expect(fs.existsSync(workingFolder)).toBe(false);
   });
@@ -66,24 +85,32 @@ describe('login', () => {
   it('should run forest-cli with the variables of the user and the checked server', async () => {
     mockForestCli(succeed);
 
-    await login(logger, variables, { PATH: '/bin', FOREST_URL: 'https://another.server' });
+    await login(
+      logger,
+      variables,
+      buildUser({ PATH: '/bin', FOREST_URL: 'https://another.server' }),
+    );
 
-    expect(exec).toHaveBeenCalledWith(expect.stringMatching(/forest-cli\/bin\/run login$/), {
-      cwd: expect.any(String),
-      env: {
-        PATH: '/bin',
-        FOREST_URL: 'https://the.checked.server',
-        FOREST_SERVER_URL: 'https://the.checked.server',
-        TOKEN_PATH: '/home/user',
-        NODE_TLS_REJECT_UNAUTHORIZED: '1',
+    expect(execFile).toHaveBeenCalledWith(
+      process.execPath,
+      [require.resolve('forest-cli/bin/run'), 'login'],
+      {
+        cwd: expect.any(String),
+        env: {
+          PATH: '/bin',
+          FOREST_URL: 'https://the.checked.server',
+          FOREST_SERVER_URL: 'https://the.checked.server',
+          TOKEN_PATH: '/home/user',
+          NODE_TLS_REJECT_UNAUTHORIZED: '1',
+        },
       },
-    });
+    );
   });
 
   it('should run forest-cli in an empty folder, then remove it', async () => {
     mockForestCli(succeed);
 
-    await login(logger, variables, {});
+    await login(logger, variables, buildUser());
 
     // A path inside a package is not a real folder with Yarn Plug'n'Play
     expect(workingFolder).not.toContain('node_modules');
@@ -95,10 +122,11 @@ describe('login', () => {
   it('should resolve a relative TOKEN_PATH from the folder of the command', async () => {
     mockForestCli(succeed);
 
-    await login(logger, { ...variables, TOKEN_PATH: './tokens' }, {});
+    await login(logger, { ...variables, TOKEN_PATH: './tokens' }, buildUser());
 
-    expect(exec).toHaveBeenCalledWith(
-      expect.any(String),
+    expect(execFile).toHaveBeenCalledWith(
+      process.execPath,
+      expect.any(Array),
       expect.objectContaining({
         env: expect.objectContaining({ TOKEN_PATH: path.join(process.cwd(), 'tokens') }),
       }),
