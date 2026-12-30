@@ -311,7 +311,7 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
         return this.resolveSubWorkflowEndValue(option, condition);
 
       case 'task':
-        return this.resolveTaskValue(condition, stepExecutions);
+        return this.resolveTaskValue(condition);
 
       case 'record':
         return ConditionStepExecutor.toConditionValue(await readRecordSource(condition), condition);
@@ -386,10 +386,7 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     return { found: true, value: call.endStepId };
   }
 
-  private resolveTaskValue(
-    condition: DeterministicCondition,
-    stepExecutions: StepExecutionData[],
-  ): ResolvedConditionValue {
+  private resolveTaskValue(condition: DeterministicCondition): ResolvedConditionValue {
     // Inside a call, only this call's own steps: another call of the workflow repeats the id.
     const sourceStep = findLatestStepInFrame(
       this.context.previousSteps,
@@ -399,7 +396,7 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
     );
     if (!sourceStep) return { found: false, reason: 'source-step-not-reached' };
 
-    const optionIds = ConditionStepExecutor.readSelectedOptionIds(sourceStep, stepExecutions);
+    const optionIds = ConditionStepExecutor.readSelectedOptionIds(sourceStep);
     if (!optionIds.length) return { found: false, reason: 'field-not-loaded' };
 
     if (condition.fieldName === TASK_SELECTED_OPTIONS_FIELD_NAME) {
@@ -411,21 +408,12 @@ export default class ConditionStepExecutor extends BaseStepExecutor<ConditionSte
       : { found: false, reason: 'field-not-loaded' };
   }
 
-  // Never the row at `originalStepIndex`: a revised Task carries it too, and that row holds the
-  // answer it replaced. A copied Task reports the answer it kept.
-  private static readSelectedOptionIds(
-    { stepOutcome }: Step,
-    stepExecutions: StepExecutionData[],
-  ): string[] {
-    // A timed-out Task keeps running and can save its answer after the operator skipped it.
-    if (stepOutcome.status === 'error') return [];
+  // Only what the Task reported, never its stored row: a Task completed by hand or errored by the
+  // orchestrator can leave there an answer nobody accepted.
+  private static readSelectedOptionIds({ stepOutcome }: Step): string[] {
+    if (stepOutcome.type !== 'guidance' || stepOutcome.status === 'error') return [];
 
-    const execution = stepExecutions.find(({ stepIndex }) => stepIndex === stepOutcome.stepIndex);
-    const stored =
-      execution?.type === 'guidance' ? execution.executionResult?.selectedOptions : undefined;
-    const reported = stepOutcome.type === 'guidance' ? stepOutcome.selectedOptions : undefined;
-
-    return (reported ?? stored ?? []).map(({ id }) => id);
+    return (stepOutcome.selectedOptions ?? []).map(({ id }) => id);
   }
 
   // Read from the outcome, not the run store: it is what the orchestrator routed the run on, and an
