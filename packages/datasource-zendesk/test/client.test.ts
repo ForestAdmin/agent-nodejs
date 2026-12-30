@@ -69,12 +69,15 @@ describe('createZendeskClient', () => {
     'acme\n',
     'acm\u00e9',
     'a'.repeat(64),
+    '-acme',
+    'acme-',
+    '-',
   ])('throws ZendeskConfigurationError naming the option for the subdomain %j', subdomain => {
     const create = () => createZendeskClient({ ...OPTIONS, subdomain });
 
     expect(create).toThrow(ZendeskConfigurationError);
     expect(create).toThrow(
-      "Zendesk client has an invalid 'subdomain': expected 1 to 63 letters, digits or hyphens",
+      "Zendesk client has an invalid 'subdomain': expected 1 to 63 letters, digits or hyphens, with no hyphen at either end",
     );
   });
 });

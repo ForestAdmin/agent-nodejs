@@ -15,7 +15,7 @@ import { ZendeskApiError, ZendeskConfigurationError } from '../errors';
 export const MAX_PER_PAGE = 100;
 export const MAX_TOTAL_RESULTS = 1000;
 
-const SINGLE_DNS_LABEL = /^[A-Za-z0-9-]{1,63}$/;
+const SINGLE_DNS_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 
 const RESOURCE_PLURAL: Record<ZendeskResource, string> = {
   ticket: 'tickets',
@@ -105,7 +105,7 @@ function validate(options: ZendeskClientOptions): void {
 
   if (!SINGLE_DNS_LABEL.test(options.subdomain)) {
     throw new ZendeskConfigurationError(
-      "Zendesk client has an invalid 'subdomain': expected 1 to 63 letters, digits or hyphens",
+      "Zendesk client has an invalid 'subdomain': expected 1 to 63 letters, digits or hyphens, with no hyphen at either end",
     );
   }
 }
