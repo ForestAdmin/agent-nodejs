@@ -165,14 +165,16 @@ export default class ExecutorHttpServer {
 
     const router = new Router();
 
-    // hasRunAccess authorization — only on GET (read-only route).
-    // Trigger handles its own authz by comparing bearer user with step.user.
     router.get(
       '/runs/:runId',
       this.hasRunAccessMiddleware.bind(this),
       this.handleGetRun.bind(this),
     );
-    router.post('/runs/:runId/trigger', this.handleTrigger.bind(this));
+    router.post(
+      '/runs/:runId/trigger',
+      this.hasRunAccessMiddleware.bind(this),
+      this.handleTrigger.bind(this),
+    );
 
     const {
       mcpOAuthCredentialsStore: credentialsStore,

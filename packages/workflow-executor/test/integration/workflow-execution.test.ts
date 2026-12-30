@@ -351,6 +351,31 @@ describe('workflow execution (integration)', () => {
     );
   });
 
+  it('leaves the run unclaimed and runs no step when access to it is refused', async () => {
+    const workflowPort = createMockWorkflowPort({
+      hasRunAccess: jest.fn().mockResolvedValue(false),
+      getAvailableRun: jest.fn().mockResolvedValue({
+        step: buildPendingStep({
+          stepDefinition: { type: StepType.ReadRecord, prompt: 'Read the customer email' },
+        }),
+        auth: { forestServerToken: 'test-forest-token' },
+        lockedAt: null,
+      }),
+    });
+    const { server, runStore, agentPort } = createIntegrationSetup({ workflowPort });
+    await runStore.init();
+
+    const response = await request(server.callback)
+      .post('/runs/run-1/trigger')
+      .set('Authorization', `Bearer ${signToken({ id: STEP_USER.id })}`)
+      .send();
+
+    expect(response.status).toBe(403);
+    expect(workflowPort.getAvailableRun).not.toHaveBeenCalled();
+    expect(agentPort.getRecord).not.toHaveBeenCalled();
+    expect(workflowPort.updateStepExecution).not.toHaveBeenCalled();
+  });
+
   // -------------------------------------------------------------------------
   // 1. Condition step: AI chooses an option → success
   // -------------------------------------------------------------------------
