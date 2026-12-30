@@ -1,3 +1,15 @@
+## @forestadmin/agent [1.123.10](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.123.9...@forestadmin/agent@1.123.10) (2026-12-30)
+
+
+
+
+
+### Dependencies
+
+* **@forestadmin/mcp-server:** upgraded to 1.34.1
+* **@forestadmin/agent-bff:** upgraded to 1.51.1
+* **@forestadmin/workflow-executor:** upgraded to 1.52.2
+
 ## @forestadmin/agent [1.123.9](https://github.com/ForestAdmin/agent-nodejs/compare/@forestadmin/agent@1.123.8...@forestadmin/agent@1.123.9) (2026-12-23)
 
 
