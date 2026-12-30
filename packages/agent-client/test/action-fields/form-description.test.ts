@@ -100,6 +100,35 @@ describe('describeActionForm', () => {
     ]);
   });
 
+  it('should tell a dropdown that searches its options on the agent', async () => {
+    const action = await actionWithFields([
+      field({
+        widgetEdit: {
+          name: 'dropdown',
+          parameters: { searchType: 'dynamic', static: { options: ['low'] } },
+        },
+      }),
+    ]);
+
+    expect(describeActionForm(action).fields[0]).toMatchObject({
+      widget: 'dropdown',
+      searchType: 'dynamic',
+    });
+  });
+
+  it('should give no search type to a dropdown with static options', async () => {
+    const action = await actionWithFields([
+      field({
+        widgetEdit: {
+          name: 'dropdown',
+          parameters: { searchType: null, static: { options: ['low'] } },
+        },
+      }),
+    ]);
+
+    expect(describeActionForm(action).fields[0]).not.toHaveProperty('searchType');
+  });
+
   it('should list the required fields left without a value', async () => {
     const action = await actionWithFields([
       field({ field: 'a', isRequired: true }),

@@ -16,6 +16,7 @@ export type ActionFormFieldDescription = {
   isRequired: boolean;
   description?: string;
   widget?: string;
+  searchType?: 'dynamic';
   enumValues?: string[] | null;
   allowedValues?: AllowedValue[];
 };
@@ -60,6 +61,7 @@ function describeField(
 ): ActionFormFieldDescription {
   const plainField = field.getPlainField();
   const widget = plainField?.widgetEdit?.name;
+  const isDynamicSearch = plainField?.widgetEdit?.parameters?.searchType === 'dynamic';
   const description: ActionFormFieldDescription = {
     name: field.getName(),
     ...(plainField?.label ? { label: plainField.label } : {}),
@@ -69,6 +71,7 @@ function describeField(
     isRequired: field.isRequired() ?? false,
     ...(plainField?.description ? { description: plainField.description } : {}),
     ...(widget ? { widget } : {}),
+    ...(isDynamicSearch ? { searchType: 'dynamic' as const } : {}),
   };
 
   if (isEnumFieldType(field.getType())) {

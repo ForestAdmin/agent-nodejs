@@ -26,6 +26,7 @@ export type PlainField = {
     // `static` is the choice widgets' slice. A file picker carries none of it: v1 emits an empty
     // object, v2 the upload constraints — so requiring it would only make fixtures invent one.
     parameters: {
+      searchType?: string | null;
       static?: {
         options?: PlainFieldOption[];
         enableOpacity?: boolean;
