@@ -231,6 +231,11 @@ describe('scopes on the collections a column holds keys of', () => {
       ],
       ['the key of no record', { friends: ['gone', ANN] }, { friends: [ANN] }],
       ['no value', { friends: null, meta: null }, { friends: null, meta: null }],
+      [
+        'an empty text beside a key',
+        { meta: { note: 'n', owner: '' }, friends: ['', EVE] },
+        { meta: { note: 'n', owner: '' }, friends: [''] },
+      ],
       ['a collection with no scope', { labels: ['red', 'gone'] }, { labels: ['red', 'gone'] }],
       [
         'one of two collections',
@@ -660,6 +665,11 @@ describe('scopes on the collections a column holds keys of', () => {
         'an object whose key is in scope',
         { meta: { note: 'n', owner: ANN } },
         { meta: { note: 'edited', owner: null } },
+      ],
+      [
+        'an object with an empty text in the place of its key',
+        { meta: { note: 'n', owner: '' } },
+        { meta: { note: 'edited', owner: '' } },
       ],
       ['a list whose keys are in scope', { friends: [ANN] }, { friends: [ANN, CARL] }],
       ['a key in scope that is emptied', { ownerCopy: ANN }, { ownerCopy: null }],

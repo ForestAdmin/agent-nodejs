@@ -171,7 +171,9 @@ export default class FilterGenerator {
           : this.castObjectId(value);
       }
     } else if (instance === 'Date') {
-      value = Array.isArray(value) ? value.map(date => new Date(date)) : new Date(value as string);
+      value = Array.isArray(value)
+        ? value.map(date => this.castDate(date))
+        : new Date(value as string);
     }
 
     return value;
@@ -180,6 +182,13 @@ export default class FilterGenerator {
   /** A value that is no ObjectId is left as is: it matches nothing, and the others still do. */
   private static castObjectId(value: unknown): unknown {
     return isValidObjectId(value) ? new Types.ObjectId(value as string) : value;
+  }
+
+  /** Null and an invalid date would both be read as 1970-01-01. */
+  private static castDate(value: unknown): unknown {
+    const date = new Date(value as string);
+
+    return value === null || Number.isNaN(date.getTime()) ? value : date;
   }
 
   private static buildMatchCondition(

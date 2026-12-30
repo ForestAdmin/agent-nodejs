@@ -204,7 +204,7 @@ export default class RelationScopes {
     );
     this.referenceScopes.forEach(({ field, path, targets }) => {
       const keys = records.flatMap(record =>
-        keysAt(RecordUtils.getFieldValue(record, field), path, isChange),
+        keysAt(RecordUtils.getFieldValue(record, field), path, isChange).filter(key => key !== ''),
       );
 
       targets.forEach(target => {
@@ -273,6 +273,9 @@ export default class RelationScopes {
       const { field, path, targets } = reference;
 
       const isHidden = (key: unknown) => {
+        // An empty text most often stands for no key.
+        if (key === '') return false;
+
         const text = textOf(key);
         const found = targets.map(target => lookups.get(nameOf(target)));
         const others = found.filter(one => !one.shown.has(RelationScopes.textAt(one, key)));

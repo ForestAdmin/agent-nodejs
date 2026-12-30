@@ -110,6 +110,18 @@ describe('FilterGenerator', () => {
         ]);
       });
 
+      it('filter should leave the values of an In that are no date as they are', () => {
+        const date = '2026-01-01T00:00:00.000Z';
+        const filter = new PaginatedFilter({
+          conditionTree: new ConditionTreeLeaf('publishedAt', 'In', [null, 'other', date]),
+        });
+
+        const pipeline = FilterGenerator.filter(model, stack, filter);
+        expect(pipeline).toStrictEqual([
+          { $match: { publishedAt: { $in: [null, 'other', new Date(date)] } } },
+        ]);
+      });
+
       it('filter should cast the ObjectIds of a NotIn', () => {
         const id = '5a934e000102030405000000';
         const filter = new PaginatedFilter({

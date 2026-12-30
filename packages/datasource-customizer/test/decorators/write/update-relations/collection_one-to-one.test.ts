@@ -103,6 +103,20 @@ describe('UpdateRelationCollectionDecorator > One to one relation', () => {
     expect(authors.create).toHaveBeenCalledWith(caller, [{ firstName: 'John', bookId: 1 }]);
   });
 
+  test.each([null, ''])(
+    'should create no related record when all that is given is %j',
+    async firstName => {
+      (books.list as jest.Mock).mockResolvedValueOnce([{ bookPk: 1, author: null }]);
+
+      await decoratedBooks.update(caller, filter, { title: 'New title', author: { firstName } });
+
+      expect(authors.create).not.toHaveBeenCalled();
+      expect((books.update as jest.Mock).mock.calls).toEqual([
+        [caller, filter, { title: 'New title' }],
+      ]);
+    },
+  );
+
   test('should update the related record when it exists', async () => {
     // For future readers, note that this test is exactly the same as the one for the many to one
     // case, because we're targeting mostly the same code path. The only difference is the way the
