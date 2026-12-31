@@ -26,6 +26,7 @@ import {
 } from '../errors';
 import BaseStepExecutor from './base-step-executor';
 import { GUIDANCE_HTML_RULE } from './guidance-html-tags';
+import buildTriggerRecordMessages from './trigger-record-messages';
 import patchBodySchemas from '../http/pending-data-validators';
 import {
   MULTIPLE_CHOICE_INPUT_TYPE,
@@ -51,31 +52,6 @@ Choose using the step instructions and the workflow context (trigger record, pre
 - Give a short reasoning in plain text (one to three sentences) that the operator will read.`;
 
 const GUIDANCE_CHOICE_TOOL_NAME = 'submit_guidance_choice';
-
-// The trigger record grounds the AI; cap field count and value length to keep the prompt bounded.
-const MAX_TRIGGER_RECORD_FIELDS = 40;
-const MAX_TRIGGER_FIELD_VALUE_LENGTH = 200;
-
-function clampFieldValue(value: unknown): string {
-  if (value === null || value === undefined) return '';
-
-  let serialized: string;
-
-  if (typeof value === 'string') {
-    serialized = value;
-  } else {
-    // JSON.stringify throws on BigInt values — one such field must not discard the whole record.
-    try {
-      serialized = JSON.stringify(value) ?? '';
-    } catch {
-      serialized = String(value);
-    }
-  }
-
-  return serialized.length > MAX_TRIGGER_FIELD_VALUE_LENGTH
-    ? `${serialized.slice(0, MAX_TRIGGER_FIELD_VALUE_LENGTH)}… (truncated)`
-    : serialized;
-}
 
 function findSelectionProblem(
   step: ChoiceGuidanceStepDefinition,
@@ -201,7 +177,7 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
   private async answerChoiceWithAi(
     step: ChoiceGuidanceStepDefinition,
   ): Promise<StepExecutionResult> {
-    const triggerRecordMessages = await this.buildTriggerRecordMessages();
+    const triggerRecordMessages = await buildTriggerRecordMessages(this.context, this.logCtx);
 
     if (!triggerRecordMessages && step.executionType === StepExecutionMode.FullyAutomated) {
       this.context.logger(
@@ -339,45 +315,6 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     return this.buildOutcomeResult({ status: 'awaiting-input' });
   }
 
-  // Grounds the AI in the record the workflow runs on (without it, a first-step guidance has only
-  // the operator's identity in context). A schema/record fetch failure logs and returns null rather
-  // than failing the whole step: only a Full AI choice, which nobody reviews, refuses to go without.
-  private async buildTriggerRecordMessages(): Promise<SystemMessage[] | null> {
-    const { baseRecordRef } = this.context;
-
-    try {
-      const schema = await this.context.schemaResolver.resolve(baseRecordRef.collectionName);
-      const fields = schema.fields
-        .filter(field => !field.isRelationship)
-        .slice(0, MAX_TRIGGER_RECORD_FIELDS);
-
-      if (!fields.length) return [];
-
-      const record = await this.context.agent.getRecord({
-        collection: baseRecordRef.collectionName,
-        id: baseRecordRef.recordId,
-        fields: fields.map(field => field.fieldName),
-      });
-
-      const lines = fields
-        .map(field => `- ${field.displayName}: ${clampFieldValue(record.values[field.fieldName])}`)
-        .join('\n');
-
-      return [
-        new SystemMessage(
-          `Trigger record — the ${schema.collectionDisplayName} this workflow is running on:\n${lines}`,
-        ),
-      ];
-    } catch (error) {
-      this.context.logger('Warn', 'guidance: could not load the trigger record for AI grounding', {
-        ...this.logCtx,
-        error: extractErrorMessage(error),
-      });
-
-      return null;
-    }
-  }
-
   private async askAiForResponse(): Promise<string> {
     const { stepDefinition: step } = this.context;
 
@@ -395,7 +332,8 @@ export default class GuidanceStepExecutor extends BaseStepExecutor<GuidanceStepD
     });
 
     const contextMessage = this.buildContextMessage();
-    const triggerRecordMessages = (await this.buildTriggerRecordMessages()) ?? [];
+    const triggerRecordMessages =
+      (await buildTriggerRecordMessages(this.context, this.logCtx)) ?? [];
     const previousStepsMessages = await this.buildPreviousStepsMessages();
     const messages = [
       contextMessage,

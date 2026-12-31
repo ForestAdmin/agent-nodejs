@@ -156,7 +156,11 @@ function makeStepDefinition(stepType: StepType): StepDefinition {
   }
 
   return {
-    type: stepType as Exclude<StepType, StepType.Condition | StepType.Mcp | StepType.Guidance>,
+    type: stepType as
+      | StepType.ReadRecord
+      | StepType.UpdateRecord
+      | StepType.TriggerAction
+      | StepType.LoadRelatedRecord,
     executionType: StepExecutionMode.FullyAutomated,
   };
 }

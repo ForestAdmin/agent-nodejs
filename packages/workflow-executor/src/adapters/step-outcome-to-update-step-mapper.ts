@@ -83,6 +83,14 @@ export default function toUpdateStepRequest(
     context.awaitingInputReason = outcome.awaitingInputReason;
   }
 
+  if (outcome.type === 'named-outcome') {
+    const { selectedOption, awaitingInputReason, wakeAt } = outcome;
+
+    if (selectedOption !== undefined) context.selectedOption = selectedOption;
+    if (awaitingInputReason !== undefined) context.awaitingInputReason = awaitingInputReason;
+    if (wakeAt !== undefined) context.wakeAt = wakeAt;
+  }
+
   const attributes: ServerStepHistoryUpdate = {
     done: outcome.status !== 'awaiting-input',
     context,

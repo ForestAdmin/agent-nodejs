@@ -8,6 +8,9 @@ export enum StepType {
   LoadRelatedRecord = 'load-related-record',
   Mcp = 'mcp',
   Guidance = 'guidance',
+  Checklist = 'checklist',
+  CustomerRequest = 'customer-request',
+  Code = 'code',
 }
 
 /**
@@ -504,6 +507,138 @@ export const isChoiceGuidanceStep = (
 ): step is ChoiceGuidanceStepDefinition =>
   isChoiceGuidanceInputType(step.inputType) && step.options !== undefined;
 
+const RecordSourceFields = {
+  selectedRecordStepId: z.string().min(1),
+  relationPath: RelationPathSchema,
+};
+
+const RecordFieldRefSchema = z.object({ ...RecordSourceFields, fieldName: z.string().min(1) });
+export type RecordFieldRef = z.infer<typeof RecordFieldRefSchema>;
+
+const ChecklistCheckSchema = z
+  .object({
+    left: RecordFieldRefSchema,
+    operator: z.enum(CONDITION_OPERATORS),
+    right: z.union([RecordFieldRefSchema, z.object({ value: z.unknown() })]).nullish(),
+  })
+  .superRefine((check, ctx) => {
+    if (VALUE_LESS_OPERATORS.includes(check.operator) || check.right) return;
+
+    ctx.addIssue({
+      code: 'custom',
+      path: ['right'],
+      message: `a value is required for the "${check.operator}" operator`,
+    });
+  });
+export type ChecklistCheck = z.infer<typeof ChecklistCheckSchema>;
+
+const MAX_CHECKLIST_POINTS = 50;
+
+const ChecklistPointSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().trim().min(1),
+    verifiedBy: z.enum(['code', 'ai', 'person']),
+    instructions: optionalString,
+    check: ChecklistCheckSchema.nullish().transform(value => value ?? undefined),
+  })
+  .superRefine((point, ctx) => {
+    if (point.verifiedBy === 'code' && !point.check) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['check'],
+        message: 'a point verified by code needs a check',
+      });
+    }
+  });
+export type ChecklistPoint = z.infer<typeof ChecklistPointSchema>;
+
+export const ChecklistStepDefinitionSchema = z.object({
+  ...sharedFields,
+  type: z.literal(StepType.Checklist),
+  executionType: z.literal(FullyAutomated).default(FullyAutomated).catch(FullyAutomated),
+  stepConfig: z.object({
+    points: z
+      .array(ChecklistPointSchema)
+      .min(1)
+      .max(MAX_CHECKLIST_POINTS)
+      .refine(points => new Set(points.map(point => point.id)).size === points.length, {
+        message: 'point ids must be unique',
+      }),
+  }),
+});
+export type ChecklistStepDefinition = z.infer<typeof ChecklistStepDefinitionSchema>;
+
+const DayCountSchema = z.number().positive().max(365);
+
+export const CustomerRequestStepDefinitionSchema = z.object({
+  ...sharedFields,
+  type: z.literal(StepType.CustomerRequest),
+  executionType: z.literal(FullyAutomated).default(FullyAutomated).catch(FullyAutomated),
+  stepConfig: z.object({
+    checklistStepId: z.string().min(1),
+    instructions: optionalString,
+    send: z
+      .object({
+        ...RecordSourceFields,
+        actionName: z.string().min(1),
+        messageField: z.string().min(1),
+      })
+      .nullish()
+      .transform(value => value ?? undefined),
+    reminderDays: z
+      .array(DayCountSchema)
+      .nullish()
+      .transform(days => [...new Set(days ?? [3, 7])].sort((a, b) => a - b)),
+    deadlineDays: DayCountSchema.nullish().transform(days => days ?? 14),
+  }),
+});
+export type CustomerRequestStepDefinition = z.infer<typeof CustomerRequestStepDefinitionSchema>;
+
+const MAX_CODE_BYTES = 64 * 1024;
+
+const CodeReadSchema = z.object({
+  ...RecordSourceFields,
+  name: z.string().regex(/^[A-Za-z_$][\w$]*$/, 'a read name must be a JavaScript identifier'),
+  fieldNames: z.array(z.string().min(1)).min(1),
+  relationName: optionalString,
+});
+export type CodeRead = z.infer<typeof CodeReadSchema>;
+
+const CodeTestSchema = z.object({
+  name: z.string().min(1),
+  input: z.record(z.string(), z.unknown()),
+  expected: z.string().min(1),
+});
+export type CodeTest = z.infer<typeof CodeTestSchema>;
+
+export const CodeTestsSchema = z.array(CodeTestSchema).min(1).max(50);
+
+export const CodeSourceSchema = z
+  .string()
+  .min(1)
+  .refine(code => Buffer.byteLength(code) <= MAX_CODE_BYTES, {
+    message: 'the code is over 64 KB',
+  });
+
+export const CodeStepDefinitionSchema = z.object({
+  ...sharedFields,
+  type: z.literal(StepType.Code),
+  executionType: z.literal(FullyAutomated).default(FullyAutomated).catch(FullyAutomated),
+  outcomes: z.array(z.string().min(1)).min(2).max(6),
+  stepConfig: z.object({
+    rules: z.string(),
+    code: CodeSourceSchema,
+    reads: z
+      .array(CodeReadSchema)
+      .refine(reads => new Set(reads.map(read => read.name)).size === reads.length, {
+        message: 'read names must be unique',
+      }),
+    tests: CodeTestsSchema,
+  }),
+});
+export type CodeStepDefinition = z.infer<typeof CodeStepDefinitionSchema>;
+
 export const RecordStepDefinitionSchema = z.discriminatedUnion('type', [
   ReadRecordStepDefinitionSchema,
   UpdateRecordStepDefinitionSchema,
@@ -520,5 +655,8 @@ export const StepDefinitionSchema = z.discriminatedUnion('type', [
   LoadRelatedRecordStepDefinitionSchema,
   McpStepDefinitionSchema,
   GuidanceStepDefinitionSchema,
+  ChecklistStepDefinitionSchema,
+  CustomerRequestStepDefinitionSchema,
+  CodeStepDefinitionSchema,
 ]);
 export type StepDefinition = z.infer<typeof StepDefinitionSchema>;

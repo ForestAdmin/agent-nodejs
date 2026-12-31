@@ -11,7 +11,11 @@ export type RecordStepStatus = z.infer<typeof RecordStepStatusSchema>;
 
 // Typed reason for an awaiting-input pause the user must resolve out of band: the Forest server
 // validates it and the front reads it to prompt the matching action.
-export const AwaitingInputReasonSchema = z.enum(['needs-oauth-reauth', 'pending-approval']);
+export const AwaitingInputReasonSchema = z.enum([
+  'needs-oauth-reauth',
+  'pending-approval',
+  'customer-reply',
+]);
 export type AwaitingInputReason = z.infer<typeof AwaitingInputReasonSchema>;
 
 // The branch a Trigger Action step with approval outcomes takes, named after the outgoing flow.
@@ -129,18 +133,39 @@ export const GuidanceStepOutcomeSchema = z
   .strict();
 export type GuidanceStepOutcome = z.infer<typeof GuidanceStepOutcomeSchema>;
 
+export const NamedOutcomeStepOutcomeSchema = z
+  .object({
+    ...baseOutcomeFields,
+    type: z.literal('named-outcome'),
+    status: RecordStepStatusSchema,
+    /** Present when status is 'success'. */
+    selectedOption: z.string().min(1).optional(),
+    awaitingInputReason: AwaitingInputReasonSchema.optional(),
+    wakeAt: z.string().datetime().optional(),
+  })
+  .strict();
+export type NamedOutcomeStepOutcome = z.infer<typeof NamedOutcomeStepOutcomeSchema>;
+
 export const StepOutcomeSchema = z.discriminatedUnion('type', [
   ConditionStepOutcomeSchema,
   RecordStepOutcomeSchema,
   McpStepOutcomeSchema,
   GuidanceStepOutcomeSchema,
+  NamedOutcomeStepOutcomeSchema,
 ]);
 export type StepOutcome = z.infer<typeof StepOutcomeSchema>;
 
-export function stepTypeToOutcomeType(type: StepType): 'condition' | 'record' | 'mcp' | 'guidance' {
+const NAMED_OUTCOME_STEP_TYPES: readonly StepType[] = [
+  StepType.Checklist,
+  StepType.CustomerRequest,
+  StepType.Code,
+];
+
+export function stepTypeToOutcomeType(type: StepType): StepOutcome['type'] {
   if (type === StepType.Condition) return 'condition';
   if (type === StepType.Mcp) return 'mcp';
   if (type === StepType.Guidance) return 'guidance';
+  if (NAMED_OUTCOME_STEP_TYPES.includes(type)) return 'named-outcome';
 
   return 'record';
 }

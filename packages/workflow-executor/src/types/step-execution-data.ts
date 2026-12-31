@@ -324,6 +324,96 @@ export interface GuidanceSelectedOption {
   label: string;
 }
 
+// -- Checklist --
+
+export interface ComparedValue {
+  label: string;
+  value: unknown;
+}
+
+export interface ChecklistPointState {
+  id: string;
+  label: string;
+  verifiedBy: 'code' | 'ai' | 'person';
+  instructions?: string;
+  status: 'passed' | 'failed' | 'unsure' | 'to-check';
+  reason?: string;
+  compared?: ComparedValue[];
+}
+
+export interface ChecklistPointResult extends ChecklistPointState {
+  verdict: 'ok' | 'problem';
+  decidedBy: 'code' | 'ai' | 'person';
+  note?: string;
+}
+
+export interface ChecklistStepExecutionData extends BaseStepExecutionData {
+  type: 'checklist';
+  pendingData?: { points: ChecklistPointState[] };
+  executionResult?: { points: ChecklistPointResult[] };
+}
+
+// -- Customer Request --
+
+export interface CustomerRequestItem {
+  pointId: string;
+  label: string;
+  verifiedBy: 'code' | 'ai' | 'person';
+  compared?: ComparedValue[];
+  status: 'missing' | 'received';
+  reason?: string;
+  decidedBy?: 'code' | 'person';
+}
+
+// Recorded once due, before anything is sent: without `sentAt`, nothing could send it.
+export interface CustomerRequestReminder {
+  day: number;
+  dueAt: string;
+  sentAt?: string;
+}
+
+export interface CustomerRequestDraft {
+  phase: 'draft';
+  message: string;
+  aiGenerated: boolean;
+  canSend: boolean;
+}
+
+export interface CustomerRequestWaiting {
+  phase: 'waiting';
+  message: string;
+  canSend: boolean;
+  sentAt: string;
+  reminders: CustomerRequestReminder[];
+  items: CustomerRequestItem[];
+  deadlineAt: string;
+  nextReminderAt?: string;
+  deadlineDays?: number;
+}
+
+export interface CustomerRequestStepExecutionData extends MutatingStepExecutionData {
+  type: 'customer-request';
+  pendingData?: CustomerRequestDraft | CustomerRequestWaiting;
+  executionResult?: {
+    outcome: 'received' | 'no-answer';
+    items: CustomerRequestItem[];
+  } & Partial<Pick<CustomerRequestWaiting, 'message' | 'sentAt' | 'reminders' | 'deadlineAt'>>;
+}
+
+// -- Code --
+
+export interface CodeStepExecutionData extends BaseStepExecutionData {
+  type: 'code';
+  executionParams: {
+    rules: string;
+    reads: { name: string; count: number }[];
+    evaluatedAt: string;
+  };
+  executionResult?: { outcome: string; reason: string };
+  // Why the code failed. It can hold record values, so it stays here and out of the outcome.
+  error?: string;
+}
+
 // -- A step running once per record --
 
 type PerRecordExecution =
@@ -419,6 +509,9 @@ export type StepExecutionData =
   | LoadRelatedRecordStepExecutionData
   | McpStepExecutionData
   | GuidanceStepExecutionData
+  | ChecklistStepExecutionData
+  | CustomerRequestStepExecutionData
+  | CodeStepExecutionData
   | PerRecordStepExecutionData
   | SkippedForNoRecordStepExecutionData;
 

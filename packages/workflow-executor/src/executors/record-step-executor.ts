@@ -40,6 +40,8 @@ export type EmptyRelationPath =
   | { status: 'empty'; hops: RelationPathHop[]; targetSchema: CollectionSchema }
   | EmptySourceOfPath;
 
+export type SourceRecordResolution = { status: 'found'; record: RecordRef } | EmptyRelationPath;
+
 export default abstract class RecordStepExecutor<
   TStep extends StepDefinition = StepDefinition,
 > extends BaseStepExecutor<TStep> {
@@ -126,7 +128,7 @@ export default abstract class RecordStepExecutor<
   protected async followSourceRecordPath(
     stepId: string,
     relationPath?: readonly string[],
-  ): Promise<{ status: 'found'; record: RecordRef } | EmptyRelationPath> {
+  ): Promise<SourceRecordResolution> {
     let root: RecordRef;
 
     try {
