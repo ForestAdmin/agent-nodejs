@@ -1,6 +1,7 @@
 import type { ActionForm } from '../../src/action/agent-action-client';
 import type { ForestServerActionFormLayoutElement } from '@forestadmin/forestadmin-client';
 
+import FieldGetter from '@forestadmin/agent-client/dist/action-fields/field-getter';
 import describeActionForm from '@forestadmin/agent-client/dist/action-fields/form-description';
 
 import { mapActionForm } from '../../src/action/action-form-mapper';
@@ -11,7 +12,7 @@ beforeEach(() => logger.mockClear());
 
 interface FakeField {
   name: string;
-  type: string;
+  type: string | [string];
   value: unknown;
   isRequired: boolean;
   enumValues?: string[];
@@ -19,10 +20,18 @@ interface FakeField {
 }
 
 function fieldStub(f: FakeField) {
+  const getter = new FieldGetter({
+    field: f.name,
+    type: f.type,
+    isRequired: f.isRequired,
+    isReadOnly: false,
+    widgetEdit: f.widgetEdit,
+  });
+
   return {
     getName: () => f.name,
     getType: () => f.type,
-    getEffectiveTypeName: () => f.type,
+    getEffectiveTypeName: () => getter.getEffectiveTypeName(),
     getReference: () => null,
     getValue: () => f.value,
     isRequired: () => f.isRequired,
@@ -187,6 +196,76 @@ describe('mapActionForm', () => {
 
     expect(result.fields[0]).not.toHaveProperty('enumValues');
     expect(result.fields[0]).not.toHaveProperty('enumLabels');
+  });
+
+  const filePicker = (parameters: Record<string, unknown>) => ({ name: 'file picker', parameters });
+  const fieldOf = (type: string | [string], widgetEdit?: FakeField['widgetEdit']) =>
+    mapForm(actionWith([{ name: 'proof', type, value: null, isRequired: false, widgetEdit }]))
+      .fields[0];
+
+  it('gives the size limit and the extensions of a File field, without the unset count', () => {
+    const field = fieldOf(
+      'File',
+      filePicker({ filesSizeLimit: 5, filesExtensions: ['pdf'], filesCountLimit: null }),
+    );
+
+    expect(field).toEqual({
+      name: 'proof',
+      type: 'File',
+      value: null,
+      isRequired: false,
+      maxSizeMb: 5,
+      extensions: ['pdf'],
+    });
+  });
+
+  it('gives the maximum number of files of a FileList field', () => {
+    const field = fieldOf(
+      ['File'],
+      filePicker({ filesSizeLimit: null, filesExtensions: null, filesCountLimit: 3 }),
+    );
+
+    expect(field).toEqual({
+      name: 'proof',
+      type: ['File'],
+      value: null,
+      isRequired: false,
+      maxCount: 3,
+    });
+  });
+
+  it.each<[string | [string], string | [string]]>([
+    ['String', 'File'],
+    [['String'], ['File']],
+  ])('gives a v1 file input declared as %j as %j, with its limits', (type, expected) => {
+    const field = fieldOf(
+      type,
+      filePicker({ filesSizeLimit: 5, filesExtensions: ['pdf'], filesCountLimit: 3 }),
+    );
+
+    expect(field).toMatchObject({
+      type: expected,
+      maxSizeMb: 5,
+      extensions: ['pdf'],
+      maxCount: 3,
+    });
+  });
+
+  it.each<[string, string | [string], FakeField['widgetEdit']]>([
+    ['a File field without a widget', 'File', undefined],
+    ['a String field without a widget', 'String', undefined],
+    [
+      'a String list field with another widget',
+      ['String'],
+      { name: 'input array', parameters: {} },
+    ],
+  ])('keeps the type and gives no file limit for %s', (_, type, widgetEdit) => {
+    expect(fieldOf(type, widgetEdit)).toEqual({
+      name: 'proof',
+      type,
+      value: null,
+      isRequired: false,
+    });
   });
 
   it('sets enumValues to null when an Enum field has no options', () => {

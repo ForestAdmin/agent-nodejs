@@ -43,7 +43,12 @@ export interface FakeField {
   reference?: string | null;
   widgetEdit?: {
     name: string;
-    parameters: { static?: { options?: { label: string; value: string }[] } };
+    parameters: {
+      static?: { options?: { label: string; value: string }[] };
+      filesSizeLimit?: number | null;
+      filesExtensions?: string[] | null;
+      filesCountLimit?: number | null;
+    };
   };
 }
 

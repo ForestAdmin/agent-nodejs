@@ -180,6 +180,39 @@ describe('action routes middleware', () => {
     expect(response.body.skippedFields).toEqual(['enumValues']);
   });
 
+  it('answers the file picker limits of a File field', async () => {
+    const form = makeAction({
+      fields: [
+        {
+          name: 'proof',
+          type: 'File',
+          value: null,
+          isRequired: false,
+          widgetEdit: {
+            name: 'file picker',
+            parameters: { filesSizeLimit: 5, filesExtensions: ['pdf'], filesCountLimit: null },
+          },
+        },
+      ],
+    });
+    const app = buildApp(storeOf(readModel), clientOf(form));
+
+    const response = await request(app.callback())
+      .post('/agent/v1/users/actions/approve/form')
+      .send({ recordIds: ['42'] });
+
+    expect(response.body.fields).toEqual([
+      {
+        name: 'proof',
+        type: 'File',
+        value: null,
+        isRequired: false,
+        maxSizeMb: 5,
+        extensions: ['pdf'],
+      },
+    ]);
+  });
+
   it('reports canExecute true when every required field has a value', async () => {
     const form = makeAction({
       fields: [{ name: 'reason', type: 'String', value: 'ok', isRequired: true }],

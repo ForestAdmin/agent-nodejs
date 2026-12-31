@@ -7,13 +7,20 @@ import { sanitizeActionLayout } from './sanitize-action-html';
 
 export interface ActionFormFieldResponse {
   name: string;
-  /** Verbatim from the agent, so a list type is `['String']` rather than `'StringList'`. */
+  /**
+   * As the agent sent it, so a list type is `['String']` rather than `'StringList'`. Only a v1 file
+   * input differs: the agent declares it as a String, and it is given as a File.
+   */
   type: string | [string];
   value: unknown;
   isRequired: boolean;
   enumValues?: string[] | null;
   /** The Forest label of each `enumValues` entry, in the same order: static String dropdowns only. */
   enumLabels?: string[];
+  /** What the customer set on the file picker of a File or FileList field, absent when unset. */
+  maxSizeMb?: number;
+  extensions?: string[];
+  maxCount?: number;
 }
 
 export interface ActionFormResponse {
@@ -53,6 +60,13 @@ function choicesOf(field: FieldDescription): FieldChoices {
     : staticDropdownChoices(field);
 }
 
+function typeOf({ type, effectiveType }: FieldDescription): FieldDescription['type'] {
+  if (effectiveType === 'File') return 'File';
+  if (effectiveType === 'FileList') return ['File'];
+
+  return type;
+}
+
 export function mapActionForm(
   action: ActionForm,
   skippedFields: string[],
@@ -63,9 +77,18 @@ export function mapActionForm(
 
   return {
     fields: fields.map(field => {
-      const { name, type, value, isRequired } = field;
+      const { name, value, isRequired, maxSizeMb, extensions, maxCount } = field;
 
-      return { name, type, value, isRequired, ...choicesOf(field) };
+      return {
+        name,
+        type: typeOf(field),
+        value,
+        isRequired,
+        ...choicesOf(field),
+        maxSizeMb,
+        extensions,
+        maxCount,
+      };
     }),
     canExecute,
     requiredFields,
