@@ -9,6 +9,7 @@ import {
 import {
   canRolePerformCollectionAction,
   canRolePerformCustomAction,
+  canRoleTriggerOrApproveCustomAction,
 } from '../../src/permissions/can-role-perform';
 
 const ADMIN_ROLE = 1;
@@ -98,5 +99,39 @@ describe('canRolePerformCustomAction', () => {
         }),
       ).toBe(expected);
     });
+  });
+});
+
+describe('canRoleTriggerOrApproveCustomAction', () => {
+  const nobody = {
+    triggerEnabled: { roles: [] },
+    approvalRequired: { roles: [] },
+    userApprovalEnabled: { roles: [] },
+    selfApprovalEnabled: { roles: [] },
+  };
+
+  it.each([
+    ['trigger only', { triggerEnabled: { roles: [VIEWER_ROLE] } }, true],
+    ['approve only', { userApprovalEnabled: { roles: [VIEWER_ROLE] } }, true],
+    ['neither', {}, false],
+    ['a required approval alone', { approvalRequired: { roles: [VIEWER_ROLE] } }, false],
+  ])('should decide a role with %s', (_label, rights, expected) => {
+    const permissions = generateActionsFromPermissions({
+      collections: {
+        users: {
+          collection: crud(),
+          actions: { 'Block user': smartAction({ ...nobody, ...rights }) },
+        },
+      },
+    } as unknown as EnvironmentPermissionsV4);
+
+    expect(
+      canRoleTriggerOrApproveCustomAction({
+        permissions,
+        roleId: VIEWER_ROLE,
+        actionName: 'Block user',
+        collectionName: 'users',
+      }),
+    ).toBe(expected);
   });
 });

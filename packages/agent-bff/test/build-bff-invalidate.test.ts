@@ -1,3 +1,4 @@
+import type { ContextRoutesMiddlewareOptions } from '../src/context/context-routes-middleware';
 import type { EvaluatedPermissions } from '../src/permissions/permissions-cache';
 import type { PermissionsRoutesMiddlewareOptions } from '../src/permissions/permissions-routes-middleware';
 import type { Logger } from '../src/ports/logger-port';
@@ -5,7 +6,13 @@ import type { Logger } from '../src/ports/logger-port';
 import buildBff from '../src/build-bff';
 import { restoreFetchAfterEach, stubEnvironmentIdFetch } from './helpers/fetch-stub';
 import { parseConfig } from '../src/config/env-config';
+import createContextRoutesMiddleware from '../src/context/context-routes-middleware';
 import createPermissionsRoutesMiddleware from '../src/permissions/permissions-routes-middleware';
+
+jest.mock('../src/context/context-routes-middleware', () => ({
+  __esModule: true,
+  default: jest.fn(() => async (_ctx: unknown, next: () => Promise<void>) => next()),
+}));
 
 jest.mock('../src/permissions/permissions-routes-middleware', () => ({
   __esModule: true,
@@ -38,11 +45,18 @@ function permissionsRouteOptions(): PermissionsRoutesMiddlewareOptions {
   return mounted.mock.calls[0][0] as PermissionsRoutesMiddlewareOptions;
 }
 
+const mountedContext = createContextRoutesMiddleware as unknown as jest.Mock;
+
+function contextRouteOptions(): ContextRoutesMiddlewareOptions {
+  return mountedContext.mock.calls[0][0] as ContextRoutesMiddlewareOptions;
+}
+
 describe('buildBff invalidate', () => {
   restoreFetchAfterEach();
 
   beforeEach(() => {
     mounted.mockClear();
+    mountedContext.mockClear();
     stubEnvironmentIdFetch();
   });
 
@@ -55,6 +69,13 @@ describe('buildBff invalidate', () => {
       bff.invalidate();
 
       expect(cache.getFresh()).toBeUndefined();
+    });
+
+    it('should share one permissions cache and client between the context and permissions routes', async () => {
+      await buildBff({ config: parseConfig(VALID_ENV), logger: noopLogger });
+
+      expect(contextRouteOptions().cache).toBe(permissionsRouteOptions().cache);
+      expect(contextRouteOptions().client).toBe(permissionsRouteOptions().client);
     });
 
     it('should invalidate the very store the permissions route reads', async () => {

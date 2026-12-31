@@ -381,13 +381,55 @@ describe('acting for the end user X-Forest-End-User names', () => {
       expect(response.body.data).toEqual([expect.objectContaining({ id: 'user-1' })]);
     });
 
-    it('serves the schema contract for an end user', async () => {
+    it('serves the schema contract for an end user, under the role of the account', async () => {
+      const denied = { roles: [] };
+      const collectionRights = {
+        browseEnabled: denied,
+        readEnabled: denied,
+        editEnabled: denied,
+        addEnabled: denied,
+        deleteEnabled: denied,
+        exportEnabled: denied,
+      };
+      const actionRights = {
+        triggerEnabled: denied,
+        approvalRequired: denied,
+        userApprovalEnabled: denied,
+        selfApprovalEnabled: denied,
+      };
+      jest
+        .spyOn(ForestHttpApi.prototype, 'getUsers')
+        .mockResolvedValue([{ id: 42, roleId: 1 }] as never);
+      jest.spyOn(ForestHttpApi.prototype, 'getEnvironmentPermissions').mockResolvedValue({
+        collections: {
+          books: { collection: collectionRights, actions: { Archive: actionRights } },
+        },
+      } as never);
+      fetchSchema.mockResolvedValue({
+        collections: [
+          collection(
+            'books',
+            [column('id')],
+            [
+              {
+                ...action('Archive', '/forest/_actions/books/0/archive'),
+                fields: [{ field: 'reason', type: 'String' }],
+              } as ReturnType<typeof action>,
+            ],
+          ),
+        ],
+        meta: {},
+      });
+
       const response = await request(await gateway())
         .get('/agent/v1/context')
         .set('X-Forest-Gateway-Key', RAW_KEY)
         .set('X-Forest-End-User', 'user-1');
 
       expect(response.status).toBe(200);
+      expect(response.body.collections[0].actions).toEqual([
+        expect.objectContaining({ name: 'Archive', fields: [] }),
+      ]);
     });
 
     it('keeps the AI relay refused for an end user', async () => {

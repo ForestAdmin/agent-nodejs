@@ -24,9 +24,14 @@ Everything the agent proxy exposes lives under `/agent/v1`. The data and action 
 | `/agent/v1/{collection}/list` · `/count`                      | `POST`       | list or count records of a collection                                                                     |
 | `/agent/v1/{collection}/relations/{relation}/list` · `/count` | `POST`       | same, through a **to-many** relation — to-one relations are not listable and 404 by design                |
 | `/agent/v1/{collection}/actions/{action}/form` · `/execute`   | `POST`       | load a Smart Action's form, then run it                                                                   |
+| `/agent/v1/context`                                           | `GET`        | the exposed schema: collections, fields, relations and actions, an action the caller's role can neither trigger nor approve coming with an empty `fields` |
 | `/agent/v1/permissions`                                       | `GET`        | what the caller may see and do, **as display hints** for graying out UI — never an authorization decision |
 | `/agent/v1/collections/{collection}/filter-operators`         | `GET`        | each filterable field of a collection with its filter operators, always on whatever `BFF_OPENAPI_ENABLED` says |
 | `/agent/openapi.json`                                         | `GET`/`HEAD` | the unfolded document, auth-gated, when `BFF_OPENAPI_ENABLED` is on                                       |
+
+`GET /agent/v1/context` resolves the caller's role the way `/agent/v1/permissions` does: it answers
+`503 permissions_unavailable` when the permissions cannot be fetched and no fresh cache is left, and
+`403 forest_identity_not_allowed` for a user removed from the project or blocked in it.
 
 `GET /agent/v1/collections/{collection}/filter-operators` answers
 `{ "collection": "...", "fields": [{ "field": "email", "operators": ["Equal", "In", "Contains"] }] }`.

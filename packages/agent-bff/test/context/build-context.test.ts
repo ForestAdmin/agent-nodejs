@@ -1,7 +1,17 @@
 import schemaCoveringEveryContractShape from './fixtures';
-import buildContext from '../../src/context/build-context';
+import buildContextForCaller from '../../src/context/build-context';
 import { ContextResponseSchema } from '../../src/openapi/schemas';
 import ReadModel from '../../src/read-model/read-model';
+
+type BuildContextArgs = Parameters<typeof buildContextForCaller>;
+
+function buildContext(
+  collections: BuildContextArgs[0],
+  readModel: BuildContextArgs[1],
+  meta: BuildContextArgs[2],
+) {
+  return buildContextForCaller(collections, readModel, meta, () => true);
+}
 
 describe('buildContext', () => {
   const schema = schemaCoveringEveryContractShape();
