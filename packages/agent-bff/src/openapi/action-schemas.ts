@@ -45,7 +45,10 @@ const ActionFormResponseFieldSchema = z
       'and order, for display only. `maxSizeMb` (per file), `extensions` (as the action ' +
       'declares them, such as `pdf`) and `maxCount` are the limits set on the file picker of a ' +
       '`File` or `["File"]` field, each absent when unset. Check them before uploading: the ' +
-      'Gateway does not enforce them.',
+      'Gateway does not enforce them. The value to submit on a `File` field is a data URI, and an ' +
+      'array of them on a `["File"]` field. A v1 agent declares its file inputs as `String` or ' +
+      '`["String"]`: they are `File` or `["File"]` here, while `/agent/v1/context` keeps the ' +
+      'declared type.',
   });
 
 export const ActionFormResponseSchema = z

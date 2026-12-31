@@ -1048,6 +1048,19 @@ describe('the documented action responses', () => {
     });
   });
 
+  it('should say a file is submitted as a data URI', () => {
+    const field = schemas.ActionFormResponseField as { description: string };
+
+    expect(field.description).toContain('The value to submit on a `File` field is a data URI');
+  });
+
+  it('should say a v1 file input is a File in the form and a String in the context', () => {
+    const field = schemas.ActionFormResponseField as { description: string };
+
+    expect(field.description).toContain('A v1 agent declares its file inputs as `String`');
+    expect(field.description).toContain('`/agent/v1/context` keeps the declared type');
+  });
+
   it('should say invalidated names relations, not collections', () => {
     const success = schemas.ActionResultSuccess as { description: string };
 
