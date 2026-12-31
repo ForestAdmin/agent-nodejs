@@ -707,16 +707,9 @@ export default class AuthorizationService {
               ));
           if (!mayBeHidden) return;
 
-          const links = relations.flatMap((relation, index) => {
-            // Created with the record, unless a further relation links it to another.
-            if (relation.type === 'OneToOne' && relations.length === 1 && !filter) return [];
-
-            const key =
-              relation.type === 'OneToOne' ? relation.originKeyTarget : relation.foreignKey;
-            const at = [...relations.slice(0, index).map(({ name }) => name), key].join(':');
-
-            return written.has(at) ? [at] : [];
-          });
+          const links = AuthorizationService.listLinkPaths(relations, !filter).filter(link =>
+            written.has(link),
+          );
 
           const linked = AuthorizationService.findLinked(collection, relations, written, filter);
           // What a part is saved with can be read on the record that the request links.
@@ -977,6 +970,28 @@ export default class AuthorizationService {
     return stored.some(held => held[path] === null);
   }
 
+  /** The path of the key that links each relation, null when the record is created with its holder. */
+  private static listLinkPaths(
+    relations: ColumnImport['relations'],
+    isCreated: boolean,
+  ): Array<string | null> {
+    return relations.map((relation, index) => {
+      const isLinkedByOrigin = relation.type === 'OneToOne';
+      if (isLinkedByOrigin && !index && isCreated) return null;
+
+      const key = isLinkedByOrigin ? relation.originKeyTarget : relation.foreignKey;
+      const before = relations[index - 1];
+
+      // Created with the key of the record that holds it, which may link the next one.
+      const path =
+        isCreated && before?.type === 'OneToOne' && before.originKey === key
+          ? [...relations.slice(0, index - 1).map(({ name }) => name), before.originKeyTarget]
+          : [...relations.slice(0, index).map(({ name }) => name), key];
+
+      return path.join(':');
+    });
+  }
+
   /**
    * The last record on the way that the request links, which what it sends is saved on rather than
    * on the stored one, and the relations that lead further. It has no condition when unlinked.
@@ -991,23 +1006,9 @@ export default class AuthorizationService {
     condition: ConditionTree | null;
     further: ColumnImport['relations'];
   } | null {
-    const keys = relations.map((relation, index) => {
-      const isLinkedByOrigin = relation.type === 'OneToOne';
-      // The one record of a one-to-one relation is created with the one that holds it.
-      if (isLinkedByOrigin && !index && !filter) return undefined;
-
-      const key = isLinkedByOrigin ? relation.originKeyTarget : relation.foreignKey;
-      const before = relations[index - 1];
-
-      // Created with the key of the record that holds it, which may link the next one.
-      if (!filter && before?.type === 'OneToOne' && before.originKey === key) {
-        return written.get(
-          [...relations.slice(0, index - 1).map(one => one.name), before.originKeyTarget].join(':'),
-        );
-      }
-
-      return written.get([...relations.slice(0, index).map(one => one.name), key].join(':'));
-    });
+    const keys = AuthorizationService.listLinkPaths(relations, !filter).map(link =>
+      written.get(link),
+    );
     const linked = keys.reduce<number>(
       (last, key, index) => (key === undefined ? last : index),
       -1,
