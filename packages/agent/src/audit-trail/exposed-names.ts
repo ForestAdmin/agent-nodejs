@@ -1,5 +1,7 @@
 import type { AuditRecord, AuditStore } from './types';
 
+import { isActionRow } from './types';
+
 type ExposedNamesOf = (collection: string) => Map<string, string> | undefined;
 
 /**
@@ -17,7 +19,7 @@ export default function exposeStoredNames(store: AuditStore, namesOf: ExposedNam
     (await rows).map(row => {
       const names = namesOf(row.collection);
       // The values of an action are those of its form, not of the collection.
-      if (!names || row.operation === 'action' || row.operation === 'action_failed') return row;
+      if (!names || isActionRow(row)) return row;
 
       return {
         ...row,

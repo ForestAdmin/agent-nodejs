@@ -52,6 +52,10 @@ describe('LazyJoinDecorator', () => {
             foreignCollection: 'cards',
             foreignKey: 'card_id',
           }),
+          owner: factories.manyToOneSchema.build({
+            foreignCollection: 'users',
+            foreignKey: 'card_id',
+          }),
           user_id: factories.columnSchema.uuidPrimaryKey().build(),
           user: factories.manyToOneSchema.build({
             foreignCollection: 'users',
@@ -85,6 +89,22 @@ describe('LazyJoinDecorator', () => {
         expect(records).toStrictEqual([{ id: 1, card: { id: 2 } }]);
       });
 
+      test.each([
+        ['fill the relation when the key is 0', 0, { id: 1, card: { id: 0 } }],
+        ['leave the relation out when the key is an empty text', '', { id: 1 }],
+        ['leave the relation out when the key is null', null, { id: 1 }],
+      ])('it should %s', async (_name, key, expected) => {
+        jest.spyOn(transactions, 'list').mockResolvedValue([{ id: 1, card_id: key }]);
+
+        const records = await decoratedTransactions.list(
+          factories.caller.build(),
+          factories.filter.build(),
+          new Projection('id', 'card:id'),
+        );
+
+        expect(records).toStrictEqual([expected]);
+      });
+
       test('it should work with multiple relations', async () => {
         const spy = jest.spyOn(transactions, 'list');
         spy.mockResolvedValue([{ id: 1, card_id: 2, user_id: 3 }]);
@@ -104,6 +124,23 @@ describe('LazyJoinDecorator', () => {
           new Projection('id', 'card_id', 'user_id'),
         );
         expect(records).toStrictEqual([{ id: 1, card: { id: 2 }, user: { id: 3 } }]);
+      });
+
+      test('it should fill every relation sharing a foreign key', async () => {
+        const spy = jest.spyOn(transactions, 'list');
+        spy.mockResolvedValue([{ card_id: 2 }, { card_id: null }]);
+        const caller = factories.caller.build();
+        const filter = factories.filter.build();
+
+        const records = await decoratedTransactions.list(
+          caller,
+          filter,
+          new Projection('card:id', 'owner:id'),
+        );
+
+        expect(spy).toHaveBeenCalledWith(caller, filter, new Projection('card_id'));
+
+        expect(records).toStrictEqual([{ card: { id: 2 }, owner: { id: 2 } }, {}]);
       });
 
       test('it should disable join on projection but not in condition tree', async () => {
@@ -240,6 +277,7 @@ describe('LazyJoinDecorator', () => {
         spy.mockResolvedValue([
           { value: 1824.11, group: { user_id: 1 } },
           { value: 824, group: { user_id: 2 } },
+          { value: 12, group: { user_id: 0 } },
         ]);
 
         const caller = factories.caller.build();
@@ -269,7 +307,40 @@ describe('LazyJoinDecorator', () => {
         expect(results).toStrictEqual([
           { value: 1824.11, group: { 'user:id': 1 } },
           { value: 824, group: { 'user:id': 2 } },
+          { value: 12, group: { 'user:id': 0 } },
         ]);
+      });
+    });
+
+    describe('when group by the pk of relations sharing a foreign key', () => {
+      test('it should fill every one', async () => {
+        const spy = jest.spyOn(transactions, 'aggregate');
+        spy.mockResolvedValue([{ value: 1, group: { card_id: 2 } }]);
+        const caller = factories.caller.build();
+        const filter = factories.filter.build();
+
+        const result = await decoratedTransactions.aggregate(
+          caller,
+          filter,
+          new Aggregation({
+            operation: 'Count',
+            groups: [{ field: 'card:id' }, { field: 'owner:id' }],
+          }),
+        );
+
+        expect(spy.mock.calls).toEqual([
+          [
+            caller,
+            filter,
+            new Aggregation({
+              operation: 'Count',
+              groups: [{ field: 'card_id' }, { field: 'card_id' }],
+            }),
+            undefined,
+          ],
+        ]);
+
+        expect(result).toEqual([{ value: 1, group: { 'card:id': 2, 'owner:id': 2 } }]);
       });
     });
 

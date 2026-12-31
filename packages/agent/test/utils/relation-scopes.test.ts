@@ -1,6 +1,4 @@
-import type { Filter } from '@forestadmin/datasource-toolkit';
-
-import { ConditionTreeLeaf, Projection } from '@forestadmin/datasource-toolkit';
+import { ConditionTreeLeaf, Filter, Projection } from '@forestadmin/datasource-toolkit';
 
 import RelationScopes from '../../src/utils/relation-scopes';
 import * as factories from '../__factories__';
@@ -228,6 +226,34 @@ describe('RelationScopes', () => {
         { id: 1, slot: { label: 'kept' } },
         { id: 2, slot: null },
       ]);
+    });
+
+    test('should look up a key held as a text among numeric ones too', async () => {
+      const people = factories.collection.build({
+        name: 'people',
+        schema: factories.collectionSchema.build({
+          fields: { id: factories.columnSchema.numericPrimaryKey().build() },
+        }),
+        list: jest.fn().mockResolvedValue([{ id: 7 }, { id: 12 }]),
+      });
+      const scopes = new RelationScopes([], undefined, [
+        { field: 'ids', path: [], targets: [{ collection: people, key: 'id', scope: null }] },
+      ]);
+
+      const redacted = await scopes.redact(
+        [{ ids: ['7', 12, 'vip', 'NaN', '9007199254740993'] }],
+        new Projection('ids'),
+        caller,
+      );
+
+      expect(redacted).toEqual([{ ids: ['7', 12] }]);
+      expect(people.list).toHaveBeenCalledWith(
+        caller,
+        new Filter({
+          conditionTree: new ConditionTreeLeaf('id', 'In', ['7', 7, 12, '9007199254740993']),
+        }),
+        new Projection('id'),
+      );
     });
 
     test('should return the records untouched when no relation is scoped', async () => {

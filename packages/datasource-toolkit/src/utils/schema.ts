@@ -1,5 +1,6 @@
 import type {
   CollectionSchema,
+  ColumnReference,
   ColumnSchema,
   FieldSchema,
   ManyToManySchema,
@@ -144,5 +145,57 @@ export default class SchemaUtils {
     if (fieldName.includes(':')) {
       throw new RelationFieldAccessDeniedError({ fieldName, collectionName });
     }
+  }
+
+  /** The keys of other collections a column holds: those it declares, and itself as a foreign key. */
+  static getReferences(schema: CollectionSchema, fieldName: string): ColumnReference[] {
+    const field = schema.fields[fieldName];
+    const declared = field?.type === 'Column' ? field.references ?? [] : [];
+    const asForeignKey = Object.values(schema.fields).flatMap(relation =>
+      relation.type === 'ManyToOne' && relation.foreignKey === fieldName
+        ? [
+            {
+              path: [],
+              foreignCollection: relation.foreignCollection,
+              foreignKeyTarget: relation.foreignKeyTarget,
+              isForeignKey: true,
+            },
+          ]
+        : [],
+    );
+
+    return [...declared, ...asForeignKey];
+  }
+
+  /**
+   * Among references, those held by what is found at `names`, their path starting from there. A
+   * place in a list is named by its number, which no path does. A value that no key identifies is
+   * hidden whole, so its reference holds for every part of it.
+   */
+  static getReferencesBeneath(references: ColumnReference[], names: string[]): ColumnReference[] {
+    if (!names.length) return references;
+
+    const [first, ...others] = names;
+
+    const beneath = references.flatMap(reference => {
+      const { path, ...target } = reference;
+      const [name, ...rest] = path;
+
+      if (!path.length && !target.foreignKeyTarget) return [reference];
+
+      if (name === '**') {
+        return [
+          ...SchemaUtils.getReferencesBeneath([{ path: rest, ...target }], [first]),
+          { path: ['**', ...rest], ...target },
+        ];
+      }
+
+      return [
+        ...(name === '*' || name === first ? [{ path: rest, ...target }] : []),
+        ...(/^\d+$/.test(first) && name !== first ? [reference] : []),
+      ];
+    });
+
+    return SchemaUtils.getReferencesBeneath(beneath, others);
   }
 }

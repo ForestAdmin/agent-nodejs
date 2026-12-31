@@ -12,10 +12,12 @@ import {
   ConditionTreeFactory,
   ConditionTreeLeaf,
   Filter,
+  Projection,
   RecordValidator,
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
+import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
 
@@ -34,11 +36,30 @@ export default class CreateRoute extends CollectionRoute {
 
     await this.assertCanEditLinkedOneToOneRelations(context, relations);
 
+    // Read before the write: a failure here must not follow a record created.
+    const scopes = await this.services.authorization.getHistoryScopes(context, this.collection);
     const newRecord = await this.createRecord(context, record);
 
     await this.linkOneToOneRelations(context, newRecord, relations);
 
-    context.response.body = serializer.serialize(this.collection, { ...newRecord, ...relations });
+    // The project may have put in the record keys its author is not served. They come without the
+    // records they lead to, as in the history.
+    let served = { ...newRecord };
+
+    try {
+      await scopes.redactHeldKeys([served], QueryStringParser.parseCaller(context));
+    } catch (error) {
+      // An error would have the record created twice: only its id is sure to be served.
+      const id = IdUtils.packId(this.collection.schema, newRecord);
+      this.options.logger(
+        'Error',
+        `Failed to read the scopes of the record ${id} created in ${this.collection.name}`,
+        error,
+      );
+      [served] = new Projection().withPks(this.collection).apply([newRecord]);
+    }
+
+    context.response.body = serializer.serialize(this.collection, { ...served, ...relations });
   }
 
   private async makeRecord(
@@ -80,7 +101,13 @@ export default class CreateRoute extends CollectionRoute {
       RecordValidator.validate(this.collection, patch);
     }
 
-    const [record] = await this.collection.create(caller, [patch]);
+    const allowed = await this.services.authorization.withoutHiddenImports(
+      context,
+      this.collection,
+      patch,
+      caller,
+    );
+    const [record] = await this.collection.create(caller, [allowed]);
 
     return record;
   }

@@ -8,6 +8,7 @@ import type { Context } from 'koa';
 import { ValidationError } from '@forestadmin/datasource-toolkit';
 
 import { lifeBoundaryOf, withholdEarlierLives } from '../../audit-trail/earlier-life';
+import withholdHiddenKeys from '../../audit-trail/hidden-keys';
 import checkRecordVisibility, {
   recheckRecordVisibility,
 } from '../../audit-trail/record-visibility';
@@ -111,24 +112,32 @@ export default class AuditTrailCorrelationRoute extends BaseRoute {
 
     const gone = after ? after.goneEntirely : target.goneEntirely;
 
-    if (!target.permissionScope) return entries;
+    const caller = QueryStringParser.parseCaller(context, { defaultTimezone: 'UTC' });
+    const keyScopes = await this.services.authorization.getHistoryScopes(
+      context,
+      target.collectionObject,
+    );
+
+    if (!target.permissionScope) return withholdHiddenKeys(entries, keyScopes, caller);
 
     // Live now, but the rows before the current record took the id may be an earlier record's.
     const boundary = gone
       ? null
       : await lifeBoundaryOf(this.options.auditTrail.store, target.collection, target.recordId);
 
-    return withholdEarlierLives(entries, {
+    const withheld = withholdEarlierLives(entries, {
       gone,
       boundary,
       withhold: rows =>
         withholdOutsidePermissionScope(rows, {
           collection: target.collectionObject,
           permissionScope: target.permissionScope,
-          timezone: QueryStringParser.parseCaller(context, { defaultTimezone: 'UTC' }).timezone,
+          timezone: caller.timezone,
           logger: this.options.logger,
         }),
     });
+
+    return withholdHiddenKeys(withheld, keyScopes, caller);
   }
 
   // Returns null (after issuing the 404) when a configured record-level permission scope excludes the id —

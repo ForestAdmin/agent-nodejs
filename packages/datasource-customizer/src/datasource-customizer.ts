@@ -189,6 +189,10 @@ export default class DataSourceCustomizer<S extends TSchema = TSchema> {
     this.compositeDataSource = new CompositeDatasource<Collection>();
     await this.stack.applyQueuedCustomizations(logger, this.compositeDataSource);
 
+    // What a collection serves of an imported field depends on the relations of other ones, which
+    // may have changed since it was read. The no-code stack publishes everything.
+    this.stack.publication?.collections.forEach(collection => collection.markSchemaAsDirty());
+
     return this.stack.dataSource;
   }
 

@@ -1,15 +1,17 @@
-import type { RecordData } from '@forestadmin/datasource-toolkit';
+import type { Caller, RecordData } from '@forestadmin/datasource-toolkit';
 import type Router from '@koa/router';
 import type { Context } from 'koa';
 
 import {
   ConditionTreeFactory,
   Filter,
+  Projection,
   ProjectionFactory,
   RecordValidator,
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
+import { withoutUnchangedHolders } from '../../utils/hidden-keys';
 import IdUtils from '../../utils/id';
 import QueryStringParser from '../../utils/query-string';
 import CollectionRoute from '../collection-route';
@@ -33,10 +35,32 @@ export default class UpdateRoute extends CollectionRoute {
     );
 
     // Deserialize the record.
-    const record = this.deserializeForUpdate(context.request.body);
+    const filter = new Filter({ conditionTree });
+    const sent = this.deserializeForUpdate(context.request.body);
+    // An empty foreign key unlinks a record: one served so must be left out before imports are read.
+    const record = await this.services.authorization.withoutHiddenImports(
+      context,
+      this.collection,
+      await this.withoutUnchanged('foreignKeys', context, caller, filter, sent),
+      caller,
+      filter,
+    );
 
     // Perform the update and return the updated record.
-    await this.collection.update(caller, new Filter({ conditionTree }), record);
+    if (Object.keys(record).length || !Object.keys(sent).length) {
+      const edited = await this.withoutUnchanged(
+        'fieldsHoldingHiddenKeys',
+        context,
+        caller,
+        filter,
+        record,
+      );
+
+      if (Object.keys(edited).length || !Object.keys(record).length) {
+        await this.collection.update(caller, filter, edited);
+      }
+    }
+
     const projection = await this.services.authorization.redactProjection(
       context,
       this.collection,
@@ -58,6 +82,32 @@ export default class UpdateRoute extends CollectionRoute {
     );
 
     context.response.body = this.services.serializer.serialize(this.collection, updateResult);
+  }
+
+  /** Columns are saved whole: those that may hold keys the user was not served are read first. */
+  private async withoutUnchanged(
+    compared: 'foreignKeys' | 'fieldsHoldingHiddenKeys',
+    context: Context,
+    caller: Caller,
+    filter: Filter,
+    record: RecordData,
+  ): Promise<RecordData> {
+    const columns = new Projection(...Object.keys(record));
+    const scopes = await this.services.authorization.getRelationScopes(
+      context,
+      this.collection,
+      columns,
+    );
+    const holding = new Projection(...scopes[compared].filter(name => name in record));
+    if (!holding.length) return record;
+
+    const [stored] = await this.collection.list(caller, filter, scopes.withRelatedKeys(holding));
+    if (!stored) return record;
+
+    const [served] = await scopes.redact([stored], holding, caller);
+
+    // Only the columns asked for: the keys read along with them are not in what is served.
+    return withoutUnchangedHolders(record, holding.apply([stored])[0], served);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

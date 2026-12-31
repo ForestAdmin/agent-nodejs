@@ -34,6 +34,13 @@ describe('UpdateRelationCollectionDecorator > Many to one relation', () => {
             authorPk: factories.columnSchema.numericPrimaryKey().build(),
             firstName: factories.columnSchema.build(),
             lastName: factories.columnSchema.build(),
+            contact: factories.columnSchema.build({ columnType: 'Json' }),
+            mentorId: factories.columnSchema.build({ columnType: 'Number' }),
+            mentor: factories.manyToOneSchema.build({
+              foreignCollection: 'authors',
+              foreignKey: 'mentorId',
+              foreignKeyTarget: 'authorPk',
+            }),
           },
         }),
         create: jest
@@ -77,9 +84,12 @@ describe('UpdateRelationCollectionDecorator > Many to one relation', () => {
     expect(books.update).toHaveBeenCalledWith(caller, filter, { title: 'New title' });
   });
 
-  test('should create the related record when it does not exists', async () => {
+  test.each([
+    ['is empty', { author: null }],
+    ['is left out', {}],
+  ])('should create the related record when it does not exist and %s', async (_name, absent) => {
     const bookList = books.list as jest.Mock;
-    bookList.mockResolvedValueOnce([{ bookPk: 1, author: null }]);
+    bookList.mockResolvedValueOnce([{ bookPk: 1, ...absent }]);
 
     await decoratedBooks.update(caller, filter, {
       title: 'New title',
@@ -103,6 +113,38 @@ describe('UpdateRelationCollectionDecorator > Many to one relation', () => {
       new Filter({ conditionTree: new ConditionTreeLeaf('bookPk', 'Equal', 1) }),
       { authorId: 1 },
     );
+  });
+
+  test.each([
+    { firstName: null },
+    { firstName: '' },
+    { mentor: { firstName: null } },
+    { contact: [] },
+    { contact: {} },
+    { contact: { city: null, phones: [] } },
+  ])('should create no related record when all that is given is %j', async author => {
+    (books.list as jest.Mock).mockResolvedValueOnce([{ bookPk: 1, author: null }]);
+
+    await decoratedBooks.update(caller, filter, { title: 'New title', author });
+
+    expect(authors.create).not.toHaveBeenCalled();
+    expect((books.update as jest.Mock).mock.calls).toEqual([
+      [caller, filter, { title: 'New title' }],
+    ]);
+  });
+
+  test.each([
+    { mentor: { firstName: 'Ann' } },
+    { firstName: null, contact: { city: 'Paris' } },
+    { contact: [0] },
+    { contact: false },
+    { contact: new Date(0) },
+  ])('should create the related record when it is given %j', async author => {
+    (books.list as jest.Mock).mockResolvedValueOnce([{ bookPk: 1, author: null }]);
+
+    await decoratedBooks.update(caller, filter, { author });
+
+    expect(authors.create).toHaveBeenCalledWith(caller, [author]);
   });
 
   test('should update the related record when it exists', async () => {

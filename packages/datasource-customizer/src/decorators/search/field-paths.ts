@@ -9,6 +9,7 @@ import { SchemaUtils } from '@forestadmin/datasource-toolkit';
 
 import normalizeName from './normalize-name';
 import { extractSpecifiedFields, parseQuery } from './parse-query';
+import { getSourceReferences } from '../unidentified-import';
 
 const SEARCHABLE_THROUGH = ['OneToMany', 'ManyToOne', 'OneToOne'];
 
@@ -81,18 +82,22 @@ export function getLeafCollectionName(collection: Collection, path: string): str
 
 /**
  * Whether a path crosses a relation to one of the named collections on its way to its column, or
- * ends on the foreign key of a many-to-one to one of them, which holds the related record's key.
+ * ends on a column holding keys of its records: the foreign key of a many-to-one, or a column
+ * declaring that it refers to it or is imported through it.
  */
 export function crossesCollection(collection: Collection, path: string, names: string[]): boolean {
   const index = path.indexOf(':');
 
   if (index === -1) {
-    return Object.values(collection.schema.fields).some(
-      field =>
-        field.type === 'ManyToOne' &&
-        field.foreignKey === path &&
-        names.includes(field.foreignCollection),
-    );
+    const field = collection.schema.fields[path];
+    const importedFrom = field?.type === 'Column' && field.importedFrom;
+
+    return [
+      ...SchemaUtils.getReferences(collection.schema, path),
+      ...(importedFrom
+        ? [...importedFrom.relations, ...getSourceReferences(collection, importedFrom)]
+        : []),
+    ].some(({ foreignCollection }) => names.includes(foreignCollection));
   }
 
   const relation = SchemaUtils.getRelation(

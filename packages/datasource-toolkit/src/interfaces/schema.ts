@@ -39,6 +39,29 @@ export type FieldSchema = ColumnSchema | RelationSchema;
 
 export type ColumnSchemaValidation = Array<{ operator: Operator; value?: unknown }>;
 
+/**
+ * Where, inside the value of a column, keys of the records of another collection sit. `path` lists
+ * the property names leading to them, `*` standing for every entry of a map and `**` for any number
+ * of names, none included. Lists are crossed without being named, and an empty path is the value
+ * itself. Where a place has several, its key belongs to one of them, but a foreign key belongs to all
+ * of those its relations lead to.
+ */
+export type ColumnReference = {
+  path: string[];
+  foreignCollection: string;
+  foreignKeyTarget: string;
+  isForeignKey?: boolean;
+};
+
+/**
+ * The column a value is imported from, and the to-one relations that lead to it, in order: none
+ * when it is a column of the same collection.
+ */
+export type ColumnImport = {
+  relations: Array<(ManyToOneSchema | OneToOneSchema) & { name: string }>;
+  column: string;
+};
+
 export type ColumnSchema = {
   columnType: ColumnType;
   filterOperators?: Set<Operator>;
@@ -49,6 +72,8 @@ export type ColumnSchema = {
   isReadOnly?: boolean;
   isSortable?: boolean;
   allowNull?: boolean;
+  references?: ColumnReference[];
+  importedFrom?: ColumnImport;
   type: 'Column';
   validation?: ColumnSchemaValidation;
 };

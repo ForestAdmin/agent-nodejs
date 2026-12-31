@@ -1,4 +1,4 @@
-import type { DataSource } from '@forestadmin/datasource-toolkit';
+import type { ColumnSchema, DataSource } from '@forestadmin/datasource-toolkit';
 
 import { DataSourceCustomizer } from '@forestadmin/datasource-customizer';
 import { MissingColumnError, Projection } from '@forestadmin/datasource-toolkit';
@@ -380,5 +380,78 @@ describe('flattenColumn', () => {
       expect(fields).not.toHaveProperty('author@@@name');
       expect(fields).toHaveProperty('author@@@address@@@city');
     });
+  });
+
+  describe('when the column holds keys of other collections', () => {
+    it.each([
+      ['a key', 'owner', [{ path: [], foreignCollection: 'book', foreignKeyTarget: 'id' }]],
+      ['an object', 'deep', [{ path: ['key'], foreignCollection: 'book', foreignKeyTarget: 'id' }]],
+      ['a value with no key', 'note', undefined],
+      [
+        'the entry of a map',
+        'map@@@one',
+        [{ path: ['key'], foreignCollection: 'book', foreignKeyTarget: 'id' }],
+      ],
+      [
+        'a place of a list',
+        'list@@@0',
+        [{ path: [], foreignCollection: 'book', foreignKeyTarget: 'id' }],
+      ],
+      [
+        'an object holding others of its kind',
+        'tree@@@child',
+        [{ path: ['**', 'key'], foreignCollection: 'book', foreignKeyTarget: 'id' }],
+      ],
+    ])('should declare the ones held by %s flattened out of it', async (_name, name, expected) => {
+      const toBook = { foreignCollection: 'book', foreignKeyTarget: 'id' };
+      Object.assign(dataSource.getCollection('book').schema.fields, {
+        holder: factories.columnSchema.build({
+          columnType: {
+            note: 'String',
+            owner: 'String',
+            deep: { key: 'String' },
+            list: ['String'],
+            map: { one: { key: 'String' } },
+            tree: { child: { key: 'String' } },
+          },
+          references: [
+            { path: ['owner'], ...toBook },
+            { path: ['deep', 'key'], ...toBook },
+            { path: ['list'], ...toBook },
+            { path: ['map', '*', 'key'], ...toBook },
+            { path: ['tree', '**', 'key'], ...toBook },
+          ],
+        }),
+      });
+
+      const { fields } = (
+        await customizer
+          .customizeCollection('book', book =>
+            book.use(flattenColumn, {
+              columnName: 'holder',
+              include: ['note', 'owner', 'deep', 'map:one', 'list:0', 'tree:child'],
+            }),
+          )
+          .getDataSource(logger)
+      ).getCollection('book').schema;
+
+      expect((fields[`holder@@@${name}`] as ColumnSchema).references).toEqual(expected);
+    });
+  });
+
+  it('should declare that a field comes from where the column is imported from', async () => {
+    const importedFrom = { relations: [], column: 'author' };
+    (dataSource.getCollection('book').schema.fields.author as ColumnSchema).importedFrom =
+      importedFrom;
+
+    const { fields } = (
+      await customizer
+        .customizeCollection('book', book =>
+          book.use(flattenColumn, { columnName: 'author', include: ['name'] }),
+        )
+        .getDataSource(logger)
+    ).getCollection('book').schema;
+
+    expect((fields['author@@@name'] as ColumnSchema).importedFrom).toEqual(importedFrom);
   });
 });

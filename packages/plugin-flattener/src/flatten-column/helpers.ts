@@ -1,6 +1,6 @@
-import type { ColumnType, RecordData } from '@forestadmin/datasource-toolkit';
+import type { ColumnReference, ColumnType, RecordData } from '@forestadmin/datasource-toolkit';
 
-import { TypeGetter } from '@forestadmin/datasource-toolkit';
+import { SchemaUtils, TypeGetter } from '@forestadmin/datasource-toolkit';
 
 /**
  * Given the name of a column, its type and the maximum allowed depth, compute the list of paths
@@ -66,6 +66,17 @@ export function getValue(object: unknown, path: string): unknown {
   return parts.length === 1
     ? object?.[parts[0]] ?? null
     : getValue(object?.[parts[0]], parts.slice(1).join('@@@'));
+}
+
+/**
+ * Among the references of a column, those held by the value flattened at a path.
+ *
+ * @example
+ * referencesBeneath('address@@@owner', [{ path: ['owner'], foreignCollection: 'users', ... }])
+ * // => [{ path: [], foreignCollection: 'users', ... }]
+ */
+export function referencesBeneath(path: string, references: ColumnReference[]): ColumnReference[] {
+  return SchemaUtils.getReferencesBeneath(references, path.split('@@@').slice(1));
 }
 
 /**

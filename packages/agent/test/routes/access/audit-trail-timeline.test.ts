@@ -61,6 +61,15 @@ describe('AuditTrailTimelineRoute', () => {
     expect(router.get).toHaveBeenCalledWith('/_audit-trail', expect.any(Function));
   });
 
+  test('serves a request sent without a timezone', async () => {
+    const { route } = setup([row(1)]);
+    const context = contextWith({ timezone: undefined });
+
+    await route.handleTimeline(context);
+
+    expect(context.response.body).toMatchObject({ data: [{ id: 1 }] });
+  });
+
   test('reads every collection the caller can see, newest first', async () => {
     const timeline = [row(3, { collection: 'authors' }), row(2), row(1)];
     const { store, route } = setup(timeline);

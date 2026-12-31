@@ -25,6 +25,8 @@ import {
   SchemaUtils,
 } from '@forestadmin/datasource-toolkit';
 
+import declareFormerRelations from '../former-relations';
+
 /**
  * The most related records a `Missing` condition on an emulated one-to-one lists to exclude. Past
  * it, the condition is read from the related records holding no value, as it was before.
@@ -54,12 +56,14 @@ function dropMatchAll(tree: ConditionTree): ConditionTree {
 export default class RelationCollectionDecorator extends CollectionDecorator {
   override readonly dataSource: DataSourceDecorator<RelationCollectionDecorator>;
   protected relations: Record<string, RelationSchema> = {};
+  private readonly replaced: RelationSchema[] = [];
 
   addRelation(name: string, partialJoint: RelationDefinition): void {
     const relation = this.relationWithOptionalFields(partialJoint);
     this.checkForeignKeys(relation);
     this.checkOriginKeys(relation);
 
+    if (this.relations[name]) this.replaced.push(this.relations[name]);
     this.relations[name] = relation;
     this.markSchemaAsDirty();
   }
@@ -106,6 +110,9 @@ export default class RelationCollectionDecorator extends CollectionDecorator {
     for (const [name, relation] of Object.entries(this.relations)) {
       schema.fields[name] = relation;
     }
+
+    const former = Object.keys(this.relations).flatMap(name => subSchema.fields[name] ?? []);
+    declareFormerRelations([...former, ...this.replaced], schema.fields);
 
     return schema;
   }

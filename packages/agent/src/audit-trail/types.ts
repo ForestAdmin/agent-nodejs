@@ -2,6 +2,10 @@ import type { Logger } from '@forestadmin/datasource-toolkit';
 
 export type AuditOperation = 'create' | 'update' | 'delete' | 'action' | 'action_failed';
 
+/** Whether a row holds a submitted form and a summary, rather than values of the collection. */
+export const isActionRow = ({ operation }: { operation: AuditOperation }): boolean =>
+  operation === 'action' || operation === 'action_failed';
+
 export type AuditStatus = 'pending' | 'done';
 
 export type AuditRecord = {

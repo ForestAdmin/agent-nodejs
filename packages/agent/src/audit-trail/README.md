@@ -398,6 +398,17 @@ would have scanned without an index. That holds too for a record deleted while t
 the second read of the record decides the withholding, so the SQL-matched answer is discarded and
 the history scanned the same way.
 
+**Keys of related records.** Where the caller has a scope applying to related records, the keys of
+the records outside it are left out of `previousValues`, `newValues` and a past `/state`, on every
+route: a foreign key reads `null`, and a key held in an object, a list or a map is left out as it is
+from the record itself. `search` is then matched against the values as served: the SQL match narrows
+the rows, and each is matched again once its keys are left out, in the same batches of 500. What an
+action recorded is served as it is. A field made with `importField` reads `null` wherever such a scope
+covers a collection it is imported through, as an entry does not tell which record its value came from.
+So does a name that is no longer a column of the collection, removed or renamed since: nothing tells
+what it referred to. A foreign key serving several relations reads `null` once one of them leads
+outside the scope.
+
 Matching the *serialized* text rather than a structural walk of the parsed value is cheap and still
 correct for "keys and scalar values". The term is escaped the way JSON escaped the values, so `5"`
 finds the row whose JSON text holds `5\"`, and a bare quote can't match the document's own
@@ -462,6 +473,11 @@ audit trail.
 **Filters** are the per-record route's, minus `fields` (a column name means nothing across
 collections): `userIds`, `operations`, `startDate` / `endDate` / `timezone`, `search`, parsed exactly
 the same way — including the 400 on an unrecognized `operation`.
+
+A caller with a scope applying to related records gets the same answer as on a record's own history:
+the keys outside the scope are left out, and `search` matches the values as served, reading on until
+the page is full. `availableUsers` then lists the authors without the search, since the authors of
+its matches would tell what a left out key holds.
 
 **Paging is by cursor, not offset.** A project-wide feed keeps growing at the head, so an offset
 silently shifts rows across pages. `page[size]` still applies (default `20`, capped at `100`), and

@@ -355,6 +355,7 @@ describe('Builder > Collection', () => {
         columnType: 'String',
         dependencies: ['firstName'],
         getValues: expect.any(Function),
+        importedFrom: { relations: [], column: 'firstName' },
       });
       expect(self).toEqual(customizer);
 
