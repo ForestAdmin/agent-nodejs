@@ -1,6 +1,4 @@
-import type { Filter } from '@forestadmin/datasource-toolkit';
-
-import { ConditionTreeLeaf, Projection } from '@forestadmin/datasource-toolkit';
+import { ConditionTreeLeaf, Filter, Projection } from '@forestadmin/datasource-toolkit';
 
 import RelationScopes from '../../src/utils/relation-scopes';
 import * as factories from '../__factories__';
@@ -245,16 +243,17 @@ describe('RelationScopes', () => {
       const redacted = await scopes.redact(
         [{ ids: ['7', 12, 'vip', 'NaN', '9007199254740993'] }],
         new Projection('ids'),
-        factories.caller.build(),
+        caller,
       );
 
       expect(redacted).toEqual([{ ids: ['7', 12] }]);
-      expect((people.list as jest.Mock).mock.calls[0][1].conditionTree.value).toEqual([
-        '7',
-        7,
-        12,
-        '9007199254740993',
-      ]);
+      expect(people.list).toHaveBeenCalledWith(
+        caller,
+        new Filter({
+          conditionTree: new ConditionTreeLeaf('id', 'In', ['7', 7, 12, '9007199254740993']),
+        }),
+        new Projection('id'),
+      );
     });
 
     test('should return the records untouched when no relation is scoped', async () => {

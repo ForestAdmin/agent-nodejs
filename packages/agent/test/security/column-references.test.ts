@@ -6,7 +6,14 @@ import type {
   RecordData,
 } from '@forestadmin/datasource-toolkit';
 
-import { ForbiddenError, ValidationError } from '@forestadmin/datasource-toolkit';
+import {
+  ConditionTreeBranch,
+  ConditionTreeLeaf,
+  Filter,
+  ForbiddenError,
+  Projection,
+  ValidationError,
+} from '@forestadmin/datasource-toolkit';
 import { createMockContext } from '@shopify/jest-koa-mocks';
 
 import Chart from '../../src/routes/access/chart';
@@ -271,16 +278,19 @@ describe('scopes on the collections a column holds keys of', () => {
       await new List(services, options, dataSource, 'orders').handleList(ctx);
 
       expect(ctx.response.body).toMatchObject({ data: [{ attributes: { files: [shown] } }] });
-      expect(files.mock.calls[0][1].conditionTree).toMatchObject({
-        conditions: [
-          {
-            field: 'id',
-            operator: 'In',
-            value: [Buffer.from('0aff', 'hex'), Buffer.from('0bff', 'hex')],
-          },
-          { field: 'country', operator: 'Equal', value: 'FR' },
-        ],
-      });
+      expect(files).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 35, timezone: 'Europe/Paris' }),
+        new Filter({
+          conditionTree: new ConditionTreeBranch('And', [
+            new ConditionTreeLeaf('id', 'In', [
+              Buffer.from('0aff', 'hex'),
+              Buffer.from('0bff', 'hex'),
+            ]),
+            new ConditionTreeLeaf('country', 'Equal', 'FR'),
+          ]),
+        }),
+        new Projection('id'),
+      );
     });
 
     it('should compare a text key as it is with a column accepting only some texts', async () => {
@@ -649,7 +659,13 @@ describe('scopes on the collections a column holds keys of', () => {
         const { stored, orders } = await save(order, { note: 'edited', ...attributes });
 
         expect(stored).toEqual({ id: 1, ...order, note: 'edited' });
-        expect((orders.update as jest.Mock).mock.calls[0][2]).toEqual({ note: 'edited' });
+        expect(orders.update).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 35, timezone: 'Europe/Paris' }),
+          expect.objectContaining({
+            conditionTree: expect.objectContaining({ field: 'id', operator: 'Equal', value: 1 }),
+          }),
+          { note: 'edited' },
+        );
       },
     );
 

@@ -277,11 +277,17 @@ it.each(['hex' as const, 'datauri' as const])(
     ]);
     const records = ['0aff', '0bff'].map(ownerCode => ({ ownerCode }));
 
-    await scopes.redactHeldKeys(records, factories.caller.build());
+    const caller = factories.caller.build();
+
+    await scopes.redactHeldKeys(records, caller);
 
     expect(records).toEqual([{ ownerCode: '0aff' }, { ownerCode: null }]);
-    expect(list.mock.calls[0][1].conditionTree).toEqual(
-      new ConditionTreeLeaf('code', 'In', [bytes, Buffer.from('0bff', 'hex')]),
+    expect(list).toHaveBeenCalledWith(
+      caller,
+      expect.objectContaining({
+        conditionTree: new ConditionTreeLeaf('code', 'In', [bytes, Buffer.from('0bff', 'hex')]),
+      }),
+      new Projection('code', 'id'),
     );
   },
 );

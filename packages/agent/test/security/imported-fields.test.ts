@@ -1539,7 +1539,7 @@ describe('scopes on the collections a field is imported from', () => {
         expect(lines.rows.map(({ orderId }) => orderId)).toEqual([30, 20, 30]);
       });
 
-      it('should do the same when the copy is declared as a key without a relation', async () => {
+      it('should leave a key out of scope, and empty one in scope, when the copy has no relation', async () => {
         const { update, create, customers } = await setupLinked({
           score: { references: [companyKey] },
           customize: (customizer: DataSourceCustomizer) =>
@@ -1558,7 +1558,7 @@ describe('scopes on the collections a field is imported from', () => {
         expect(customers.rows[2].score).toBeNull();
       });
 
-      it('should do the same when the key is flattened out of an imported object', async () => {
+      it('should leave a key out of scope, and empty one in scope, when it is flattened out of an object', async () => {
         const { update, customers } = await setupLinked({
           customize: (customizer: DataSourceCustomizer) =>
             customizer.customizeCollection('orders', collection =>
