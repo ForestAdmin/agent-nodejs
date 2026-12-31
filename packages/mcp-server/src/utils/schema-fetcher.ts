@@ -51,6 +51,15 @@ export async function fetchForestSchema(
 
   pendingFetch ??= (async () => {
     const collections = await forestServerClient.fetchSchema();
+
+    if (!Array.isArray(collections)) {
+      throw new Error(
+        'Forest Admin has no schema for this environment, and will not until the developer ' +
+          'starts the agent with schema upload enabled; this call works again once Forest Admin ' +
+          'has the schema.',
+      );
+    }
+
     schemaCache = { schema: { collections }, fetchedAt: now };
 
     return { collections };

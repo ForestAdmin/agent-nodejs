@@ -10,6 +10,7 @@ import createMockForestServerClient from './helpers/forest-server-client';
 import getAvailablePort from './test-utils/get-available-port';
 import MockServer from './test-utils/mock-server';
 import ForestMCPServer, { LOGO_URL } from '../src/server';
+import { COLLECTION_NAMES_RETRY_COOLDOWN_MS } from '../src/utils/collection-names';
 import { clearSchemaCache } from '../src/utils/schema-fetcher';
 
 const MCP_SCOPES = ['mcp:read', 'mcp:write', 'mcp:action'];
@@ -2661,8 +2662,91 @@ describe('buildExpressApp edge cases', () => {
     expect(app).toBeDefined();
     expect(mockLogger).toHaveBeenCalledWith(
       'Warn',
-      expect.stringContaining('Failed to fetch forest schema'),
+      expect.stringContaining('Failed to fetch the Forest schema'),
     );
+  });
+
+  describe('when the boot misses the collection names', () => {
+    const BOOT_TIME = 1_000_000;
+    let now: jest.SpyInstance<number, []>;
+
+    beforeEach(() => {
+      clearSchemaCache();
+      now = jest.spyOn(Date, 'now').mockReturnValue(BOOT_TIME);
+      const mockFetchServer = new MockServer();
+      mockFetchServer
+        .get('/liana/environment', {
+          data: { id: '12345', attributes: { api_endpoint: 'https://api.example.com' } },
+        })
+        .get(/\/oauth\/register\//, { error: 'Client not found' }, 404);
+      global.fetch = mockFetchServer.fetch;
+    });
+
+    afterEach(() => {
+      now.mockRestore();
+    });
+
+    async function bootWith(fetchSchema: jest.Mock, logger: jest.Mock = jest.fn()) {
+      const server = new ForestMCPServer({
+        envSecret: 'ENV_SECRET',
+        authSecret: 'AUTH_SECRET',
+        forestServerClient: createMockForestServerClient({ fetchSchema }),
+        logger,
+      });
+      const app = await server.buildExpressApp(new URL('http://localhost:3000'));
+      const token = jsonwebtoken.sign(
+        { id: 123, email: 'user@example.com', renderingId: 456, ...MCP_ACCESS_CLAIMS },
+        'AUTH_SECRET',
+        { expiresIn: '1h' },
+      );
+
+      return async () => {
+        const response = await request(app)
+          .post('/mcp')
+          .set('Authorization', `Bearer ${token}`)
+          .set('Content-Type', 'application/json')
+          .set('Accept', 'application/json, text/event-stream')
+          .send({ jsonrpc: '2.0', method: 'tools/list', id: 1 });
+        const dataLine = response.text.split('\n').find(line => line.startsWith('data: '));
+        const { result } = JSON.parse((dataLine as string).replace('data: ', ''));
+        const describeTool = result.tools.find(
+          (tool: { name: string }) => tool.name === 'describeCollection',
+        );
+
+        return {
+          status: response.status,
+          collectionName: describeTool.inputSchema.properties.collectionName,
+        };
+      };
+    }
+
+    it('offers the collection names once the schema becomes available', async () => {
+      const listTools = await bootWith(
+        jest
+          .fn()
+          .mockResolvedValueOnce({})
+          .mockResolvedValue([{ name: 'users', fields: [{ field: 'id', type: 'Number' }] }]),
+      );
+      now.mockReturnValue(BOOT_TIME + COLLECTION_NAMES_RETRY_COOLDOWN_MS);
+
+      const { collectionName } = await listTools();
+
+      expect(collectionName.enum).toEqual(['users']);
+    });
+
+    it('answers without the collection names, with one warning, while the schema is missing', async () => {
+      const logger = jest.fn();
+      const listTools = await bootWith(jest.fn().mockResolvedValue({}), logger);
+      now.mockReturnValue(BOOT_TIME + COLLECTION_NAMES_RETRY_COOLDOWN_MS);
+
+      const { status, collectionName } = await listTools();
+
+      expect(status).toBe(200);
+      expect(collectionName.enum).toBeUndefined();
+      expect(logger.mock.calls.filter(([level]) => level === 'Warn')).toEqual([
+        ['Warn', expect.stringContaining('Failed to fetch the Forest schema')],
+      ]);
+    });
   });
 
   it('should throw when no baseUrl is provided and provider returns no URL', async () => {
