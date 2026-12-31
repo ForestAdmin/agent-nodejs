@@ -9,6 +9,7 @@ const anthropicSdkDir = path.dirname(require.resolve('@anthropic-ai/sdk'));
 
 export default {
   ...jestConfig,
+  watchman: false,
   collectCoverageFrom: ['<rootDir>/src/**/*.ts'],
   testMatch: ['<rootDir>/test/**/*.test.ts'],
   moduleNameMapper: {
