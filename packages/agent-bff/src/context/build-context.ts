@@ -58,6 +58,9 @@ export interface ContextMeta {
   environmentId?: number;
 }
 
+/** Whether the caller may trigger or approve an action: one they may not is served without its fields. */
+export type CanUseAction = (collectionName: string, actionName: string) => boolean;
+
 export interface AgentContext {
   collections: ContextCollection[];
   meta: ContextMeta;
@@ -142,12 +145,12 @@ function toContextActionField(field: ForestSchemaAction['fields'][number]): Cont
   return serialized;
 }
 
-function toContextAction(action: ForestSchemaAction): ContextAction {
+function toContextAction(action: ForestSchemaAction, isUsable: boolean): ContextAction {
   return {
     id: action.id,
     name: action.name,
     type: action.type,
-    fields: toArray(action.fields)
+    fields: toArray(isUsable ? action.fields : [])
       .filter(field => typeof field === 'object' && field !== null)
       .map(toContextActionField),
   };
@@ -156,6 +159,7 @@ function toContextAction(action: ForestSchemaAction): ContextAction {
 function toContextCollection(
   collection: ForestSchemaCollection,
   readModel: ReadModel,
+  canUseAction: CanUseAction,
 ): ContextCollection {
   const allowedActions = readModel.getActionEndpoints()[collection.name] ?? {};
   const fields = toArray(collection.fields).filter(
@@ -175,7 +179,7 @@ function toContextCollection(
 
         return allowed !== undefined && allowed.id === action.id;
       })
-      .map(toContextAction),
+      .map(action => toContextAction(action, canUseAction(collection.name, action.name))),
   };
 }
 
@@ -191,9 +195,12 @@ export default function buildContext(
   collections: ForestSchemaCollection[],
   readModel: ReadModel,
   meta: ContextMeta,
+  canUseAction: CanUseAction,
 ): AgentContext {
   return {
-    collections: collections.map(collection => toContextCollection(collection, readModel)),
+    collections: collections.map(collection =>
+      toContextCollection(collection, readModel, canUseAction),
+    ),
     meta: toContextMeta(meta),
   };
 }

@@ -56,13 +56,14 @@ export function agentScoped(middleware: Middleware): Middleware {
 
 interface ReadModelBundle {
   store: ReadModelStore;
+  permissionsClient: PermissionsClient;
   apiKeyConfig: ResolvedApiKeyConfig;
 }
 
 /**
  * The read-model store the data routes, the action routes, the permissions endpoint and the OpenAPI
- * unfolding all share — one cache, one schema fetch. Needs no agent: the permissions endpoint and the
- * schema itself come from the SaaS.
+ * unfolding all share — one cache, one schema fetch — and the permissions client the context and
+ * permissions routes share. Needs no agent: permissions and the schema itself come from the SaaS.
  */
 function resolveReadModelBundle(
   config: BFFConfig,
@@ -80,7 +81,12 @@ function resolveReadModelBundle(
     metrics,
   });
 
-  return { store, apiKeyConfig };
+  const permissionsClient = new PermissionsClient({
+    forestServerUrl: apiKeyConfig.forestServerUrl,
+    envSecret: apiKeyConfig.forestEnvSecret,
+  });
+
+  return { store, permissionsClient, apiKeyConfig };
 }
 
 /**
@@ -154,14 +160,11 @@ function buildAgentRouteMiddlewares(
     return { middlewares: [createAgentStubMiddleware()] };
   }
 
-  const { store, apiKeyConfig } = bundle;
+  const { store, permissionsClient, apiKeyConfig } = bundle;
 
   const permissionsMiddleware = createPermissionsRoutesMiddleware({
     store,
-    client: new PermissionsClient({
-      forestServerUrl: apiKeyConfig.forestServerUrl,
-      envSecret: apiKeyConfig.forestEnvSecret,
-    }),
+    client: permissionsClient,
     cache: permissionsCache,
     logger,
   });
@@ -317,6 +320,9 @@ export function buildAgentMiddlewares(
       ? [
           createContextRoutesMiddleware({
             store: bundle.store,
+            client: bundle.permissionsClient,
+            cache: permissionsCache,
+            logger,
             resolveEnvironmentId: oauth.resolveEnvironmentId
               ? tolerateEnvironmentIdFailure(oauth.resolveEnvironmentId, logger)
               : undefined,

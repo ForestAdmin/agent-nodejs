@@ -1,10 +1,7 @@
-import type {
-  ActionPermissions,
-  CollectionActionEvent,
-  CustomActionEvent,
-} from '@forestadmin/forestadmin-client';
+import type { ActionPermissions, CollectionActionEvent } from '@forestadmin/forestadmin-client';
 
 import {
+  CustomActionEvent,
   generateCollectionActionIdentifier,
   generateCustomActionIdentifier,
   isActionAllowedForRole,
@@ -42,5 +39,13 @@ export function canRolePerformCustomAction({
     permissions,
     roleId,
     generateCustomActionIdentifier(event, actionName, collectionName),
+  );
+}
+
+export function canRoleTriggerOrApproveCustomAction(
+  params: Omit<CanRolePerformCustomActionParams, 'event'>,
+): boolean {
+  return [CustomActionEvent.Trigger, CustomActionEvent.Approve].some(event =>
+    canRolePerformCustomAction({ ...params, event }),
   );
 }
