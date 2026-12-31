@@ -48,6 +48,9 @@ export type QueryComponent = 'filter' | 'sort' | 'search';
 /** What they answer is the same whichever keys a column holds. */
 const PRESENCE_OPERATORS: Operator[] = ['Present', 'Blank', 'Missing'];
 
+/** The most related records one save may change. */
+const MAX_RELATED_RECORDS_PER_SAVE = 50;
+
 const ALL_QUERY_COMPONENTS: QueryComponent[] = ['filter', 'sort', 'search'];
 
 export default class AuthorizationService {
@@ -603,6 +606,7 @@ export default class AuthorizationService {
     caller: Caller,
     filter?: Filter,
   ): Promise<RecordData> {
+    AuthorizationService.assertFewRelatedRecords(collection, patch);
     const sent = AuthorizationService.listSentColumns(collection, patch);
     // A key imported from a hidden record was served empty: sent back so, it unlinks nothing.
     const written = new Map(
@@ -714,6 +718,28 @@ export default class AuthorizationService {
           }
         }),
     );
+  }
+
+  private static assertFewRelatedRecords(collection: Collection, patch: RecordData): void {
+    const records: Array<[Collection, RecordData]> = [[collection, patch]];
+
+    // Those nested in a record are added to the end, and crossed in turn.
+    for (const [holder, record] of records) {
+      Object.entries(record ?? {}).forEach(([name, value]) => {
+        const field = SchemaUtils.getField(holder.schema, name, holder.name);
+
+        if (field.type === 'ManyToOne' || field.type === 'OneToOne') {
+          records.push([holder.dataSource.getCollection(field.foreignCollection), value]);
+        }
+      });
+
+      if (records.length - 1 > MAX_RELATED_RECORDS_PER_SAVE) {
+        throw new ValidationError(
+          'Your changes were not saved, because they change more than ' +
+            `${MAX_RELATED_RECORDS_PER_SAVE} related records at once. Save them in several times.`,
+        );
+      }
+    }
   }
 
   /** Whether a column holds keys inside its value, rather than being one. */

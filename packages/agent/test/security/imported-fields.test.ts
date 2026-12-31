@@ -1623,6 +1623,34 @@ describe('scopes on the collections a field is imported from', () => {
       });
     });
 
+    describe('when many related records are sent', () => {
+      const nest = (count: number): RecordData =>
+        count ? { company: { title: 'New', contact: nest(count - 2) } } : { name: 'New' };
+
+      it.each([[['companies']], [[]]])(
+        'should refuse more than 50, and save nothing, with a scope on %j',
+        async scoped => {
+          const { update, customers, companies } = await setup({ scoped });
+
+          await expect(update(1, nest(52), 'customers')).rejects.toThrow(
+            'Your changes were not saved, because they change more than 50 related records at ' +
+              'once. Save them in several times.',
+          );
+
+          expect(customers.rows.map(({ name }) => name)).toEqual(['Ann', 'Bob', 'Cid']);
+          expect(companies.rows.map(({ title }) => title)).toEqual(['Acme', 'Umbrella']);
+        },
+      );
+
+      it('should save 50', async () => {
+        const { update, companies } = await setup({ scoped: ['companies'] });
+
+        await update(1, nest(50), 'customers');
+
+        expect(companies.rows[0].title).toBe('New');
+      });
+    });
+
     it('should link another record in place of a hidden one', async () => {
       const { update, orders } = await setup();
       await update(20, { note: 'new', customerId: 1 });
