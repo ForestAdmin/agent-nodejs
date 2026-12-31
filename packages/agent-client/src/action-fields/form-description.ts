@@ -19,6 +19,9 @@ export type ActionFormFieldDescription = {
   searchType?: 'dynamic';
   enumValues?: string[] | null;
   allowedValues?: AllowedValue[];
+  maxSizeMb?: number;
+  extensions?: string[];
+  maxCount?: number;
 };
 
 export type ActionFormDescription = {
@@ -54,6 +57,30 @@ function toAllowedValue(option: unknown): AllowedValue {
   return { value: option as string | number, label: String(option) };
 }
 
+function isLimit(value: unknown): value is number {
+  return typeof value === 'number' && value > 0;
+}
+
+/** The agent sends null for a limit left unset, and some send 0 or an empty list: all mean none. */
+function filePickerLimits(
+  field: DescribableField,
+): Pick<ActionFormFieldDescription, 'maxSizeMb' | 'extensions' | 'maxCount'> {
+  const widgetEdit = field.getPlainField()?.widgetEdit;
+  const isFileField = ['File', 'FileList'].includes(field.getEffectiveTypeName());
+
+  if (!isFileField || widgetEdit?.name !== 'file picker') return {};
+
+  const { filesSizeLimit, filesExtensions, filesCountLimit } = widgetEdit.parameters ?? {};
+
+  return {
+    ...(isLimit(filesSizeLimit) ? { maxSizeMb: filesSizeLimit } : {}),
+    ...(Array.isArray(filesExtensions) && filesExtensions.length
+      ? { extensions: filesExtensions }
+      : {}),
+    ...(isLimit(filesCountLimit) ? { maxCount: filesCountLimit } : {}),
+  };
+}
+
 function describeField(
   form: DescribableForm,
   field: DescribableField,
@@ -72,6 +99,7 @@ function describeField(
     ...(plainField?.description ? { description: plainField.description } : {}),
     ...(widget ? { widget } : {}),
     ...(isDynamicSearch ? { searchType: 'dynamic' as const } : {}),
+    ...filePickerLimits(field),
   };
 
   if (isEnumFieldType(field.getType())) {

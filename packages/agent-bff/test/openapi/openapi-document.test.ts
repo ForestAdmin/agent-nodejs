@@ -1032,6 +1032,22 @@ describe('the documented action responses', () => {
     expect(field.required).not.toContain('enumLabels');
   });
 
+  it('should type the file picker limits as optional properties', () => {
+    const field = schemas.ActionFormResponseField as unknown as {
+      properties: Record<string, unknown>;
+      required: string[];
+    };
+
+    expect(field.properties).toMatchObject({
+      maxSizeMb: { type: 'number' },
+      extensions: { type: 'array', items: { type: 'string' } },
+      maxCount: { type: 'number' },
+    });
+    ['maxSizeMb', 'extensions', 'maxCount'].forEach(limit => {
+      expect(field.required).not.toContain(limit);
+    });
+  });
+
   it('should say invalidated names relations, not collections', () => {
     const success = schemas.ActionResultSuccess as { description: string };
 

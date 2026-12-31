@@ -100,6 +100,79 @@ describe('describeActionForm', () => {
     ]);
   });
 
+  it.each([
+    ['File', 'File'],
+    [['File'], 'FileList'],
+    ['String', 'File'],
+    [['String'], 'FileList'],
+  ])(
+    'should give the file picker limits of a field declared as %j',
+    async (type, effectiveType) => {
+      const action = await actionWithFields([
+        field({
+          type,
+          widgetEdit: {
+            name: 'file picker',
+            parameters: { filesSizeLimit: 5, filesExtensions: ['pdf'], filesCountLimit: 3 },
+          },
+        }),
+      ]);
+
+      expect(describeActionForm(action).fields[0]).toMatchObject({
+        type,
+        effectiveType,
+        maxSizeMb: 5,
+        extensions: ['pdf'],
+        maxCount: 3,
+      });
+    },
+  );
+
+  it('should give only the file picker limits that are set', async () => {
+    const action = await actionWithFields([
+      field({
+        type: 'File',
+        widgetEdit: {
+          name: 'file picker',
+          parameters: { filesSizeLimit: 5, filesExtensions: null, filesCountLimit: null },
+        },
+      }),
+    ]);
+
+    const [described] = describeActionForm(action).fields;
+
+    expect(described.maxSizeMb).toBe(5);
+    expect(described).not.toHaveProperty('extensions');
+    expect(described).not.toHaveProperty('maxCount');
+  });
+
+  const limits = { filesSizeLimit: 5, filesExtensions: ['pdf'], filesCountLimit: 3 };
+  const nullLimits = { filesSizeLimit: null, filesExtensions: null, filesCountLimit: null };
+  const emptyLimits = { filesSizeLimit: 0, filesExtensions: [], filesCountLimit: 0 };
+  const mistypedLimits = { filesSizeLimit: '5', filesExtensions: 'pdf', filesCountLimit: '3' };
+
+  it.each([
+    ['limits set to null', 'File', { name: 'file picker', parameters: nullLimits }],
+    ['limits set to 0 or empty', 'File', { name: 'file picker', parameters: emptyLimits }],
+    ['limits of another type', 'File', { name: 'file picker', parameters: mistypedLimits }],
+    ['no parameters', 'File', { name: 'file picker' }],
+    ['no widget', 'File', null],
+    ['another widget', 'String', { name: 'text editor', parameters: limits }],
+    [
+      'a file picker on a type that holds no file',
+      'Json',
+      { name: 'file picker', parameters: limits },
+    ],
+  ])('should give no file picker limit to a field with %s', async (_, type, widgetEdit) => {
+    const action = await actionWithFields([field({ type, widgetEdit })]);
+
+    const [described] = describeActionForm(action).fields;
+
+    expect(described).not.toHaveProperty('maxSizeMb');
+    expect(described).not.toHaveProperty('extensions');
+    expect(described).not.toHaveProperty('maxCount');
+  });
+
   it('should tell a dropdown that searches its options on the agent', async () => {
     const action = await actionWithFields([
       field({

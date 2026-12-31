@@ -27,6 +27,9 @@ export type PlainField = {
     // object, v2 the upload constraints — so requiring it would only make fixtures invent one.
     parameters: {
       searchType?: string | null;
+      filesExtensions?: string[] | null;
+      filesSizeLimit?: number | null;
+      filesCountLimit?: number | null;
       static?: {
         options?: PlainFieldOption[];
         enableOpacity?: boolean;
