@@ -32,6 +32,7 @@ import {
   EmptySQLQueryError,
   NonSelectSQLQueryError,
 } from '@forestadmin/forestadmin-client';
+import { isDeepStrictEqual } from 'util';
 
 import { HttpCode } from '../../types';
 import ConditionTreeParser from '../../utils/condition-tree-parser';
@@ -681,15 +682,26 @@ export default class AuthorizationService {
     await Promise.all(
       sent
         .filter(({ relations }) => relations.length)
-        .map(async ({ path, relations, value }) => {
+        .map(async ({ path, relations, column, value }) => {
           const isInRelated = path.includes(':');
+          // A part flattened out of an object is saved with the rest of it, unless it is a key.
+          // Its relations are not followed by name: the project may have removed them.
+          const holder = AuthorizationService.getHolder(collection, relations);
+          const isPart =
+            !FieldPathUtils.getColumn(collection, path).references?.length &&
+            FieldPathUtils.getColumn(holder, column) &&
+            AuthorizationService.holdsKeys(holder, column);
           const holdsKeys = AuthorizationService.holdsKeys(collection, path);
-          if (!holdsKeys && !(isInRelated && value === null)) return;
+          const isKeyEmptied = !holdsKeys && isInRelated && value === null;
+          if (!holdsKeys && !isPart && !isKeyEmptied) return;
 
           const projection = new Projection(path);
+          const references = isPart
+            ? await this.collectReferenceScopes(context, holder, new Projection(column))
+            : await this.collectReferenceScopes(context, collection, projection);
           const mayBeHidden =
-            (await this.collectReferenceScopes(context, collection, projection)).length ||
-            (!holdsKeys &&
+            references.length ||
+            (isKeyEmptied &&
               (await this.getRelationScopes(context, collection, projection)).foreignKeys.includes(
                 path,
               ));
@@ -706,18 +718,48 @@ export default class AuthorizationService {
             return written.has(at) ? [at] : [];
           });
 
+          const linked = AuthorizationService.findLinked(collection, relations, written, filter);
+          // What a part is saved with can be read on the record that the request links.
+          const isShownWhole =
+            isPart &&
+            !isKeyEmptied &&
+            linked &&
+            !linked.further.length &&
+            !(await this.holdsHiddenKey(holder, column, references, linked.condition, caller));
+
           if (
-            isInRelated ||
-            (await this.changesOneOf(links, collection, written, caller, filter))
+            !isShownWhole &&
+            (isInRelated || (await this.changesOneOf(links, collection, written, caller, filter)))
           ) {
             throw new ValidationError(
               `Your changes were not saved, because "${path}" belongs to a related record and may ` +
                 'hold data you cannot see. Save the other changes first, then change it on the ' +
-                'related record itself.',
+                'related record itself, or ask someone with more access.',
             );
           }
         }),
     );
+  }
+
+  /** Whether a column of the records matching the condition holds a key of one out of scope. */
+  private async holdsHiddenKey(
+    collection: Collection,
+    column: string,
+    references: ReferenceScope[],
+    conditionTree: ConditionTree | null,
+    caller: Caller,
+  ): Promise<boolean> {
+    if (!conditionTree) return false;
+
+    const projection = new Projection(column);
+    const stored = await collection.list(caller, new Filter({ conditionTree }), projection);
+    const served = await new RelationScopes([], undefined, references).redact(
+      stored,
+      projection,
+      caller,
+    );
+
+    return !isDeepStrictEqual(projection.apply(stored), served);
   }
 
   private static assertFewRelatedRecords(collection: Collection, patch: RecordData): void {
@@ -740,6 +782,16 @@ export default class AuthorizationService {
         );
       }
     }
+  }
+
+  /** The collection the relations lead to. */
+  private static getHolder(
+    collection: Collection,
+    relations: ColumnImport['relations'],
+  ): Collection {
+    const last = relations[relations.length - 1];
+
+    return last ? collection.dataSource.getCollection(last.foreignCollection) : collection;
   }
 
   /** Whether a column holds keys inside its value, rather than being one. */

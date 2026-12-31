@@ -1329,7 +1329,7 @@ describe('scopes on the collections a field is imported from', () => {
           new ValidationError(
             'Your changes were not saved, because "customer:companyId" belongs to a related ' +
               'record and may hold data you cannot see. Save the other changes first, then change ' +
-              'it on the related record itself.',
+              'it on the related record itself, or ask someone with more access.',
           ),
         );
 
@@ -1648,6 +1648,167 @@ describe('scopes on the collections a field is imported from', () => {
         await update(1, nest(50), 'customers');
 
         expect(companies.rows[0].title).toBe('New');
+      });
+    });
+
+    describe('when an object holding a key is imported, then split', () => {
+      // The company of Cid, the second one, is out of scope.
+      const setupSplit = async ({ scoped = ['companies'], isWholeRemoved = false } = {}) => {
+        const all = await setup({
+          scoped,
+          infos: {
+            columnType: { note: 'String', companyId: 'Number' },
+            references: [{ ...companyKey, path: ['companyId'] }],
+          },
+          customize: customizer =>
+            customizer.customizeCollection('orders', collection =>
+              collection
+                // It would hide the key of the customer too.
+                .removeField('firm')
+                .importField('customerInfos', { path: 'customer:infos' })
+                // As the flattener plugin does.
+                .use(async () => {
+                  const { importedFrom } = collection.schema.fields.customerInfos as ColumnSchema;
+
+                  (['note', 'companyId'] as const).forEach(part =>
+                    collection
+                      .addField(`customerInfos@@@${part}`, {
+                        columnType: part === 'note' ? 'String' : 'Number',
+                        dependencies: ['customerInfos'],
+                        getValues: records => records.map(one => one.customerInfos?.[part]),
+                        ...(part === 'companyId' && { references: [companyKey] }),
+                        ...{ importedFrom },
+                      })
+                      .replaceFieldWriting(`customerInfos@@@${part}`, value => ({
+                        customerInfos: { [part]: value },
+                      })),
+                  );
+                  if (isWholeRemoved) collection.removeField('customerInfos');
+                }),
+            ),
+        });
+        all.customers.rows[0].infos = { note: 'a', companyId: 1 };
+        all.customers.rows[2].infos = { note: 'c', companyId: 2 };
+        all.orders.rows[2].customerId = 3;
+        const [, , copied] = await all.read(
+          'note,customerId,customerInfos@@@note,customerInfos@@@companyId',
+        );
+
+        return { ...all, copied };
+      };
+
+      it.each([false, true])(
+        'should refuse to duplicate a record, and save nothing, the whole object removed: %s',
+        async isWholeRemoved => {
+          const { create, copied, customers, orders } = await setupSplit({ isWholeRemoved });
+
+          await expect(create(copied)).rejects.toThrow(/ask someone with more access/);
+
+          expect(copied).toMatchObject({
+            'customerInfos@@@note': 'c',
+            'customerInfos@@@companyId': null,
+          });
+          expect(customers.rows[2].infos).toEqual({ note: 'c', companyId: 2 });
+          expect(orders.rows).toHaveLength(3);
+        },
+      );
+
+      it('should duplicate a record whose related record holds no key out of scope', async () => {
+        const { create, customers, orders } = await setupSplit({ isWholeRemoved: true });
+
+        await create({ note: 'new', customerId: 1, 'customerInfos@@@note': 'a' });
+
+        expect(orders.rows[3]).toMatchObject({ note: 'new', customerId: 1 });
+        expect(customers.rows[0].infos.note).toBe('a');
+      });
+
+      it('should save a part with the link to a record that holds no key out of scope', async () => {
+        const { update, customers, orders } = await setupSplit({ isWholeRemoved: true });
+        orders.rows[0].customerId = 3;
+
+        await update(10, { customerId: 1, 'customerInfos@@@note': 'new' });
+
+        expect(orders.rows[0].customerId).toBe(1);
+        expect(customers.rows[0].infos.note).toBe('new');
+      });
+
+      it('should refuse a part sent with another record to link', async () => {
+        const { update, customers, orders } = await setupSplit({ isWholeRemoved: true });
+
+        await expect(update(10, { customerId: 3, 'customerInfos@@@note': 'new' })).rejects.toThrow(
+          /belongs to a related record/,
+        );
+
+        expect(customers.rows[2].infos).toEqual({ note: 'c', companyId: 2 });
+        expect(orders.rows[0].customerId).toBe(1);
+      });
+
+      it('should save a part alone, with the link as it was served', async () => {
+        const { update, customers } = await setupSplit({ isWholeRemoved: true });
+
+        await update(10, { customerId: 1, 'customerInfos@@@note': 'new' });
+
+        expect(customers.rows[0].infos.note).toBe('new');
+      });
+
+      it('should refuse to empty a part that is a key by its relation alone', async () => {
+        const { update, customers } = await setup({
+          scoped: ['companies'],
+          infos: { columnType: { note: 'String', companyId: 'Number' } },
+          customize: customizer =>
+            customizer.customizeCollection('customers', collection => {
+              collection
+                .importField('ownInfos', { path: 'company:contact:infos' })
+                .use(async () => {
+                  const { importedFrom } = collection.schema.fields.ownInfos as ColumnSchema;
+
+                  collection
+                    .addField('ownInfos@@@companyId', {
+                      columnType: 'Number',
+                      dependencies: ['ownInfos'],
+                      getValues: records => records.map(one => one.ownInfos?.companyId),
+                      ...{ importedFrom },
+                    })
+                    .replaceFieldWriting('ownInfos@@@companyId', companyId => ({
+                      ownInfos: { companyId },
+                    }));
+                });
+              (['Equal', 'In', 'Present', 'Missing'] as const).forEach(operator =>
+                collection.emulateFieldOperator('ownInfos@@@companyId', operator),
+              );
+              collection.addManyToOneRelation('ownFirm', 'companies', {
+                foreignKey: 'ownInfos@@@companyId',
+              });
+            }),
+        });
+        customers.rows[0].infos = { note: 'a', companyId: 2 };
+
+        await expect(update(10, { customer: { 'ownInfos@@@companyId': null } })).rejects.toThrow(
+          /belongs to a related record/,
+        );
+
+        expect(customers.rows[0].infos).toEqual({ note: 'a', companyId: 2 });
+      });
+
+      it('should create a record with the one it links when no part is sent', async () => {
+        const { create, customers, orders } = await setupSplit({ isWholeRemoved: true });
+
+        await create({ note: 'new', customerId: 3 });
+
+        expect(orders.rows[3]).toMatchObject({ note: 'new', customerId: 3 });
+        expect(customers.rows[2].infos).toEqual({ note: 'c', companyId: 2 });
+      });
+
+      it('should duplicate a record when no scope applies to related records', async () => {
+        const { create, copied, customers, orders } = await setupSplit({
+          scoped: [],
+          isWholeRemoved: true,
+        });
+
+        await create(copied);
+
+        expect(orders.rows[3]).toMatchObject({ note: 'z', customerId: 3 });
+        expect(customers.rows[2].infos).toEqual({ note: 'c', companyId: 2 });
       });
     });
 
