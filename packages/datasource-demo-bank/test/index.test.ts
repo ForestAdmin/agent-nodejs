@@ -287,6 +287,19 @@ describe('createDemoBankDataSource', () => {
           expect(await countOf('documents', 'kyc_case_id', kyc.id)).toBe(before + 1);
         });
 
+        it('should ask for calendar days and state the size the bank accepts', async () => {
+          const fields = await dataSource
+            .getCollection('kyc_cases')
+            .getForm(caller, 'Upload document', {}, byId(kyc.id));
+          const byLabel = Object.fromEntries(fields.map(field => [field.label, field]));
+
+          expect(byLabel['Issued on'].type).toBe('Dateonly');
+          expect(byLabel['Expires on'].type).toBe('Dateonly');
+          expect(byLabel.File.description).toBe(
+            'Or the file itself: a PDF, PNG or JPEG, at most 5 MB',
+          );
+        });
+
         it.each([
           ['Issued on', '2024-02-31'],
           ['Expires on', '2024-13-45'],
