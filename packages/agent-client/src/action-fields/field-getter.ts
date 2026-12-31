@@ -1,5 +1,7 @@
 import type { PlainField } from './types';
 
+export const FILE_PICKER_WIDGET = 'file picker';
+
 export default class FieldGetter {
   private readonly plainField: PlainField;
 
@@ -43,7 +45,7 @@ export default class FieldGetter {
    */
   getEffectiveTypeName(): string {
     const typeName = this.getTypeName();
-    const hasFilePickerWidget = this.plainField.widgetEdit?.name === 'file picker';
+    const hasFilePickerWidget = this.plainField.widgetEdit?.name === FILE_PICKER_WIDGET;
 
     if (hasFilePickerWidget && typeName === 'String') return 'File';
     if (hasFilePickerWidget && typeName === 'StringList') return 'FileList';

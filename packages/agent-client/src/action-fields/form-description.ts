@@ -2,6 +2,7 @@ import type { InvalidActionValue } from './action-values-check';
 import type { PlainField } from './types';
 
 import expectedValueOf from './action-values-check';
+import { FILE_PICKER_WIDGET } from './field-getter';
 import { ActionValuesNotExecutableError } from '../errors';
 import { isEnumFieldType } from '../schema/field-type';
 
@@ -61,22 +62,24 @@ function isLimit(value: unknown): value is number {
   return typeof value === 'number' && value > 0;
 }
 
+function isExtensionList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.every(item => typeof item === 'string');
+}
+
 /** The agent sends null for a limit left unset, and some send 0 or an empty list: all mean none. */
 function filePickerLimits(
-  field: DescribableField,
+  effectiveType: string,
+  widgetEdit: PlainField['widgetEdit'],
 ): Pick<ActionFormFieldDescription, 'maxSizeMb' | 'extensions' | 'maxCount'> {
-  const widgetEdit = field.getPlainField()?.widgetEdit;
-  const isFileField = ['File', 'FileList'].includes(field.getEffectiveTypeName());
+  const isFileField = ['File', 'FileList'].includes(effectiveType);
 
-  if (!isFileField || widgetEdit?.name !== 'file picker') return {};
+  if (!isFileField || widgetEdit?.name !== FILE_PICKER_WIDGET) return {};
 
   const { filesSizeLimit, filesExtensions, filesCountLimit } = widgetEdit.parameters ?? {};
 
   return {
     ...(isLimit(filesSizeLimit) ? { maxSizeMb: filesSizeLimit } : {}),
-    ...(Array.isArray(filesExtensions) && filesExtensions.length
-      ? { extensions: filesExtensions }
-      : {}),
+    ...(isExtensionList(filesExtensions) ? { extensions: filesExtensions } : {}),
     ...(isLimit(filesCountLimit) ? { maxCount: filesCountLimit } : {}),
   };
 }
@@ -87,19 +90,20 @@ function describeField(
   value: unknown,
 ): ActionFormFieldDescription {
   const plainField = field.getPlainField();
+  const effectiveType = field.getEffectiveTypeName();
   const widget = plainField?.widgetEdit?.name;
   const isDynamicSearch = plainField?.widgetEdit?.parameters?.searchType === 'dynamic';
   const description: ActionFormFieldDescription = {
     name: field.getName(),
     ...(plainField?.label ? { label: plainField.label } : {}),
     type: field.getType(),
-    effectiveType: field.getEffectiveTypeName(),
+    effectiveType,
     value,
     isRequired: field.isRequired() ?? false,
     ...(plainField?.description ? { description: plainField.description } : {}),
     ...(widget ? { widget } : {}),
     ...(isDynamicSearch ? { searchType: 'dynamic' as const } : {}),
-    ...filePickerLimits(field),
+    ...filePickerLimits(effectiveType, plainField?.widgetEdit),
   };
 
   if (isEnumFieldType(field.getType())) {

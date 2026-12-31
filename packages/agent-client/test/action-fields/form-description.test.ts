@@ -155,6 +155,11 @@ describe('describeActionForm', () => {
     ['limits set to null', 'File', { name: 'file picker', parameters: nullLimits }],
     ['limits set to 0 or empty', 'File', { name: 'file picker', parameters: emptyLimits }],
     ['limits of another type', 'File', { name: 'file picker', parameters: mistypedLimits }],
+    [
+      'extensions that are not all strings',
+      'File',
+      { name: 'file picker', parameters: { filesExtensions: ['pdf', null] } },
+    ],
     ['no parameters', 'File', { name: 'file picker' }],
     ['no widget', 'File', null],
     ['another widget', 'String', { name: 'text editor', parameters: limits }],

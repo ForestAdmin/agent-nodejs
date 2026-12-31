@@ -42,10 +42,10 @@ const ActionFormResponseFieldSchema = z
       'agent decides. An option whose value is null is left out: leave the field empty to choose ' +
       'it. A dropdown that searches its options on the agent carries none. `enumLabels` is ' +
       'present only on such a String dropdown: the label of each `enumValues` entry, same length ' +
-      'and order, for display only. `maxSizeMb` (per file), `extensions` (without the dot, such ' +
-      'as `pdf`) and `maxCount` are the limits set on the file picker of a `File` or `["File"]` ' +
-      'field, each absent when unset. Check them before uploading: the Gateway does not enforce ' +
-      'them.',
+      'and order, for display only. `maxSizeMb` (per file), `extensions` (as the action ' +
+      'declares them, such as `pdf`) and `maxCount` are the limits set on the file picker of a ' +
+      '`File` or `["File"]` field, each absent when unset. Check them before uploading: the ' +
+      'Gateway does not enforce them.',
   });
 
 export const ActionFormResponseSchema = z
